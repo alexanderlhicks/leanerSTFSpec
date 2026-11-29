@@ -348,6 +348,7 @@ import STFSpec.Conformance.StateCommit.CodeAgreementGuards
 import STFSpec.Conformance.StateCommit.MathStateRootGuards
 import STFSpec.Conformance.StateCommit.MathStateRootEffects
 import STFSpec.Conformance.StateFull.CarrierChecks
+import STFSpec.Conformance.StateFull.ProviderChecks
 import STFSpec.Conformance.StateFull.StorageChecks
 
 import STFSpec.Conformance.Commit.IncrementalRootCallerProofs

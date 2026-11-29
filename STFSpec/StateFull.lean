@@ -10,7 +10,8 @@ import STFSpec.State.Structural
 # STFSpec.StateFull
 
 The full-state carrier stores a mathematical state with the supplied structural
-well-formedness and code authenticity proofs.
+well-formedness and code authenticity proofs. It supplies provider lookups
+and roots over those same mathematical maps.
 
 Library `EthStateFull`. Its allowed dependencies are listed in `scripts/boundaries.toml`
 (see `STFSpec/informal/ARCHITECTURE.md` §3).
@@ -19,7 +20,7 @@ Spec guidance: `STFSpec/informal/modules/EthStateFull.md`.
 
 namespace STFSpec.StateFull
 
-open STFSpec.Base STFSpec.State STFSpec.StateCommit
+open STFSpec.Base STFSpec.Hash STFSpec.State STFSpec.StateCommit
 
 /-- Mathematical carrier for the account, storage and code maps of EELS
 `src/ethereum/state_mpt.py:34–47`, with the supplied invariant proofs. -/
@@ -39,6 +40,26 @@ def FullState.ofMath (σ : MathState) (hwf : MathState.WF σ) (hc : CodeAuthenti
     wf := hwf
     codeAuthentic := hc
   }
+
+/-- Capture the supplied state and constants. Lookups lift the raw
+observations into the provider result. The root action hashes the raw state
+after applying the supplied diff. EELS `src/ethereum/state_mpt.py:49–120`. -/
+def FullState.toPreState {m : Type → Type} [Monad m] [KeccakQuery m]
+    (s : FullState) (consts : HashConsts) : PreState m where
+  getAccount? a := pure (.ok (s.σ.account? a))
+  getStorage a k := pure (.ok (s.σ.storageAt a k))
+  getCode h := pure (match s.σ.code? consts h with
+    | some code => .ok code
+    | none => .error (.missing (.code h)))
+  stateRoot d := do
+    let root ← mathStateRoot consts (s.σ.apply d)
+    pure (.ok root)
+
+/-- Compute the mathematical root of the captured current state.
+EELS `src/ethereum/state_mpt.py:209–213`. -/
+def FullState.stateRoot {m : Type → Type} [Monad m] [KeccakQuery m]
+    (s : FullState) (consts : HashConsts) : m Hash32 :=
+  mathStateRoot consts s.σ
 
 private def storageWrite (a : Address) (k : Bytes32) (v : U256) : BlockDiff where
   accountChanges := ∅

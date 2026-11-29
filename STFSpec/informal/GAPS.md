@@ -737,10 +737,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthStateFull`](modules/EthStateFull.md)
 
-- **Backend integration:** §3 supplies the carrier, `ofMath` and the
-  standalone storage setter. Provider construction, lookups, root
-  computation, the full diff operation, other updates and operational
-  equality remain open.
+- **Backend integration:** §3 supplies the carrier, `ofMath`, provider,
+  standalone root and storage setter. Caller construction, full diff
+  application, other updates and operational equality remain open.
+  Source root correspondence, generic coupling, full `Models` and
+  `ModelsRoot`, and reachable progress remain open (§7).
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
