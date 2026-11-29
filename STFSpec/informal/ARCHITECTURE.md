@@ -1181,6 +1181,20 @@ selects A. EthStateCommit SC4 and §7.2 own the action and source boundary.
 | B. Source insertion order | The source's last entry wins at a shared digest path. Preserve account and per-address slot order separately, with update and lifetime laws. |
 | C. Checked conflict | Report a conflict when leaves differ at a shared digest path. This requires a checked carrier or operation, diagnostic order and both preimages. |
 
+**Header gas-limit helper options (Q103).** DECISIONS Q103 owns the disposition.
+EthBlock §§5 and 7 own the selected interface and argument.
+
+| Option | Consequence at zero factor |
+|---|---|
+| A. Local positivity | The caller establishes positivity before calling the Bool helper. The admitted formula follows the source. |
+| B. Total Bool | A zero Nat quotient gives an empty strict interval. A caller using the ordinary rejection would report the existing gas-limit error. |
+| C. Typed configuration failure | Distinguish a zero factor from the Bool rejection. This requires an error carrier and caller propagation. |
+
+The carrier alternatives are the two selected Nat fields, the existing
+`GasCosts` record or the whole `BlockConfig`. The first two are class-free.
+The whole configuration also carries the precompile Monad. The chosen
+`GasCosts` interface uses only the factor and minimum fields.
+
 **Non-top child settlement options (F11).** DECISIONS F11 adopts option B.
 EthVmRunner §7 owns the producer and continuation contracts.
 

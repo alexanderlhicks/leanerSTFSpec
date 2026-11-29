@@ -1227,6 +1227,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthBlock`](modules/EthBlock.md)
 
+- **Header gas limit (Q103).** Implement the class-free Bool and its private
+  controls under §§4, 5 and 7. Base-fee target and denominator obligations,
+  caller error propagation and whole-header validation remain open.
+
 - **Transaction access lists.** The raw entry is supplied (§§3–5 and 7).
   The outer transaction collections and their encoding and decoding remain
   open, along with validity, intrinsic gas and conversion to state access
