@@ -17,6 +17,7 @@ import STFSpec.Block.CalldataTokens
 import STFSpec.Block.BlockParams
 import STFSpec.Block.TxParams
 import STFSpec.Block.SystemAddrs
+import STFSpec.Block.BlockConfig
 import STFSpec.Block.BlockAccessList
 import STFSpec.Block.BlockAccessListRlp
 import STFSpec.Block.BlockAccessListHash

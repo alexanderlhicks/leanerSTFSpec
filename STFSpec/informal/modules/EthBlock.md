@@ -5,9 +5,10 @@ Raw receipts and headers with their forward RLP models are supplied, along with 
 Withdrawal has a certified SSZ dictionary, forward RLP model and named trie byte dictionary.
 Block access list records have forward RLP models and a typed hash.
 The raw block output carrier and transaction access entry are supplied.
+The raw block configuration and runner environment projection are supplied.
 Calldata token count, deposit extraction, requests hash and logs bloom are supplied.
 Block execution remains open.
-Date: 2026-11-27. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+Date: 2026-11-28. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99.*
 
 Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** means read in the pinned source; **[I]** means an inference that has not been checked by running code. EELS `Uint` is `Nat`; `U64`, `U256`, `U32` are the `EthBase` fixed-width types. In `ethereum-types` 0.4.1, fixed-width constructors, `+` and `*` **raise `OverflowError`** when out of range, and every unsigned `-` raises when the result would be negative (`ethereum_types/numeric.py:44–47, 103–128`) [V]. Nothing wraps unless it calls `wrapping_*`. Where such a raise is reachable, this spec names it as an explicit constructor (§2.12). EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -665,14 +666,21 @@ ownership ([EthFork §2–§3](EthFork.md#2-requirements)).
 |---|---|---|---|
 | §5; EELS `fork.py:103–129` and `requests.py:49–51` parameter context, values owned by EthFork | `STFSpec.Block.SystemAddrs : Type`; `SystemAddrs.mk` takes eight `Address` arguments and two `Nat` arguments; exact §5 projections | Every well-typed ten-field record, including equal/zero/unrelated addresses and zero or arbitrarily large independent budgets; exact stored inputs, no effects, errors or proof premises | **supplied:** ordinary structure construction/projections. Private `Conformance/Block/SystemAddrsCallerProofs.lean` clients check the complete constructor/projection types, every arbitrary projection, complete reconstruction and all ten single-field updates preserving all nine unrelated fields. Complete nominal-address and twenty-byte-list observations cover zero, distinct field markers and large independent budgets. No extra public law, default, instance or WF predicate. |
 
-EthFork §3 supplies the concrete R-F2 value and its full-field controls. Actual
-system-call/request consumers, configuration coherence and the remaining `BlockConfig`
-are unimplemented. The raw record alone does not implement routing. F8 specifies Fork's
-`systemAddrs.systemAddress` through `BlockConfig.runnerEnv` to
-`RunnerEnv.systemAddress`, copied into immutable `FrameCtx.systemAddress` and inherited
-by children; both producers pass it explicitly to `emitTransferLog` after Frame (local
-helper supplied: EthVmCore §3/§7). Actual transport and source coherence remain
-implementation obligations under that selected guidance.
+EthFork §3 supplies the concrete R-F2 value and its full-field controls.
+The raw Block projection forwards the supplied address below. Selected
+Fork assembly, system-call and request consumers, context inheritance and
+source coherence remain open (F8). The future producers pass the context
+address to `emitTransferLog` after the Frame (EthVmCore §§3 and 7).
+
+### Supplied block configuration and runner projection
+
+| Source context | Lean declarations | Domain and result | Checks |
+|---|---|---|---|
+| EELS `src/ethereum/forks/amsterdam/fork.py:103–129`, `src/ethereum/forks/amsterdam/requests.py:49–51` and `src/ethereum/forks/amsterdam/vm/gas.py:39–254` provide parameter provenance. F8 and Q83 specify the project assembly. | `BlockConfig m` and `BlockConfig.runnerEnv` in `STFSpec/Block/BlockConfig.lean`, exported by the Block facade. | Retain all seven supplied fields under the table's `Monad m` premise. Construct `VmConfig` from the complete gas, state gas and limits fields. Forward the original certified table and the selected system address directly. | Private complete constructor and runner projection equations, table certificates and finite controls (§§4 and 7). |
+
+The transport uses the existing `RunnerEnv m` constructor. EthFork supplies
+concrete prices and addresses. The selected Fork configuration and table
+construction, validity premises and actual runner callers remain open.
 
 ### Implemented fixed deposit extraction
 
@@ -779,6 +787,14 @@ integration, F20 coherence, full block execution and guest/EEST readiness remain
 separate obligations.
 
 ## 4. Tests
+
+- **Block configuration.** `BlockConfigChecks.lean` checks every raw field,
+  complete reconstruction and the exact runner environment through the
+  Block facade. It reuses the table's lookup-domain and meter certificates
+  on arbitrary actions under `Monad`. It checks independence from the
+  raw block and transaction parameters and other system values. A finite
+  control forwards a synthetic caller address, zero and large policy
+  inputs, and a certified entry that returns the complete meter and bytes.
 
 - **Raw transaction access entry.** `AccessControls.lean` imports the Block
   facade. Private clients check the exact constructor and projection types,
@@ -1023,13 +1039,16 @@ structure SystemAddrs where
   systemAddress beaconRoots historyStorage withdrawalRequests consolidationRequests
     builderDeposits builderExits depositContract : Address
   txGas maxSstoresPerCall : Nat
-structure BlockConfig where
-  gas : Vm.GasCosts; stateGas : Vm.StateGasCosts   -- EthVmCore records
-  block : BlockParams; tx : TxParams; system : SystemAddrs
-  precompiles : Vm.PrecompileTable                  -- EthVmCore's shared table type
-  limits : Vm.VmLimits                             -- supplies FrameCtx.config via RunnerEnv
+structure BlockConfig (m : Type → Type) [Monad m] where
+  gas : Vm.Core.GasCosts
+  stateGas : Vm.Core.StateGasCosts
+  block : BlockParams
+  tx : TxParams
+  system : SystemAddrs
+  precompiles : Vm.Core.PrecompileTable m
+  limits : Vm.Core.VmLimits
 
-def BlockConfig.runnerEnv (cfg : BlockConfig) : RunnerEnv :=
+def BlockConfig.runnerEnv {m : Type → Type} [Monad m] (cfg : BlockConfig m) : RunnerEnv m :=
   { precompiles := cfg.precompiles
     vm := ⟨cfg.gas, cfg.stateGas, cfg.limits⟩
     systemAddress := cfg.system.systemAddress }
@@ -1206,7 +1225,7 @@ def chainId : Transaction → Except BlockError (Option U64)
 def recoverSender : Transaction → m (Except BlockError Address)
 -- gas and validity
 def countTokensInData : ByteArray → Nat
-def calculateIntrinsicCost (cfg : BlockConfig) : Transaction → Address → IntrinsicGasCost
+def calculateIntrinsicCost (cfg : BlockConfig m) : Transaction → Address → IntrinsicGasCost
 def validateTransaction (cfg) : Transaction → Address → Except TxError IntrinsicGasCost
 def calculateEffectiveGasPrice : Transaction → Nat → Except BlockError Nat
 def calculateMaxGasFee : Transaction → Nat → Nat
@@ -1286,13 +1305,13 @@ def processWithdrawals (cfg) : BlockEnvironment → BlockAcc m → Array Withdra
 def processGeneralPurposeRequests (cfg) : BlockEnvironment → BlockAcc m → BlockM m (BlockAcc m)
 def applyBody (cfg) : BlockEnvironment → Array BlockTx → Array Withdrawal
     → BlockState m → BlockM m (BlockAcc m)
-def executeBlockM (cfg : BlockConfig) (consts : HashConsts) (block : Block) (preState : PreState m)
+def executeBlockM (cfg : BlockConfig m) (consts : HashConsts) (block : Block) (preState : PreState m)
     (ctx : ChainContext) : BlockM m BlockDiff
-def executeBlock (cfg : BlockConfig) (consts : HashConsts) (block : Block) (preState : PreState m)
+def executeBlock (cfg : BlockConfig m) (consts : HashConsts) (block : Block) (preState : PreState m)
     (ctx : ChainContext) : m (CheckedResult BlockError BlockDiff)
     := (executeBlockM cfg consts block preState ctx).run.run
 -- standalone caller: acquisition precedes provider construction and all validation (F20)
-def executeBlockStandalone (cfg : BlockConfig) (mkPre : HashConsts → m (PreState m))
+def executeBlockStandalone (cfg : BlockConfig m) (mkPre : HashConsts → m (PreState m))
     (block : Block) (ctx : ChainContext) :
     m (CheckedResult BlockError BlockDiff) := do
   let consts ← HashConsts.query
@@ -1386,10 +1405,11 @@ other. These reductions apply to every finite slot array and retain order,
 duplicates and all bytes. The private clients in §4 prove them through the Block
 facade.
 
-**Precompile routing (Q83).** BlockConfig transports the same Core table to
-RunnerEnv; Block never imports Precompiles. Action factorization and its exact Id
-law add no observer parameter or construction premise. Actual generic producer
-and Runner lift/dispatch/settlement proofs remain separate obligations.
+**Precompile routing (Q83).** The supplied raw projection forwards the complete
+Core table to `RunnerEnv m`. Its lookup and both certificates are the original
+stored fields. A private client applies them to arbitrary supplied actions
+under `Monad m`. Generic table construction and Runner lift, dispatch and
+settlement proofs remain open.
 
 **Receipt RLP (Q99).** The following model applies to every raw receipt. The
 inner model is local to EthBlock.
@@ -1484,7 +1504,17 @@ The supplied raw `BlockParams`, `TxParams` and `SystemAddrs` have ordinary struc
 reduction and reconstruction; §3 records private arbitrary-input projection/update clients for
 every field. No additional public law package or global configuration predicate is supplied.
 
-**System-address construction** [C] (F8; unimplemented): for every raw cfg, `cfg.runnerEnv.systemAddress = cfg.system.systemAddress`. Both actual runner entries, `processTransaction` and `processUncheckedSystemTransaction`, pass this environment; the checked-system path delegates to the unchecked path after its code check. Runner creation and child inheritance then preserve the field. Raw SystemAddrs and BlockConfig stay unrestricted: pinned-source coherence is an intended assembly/refinement obligation, without a runtime validator or new gas/admission premise. BlockEnvironment, VmWorld, HashConsts and existing block/runner function parameter lists are unchanged.
+**System-address transport (F8).** The complete runner environment contains
+`cfg.system.systemAddress` and the VM policy constructed from `cfg.gas`,
+`cfg.stateGas` and `cfg.limits`. Varying `cfg.block`, `cfg.tx` or the other
+system fields preserves the result at a fixed system address. The raw
+records admit arbitrary supplied inputs. Private clients check these
+equations and complete reconstruction (§4).
+
+The planned `processTransaction` and `processUncheckedSystemTransaction`
+callers pass this environment, and the checked-system path delegates after
+its code check. Runner creation and child inheritance must preserve the
+address. Actual callers and source coherence remain open.
 
 Per operation (model-based, D25):
 
@@ -1644,16 +1674,17 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Checked control handoff:** Runner §3/§5/§7 supplies minimal source-free CheckedResult/CheckedT carriers. Actual BlockM execution and VmFault mapping/internal-error propagation through runVmChecked, system calls and body execution remain unimplemented (F14). The F11 producer proof and G2–G7 remain open.
 
-- **Precompile table handoff (Q83):** preserve Fork→BlockConfig→RunnerEnv routing and
-  the supplied Monad-only carrier (Core §3/§5/§7). The raw shared types and the Q83
-  predicate and Id law (EthVmCore §7) do not construct the installed table or discharge
-  actual effect/settlement bridges.
+- **Configuration and precompile table handoff (F8 and Q83):** §§3–5 and 7
+  supply the raw Block configuration and its exact runner projection
+  under `Monad`. Selected Fork assembly, the installed table and its
+  producer proofs, and actual call, effect and settlement bridges
+  remain open.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
-- **Block parameters:** the raw three-field `BlockParams` is supplied (§3), with all five R-F1 source quantities owned by EthFork. Actual size/base-fee consumers, division safety, full `BlockConfig`, configuration coherence and index adequacy remain open.
-- **System addresses and budgets:** the raw ten-field `SystemAddrs` is supplied (§3); actual system-call/request consumers, F8 runnerEnv projection at both runner entries and construction/source coherence remain open. Controls must vary the supplied address independently of the F20 topic, through user and unchecked/checked system paths; unchanged checked-system guard/error ordering and request processing remain separate.
-- **Transaction parameters:** the raw three-field `TxParams` is supplied (§3); actual admission/intrinsic-cost consumers, full `BlockConfig`, configuration coherence and blob-budget premises remain open.
+- **Block parameters:** the raw three-field `BlockParams` is supplied (§3), with all five R-F1 source quantities owned by EthFork. Actual size/base-fee consumers, division safety, selected Fork configuration and coherence and index adequacy remain open.
+- **System addresses and budgets:** the raw ten-field `SystemAddrs` is supplied (§3); actual system-call/request consumers, use of the supplied F8 projection at both runner entries and construction/source coherence remain open. Controls must vary the supplied address independently of the F20 topic, through user and unchecked/checked system paths; unchanged checked-system guard/error ordering and request processing remain separate.
+- **Transaction parameters:** the raw three-field `TxParams` is supplied (§3); actual admission/intrinsic-cost consumers, selected Fork configuration and coherence and blob-budget premises remain open.
 - **F20 implementation/refinement:** acquire and thread the F20 record, prove constructor/context preservation and wrapper effect order, and establish backend coherence. DECISIONS §6 records the design; these production obligations remain open.
 - **Typed root consumers (Q53):** Q97 supplies the already-RLP withdrawal
   dictionary (§§3–5). The Bytes-identity, legacy-RLP and typed-envelope

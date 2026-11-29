@@ -130,6 +130,7 @@ import STFSpec.Conformance.Block.WithdrawalTrieValueControls
 import STFSpec.Conformance.Block.BlockAccessListHashControls
 import STFSpec.Conformance.Block.BlockOutputControls
 import STFSpec.Conformance.Block.BlockParamsCallerProofs
+import STFSpec.Conformance.Block.BlockConfigChecks
 import STFSpec.Conformance.Fork.AmsterdamBlockParamsGuards
 import STFSpec.Conformance.Fork.AmsterdamWireLimitsGuards
 import STFSpec.Conformance.Stateless.WireLimitsGuards
