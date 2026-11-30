@@ -1003,11 +1003,14 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   frame controls. Runner settlement, trace, dispatch, composed
   ownership, gas and resource gates remain open.
 
-- **Opcode bytes supplied; dispatch open:** §3 owns the exact 153-member enum, total conversions, two discharged ordinary laws and complete literal byte controls. `opImplementation`, `step`, invalid-opcode halting and the remaining handlers and laws are open. The handler contracts own the `swapN` argument interpretation and CALL staticness. EthVmRunner §7 owns settlement proof production (F11). Source-runtime, composed resource, fuel and guest obligations remain open.
+- **Opcode bytes supplied; dispatch open:** §3 owns the exact 153-member enum, total conversions, two discharged ordinary laws and complete literal byte controls. `opImplementation`, `step`, invalid-opcode halting and the remaining handlers and laws are open. The handler contracts own the `swapN` argument interpretation. Q108 guides CALL staticness. EthVmRunner §7 owns settlement proof production (F11). Source-runtime, composed resource, fuel and guest obligations remain open.
 
 - **Raw request carriers supplied.** Section 3 owns the exact `CreateRequest`
   and `CallRequest` types and their facade controls. CALL request producers,
-  the CALL child context, CALL resume, and child-outcome producers remain open.
+  CALL resume and child-outcome producers remain open.
+- **Planned CALL child context (Q108).** Implement the constructor and single
+  law in §§5 and 7. Source producer agreement, runner integration and
+  nested execution remain open.
 - **CREATE and CREATE2 handlers supplied.** Sections 3, 4 and 7 own their
   ordered effects, local laws and bounded pinned controls. Dispatch to these
   handlers, whole source and admission refinement, child execution and
@@ -1038,7 +1041,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   EthVmRunner §7 owns the adopted proof-carrying route. The settled executor
   and generic Q83 effect bridge remain open.
 
-- **F8 address inheritance and SELFDESTRUCT:** the CALL child-context equations, composed inheritance through nested execution and actual SELFDESTRUCT emission remain unimplemented. Require complete logs under independently varied nonliteral address and topic, zero balance, unequal/equal beneficiary and existing gas/static/state-fault ordering. Preserve revert/halt log discard through the runner.
+- **F8 address inheritance and SELFDESTRUCT:** Q108 guides the local CALL context. Composed inheritance through nested execution and actual SELFDESTRUCT emission remain unimplemented. Require complete logs under independently varied nonliteral address and topic, zero balance, unequal/equal beneficiary and existing gas/static/state-fault ordering. Preserve revert/halt log discard through the runner.
 
 - **SSTORE (Q102).** §§3–5 and 7 supply the charge calculation, its
   whole-result law, and the standalone handler with private ordered
@@ -1118,6 +1121,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Byte-size handlers supplied (Q94).** §§2–5 and §7 cover the three
   standalone entries, local laws and controls. Actual caller field
   relations, dispatch and proof of the pinned source relation remain open.
+- **Planned standalone EXTCODESIZE (Q107).** Implement the ordered handler and
+  private equations in §§2.10/5/7. Check masking, underflow, denial on both
+  warmth paths, both reached State faults, raw designator size and complete
+  successful frame and world results. Source comparison, dispatch and composed
+  execution remain open.
 - **Standalone SELFBALANCE supplied.** §§3/4/5/7 own the handler,
   complete private run equations and bounded direct controls. Interpreter
   traces, dispatch, composed State, fuel and resource gates remain open.

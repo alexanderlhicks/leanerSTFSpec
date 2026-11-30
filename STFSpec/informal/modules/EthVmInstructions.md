@@ -1,7 +1,7 @@
 # `EthVmInstructions`: one handler per opcode, `StepResult`, child requests and resume operations
 
 *Status: informal specification, draft. Section 3 records the supplied operations and local laws. Date: 2026-11-30. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F8, F10, F11, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D13, D14, D17, D18, D26, D27 · questions: B7/Q24, B8/Q1, B14/Q23, Q91, Q92, Q93, Q94, Q95, Q102, F11.*
+*Navigation: interface findings F1, F8, F10, F11, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D13, D14, D17, D18, D26, D27 · questions: B7/Q24, B8/Q1, B14/Q23, Q91, Q92, Q93, Q94, Q95, Q102, Q107, Q108, F11.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise; `I/` abbreviates `instructions/`. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -85,7 +85,7 @@ Stack columns list operands top first. "mem" = memory-expansion cost of the list
 | 38 | CODESIZE | `:246` | → \|code\| | 2 | Push the executing code size word after its own charge (Q94). A create frame uses its init code. |
 | 39 | CODECOPY | `:269` | mo co sz → | 3 + 3·w(sz) + mem(mo,sz) | Charge the destination window, then copy zero-padded executing code. |
 | 3A | GASPRICE | `:307` | → price | 2 | Check and push `effective_gas_price` after its own charge (Q93 below). |
-| 3B | EXTCODESIZE | `:330` | a → n | warm/cold + 100 | EIP-8038 code-read surcharge; reads account and code after the charge; size of the **raw** code (23 for a delegation designator) |
+| 3B | EXTCODESIZE | `:330` | a → n | warm/cold + 100 | Q107. Warm a cold target before payment. After payment, read its account and raw code. A delegation designator has size 23. |
 | 3C | EXTCODECOPY | `:364` | a mo co sz → | warm/cold + 100 + 3·w(sz) + mem | warm-set add before charge; raw code, zero-padded |
 | 3D | RETURNDATASIZE | `:411` | → \|rd\| | 2 | Push the current return-data size word after its own charge (Q94). |
 | 3E | RETURNDATACOPY | `:434` | mo ro sz → | 3 + 3·w(sz) + mem | after the charge, **`ro + sz > \|rd\|` → `OutOfBoundsRead`, even when `sz = 0`** (`:463`); then expand and copy |
@@ -264,8 +264,18 @@ attribute. EELS `src/ethereum/forks/amsterdam/vm/gas.py:40–60`.
 - **CALLCODE** (`:592`): `to := current_target`, cold/warm and delegation on the popped `code_address`; no static check (a self-transfer); `calculate_message_call_gas(value, gas, gas_left, mem, extra)` and `charge_gas(cost + mem)`; no account-creation charge; `insufficient_balance` checked.
 - **DELEGATECALL** (`:781`): pop 6; no transfer cost; child keeps the parent's `caller` and `value`, `to = current_target`, `should_transfer_value = false`; no balance check.
 - **STATICCALL** (`:884`): pop 6; child `value = 0`, `is_static = true`.
-- **`generic_call`** preflight (`:381–393`): `return_data := ∅`; if `depth + 1 > STACK_DEPTH_LIMIT` or insufficient balance: `restore_child_gas(sub_call, R)` (the stipend included), credit `NEW_ACCOUNT` if charged, push 0, continue. Otherwise read the call data from memory and return `.call parent req` (child `is_static = is_staticcall ∨ ctx.isStatic`, `disable_precompiles = is_delegated`, copies of warm sets, meter `(sub_call, R, baseline R)`).
+- **`generic_call`** preflight (`:381–393`): `return_data := ∅`; if `depth + 1 > STACK_DEPTH_LIMIT` or insufficient balance: `restore_child_gas(sub_call, R)` (the stipend included), credit `NEW_ACCOUNT` if charged, push 0, continue. Otherwise read the call data from memory and return `.call parent req` (child staticness per Q108, `disable_precompiles = is_delegated`, copies of warm sets, meter `(sub_call, R, baseline R)`).
 - **`resumeAfterCall`** (`:446–462`, then `pc += 1`): `incorporate_child`; `return_data := child.output` (for success, revert and halt alike: ∅ after a halt); credit `NEW_ACCOUNT` on failure if charged (amount from the config, F10); push 0 or `CALL_SUCCESS = 1`; write `child.output[0 : min(out_size, |output|)]` at `out_offset` (inside the already-expanded window).
+
+**CALL staticness (Q108).** In the request, store the opcode's
+`is_staticcall` flag as `req.isStatic`. CALL, CALLCODE and DELEGATECALL
+supply false. STATICCALL supplies true. On an admitted request,
+`childCtxOfCall` combines the two flags as `req.isStatic || ctx.isStatic`.
+The source preflight uses `new_account_charged` before it can dispatch
+a child. On dispatch the request carries that marker and the output
+window for resume. The grants go to `childFrame`. The immutable
+context in §7 uses its own request fields.
+EELS `src/ethereum/forks/amsterdam/vm/instructions/system.py:381–429,449–462,576,691,870,973` at the pin.
 
 ### 2.7 SELFDESTRUCT (`I/system.py:706–778`; EIP-6780, EIP-8246)
 
@@ -311,6 +321,21 @@ empty read at every offset, adds no growth and pays its selected raw
 charge. The Runner owns exceptional-halt and revert settlement.
 EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:450–465` at the pin.
 
+### 2.10 EXTCODESIZE (Q107)
+
+Pop one word and mask it with `Address.ofU256Masked`. Underflow halts with
+the entry frame. Entry warmth selects `warmAccess` or `coldAccountAccess`.
+On the residual frame, insert a cold address before attempting payment.
+Add `ctx.config.costs.warmAccess` to either selected price. Denied payment
+halts with the popped stack and reached warmth.
+
+After payment, lift `State.getAccount` on the masked address, then lift
+`State.getCode` on the returned account's code hash. Both use the existing
+`VmFault.state` channel (EthVmCore R-EXC-2 and EthState R9/R29). Push
+`U256.ofNat bytes.size` using the complete raw code returned. Advance PC by one.
+A delegation designator contributes all 23 bytes from its own account.
+EELS `src/ethereum/forks/amsterdam/vm/instructions/environment.py:330–361` at the pin.
+
 ## 3. EELS source map
 
 | EELS item | Line | Spec declaration | Notes |
@@ -351,6 +376,12 @@ EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:450–465` at the pin.
 | EELS source at `59c1473d` | Lean declaration | Domain and ordered effects | Laws and tests |
 |---|---|---|---|
 | `src/ethereum/forks/amsterdam/vm/instructions/environment.py:364–405` | `STFSpec.Vm.Instructions.extcodecopy` in `STFSpec/Vm/Instructions/ExtCodeCopy.lean`, exported by the Instructions facade | Every raw frame, context and world. Mask the address word, retain the reached pop prefix, quote the destination and insert cold warmth before payment. Payment expands memory, reads the defaulted account and then its raw code, writes the padded source slice and advances PC. The static flag has no effect. | Private ordered run, observation, byte and Id accounting laws (§7), and complete facade controls (§4). |
+### Planned standalone EXTCODESIZE (Q107)
+
+| EELS source at `59c1473d` | Lean target | Contract | Status |
+|---|---|---|---|
+| `src/ethereum/forks/amsterdam/vm/instructions/environment.py:330–361` | `STFSpec.Vm.Instructions.extcodesize` | Pop, mask, warm, pay, then lift the account and raw code reads in §2.10 order. Use the complete byte count. Section 7 gives the local proof obligations. | Implementation open. |
+
 ### Supplied EIP-7702 designator functions
 
 | EELS source at `59c1473d` | Lean declaration | Domain and result | Laws and tests |
@@ -858,11 +889,9 @@ where they are consumed. The context and resume consumers are supplied below.
 This is the Lean-side suspension carrier of §5. EELS has `GenericCall`, rather
 than a Python `CallRequest` class. Source contexts identify grants at `:422–424`,
 value/addresses/flags at `:409–418`, input bytes at `:396–400,412`, account-charge
-use at `:390,449` and output windows at `:455–462`. The source combines staticness
-at `:414`; this raw record merely retains the supplied `isStatic` field. No
-producer/staticness policy or source execution/refinement follows from storage.
-The carrier neither constrains nor interprets the independently supplied grants,
-flags, addresses, byte arrays or output windows.
+use at `:390,449` and output windows at `:455–462`. The raw record retains
+the independent supplied grants, flags, addresses, byte arrays and windows.
+Q108 guides producers and the child constructor in §§2.6 and 7.
 
 ### Supplied typed results and handler signature
 
@@ -877,6 +906,19 @@ frames; their only local proofs are `ctx.depth < STACK_DEPTH_LIMIT` and
 `parent.stack.size < STACK_DEPTH_LIMIT`. The literal Core limit is independent of
 `ctx.config.limits.stackDepthLimit`. Construction establishes no preflight,
 withholding, staticness, gas-progress, child settlement or F11 policy.
+
+### Planned immutable CALL context (Q108)
+
+| EELS source at `59c1473d` | Lean target | Contract | Status |
+|---|---|---|---|
+| `src/ethereum/forks/amsterdam/vm/instructions/system.py:395–429` | `STFSpec.Vm.Instructions.childCtxOfCall` | Use the admitted request and supplied strict depth proof. Build the immutable context given in §7. EthVmRunner R-LOOP-2 uses it with the mutable `childFrame`. | Constructor and sole whole-context law open. |
+
+The producer flag mapping is in §2.6. Source initialization passes the
+resulting Evm to the internal call. The immutable context also inherits the
+Lean VM configuration and, under F8, the system address.
+EELS `src/ethereum/forks/amsterdam/vm/instructions/system.py:430–439`,
+`src/ethereum/forks/amsterdam/vm/interpreter.py:79,199–211` and
+`src/ethereum/forks/amsterdam/vm/__init__.py:35–38` at the pin.
 
 ### Supplied immutable CREATE context
 
@@ -1964,8 +2006,8 @@ also **supplied** with only
 generated record infrastructure. All fields remain complete and independent;
 there is no class/monad binder, WF, depth/grant, account/code coherence or
 admission premise. Neither carrier adds a default, instance or public helper
-law. Handler producer and staticness rules belong to §2. EthVmRunner §7
-owns settlement proof production (F11).
+law. Q108 guides the CALL producer flag in §2.6 and child staticness in §7.
+EthVmRunner §7 owns settlement proof production (F11).
 
 The exact six-constructor indexed `StepResult` and class-free `Handler` alias below
 are also **supplied** through that facade, with only ordinary generated inductive
@@ -2029,8 +2071,11 @@ structure ChildOutcome where
 -- The config supplies the new-account price (F10). The StepResult constructor supplies hs.
 def resumeAfterCall   (cfg : VmConfig) (parent : Frame) (req : CallRequest)   (c : ChildOutcome) (hs : parent.stack.size < STACK_DEPTH_LIMIT) : Frame
 def resumeAfterCreate (cfg : VmConfig) (parent : Frame) (req : CreateRequest) (c : ChildOutcome) (hs : parent.stack.size < STACK_DEPTH_LIMIT) : Frame
-def childCtxOfCall   (ctx : FrameCtx) (req : CallRequest)   (h : ctx.depth < STACK_DEPTH_LIMIT) : FrameCtx   -- depth + 1
 def childCtxOfCreate (ctx : FrameCtx) (req : CreateRequest) (h : ctx.depth < STACK_DEPTH_LIMIT) : FrameCtx
+
+-- Planned immutable CALL context (Q108).
+def childCtxOfCall (ctx : FrameCtx) (req : CallRequest)
+    (h : ctx.depth < STACK_DEPTH_LIMIT) : FrameCtx
 
 -- Supplied mutable child frame initialization:
 def childFrame (parent : Frame) (gas reservoir : Nat) : Frame
@@ -2131,7 +2176,10 @@ def returndatasize {m : Type → Type} [Monad m] : Handler m
 def create {m : Type → Type} [Monad m] [KeccakQuery m] : Handler m
 def create2 {m : Type → Type} [Monad m] [KeccakQuery m] : Handler m
 
--- Remaining handlers (public): extcodesize, returndatacopy, number, gasLimit,
+-- Planned standalone EXTCODESIZE (Q107).
+def extcodesize {m : Type → Type} [Monad m] : Handler m
+
+-- Remaining handlers (public): returndatacopy, number, gasLimit,
 -- blobBaseFee, msize, call, callcode, delegatecall, staticcall,
 -- selfdestruct : Handler m
 def genericCall …                    -- internal, return FrameExit
@@ -2235,8 +2283,8 @@ Private complete facade clients establish all-field retention, determination and
 independent updates on arbitrary records. No public helper law or extra admission
 is introduced. The complete `Bytes` and nominal words are retained without
 truncation, zero padding, window clamping, flag combination or code/address
-coherence checks. Request producers own the grant, staticness and source premises. The consumers
-apply the operation-specific effects (§§2.5–2.6).
+coherence checks. Producers own the grants and the opcode flag in §2.6.
+The CALL constructor owns the child flag under Q108.
 
 **Supplied mutable child frame initialization.** For every parent and both
 `Nat` grants, `childFrame` sets the program counter to zero and starts with
@@ -3646,14 +3694,60 @@ from `h`. The request's grants and account-charge flag are consumed by other
 operations. `childCtxOfCreate_config` and `childCtxOfCreate_systemAddress` are
 the two supplied whole-field inheritance equations under F8.
 
-**Remaining child context policy** [C] (F8). For every parent context, call
-request and existing depth proof, `(childCtxOfCall ctx req h).systemAddress = ctx.systemAddress`
-and the child's config equals `ctx.config`. Requests, Handler, step and
-child-constructor parameter lists are unchanged. SELFDESTRUCT uses the inherited
+**Planned CALL context law (Q108).** For every parent context, raw call
+request and existing strict depth proof, provide this one ordinary public law.
+
+```lean
+theorem childCtxOfCall_eq (ctx : FrameCtx) (req : CallRequest)
+    (h : ctx.depth < STACK_DEPTH_LIMIT) :
+    childCtxOfCall ctx req h =
+      { config := ctx.config
+        blockEnv := ctx.blockEnv
+        txEnv := ctx.txEnv
+        caller := req.caller
+        currentTarget := req.to
+        value := req.value
+        callData := req.callData
+        codeAddress := some req.codeAddress
+        code := req.code
+        jumpdests := validJumpDestinations req.code
+        depth := ctx.depth + 1
+        depth_le := Nat.succ_le_of_lt h
+        shouldTransferValue := req.shouldTransferValue
+        isStatic := req.isStatic || ctx.isStatic
+        disablePrecompiles := req.disablePrecompiles
+        systemAddress := ctx.systemAddress }
+```
+
+This uses Core's literal depth limit of 1024 independently of the raw VM
+configuration. F8 and the environment projections follow from the complete
+equation. Private
+controls should cover all four flag pairs, a present zero code address, a
+parent jump map differing from the child's, maximum admitted depth and
+independent variations of the grants and output windows.
+
+**Remaining SELFDESTRUCT policy** [C] (F8). SELFDESTRUCT uses the inherited
 context address and the stored F20 topic after the ordered gas charges and balance
 move, before deletion registration. Its source agreement separately instantiates
 the pinned address and topic. Local Step, gas-progress and inheritance laws
 require no new global address/source predicate.
+
+**Planned local EXTCODESIZE equations (Q107).** Keep the ordered equations
+and controls private. Underflow retains the complete entry frame and skips
+payment and State. Denial retains the pop and reached warmth and skips State.
+In the paid branch, an account fault skips the code read. A code fault occurs
+after the account action, in its resulting world. Both are outer
+`VmFault.state` results. A fault carries only the typed error. On success
+retain both reads' returned world and the complete frame except for the stack
+result, warm set, execution gas and PC.
+
+The local Stack bound gives room after the pop, including at entry capacity.
+The exact raw result is the actual returned byte count modulo `2^256`.
+Compare the successful source size
+under the local premise `bytes.size < 2^256`, which successful byte lengths
+on the pinned CPython host satisfy. A positive `ctx.config.costs.warmAccess`
+suffices for strict local potential loss on continuation at either selected
+raw account price. The handler type admits all raw prices and sizes.
 
 **Supplied local copy laws.** The first, second and third underflow
 equations retain the exact preceding pop prefixes. The quote is
@@ -4178,7 +4272,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Depends on:** `EthVmCore`, `EthHash`, `EthCodec`
 - **Used by:** `EthVmRunner` (calls `step`, `childCtxOf*`, `childFrame`, the resume operations and `resolveDelegatedCodeAddress`); `EthBlock` (uses `isValidDelegation`).
-- **Seams:** supplies `Handler`, `StepResult`, the request carriers, `create`, `create2`, `childFrame`, `childCtxOfCreate`, `resumeAfterCreate` and `resolveDelegatedCodeAddress`. The `step` and `resumeAfterCall` interfaces are targets. Consumes EthVmCore's frame, meter and memory contracts, EthState's lookup/overlay laws (through `VmM m`), `KeccakQuery` (KECCAK; CREATE and CREATE2 addresses through EthCodec's `…Q` forms), RLP (CREATE address). Relies on: the frame it receives satisfies the EthVmCore invariants; the runner passes back a `ChildOutcome` built from a frame with `ChildSettled`. The supplied `.call/.create` types guarantee only `depth < STACK_DEPTH_LIMIT` and room in the parent stack for the result (`hs`). CREATE and CREATE2 additionally check balance and nonce and withhold the actual grant before suspension (§7). The corresponding CALL producer laws remain open.
+- **Seams:** supplies `Handler`, `StepResult`, the request carriers, `create`, `create2`, `childFrame`, `childCtxOfCreate`, `resumeAfterCreate` and `resolveDelegatedCodeAddress`. The `step` and `resumeAfterCall` interfaces and the Q107 and Q108 operations are targets. Consumes EthVmCore's frame, meter and memory contracts, EthState's lookup/overlay laws (through `VmM m`), `KeccakQuery` (KECCAK; CREATE and CREATE2 addresses through EthCodec's `…Q` forms), RLP (CREATE address). Relies on: the frame it receives satisfies the EthVmCore invariants; the runner passes back a `ChildOutcome` built from a frame with `ChildSettled`. The supplied `.call/.create` types guarantee only `depth < STACK_DEPTH_LIMIT` and room in the parent stack for the result (`hs`). CREATE and CREATE2 additionally check balance and nonce and withhold the actual grant before suspension (§7). The corresponding CALL producer laws remain open.
 
 ## 9. Open decisions
 
@@ -4198,6 +4292,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Q92** owns the selected raw RETURN and REVERT charge rule (§§2.9/7).
 - **Q94** settles the raw byte-size word rule (§§2 and 7).
 - **Q95** settles the raw PC and GAS conversions (§§2 and 7).
+- **Q107** settles the raw EXTCODESIZE word and payment/read order (§§2.10 and 7).
+- **Q108** settles where the CALL child combines the static flags (§§2.6 and 7).
 - **F11** (adopted): the internal non-top runner return carries the
   `ChildSettled` proof (EthVmRunner §7). The actual producer remains open.
 
@@ -4230,11 +4326,14 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   frame controls. Runner settlement, trace, dispatch, composed
   ownership, gas and resource gates remain open.
 
-- **Opcode bytes supplied; dispatch open:** §3 owns the exact 153-member enum, total conversions, two discharged ordinary laws and complete literal byte controls. `opImplementation`, `step`, invalid-opcode halting and the remaining handlers and laws are open. The handler contracts own the `swapN` argument interpretation and CALL staticness. EthVmRunner §7 owns settlement proof production (F11). Source-runtime, composed resource, fuel and guest obligations remain open.
+- **Opcode bytes supplied; dispatch open:** §3 owns the exact 153-member enum, total conversions, two discharged ordinary laws and complete literal byte controls. `opImplementation`, `step`, invalid-opcode halting and the remaining handlers and laws are open. The handler contracts own the `swapN` argument interpretation. Q108 guides CALL staticness. EthVmRunner §7 owns settlement proof production (F11). Source-runtime, composed resource, fuel and guest obligations remain open.
 
 - **Raw request carriers supplied.** Section 3 owns the exact `CreateRequest`
   and `CallRequest` types and their facade controls. CALL request producers,
-  the CALL child context, CALL resume, and child-outcome producers remain open.
+  CALL resume and child-outcome producers remain open.
+- **Planned CALL child context (Q108).** Implement the constructor and single
+  law in §§5 and 7. Source producer agreement, runner integration and
+  nested execution remain open.
 - **CREATE and CREATE2 handlers supplied.** Sections 3, 4 and 7 own their
   ordered effects, local laws and bounded pinned controls. Dispatch to these
   handlers, whole source and admission refinement, child execution and
@@ -4265,7 +4364,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   EthVmRunner §7 owns the adopted proof-carrying route. The settled executor
   and generic Q83 effect bridge remain open.
 
-- **F8 address inheritance and SELFDESTRUCT:** the CALL child-context equations, composed inheritance through nested execution and actual SELFDESTRUCT emission remain unimplemented. Require complete logs under independently varied nonliteral address and topic, zero balance, unequal/equal beneficiary and existing gas/static/state-fault ordering. Preserve revert/halt log discard through the runner.
+- **F8 address inheritance and SELFDESTRUCT:** Q108 guides the local CALL context. Composed inheritance through nested execution and actual SELFDESTRUCT emission remain unimplemented. Require complete logs under independently varied nonliteral address and topic, zero balance, unequal/equal beneficiary and existing gas/static/state-fault ordering. Preserve revert/halt log discard through the runner.
 
 - **SSTORE (Q102).** §§3–5 and 7 supply the charge calculation, its
   whole-result law, and the standalone handler with private ordered
@@ -4345,6 +4444,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Byte-size handlers supplied (Q94).** §§2–5 and §7 cover the three
   standalone entries, local laws and controls. Actual caller field
   relations, dispatch and proof of the pinned source relation remain open.
+- **Planned standalone EXTCODESIZE (Q107).** Implement the ordered handler and
+  private equations in §§2.10/5/7. Check masking, underflow, denial on both
+  warmth paths, both reached State faults, raw designator size and complete
+  successful frame and world results. Source comparison, dispatch and composed
+  execution remain open.
 - **Standalone SELFBALANCE supplied.** §§3/4/5/7 own the handler,
   complete private run equations and bounded direct controls. Interpreter
   traces, dispatch, composed State, fuel and resource gates remain open.

@@ -1,7 +1,7 @@
 # `EthVmRunner`: message-call and create execution, child frames, precompile dispatch, termination
 
 *Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter and local precompile adapter supplied. Date: 2026-11-27. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F3, F8, F10, F11, F12, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D13, D14, D17, D22, D23, D24, D26 · questions: B11/Q28, B12/Q4, B14, F11, Q6/Q20, Q83, Q91.*
+*Navigation: interface findings F1, F3, F8, F10, F11, F12, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D13, D14, D17, D22, D23, D24, D26 · questions: B11/Q28, B12/Q4, B14, F11, Q6/Q20, Q83, Q91, Q108.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference not yet checked by proof or execution. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -53,9 +53,10 @@ In this order:
   related code-length bound to discharge Q91's fitting-start premise
   (EthVmInstructions §7).
 - **R-LOOP-2** On `.call parent req h hs`, build the child context with
-  `childCtxOfCall ctx req h` (depth + 1) and the child frame with
+  the planned `childCtxOfCall ctx req h` and the child frame with
   `childFrame parent req.gas req.stateGasReservoir`. The frame inherits the
-  parent's warm sets, and the context inherits `ctx.systemAddress` (F8).
+  parent's warm sets. Use the strict depth proof from the request result
+  and the complete context equation in EthVmInstructions §7 (F8, Q108).
   Run the internal non-top CALL route (F11, §7). For the returned frame result,
   pass its settlement proof to `FrameResult.toChildOutcome`, then continue with
   `resumeAfterCall ctx.config parent req outcome hs` (F10). On `.create`,

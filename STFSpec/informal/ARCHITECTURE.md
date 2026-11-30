@@ -1234,6 +1234,27 @@ All three options give the same complete result at positive prices.
 An implementation of the product test would need a cost comparison
 for multiplication at arbitrary sizes.
 
+**EXTCODESIZE raw code size options (Q107).** DECISIONS Q107 owns the
+selection. Each option retains the one pop, entry warmth and payment
+order, and the two paid reads of EthVmInstructions §2. Successful
+source comparison uses its local fitting-length premise under A and B.
+
+| Option | Consequence for the raw handler |
+|---|---|
+| A. Total modular word | Apply Q94's `U256.ofNat` to the complete returned raw byte count. The existing handler domain admits every provider result. |
+| B. Checked conversion | An oversized result raises a new conversion fault after both reads. The raw handler would need a new fault site and callers for it. |
+| C. Proof-carrying provider answer | Require a fitting-length certificate on returned bytes through the provider contract or a certified adapter. The certificate covers overlay and provider results. |
+
+**CALL child staticness options (Q108).** DECISIONS Q108 owns the
+selection. Both options use the same local depth premise and inherit
+the complete environments and F8 policy. EthVmInstructions §7 gives
+the selected constructor's complete equation.
+
+| Option | Consequence for an admitted raw call request |
+|---|---|
+| A. Combine in the child constructor | Store the opcode's own flag. The child combines it with the parent flag. A false raw flag under a static parent yields a static child. |
+| B. Combine in the producer | Store the final flag. The child uses the supplied flag. Actual producers must combine both inputs for source agreement. |
+
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).

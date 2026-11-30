@@ -577,8 +577,7 @@ independent Nat grants, nominal full-width words/addresses, ordered complete ini
 bytes and both charging flags. No authored public law/default/instance or raw
 admission is added. The CREATE handlers supply preflight, withholding, collision
 and ordered state effects under EthVmInstructions §7. Source and admission
-refinement, CALL staticness,
-The F11 producer proof and the execution gates remain open.
+refinement, the F11 producer proof and the execution gates remain open.
 
 EthVmInstructions §3/§5/§7 also supplies the exact raw fourteen-field
 `CallRequest` at the call suspension split, with contexts in EELS
@@ -587,11 +586,10 @@ Private public-facade clients prove whole-field construction, reconstruction,
 determination and every independent update; complete asymmetric and negative
 controls retain huge independent grants, nominal full-width values/addresses and
 windows, all four independent flags and complete ordered input/code bytes.
-This is storage evidence only, with no Python CallRequest class or oracle
-execution claim. No admission, default, instance, public helper law or new
-producer/staticness policy follows. Actual handlers, child context construction,
-source/admission, gas, the F11 producer proof, rollback, lifetime, fuel/resource/guest and readiness
-obligations remain open.
+These controls cover raw storage. The Q108 producer and constructor contracts
+belong to EthVmInstructions §§2.6 and 7. Actual handlers, child context
+construction, source/admission, gas, the F11 producer proof, rollback, lifetime,
+fuel/resource/guest and readiness obligations remain open.
 
 EthVmInstructions §3/§4/§5/§7 supplies exactly the four-field `ChildOutcome`:
 complete frame/output/optional frame error and the supplied local Core settlement
@@ -600,6 +598,20 @@ updates, both predicate branches, complete retained payloads and missing/mismatc
 proof diagnostics. The raw carrier adds only generated structure support.
 Reachability, rollback, source-Evm refinement, runner settlement and proof
 production (F11) remain open.
+
+Q108 guides the immutable CALL context in EthVmInstructions §§2.6/5/7.
+Review the complete ordinary equation over raw requests with the existing
+strict depth proof. Check the four flag pairs, full environment and F8
+inheritance and the child's jump map. Connect the actual producer flag and
+admitted request at R-LOOP-2 in the runner work. Constructor, local controls
+and composition remain open.
+
+Q107 guides standalone EXTCODESIZE in EthVmInstructions §§2.10/5/7.
+Review the ordered private equations for underflow, charge denial, both
+State faults and the complete success. Check warm and cold paths with
+independent configured tariffs and a raw delegation designator. Use the
+local fitting-length premise when relating a successful result to the
+source. Handler, controls and dispatch remain open.
 
 EthVmInstructions §§3–5 and §7 supply the immutable CREATE context at EELS
 `src/ethereum/forks/amsterdam/vm/instructions/system.py:133–150`. The constructor
