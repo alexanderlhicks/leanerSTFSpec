@@ -6,8 +6,9 @@ Withdrawal has a certified SSZ dictionary, forward RLP model and named trie byte
 Block access list records have forward RLP models and a typed hash.
 The raw block output carrier and transaction access entry are supplied.
 Calldata token count, deposit extraction, requests hash and logs bloom are supplied.
+The standalone header gas-limit check is supplied.
 Block execution remains open.
-Date: 2026-11-27. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+Date: 2026-11-29. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q103.*
 
 Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** means read in the pinned source; **[I]** means an inference that has not been checked by running code. EELS `Uint` is `Nat`; `U64`, `U256`, `U32` are the `EthBase` fixed-width types. In `ethereum-types` 0.4.1, fixed-width constructors, `+` and `*` **raise `OverflowError`** when out of range, and every unsigned `-` raises when the result would be negative (`ethereum_types/numeric.py:44–47, 103–128`) [V]. Nothing wraps unless it calls `wrapping_*`. Where such a raise is reachable, this spec names it as an explicit constructor (§2.12). EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -225,7 +226,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::disburse_gas_fees` | 965 | `disburseGasFees` |  |
 | `forks/amsterdam/fork.py::process_transaction` | 1004 | `processTransaction` | Unimplemented. R-PT admits the chain ID before R-CT |
 | `forks/amsterdam/fork.py::process_withdrawals` | 1096 | `processWithdrawals` |  |
-| `forks/amsterdam/fork.py::check_gas_limit` | 1118 | `checkGasLimit` | Q103 guides a class-free Bool using the selected factor and minimum. A zero factor raises at `fork.py:1147` and lies outside the local positive domain. Implementation and private checks remain open. |
+| `forks/amsterdam/fork.py::check_gas_limit` | 1118 | `STFSpec.Block.checkGasLimit` | Discharged on the Q103 positive-factor domain. See the source-to-Lean row below. |
 | `forks/amsterdam/blocks.py::Withdrawal` | 38–66 | `Withdrawal` | raw carrier, forward RLP model and certified SSZ dictionary supplied below |
 | `forks/amsterdam/blocks.py::Header` | 72 | `Header` | raw 23-field carrier supplied below |
 | `forks/amsterdam/blocks.py::Block` | 276 | `Block` | `transactions : Array BlockTx` |
@@ -617,6 +618,12 @@ and raw-header native/interpreted/parser checks remain required. Header typed
 decoding, ordered fallback, hashing, validation, authentication, guest and cost
 obligations remain open.
 
+### Implemented header gas-limit check
+
+| EELS operation | Lean declaration | Domain, result and checks | Evidence |
+|---|---|---|---|
+| `src/ethereum/forks/amsterdam/fork.py:1118–1155` at `59c1473d`, with `ethereum-types` 0.4.1 `Uint` | `STFSpec.Block.checkGasLimit` (§5) in `STFSpec/Block/GasLimit.lean`, exported by `STFSpec.Block` | Discharged for a positive selected factor and arbitrary Nat child limit, parent limit and minimum. It returns a Bool with no state effects. After the parent quotient it rejects the upper endpoint and above, the lower endpoint and below, then a child below the minimum. EELS consumes false in the base-fee caller at `fork.py:388–389`. The future Lean caller must provide factor positivity and propagate rejection. EELS raises on a zero divisor at `fork.py:1147`, outside the helper domain. | The two private equations in §7 check the whole result and two-field congruence. Section 4 covers pinned endpoint equalities and adjacent accepted limits, the configured minimum, and synthetic schedules. |
+
 ### Implemented calldata token count
 
 | EELS operation/domain | Lean definition | Ordinary law | Tests / limits |
@@ -793,6 +800,15 @@ separate obligations.
 
 ## 4. Tests
 
+- **Header gas limit (Q103).** `GasLimitControls.lean` calls the Block facade and
+  compares 19 whole Bool results. It uses the actual Amsterdam gas schedule for
+  both endpoint equalities, the adjacent accepted limits, and children at and
+  below the minimum. Synthetic schedules vary the minimum and factor independently.
+  They check the empty interval, the first positive quotient, a rounded-down
+  quotient, factor one, and both endpoints and adjacent accepted limits for a
+  parent above 2¹⁷⁰. The private equations in §7 apply to arbitrary admitted
+  inputs. The base-fee call and its failure order need separate controls.
+
 - **Raw transaction access entry.** `AccessControls.lean` imports the Block
   facade. Private clients check the exact constructor and projection types,
   both projections together on arbitrary inputs, complete reconstruction and
@@ -958,11 +974,6 @@ These are future consumer checks; the guidance clarification claims no new confo
   - Intrinsic gas: one value for each branch of R-IG (creation with 33-byte init code, self-transfer with value, 2 addresses × 3 slots, 1 and 2 authorizations), plus the floor exceeding the execution cost for a 10 KiB zero calldata.
   - `calculateBaseFeePerGas` at, above and below target, with minimum increase
     of one and an Amsterdam parent below its adjustment factor (EthFork).
-  - Planned Q103 controls cover both strict endpoint equalities, the inclusive
-    minimum, an empty interval, factor one and large natural limits. Private
-    checks establish the whole result on the positive domain and congruence
-    when the two selected fields agree. The base-fee call and its failure order
-    need separate controls.
   - Bloom (supplied locally): the independently frozen complete single-log known answer
     `zero_address_zero_topic` in `logs_bloom_cases.json`: one all-zero 20-byte
     address, one all-zero 32-byte topic, empty data. The complete 256-byte expected
@@ -1540,15 +1551,17 @@ Per operation (model-based, D25):
   - the block-capacity subtractions never underflow, because the counters stay ≤ `gasLimit`. This is [I] and needs G4's bound `execUsed ≤ min(TX_MAX_GAS_LIMIT, gas)` and `stateUsed ≤ gas`.
   
   Each is [T]: it justifies computing with `Nat` truncated subtraction where EELS would raise.
-- **Header gas limit (Q103, planned).** Let `factor = costs.limitAdjustmentFactor`
+- **Header gas limit (Q103).** Let `factor = costs.limitAdjustmentFactor`
   and `delta = parentGasLimit / factor`. For `0 < factor`, the whole Bool
   is true exactly when `parentGasLimit − delta < gasLimit`,
   `gasLimit < parentGasLimit + delta` and `costs.limitMinimum ≤ gasLimit`.
-  The quotient is at most the parent limit, which justifies the source
-  subtraction. A parent below the factor has `delta = 0` and admits no child.
-  The result depends only on the two limits, `factor` and `costs.limitMinimum`.
-  The ordinary checks are private. The helper admits every minimum and both
-  arbitrary Nat limits. [R][T]
+  The private `checkGasLimit_eq_decide` proves equality with the decision
+  of this conjunction. The quotient is at most the parent limit
+  (`Nat.div_le_self`), which justifies the source subtraction. A parent below
+  the factor has `delta = 0` and admits no child. The private
+  `checkGasLimit_congr` proves equality of the whole Bool for two schedules with
+  the same factor and minimum, each with its own positivity proof. The helper
+  admits every minimum and both arbitrary Nat limits. [R][T]
 - **Base-fee division (planned).** Positive elasticity is required for the
   earlier target calculation. At a reached fee adjustment, the target and the
   fee-change denominator must be positive. A passing limit gives
@@ -1621,13 +1634,14 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   RLP interface in §§3–5.
 - Q99 owns the disposition on the visibility of the embedded receipt log model. The supplied model is in §§3, 5 and 7.
 - Q103 owns the disposition on the local domain and carrier of `checkGasLimit`.
-  EthBlock §§5 and 7 give its interface and planned private checks.
+  Sections 5 and 7 give its interface and private checks.
 
 ## 10. Gaps
 
-- **Header gas limit (Q103).** Implement the class-free Bool and its private
-  controls under §§4, 5 and 7. Base-fee target and denominator obligations,
-  caller error propagation and whole-header validation remain open.
+- **Header gas limit (Q103).** The Bool helper and its private checks are
+  supplied (§§3–5 and 7). The base-fee caller must establish factor positivity,
+  the reached division premises and rejection propagation. Whole-header
+  validation remains open.
 
 - **Transaction access lists.** The raw entry is supplied (§§3–5 and 7).
   The outer transaction collections and their encoding and decoding remain

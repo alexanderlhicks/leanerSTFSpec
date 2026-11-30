@@ -4,6 +4,7 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 
 import STFSpec.Block.Header
 import STFSpec.Block.HeaderRlp
+import STFSpec.Block.GasLimit
 import STFSpec.Block.Receipt
 import STFSpec.Block.ReceiptRlp
 import STFSpec.Block.Withdrawal
@@ -36,6 +37,7 @@ and common parent projections are supplied.
 The raw withdrawal carrier has a forward RLP model, certified SSZ dictionary and
 named trie byte dictionary.
 `Receipt`, `Header`, `PrevHeader` and `ParentHeader` have forward RLP models.
+The standalone header gas-limit check uses the selected adjustment factor and minimum.
 The block access list carriers have six forward RLP models and a typed hash.
 The raw block output carrier and transaction access entry are supplied.
 The remaining pipeline is scaffolding.

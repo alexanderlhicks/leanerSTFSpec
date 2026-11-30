@@ -823,11 +823,10 @@ The 133 interpreted mathematical controls retain every input/model/wire byte.
 Source-runtime/native encoder comparison, typed header decoding/fallback,
 hashing, validation, authentication and guest/resource gates remain separate.
 
-Q103 guides the standalone header gas-limit Bool over `GasCosts` with a
-local factor-positivity proof. EthBlock §§4, 5 and 7 describe the planned
-whole-result and two-field checks. Implementation, the base-fee caller's
-reached division and rejection obligations, and complete header validation
-remain open.
+EthBlock §§3–5 and 7 supply the standalone Q103 header gas-limit Bool, private
+whole-result and two-field equations, and facade controls. The base-fee
+caller's reached division and rejection obligations and complete header
+validation remain open.
 
 The eight exact natural moduli are supplied by EthField §3, in a separate leaf
 reexported by the public Field facade. Private clients check complete `Nat` literal
