@@ -444,8 +444,8 @@ Q55 chooses none and adds no local constants acquisition.
 The storage decoder uses the public strict RLP parser and bounded integer provider
 (§3), with numeric construction limited to admitted payloads of at most
 32 bytes. `accountTrieMap` and `storageTrieMap` build
-`ExtTreeMap Nibbles ByteArray` views on demand. Their planned consumers
-are the full-state provider and mathematical proofs. For a map with
+`ExtTreeMap Nibbles ByteArray` views on demand. The full-state provider
+uses these views through SC4 (EthStateFull §3). For a map with
 `n` visited raw entries, the ordered-list traversal takes O(n) time
 and O(n) list space. It materializes one account list and one slot
 list per reached raw storage map. The prepared-map insertions use an
@@ -561,7 +561,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Mathematical root agreement (SC4, Q100):** §3 supplies all four §5
   actions with the ordered-list reference. Prove source preparation
   agreement, generic query order, `ModelsRoot` and collision extraction
-  (§7.2). Full-state integration and cost checks remain open.
+  (§7.2). EthStateFull §3 supplies the local provider and standalone root.
+  Caller integration and cost checks remain open.
 
 - **Leaf decoding integration:** local lenient account SC5, strict storage SC6 and conditional account/nonzero storage SC10 are discharged in §3. Complete RLP-first order, storage typed admission, statically sequential account-field order, coarse `.malformed .leaf` results and malformed-wire regressions are supplied; account bounded/reference proofs remain separate. Triggered backend lookup/root contexts, authentication/progress, collision-guarded agreement, shared error adaptation/granularity and the remaining X1 failure ledger are open.
 - **Falsy empty lists** in account leaves (SC5) look accidental; not reported upstream (P2/§6 discrepancy policy).
