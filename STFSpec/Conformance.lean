@@ -123,6 +123,7 @@ import STFSpec.Conformance.Block.GasLimitControls
 import STFSpec.Conformance.Block.ReceiptCallerProofs
 import STFSpec.Conformance.Block.ReceiptGuards
 import STFSpec.Conformance.Block.ReceiptRlpControls
+import STFSpec.Conformance.Block.ReceiptEnvelopeControls
 import STFSpec.Conformance.Block.WithdrawalCallerProofs
 import STFSpec.Conformance.Block.WithdrawalGuards
 import STFSpec.Conformance.Block.WithdrawalSszControls
@@ -132,6 +133,9 @@ import STFSpec.Conformance.Block.BlockAccessListControls
 import STFSpec.Conformance.Block.BlockAccessListRlpControls
 import STFSpec.Conformance.Block.AccessControls
 import STFSpec.Conformance.Block.TransactionCarrierChecks
+import STFSpec.Conformance.Block.RawBlockChecks
+import STFSpec.Conformance.Block.MaxGasFeeChecks
+import STFSpec.Conformance.Block.NonceControls
 import STFSpec.Conformance.Block.WithdrawalTrieValueControls
 import STFSpec.Conformance.Block.BlockAccessListHashControls
 import STFSpec.Conformance.Block.BlockOutputControls
@@ -310,6 +314,7 @@ import STFSpec.Conformance.State.MathStateGuards
 
 import STFSpec.Conformance.State.BlockDiffCallerProofs
 import STFSpec.Conformance.State.BlockDiffGuards
+import STFSpec.Conformance.State.BlockDiffWfControls
 import STFSpec.Conformance.State.ApplyCallerProofs
 import STFSpec.Conformance.State.ApplyGuards
 import STFSpec.Conformance.State.PreStateCallerProofs

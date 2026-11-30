@@ -968,6 +968,12 @@ Memory laws supply expansion alignment and the local write proof.
 `bufferRead` takes the full U256 source offset and length. EELS
 `vm/gas.py:761–798` and `vm/memory.py:20–36,63–83`.
 
+### Supplied RETURNDATACOPY handler
+
+| EELS source at `59c1473d` | Lean declaration | Ordered outcomes | Validation |
+|---|---|---|---|
+| `src/ethereum/forks/amsterdam/vm/instructions/environment.py:434–473`, `vm/memory.py:20–36` | `returndatacopy {m : Type → Type} [Monad m] : Handler m` in `STFSpec/Vm/Instructions/LocalCopy.lean`, exported by Instructions | Pop destination, source offset and length. Charge the selected return-copy base, per-word term and full destination quote. After payment, check the exact source end, then expand and write the admitted slice on success. | Complete local laws and the source slice-end premise (§7). Facade controls and bounded source comparisons (§4). |
+
 ### Supplied MCOPY handler
 
 | EELS source at `59c1473d` | Lean declaration | Complete local effect |
@@ -1859,6 +1865,15 @@ actual pops, destination quote, charge, expansion, padded read and write.
 Exclusive and retained inputs have matching values, and retained frames
 preserve their original memory.
 
+**Supplied RETURNDATACOPY controls.** `LocalCopyControls.lean` checks every
+frame field and samples the world through the Instructions facade. Fourteen
+direct-source projections in ordinary and optimized pinned Python cover
+each pop failure, exact-end and past-end empty slices, payment before an
+invalid read, a paid halt with an unused expansion quote, a cross-word
+write, the full source width and independent return-copy prices. Three
+additional facade controls exercise a past-end read of an empty buffer and
+the payment boundary for a two-word quote with a nonzero ZERO seed.
+
 **Supplied MCOPY controls.** `MemoryCopyControls.lean` checks all three
 underflow prefixes and compares every frame field and sampled world
 observations. It covers both overlap directions, identical windows,
@@ -2105,6 +2120,7 @@ def blockHash {m : Type → Type} [Monad m] : Handler m
 def calldataload {m : Type → Type} [Monad m] : Handler m
 def calldatacopy {m : Type → Type} [Monad m] : Handler m
 def codecopy {m : Type → Type} [Monad m] : Handler m
+def returndatacopy {m : Type → Type} [Monad m] : Handler m
 def mcopy {m : Type → Type} [Monad m] : Handler m
 def tload {m : Type → Type} [Monad m] : Handler m
 def tstore {m : Type → Type} [Monad m] : Handler m
@@ -2131,7 +2147,7 @@ def returndatasize {m : Type → Type} [Monad m] : Handler m
 def create {m : Type → Type} [Monad m] [KeccakQuery m] : Handler m
 def create2 {m : Type → Type} [Monad m] [KeccakQuery m] : Handler m
 
--- Remaining handlers (public): extcodesize, returndatacopy, number, gasLimit,
+-- Remaining handlers (public): extcodesize, number, gasLimit,
 -- blobBaseFee, msize, call, callcode, delegatecall, staticcall,
 -- selfdestruct : Handler m
 def genericCall …                    -- internal, return FrameExit
@@ -3671,6 +3687,28 @@ the memory value is identical at every destination and source offset.
 The Id laws give the exact loss in potential and strict progress when
 the total charge is positive.
 
+**Supplied RETURNDATACOPY local laws.** Three underflow equations retain
+the exact pop prefixes and the original meter. The quote covers only the
+destination and retains its ZERO seed. The price adds
+`opcodeReturnDataCopyBase` and
+`opcodeReturnDataCopyPerWord * (ceil32 length.toNat / 32)` to the quote cost.
+Denial keeps the complete popped frame. If payment succeeds and
+`offset.toNat + length.toNat > f.returnData.size`, `.outOfBoundsRead` keeps
+the popped stack and paid meter with the original memory and PC. This
+check includes zero length. Every run equation retains the supplied world.
+
+On admission, the local slice-size law gives exactly `length.toNat`
+bytes from `Bytes.extract`. Success writes the unpadded slice into the
+quoted expansion and advances the Nat PC by one. The byte-list equation
+retains the expanded prefix and suffix outside the write. The Id laws
+give the exact potential loss and strict local progress when the complete
+price is positive.
+
+The source slice-end law uses `offset.toNat + length.toNat ≤ f.returnData.size`
+and the host correspondence premise `f.returnData.size < 2 ^ 256`.
+Under both, the later EELS U256 slice-end addition has the same Nat value.
+The Lean handler uses exact Nat bounds for every supplied frame.
+
 **Frame invariants** [C]: every handler preserves `stack.size ≤ 1024`, `memory.size % 32 = 0`, `ctx` unchanged (by typing), `f.accessedAddresses ⊆ f'.accessedAddresses` (warm sets only grow within a frame), and `Wf gasMeter`.
 
 ### Supplied RETURN and REVERT local laws (Q92)
@@ -4211,6 +4249,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   run, memory and accounting laws (§7) and both source and facade controls
   (§4). Dispatch, trace refinement, composed progress and the resource
   bound for paid large windows remain open.
+
+- **RETURNDATACOPY integration.** The local handler, ordered action,
+  exact slice and accounting laws are supplied (§§3–5 and §7). The caller
+  source relation, dispatch, halt settlement, trace refinement, composed
+  progress and O12 remain open.
 
 - **Bounded context words.** §§3/4/7 own the nine standalone handlers and
   their local laws and controls. The scalar operations and caller bounds for MSIZE, NUMBER, GASLIMIT, Q93

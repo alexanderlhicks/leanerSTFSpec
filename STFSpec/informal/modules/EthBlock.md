@@ -7,9 +7,9 @@ Withdrawal has a certified SSZ dictionary, forward RLP model and named trie byte
 Block access list records have forward RLP models and a typed hash.
 The raw block output, transaction access entry, five decoded transaction records and two transaction sums are supplied.
 The raw block configuration, runner environment projection and raw intrinsic gas cost carrier are supplied.
-Calldata token count, deposit extraction, requests hash, logs bloom and the standalone header gas-limit check are supplied.
-Block execution remains open.
-Date: 2026-11-29. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+Calldata token count, deposit extraction, requests hash, logs bloom, the standalone header gas-limit check and the maximum execution gas fee are supplied.
+The standalone receipt envelope encoder and nonce check are supplied. Block execution remains open.
+Date: 2026-11-30. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104.*
 
 Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** means read in the pinned source; **[I]** means an inference that has not been checked by running code. EELS `Uint` is `Nat`; `U64`, `U256`, `U32` are the `EthBase` fixed-width types. In `ethereum-types` 0.4.1, fixed-width constructors, `+` and `*` **raise `OverflowError`** when out of range, and every unsigned `-` raises when the result would be negative (`ethereum_types/numeric.py:44–47, 103–128`) [V]. Nothing wraps unless it calls `wrapping_*`. Where such a raise is reachable, this spec names it as an explicit constructor (§2.12). EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -83,8 +83,8 @@ It returns `IntrinsicGasCost`.
 4. `check_block_gas_capacity` (`vm/gas.py:1038`, G4, consumed). With `L = header.gasLimit`: `min(TX_MAX_GAS_LIMIT, gas) > L − blockGasUsed` raises `gasUsedExceedsLimit .execution`; `gas > L − blockStateGasUsed` raises `gasUsedExceedsLimit .state`; `blobGas > MAX_BLOB_GAS_PER_BLOCK [2 752 512] − blobGasUsed` raises `blobGasLimitExceeded`.
 5. `getAccount sender`. This is an observed read, and it can fail with `WitnessError` (O4).
 6. `calculateEffectiveGasPrice` (`transactions.py:811`). For types 2–4, `maxFeePerGas < baseFee` raises `insufficientMaxFeePerGas maxFee baseFee`, and otherwise the price is `baseFee + min(maxPriority, maxFee − baseFee)`. For types 0 and 1, `gasPrice < baseFee` raises **plain `InvalidBlock`** (`:836`); this is `BlockError.gasPriceBelowBaseFee`, not a `TxError`, although EEST may label it as a transaction exception (Gaps).
-7. `maxGasFee = gas · (maxFeePerGas | gasPrice)`. For type 3, `check_max_fee_per_blob_gas` (`gas.py:1001`) raises `insufficientMaxFeePerBlobGas` if `maxFeePerBlobGas < blobGasPrice(header.excessBlobGas)`; then `maxGasFee += blobGas · maxFeePerBlobGas`.
-8. `checkNonce` (`:850`): an account nonce greater than the transaction's raises `nonceMismatch .tooLow`, and a smaller one raises `.tooHigh`.
+7. Compute `calculateMaxGasFee tx tx.gas` for the maximum execution gas fee (§7). For type 3, `check_max_fee_per_blob_gas` (`gas.py:1001`) raises `insufficientMaxFeePerBlobGas` if `maxFeePerBlobGas < blobGasPrice(header.excessBlobGas)`; then `maxGasFee += blobGas · maxFeePerBlobGas`.
+8. `checkNonce tx account.nonce` (`transactions.py:850–857`) returns `.error (.nonceMismatch true)` when the account nonce exceeds the transaction nonce. It returns `.error (.nonceMismatch false)` when the account nonce is smaller and `.ok ()` when they are equal.
 9. `balance < maxGasFee + value` raises `insufficientBalance`.
 10. `getCode` of the sender (observed code read; may fail with O4). If `codeHash ≠ EMPTY_CODE_HASH` and the code is not a valid EIP-7702 delegation (`vm/eoa_delegation.py:42`), it raises `invalidSender` (EIP-3607).
 11. `allocate_evm_gas` (`gas.py:1105`); the access-list address and slot sets; `authorizations`. For a creation, `recipient = compute_contract_address sender account.nonce`. `accountsWithPaidWrites = {sender} ∪ ({recipient} if creation or value > 0)`. `txHash = keccak(encode tx)`. The result is `TransactionEnvironment` (G4 type).
@@ -235,10 +235,10 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::check_gas_limit` | 1118 | `STFSpec.Block.checkGasLimit` | Discharged on the Q103 positive-factor domain. See the source-to-Lean row below. |
 | `forks/amsterdam/blocks.py::Withdrawal` | 38–66 | `Withdrawal` | raw carrier, forward RLP model and certified SSZ dictionary supplied below |
 | `forks/amsterdam/blocks.py::Header` | 72 | `Header` | raw 23-field carrier supplied below |
-| `forks/amsterdam/blocks.py::Block` | 276 | `Block` | `transactions : Array BlockTx` uses the supplied raw entry carrier (EELS `blocks.py:308`). The enclosing record remains open. |
+| `forks/amsterdam/blocks.py::Block` | 276–324 | `Block` | The four raw fields use the supplied `Header`, `BlockTx` and `Withdrawal` carriers. |
 | `forks/amsterdam/blocks.py::Log` | 330 | `Vm.Core.Log` | reused in `Receipt` (D27) |
 | `forks/amsterdam/blocks.py::Receipt` | 363–391 | `Receipt` | raw carrier supplied below |
-| `forks/amsterdam/blocks.py::encode_receipt` | 394–414 | `encodeReceipt` | Result carrier `EncodedReceipt` supplied below. Envelope dispatch remains open. |
+| `forks/amsterdam/blocks.py::encode_receipt` | 394–414 | `encodeReceipt` in `STFSpec/Block/ReceiptEnvelope.lean`, exported by Block | Supplies all five envelopes on raw decoded transactions and receipts. See §7 for the exact result and §4 for the complete controls. |
 | `forks/amsterdam/blocks.py::decode_receipt` | 417–436 | `decodeReceipt` | produced-receipt decoding remains open |
 | `forks/bpo5/blocks.py::Withdrawal` | 37 | — | unused: only the bpo5 `Header` is decoded (`stateless.py:227`) |
 | `forks/bpo5/blocks.py::Header` | 71 | `PrevHeader` | raw 21-field parent carrier supplied below |
@@ -261,8 +261,8 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/transactions.py::calculate_intrinsic_cost` | 687 | `calculateIntrinsicCost` | R-IG |
 | `forks/amsterdam/transactions.py::count_tokens_in_data` | 799–809 | `countTokensInData : ByteArray → Nat` | Supplied on every finite input; whole result law and validation below |
 | `forks/amsterdam/transactions.py::calculate_effective_gas_price` | 811 | `calculateEffectiveGasPrice` | legacy/2930 below base fee ⇒ `BlockError`, not `TxError` |
-| `forks/amsterdam/transactions.py::calculate_max_gas_fee` | 840 | `calculateMaxGasFee` |  |
-| `forks/amsterdam/transactions.py::check_nonce` | 850 | `checkNonce` |  |
+| `forks/amsterdam/transactions.py::calculate_max_gas_fee` | 840–847 | `calculateMaxGasFee : Transaction → Nat → Nat` | **Discharged.** Accept every raw decoded variant and supplied natural execution gas limit. Return the exact limit times the selected cap, with no state effects or failure. Private whole-result equations and complete pinned comparisons are in §§4 and 7. R-CT passes the stored gas as the limit at `fork.py:551`. |
+| `forks/amsterdam/transactions.py::check_nonce` | 850–857 | `checkNonce : Transaction → Nat → Except TxError Unit` | **Discharged.** Pure comparison on every raw transaction and supplied sender nonce. The exact ordered results are in §7 and the private equations and source comparisons in §4. R-CT passes the sender account nonce after fee checks at `fork.py:567`. |
 | `forks/amsterdam/transactions.py::chain_id` | 860 | `chainId` | Unimplemented. Checked U64 conversion in R-CHAINID |
 | `forks/amsterdam/transactions.py::recover_sender` | 878 | `recoverSender` | Unimplemented. Transaction-only input for R-SIG and R-SENDER |
 | `forks/amsterdam/transactions.py::signing_hash_pre155` | 942 | `signingHashPre155` |  |
@@ -367,6 +367,15 @@ The review reproducer now uses `uv.lock`, including `ethereum-rlp` 0.1.6; see [R
 | Exact pinned EELS source | Planned declaration/domain | Success/effects | Ordered failure/domain boundary | Required model/composition law | Required validation |
 |---|---|---|---|---|---|
 | `src/ethereum/forks/amsterdam/vm/__init__.py:101–111`; `transactions.py:535–554`; `blocks.py:394–414`; `fork.py:1038–1042,1073–1084,1106–1111,326–329` | The withdrawal byte dictionary is supplied below. Optional transaction/receipt value interpretations and dense composition remain open | Unsecured/default-None inputs; legacy RLP once, Bytes identity; RLP ordinal byte keys and supplied F20 empty root; C8 effects retained | `none` means default deletion; nondefault empty Bytes is unsafe, not silently deleted; no new preparation error/O-row; source-schema/assembled `Encodable` and host premises remain caller obligations | Arrays equal the encoded prepared map of the corresponding safe typed trie; existing EthCommit `root`/`mathRoot` equation, no second root API | Legacy and each typed transaction (0x01–0x04), legacy/typed receipts, withdrawal already-RLP, ordinal keys 0/1/127/128/256, empty/nonempty blocks and nonliteral empty constants; proof-only consumer clients |
+
+### Supplied raw block
+
+`STFSpec/Block/Block.lean`, exported by `STFSpec.Block`, supplies the four
+R-BLK fields in source order.
+
+| Exact pinned EELS source and domain | Lean declaration and types | Effects and failures | Local contract and validation |
+|---|---|---|---|
+| `src/ethereum/forks/amsterdam/blocks.py:276–324`. Every value of the four field types in §5. | `Block : Type`, `Block.mk : Header → Array BlockTx → Array Header → Array Withdrawal → Block` and the four projections | Pure field storage | Private facade clients check exact types, complete readback, reconstruction, equality from all four fields and independent replacements. Six interpreted cases observe complete fields and match the pinned source constructor (§4). |
 
 ### Supplied withdrawal trie byte dictionary (Q97)
 
@@ -859,6 +868,24 @@ separate obligations.
 
 ## 4. Tests
 
+- **Maximum execution gas fee (R-CT).** `MaxGasFeeChecks.lean` uses the Block
+  facade. Private clients prove the complete product on every raw record and
+  zero for a zero supplied limit. Twenty interpreted cases match the pinned EELS
+  results, with all five transaction variants at four limits. The limits are
+  zero, one, five above the stored gas and `2^300`. The cases distinguish the
+  execution fee cap from the priority fee and blob fee, and include products
+  wider than 256 bits. EELS `src/ethereum/forks/amsterdam/transactions.py:840–847`
+  at `59c1473d`.
+
+- **Transaction nonce (R-CT).** `NonceControls.lean` checks the complete
+  result through the Block facade. Private proofs give the selected nonce and
+  all three comparison branches for arbitrary inputs. Seventy-five interpreted
+  cases cover all five constructors, zero, one, a set high bit and the maximum
+  carrier nonce. The sender cases include equality, adjacent values, values
+  beyond the carrier maximum and a 301-bit value. The pinned comparison
+  checks both exact exception messages and the complete equality result.
+  EELS `src/ethereum/forks/amsterdam/transactions.py:850–857` at `59c1473d`.
+
 - **Raw intrinsic gas cost.** `IntrinsicGasCostChecks.lean` imports only the
   Block facade. Private clients check the constructor and projection types,
   ordered projection of both arbitrary inputs and reconstruction of the record.
@@ -929,6 +956,14 @@ separate obligations.
   `Uint` exceed the U256 bound. Separate guards check both `BlockTx` arms, including empty
   typed bytes and bytes with embedded zeros or unrecognized leading bytes.
 
+- **Raw block.** `RawBlockChecks.lean` checks the four-field contract in §7
+  through the Block facade. Six interpreted controls compare complete observations
+  with the constructor at `59c1473d` in isolated normal and optimized Python.
+  They cover empty arrays, both transaction arms, repeated transactions,
+  empty and malformed typed buffers, nonempty ordered ommers and unsorted
+  repeated withdrawals. Four cases replace one field and compare the three
+  siblings. Every control compares all nested fields and bytes in order.
+
 - **Raw block access list.** `BlockAccessListControls.lean` imports only the
   Block facade. Private clients check the six constructor types, each
   projection type, the outer alias, complete construction and reconstruction,
@@ -990,6 +1025,15 @@ separate obligations.
   topics. Payloads exercise singleton tags, 31/32/33, 55/56, 63/64/65 and 255/256
   byte lengths. A nested log crosses the 55/56 joined-byte prefix boundary.
   The tests exercise the receipt body on the admitted source inputs in §7.
+
+- **Receipt envelope.** `ReceiptEnvelopeControls.lean` uses the Block facade.
+  The private equations cover each complete result and arbitrary changes to
+  fields of the same transaction variant. The complete wire check exercises
+  all five variants, with a receipt that repeats both logs and topics. Pinned
+  source comparisons in normal and optimized Python cover 15 results from
+  three receipts, including wide gas and 55- and 56-byte log data. They compare
+  the legacy tag and the separate RLP observation of its record, or all typed
+  bytes including the prefix. The source probe checks legacy record identity.
 
 - **Raw Withdrawal.** `WithdrawalCallerProofs.lean` imports only the public Block
   facade and checks the complete arbitrary four-field contract in §3.
@@ -1363,7 +1407,12 @@ inductive BlockTx where
   | legacy (tx : LegacyTransaction)
   | typed (bytes : ByteArray)
 
-structure Block
+structure Block where
+  header : Header
+  transactions : Array BlockTx
+  ommers : Array Header
+  withdrawals : Array Withdrawal
+
 structure Receipt where
   succeeded : Bool
   cumulativeGasUsed : Nat
@@ -1429,6 +1478,7 @@ def encodeTransaction : Transaction → BlockTx
 def decodeTransaction : BlockTx → Except TxDecodeError Transaction
 def getTransactionHash : BlockTx → m Hash32
 def signingHashPre155 signingHash155 signingHash2930 signingHash1559 signingHash4844 signingHash7702  -- each … → m Hash32
+-- Supplied R-RCPT envelope encoder (§7).
 def encodeReceipt : Transaction → Receipt → EncodedReceipt
 def decodeReceipt : EncodedReceipt → Option Receipt
 def hasAccessList : Transaction → Bool
@@ -1440,8 +1490,8 @@ def countTokensInData : ByteArray → Nat
 def calculateIntrinsicCost (cfg : BlockConfig m) : Transaction → Address → IntrinsicGasCost
 def validateTransaction (cfg) : Transaction → Address → Except TxError IntrinsicGasCost
 def calculateEffectiveGasPrice : Transaction → Nat → Except BlockError Nat
-def calculateMaxGasFee : Transaction → Nat → Nat
-def checkNonce : Transaction → Nat → Except TxError Unit
+def calculateMaxGasFee (tx : Transaction) (gasLimit : Nat) : Nat
+def checkNonce (transaction : Transaction) (senderNonce : Nat) : Except TxError Unit
 def checkGasLimit (costs : GasCosts) (gasLimit parentGasLimit : Nat)
     (positive : 0 < costs.limitAdjustmentFactor) : Bool
 def calculateBaseFeePerGas (cfg) : Nat → Nat → Nat → Nat → Except BlockError Nat
@@ -1645,6 +1695,13 @@ entry retains all bytes, including the empty array. All nested sequences
 retain every occurrence in its supplied position. These storage properties
 require only the field types.
 
+**Raw block (R-BLK).** Construction retains the four supplied fields
+independently. All four fields determine equality, and reconstruction from the
+projections returns the original block. Each field replacement preserves all
+three siblings. The three arrays retain their supplied order and multiplicity.
+Every transaction entry retains its variant and whole payload, and every
+ommer and withdrawal retains its complete record. R-EB owns ommer admission.
+
 **Precompile routing (Q83).** The supplied raw projection forwards the complete
 Core table to `RunnerEnv m`. Its lookup and both certificates are the original
 stored fields. A private client applies them to arbitrary supplied actions
@@ -1684,6 +1741,17 @@ the complete byte values for `Bloom`, `Address`, `Hash32` and `Bytes`, and
 the nested tuples of logs and topics. The source encoder must complete
 successfully on the host. The Lean model and its Codec equation hold on all raw
 inputs.
+
+**Receipt envelope (R-RCPT).** For every raw receipt `r`, `encodeReceipt`
+returns `.legacy r` on a legacy transaction. On access-list, fee-market,
+blob and set-code transactions it returns `.typed` with bytes
+`ByteArray.mk #[tag] ++ Codec.Rlp.encodeOf r` and tags `1`, `2`, `3` and `4`
+in that order. The private equations give these whole results and identify
+equal outputs for any two payloads of the same transaction variant. The
+typed source comparison uses the corresponding nominal EELS transaction
+class and the Q47 and Q99 premises above for the receipt RLP. The legacy
+branch carries the original receipt record through the envelope. EELS
+`src/ethereum/forks/amsterdam/blocks.py:394–414` at `59c1473d`.
 
 The supplied raw `Withdrawal` retains exactly the four independent R-BLK fields
 in §5 order, including the complete Address and the amount in Gwei. Construction
@@ -1757,6 +1825,30 @@ its code check. Runner creation and child inheritance must preserve the
 address. Actual callers and source coherence remain open.
 
 Per operation (model-based, D25):
+
+- **Maximum execution gas fee (R-CT).** For legacy and access-list records,
+  multiply the supplied `gasLimit` by `gasPrice`. For fee-market, blob and
+  set-code records, multiply it by `maxFeePerGas`. The result is the exact
+  natural-number product on every raw input. The private equations in §4
+  give the whole product for each variant. The inclusion caller supplies
+  `tx.gas` as the limit. R-CT places the blob surcharge in the caller after
+  the execution fee. The pinned source uses unbounded `Uint` multiplication.
+  EELS `src/ethereum/forks/amsterdam/transactions.py:840–847` and
+  `src/ethereum/forks/amsterdam/fork.py:548–562` at `59c1473d`. [R][T]
+
+- **Transaction nonce (R-CT).** Read the transaction nonce as a natural
+  number with `U256.toNat` for legacy, access-list, fee-market and blob
+  transactions or `U64.toNat` for set-code. With the selected nonce `n` and
+  supplied sender nonce `s`, check `n < s` first and return
+  `.error (.nonceMismatch true)` on success of that comparison. Then check
+  `s < n` and return `.error (.nonceMismatch false)` when it holds.
+  Equality returns `.ok ()`, including at the raw carrier maximum. The
+  operation is pure and admits every supplied sender `Nat`. The two
+  payloads correspond to the source messages `nonce too low` and
+  `nonce too high`, respectively. The R-CT caller obtains the sender nonce
+  and owns the ordered inclusion checks. EELS
+  `src/ethereum/forks/amsterdam/transactions.py:850–857` and
+  `src/ethereum/forks/amsterdam/fork.py:560–570` at `59c1473d`. [R][T]
 
 - **Calldata tokens (supplied).** `countTokensInData_eq` gives the complete zeros + 4·(size − zeros) equation on every finite `ByteArray`. The private ordinary packed/reference equality relates a linear packed weighted fold to a structural list reference; the reference formula identifies the exact source expression. Filter length ≤ input length discharges the source `Uint` subtraction, and `Nat` preserves its unbounded result. Private public-law clients establish empty = 0, concatenation additivity and size ≤ tokens ≤ 4·size. This helper's zero-sensitive token count does not change the separate all-bytes calldata-floor rule in R-IG. [R][T]
 
@@ -1880,8 +1972,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - Named runtime-fault constructors: resolved, DECISIONS B14 (Q2) and CONTRACT O13: named constructors, no `runtimeFault` catch-all.
 - Blob-price feasibility: tracked as DISC-002 (Q3).
 - Q53: typed root input/default/validity and key contracts follow R-TRIE/§5.
-  Q97 supplies the withdrawal byte dictionary. Transaction/receipt encodings and
-  dense-map composition remain unimplemented.
+  Q97 supplies the withdrawal byte dictionary. Transaction and receipt trie-value
+  dictionaries and dense-map composition remain open.
 - Q96 owns the raw block access list representation in §5. Q98 owns the forward
   RLP interface in §§3–5. Q101 selects the item-price input and local
   positivity proof for the gas-limit validator (§§5 and 7).
@@ -1899,11 +1991,24 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   the reached division premises and rejection propagation. Whole-header
   validation remains open.
 
+- **Maximum execution gas fee (R-CT).** The standalone product and its private
+  checks are supplied (§§3–5 and 7). Inclusion caller integration, the effective
+  gas price, the blob surcharge and the surrounding failure order remain open.
+
+- **Transaction nonce (R-CT).** The standalone comparison and its private
+  checks are supplied (§§3–5 and 7). The Block caller still needs to integrate
+  the supplied `State.getAccount` and `State.incrementNonce` actions.
+  Ordered inclusion and reachability remain open.
+
 - **Raw transactions.** Q104 supplies the five raw records, decoded sum and
   outer entry sum with private facade clients and complete finite source
   comparisons (§§3–5 and 7). The raw access entry and the transaction
   collections are supplied. Codecs, envelope dispatch, validity, intrinsic
-  gas, conversion to state access sets and the enclosing block remain open.
+  gas and conversion to state access sets remain open.
+
+- **Raw block.** The four-field R-BLK carrier and private facade clients are
+  supplied (§§3–5 and 7). Block codecs, header and ommer validation, body
+  processing, Q53 root inputs and guest integration remain open.
 
 - **Block access list:** the six raw records, outer array alias, six forward
   RLP models and typed hash are supplied with private facade clients (§§3–5).
@@ -1922,8 +2027,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   at the block consumer remain open. The dictionary introduces no fixture,
   execution, resource or readiness result.
 
-- **Raw receipts:** The R-RCPT carriers and forward RLP model are supplied
-  (§§3–5 and 7). Typed envelope dispatch, receipt decoding and production, Q53
+- **Receipts:** The R-RCPT carriers, forward RLP model and standalone envelope
+  encoder are supplied (§§3–5 and 7). Receipt decoding and production, Q53
   receipt trie inputs and request integration remain open. The required decode
   path in R-RCPT consumes produced receipts. Completion on arbitrary typed bytes
   is open. For a decodable body with an unknown prefix, pinned EELS raises on
@@ -1932,7 +2037,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   (`src/ethereum/forks/amsterdam/blocks.py:432–434`).
 
 - **Raw block output:** the ten-field record and private facade clients are
-  supplied (§§3–5). Source initialization, receipt envelope encoding, ordinal keys and
+  supplied (§§3–5). Source initialization, receipt integration, ordinal keys and
   dense root-input composition (Q53), accumulation and runner integration
   remain open.
 

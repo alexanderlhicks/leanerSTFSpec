@@ -1,6 +1,6 @@
 # Spec architecture
 
-*Status: current (v2.6, 2026-11-27). Decision statuses and question dispositions are owned by [DECISIONS](DECISIONS.md); the acceptance criteria are in [REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks). Project status is in the README.*
+*Status: current (v2.6, 2026-11-30). Decision statuses and question dispositions are owned by [DECISIONS](DECISIONS.md); the acceptance criteria are in [REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks). Project status is in the README.*
 
 This document is the intended breakdown of the spec: the libraries, what each may depend on, the data structures each starts with, the *boundary* each must preserve when its implementation changes, and the properties to be proved. It follows [`CONTRIBUTING.md`](../../CONTRIBUTING.md): EEST zkevm conformance is mandatory and decisive, legibility is first-class, and performance comes from asymptotically good data structures. Everything here is a design contract, not a proved result; for example, the source-checked gas accounting in §5.5 is evidence for a proof obligation, not a termination theorem.
 
@@ -216,7 +216,7 @@ Mathematical correctness and cryptographic security are separate deliverables (D
 | Revertible tx state | persistent `Std.ExtTreeMap` overlays. Storage is **nested by address** (`Address → Bytes32 → U256`), because clearing and committing storage are account-level operations. | `getStorage`, `getStorageOriginal`, `setStorage`, `clearStorage`, `getAccount`, `setAccount`, `getCode`, `setCode`, `snapshot`, `revert`, with laws | [C] read-after-write, read-through order. The **`clearStorage` law:** a clear suppresses lower overlays and the pre-state for slots not subsequently rewritten in that overlay. Later local writes remain visible. The clear converts pending writes to reads (`state_tracker.py:528–549`). [C] revert restores exactly the revertible component |
 | Persistent observations | **kept outside the snapshotted component** and threaded linearly alongside it: `account_reads`, `storage_reads`, `code_reads` and `created_accounts`. They are never reverted within a transaction, so no snapshot needs to hold them, and they can be ephemeral sets (`Std.HashSet`, or `TreeSet` where sorted output is needed). Keeping them inside the snapshot would make every write copy them | add and observe, with monotonicity | [C] monotone across reverts; [C] the split is invisible to callers: reading through the combined state gives the EELS results |
 | Frame accumulators | **warm access sets:** persistent trees, since a child extends the parent's set and a failed child's additions are discarded. **Logs:** a strict rope (`leaf · concat`) with O(1) append, so merging a child's logs into the parent never copies them once per call-depth level. Refund counter: a signed `Int` | as §6 | [C] merge-on-success/discard-on-failure laws on the model (a set or a list of logs) |
-| `BlockDiff` | extensional maps plus the account, storage-address and slot first-write orders (B1); the iteration order of storage clears is open (F7) | the ordered diff API consumed by the backends' `stateRoot` | [C] order metadata enumerates each live write once |
+| `BlockDiff` | extensional maps plus the account, storage-address and slot first-write orders (B1); the iteration order of storage clears is open (F7) | the ordered diff API consumed by the backends' `stateRoot` | [C] static `BlockDiff.WF` (Q105, EthState §7.4) and first-write history (B1) |
 
 Extensional maps (`ExtTreeMap`) give `=`-reasoning. They do *not* by themselves make snapshots cheap or establish storage semantics. Snapshot cost comes from persistence, and correctness from the laws above; key ordering still matters for speed (D2).
 
@@ -224,9 +224,9 @@ Q58's supplied `BlockDiff.StructuralPremises` and ordinary laws
 are owned by EthState §5/§7.4: deletion tombstones clear storage, and every raw
 storage-change address has a present post-account, including empty patches and zero
 writes. With initial MathState.WF this suffices for structural output WF on all finite
-raw inputs, with arbitrary metadata/code/account fields. It does not supply full
-BlockDiff.WF, optional slot-order-map missing/extra-entry policy, replay history,
-reachability, AccountWritesLookedUp or F7, and does not replace root/availability premises.
+raw inputs, with arbitrary metadata/code/account fields. Q105 specifies the full
+static predicate. Replay history, reachability, AccountWritesLookedUp, F7 and
+root and availability premises remain separate obligations.
 
 **Log traversal.** Flatten once at receipt construction using an explicit traversal stack and one linear output builder, preserving order and duplicate occurrences. The list-append equation is a model law, not an instruction to append recursively flattened lists. That implementation can be quadratic on skewed ropes. Rope height can grow with sibling calls beyond the call-depth limit; prove traversal totality and avoid dependence on host recursive stack depth. Include empty-child merges, skewed shapes and cleanup in the C3 measurements.
 
@@ -629,18 +629,32 @@ PreState field changes D9, while omitting code agreement loses R8's observer con
 DECISIONS Q57 owns the disposition. Full record/root/decoder coherence and generic
 D5/X7 coupling cannot follow from equality of the emptyCodeHash field alone.
 
-**Structural diff options (Q58).** Separate two-clause structural premises admit
-every finite raw diff with arbitrary metadata/code/account fields and support a
-conditional output-WF law; raw deletion/storage helpers alone supply no such premises.
-Weaker output-only conditions would not preserve the selected deletion-to-clear and
-raw-address clauses. Full static WF additionally needs enumeration of raw writes,
-with tombstones/empty patches/zeros included. Its optional slot-order map could require
-explicit lists at changed addresses, exact matched outer domains, defaulted changed
-lists or global defaulted membership: those differ on missing empty-patch lists and
-extra entries. None of those completions follows from the structural contract. First-live
-write order, reachable extraction, AccountWritesLookedUp and F7 need separate history
-and operational contracts. DECISIONS Q58 owns the bounded disposition; EthState §7.4
-owns its law targets, without an additional account-reformulation law.
+**Structural diff options (Q58).** The two structural clauses can be checked on
+every finite raw diff, including diffs with arbitrary metadata, code and account
+fields. They support conditional preservation of mathematical state WF. Weaker
+conditions on the output alone would leave the deletion-to-clear and raw patch
+address clauses unproved. EthState §7.4 owns the structural laws.
+
+**Static diff slot-order options (Q105).** EthState §7.4 owns the predicate and
+its law. All options retain Q58, require exact duplicate-free account and
+patch-address lists, and check exact duplicate-free slot enumeration at
+actual patches. In the table, an extra entry is a slot-order entry at an
+address without a raw patch.
+
+| Option | Empty patch | Extra entry |
+|---|---|---|
+| A. Actual patches | Allow an absent order or a present `[]`. | Any list. |
+| B. Optional on empty patches | Allow an absent order or a present `[]`. | Disallow. |
+| C. Exact patch domain | Require a present `[]`. | Disallow. |
+| D. Exact nonempty patch domain | Require an absent order. | Disallow. |
+| E. Default at all addresses | Allow an absent order or a present `[]`. | Allow only `[]`. |
+
+Under A, W6 can use the storage-address list to reach exactly the raw patches,
+then read the slot list at each such address. This admits either tag on an empty
+patch and avoids imposing a producer convention on entries at other addresses.
+A consumer traversing the slot-order map itself needs a separate domain check.
+First-write order (B1), reachable extraction, read-before-write history and F7
+require separate proofs.
 
 **Pure lookup selected-access options (Q59).** DECISIONS Q59 owns the disposition;
 EthCommit C20/§§5/7 owns its supplied diagnostic and §7.0.5 constructor equations.
@@ -1002,20 +1016,19 @@ support/clients/controls remain private. Existing raw contracts and the private
 output consumer are unchanged. Actual instance/source/decoder/guest bridges and
 resource/security/cost/readiness gates remain separate.
 
-**Raw extraction metadata options (Q85).** DECISIONS Q85 owns the selection;
-EthState §3/§7 owns the exact raw operation and seven whole-field laws. A copies
-all four effects and transports the existing ordered observers, mapping every
-supplied slot-index value while preserving the outer domain. B-preserve would
-filter each list against raw write presence, retaining the supplied outer domain;
-tombstones and zero writes would count as present. B-drop-extra additionally
+**Raw extraction metadata options (Q85).** DECISIONS Q85 owns the selection.
+EthState §3/§7 specifies the raw operation and seven whole-field laws. A copies
+all four effects, derives all three order fields through `WriteOrder.toList` and
+preserves the slot-order map domain. B-preserve would filter each list against
+raw write presence and retain the supplied outer domain.
+Tombstones and zero writes would count as present. B-drop-extra additionally
 removes metadata at absent write addresses, while B-fill-domain emits exactly
 the storage-write outer domain, defaulting missing metadata to some []. These
-alternatives differ on stale/foreign occurrences and missing/empty/extra entries;
-Q58's structural premises do not select among them; Q85 owns the choice. A does not
-repair malformed indexes or preserve discarded next/forward fields. Reachable
-first-write history, full optional-map WF and F7 clear failure/observation order
-remain separate. Equal mathematical application effects imply no witness replay
-agreement, source mutable alias identity or resource/readiness result.
+alternatives differ on stale or foreign occurrences and missing, empty or extra
+entries. A applies the existing observer even to malformed indexes. Q105 specifies
+static diff WF. Reachable first-write history and F7 clear failure and observation
+order remain separate obligations. Witness replay agreement, source mutable alias
+identity, resource and readiness claims each require separate evidence.
 
 **SSZ inverse-domain options (Q87).** DECISIONS Q87 owns the local actual-value
 selection; EthCodec §5/§7 owns exactly the predicate and complete constructor iff.
