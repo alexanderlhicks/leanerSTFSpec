@@ -488,7 +488,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   initialization, creation marker and ancestor recording. Sections 4 and 7 give their tests and law domains. Caller
   integration and remaining tracker operations stay open. Account and
   supplied empty-account values, internal
-  WriteOrder support, raw MathState with its pure observers and structural WF, raw
+  WriteOrder support, raw MathState with its pure observers, selected account update
+  and structural WF, raw
   BlockDiff values, raw mathematical application, the raw four-operation PreState
   carrier, coarse nominal WitnessItem/WitnessError and StateError values, the raw
   eight-field TxRevertible carrier, bounded structural preservation, supplied-record
@@ -497,9 +498,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   new_consts law, plus logical account/storage read views and their two exact
   membership iff laws, raw extraction and its seven Q85 laws, and the mathematical
   BlockState.view with its exact application equation, mathematical TxState.view
-  with its account observer law and private conversion, plus raw three-field
+  with its account observer law and private conversion, the mathematical
+  original-storage observer with the private R12 bridge, plus raw three-field
   TxState and the StateM transformer alias, are supplied (§3/§5/§7). The
-  owning laws and test rows specify their domains. MathState mutation, diff
+  owning laws and test rows specify their domains. Further raw mutations, diff
   WF/history/reachable preservation, actual provider operations, other contextual
   tracker/full-model proofs, other StateError operation/adapter semantics and freezing,
   witness diagnostic refinement, other tracker effects/errors, ordered-write integration,
@@ -726,7 +728,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Mathematical root agreement (SC4, Q100):** §3 supplies all four §5
   actions with the ordered-list reference. Prove source preparation
   agreement, generic query order, `ModelsRoot` and collision extraction
-  (§7.2). Full-state integration and cost checks remain open.
+  (§7.2). EthStateFull §3 supplies the local provider and standalone root.
+  Caller integration and cost checks remain open.
 
 - **Leaf decoding integration:** local lenient account SC5, strict storage SC6 and conditional account/nonzero storage SC10 are discharged in §3. Complete RLP-first order, storage typed admission, statically sequential account-field order, coarse `.malformed .leaf` results and malformed-wire regressions are supplied; account bounded/reference proofs remain separate. Triggered backend lookup/root contexts, authentication/progress, collision-guarded agreement, shared error adaptation/granularity and the remaining X1 failure ledger are open.
 - **Falsy empty lists** in account leaves (SC5) look accidental; not reported upstream (P2/§6 discrepancy policy).
@@ -737,10 +740,16 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthStateFull`](modules/EthStateFull.md)
 
-- **Backend integration:** §3 supplies the carrier, `ofMath` and the
-  standalone storage setter. Provider construction, lookups, root
-  computation, the full diff operation, other updates and operational
-  equality remain open.
+- **Backend integration:** §3 supplies the carrier, `ofMath`, provider,
+  standalone root, account setter and storage setter. Caller construction, full diff
+  application, account-update caller integration and operational equality remain open.
+  Source root correspondence, generic coupling, full `Models` and
+  `ModelsRoot`, and reachable progress remain open (§7).
+
+- **Full-state code insertion:** §§3–5 and §7 supply the F21 action,
+  complete projection law and local conformance. Caller construction,
+  a common certificate adapter, availability and backend progress remain
+  open.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
@@ -1031,6 +1040,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **F8 address inheritance and SELFDESTRUCT:** the CALL child-context equations, composed inheritance through nested execution and actual SELFDESTRUCT emission remain unimplemented. Require complete logs under independently varied nonliteral address and topic, zero balance, unequal/equal beneficiary and existing gas/static/state-fault ordering. Preserve revert/halt log discard through the runner.
 
+- **SSTORE (Q102).** §§3–5 and 7 supply the pure charge calculation,
+  its sole whole-result law and complete finite controls. The live handler,
+  dispatch, shared derived-price ownership, provider and runner relation,
+  caller account presence, R15 reachability, O13 and G2–G7 remain open.
+
 - **Standalone SLOAD supplied.** §3/§4/§5/§7 own the handler, private
   action and accounting laws, and bounded direct-source controls. Dispatch,
   reachable source-world refinement and composed execution remain open.
@@ -1227,18 +1241,29 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthBlock`](modules/EthBlock.md)
 
-- **Transaction access lists.** The raw entry is supplied (§§3–5 and 7).
-  The outer transaction collections and their encoding and decoding remain
-  open, along with validity, intrinsic gas and conversion to state access
-  sets.
+- **Intrinsic gas.** The raw result carrier is supplied (§§3–5 and 7).
+  R-IG calculation, R-VT admission and use in gas settlement remain open.
+- **Header gas limit (Q103).** The Bool helper and its private checks are
+  supplied (§§3–5 and 7). The base-fee caller must establish factor positivity,
+  the reached division premises and rejection propagation. Whole-header
+  validation remains open.
+
+- **Raw transactions.** Q104 supplies the five raw records, decoded sum and
+  outer entry sum with private facade clients and complete finite source
+  comparisons (§§3–5 and 7). The raw access entry and the transaction
+  collections are supplied. Codecs, envelope dispatch, validity, intrinsic
+  gas, conversion to state access sets and the enclosing block remain open.
 
 - **Block access list:** the six raw records, outer array alias, six forward
   RLP models and typed hash are supplied with private facade clients (§§3–5).
   The outer route uses the ordered List instance. General source correspondence
   retains assembled Q47, the source typed-dispatch, conversion and host premises,
   and the concrete Keccak interpretation for the hash. Typed decoding, builder
-  construction, ordering, index accounting, read/write disjointness, the slot-union
-  gas check and block or guest integration remain open.
+  construction, ordering, index accounting, read/write disjointness,
+  executable slot-union counting and block or guest integration remain open.
+  Q101 gives the gas-limit validator its positive price input and complete
+  diagnostic (§§5 and 7). The error constructor is supplied. The validator
+  and the body caller's positivity proof transport remain open.
 
 - **Withdrawal trie bytes:** the Q97 dictionary and its two local laws are
   supplied (§§3–5). Dense ordinal-map construction and its `PrepareSafe` proof,
@@ -1292,16 +1317,17 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   and guest outcome classification remain open. The F11 producer proof
   and G2–G7 remain open.
 
-- **Precompile table handoff (Q83):** preserve Fork→BlockConfig→RunnerEnv routing and
-  the supplied Monad-only carrier (Core §3/§5/§7). The raw shared types and the Q83
-  predicate and Id law (EthVmCore §7) do not construct the installed table or discharge
-  actual effect/settlement bridges.
+- **Configuration and precompile table handoff (F8 and Q83):** §§3–5 and 7
+  supply the raw Block configuration and its exact runner projection
+  under `Monad`. Selected Fork assembly, the installed table and its
+  producer proofs, and actual call, effect and settlement bridges
+  remain open.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
-- **Block parameters:** the raw three-field `BlockParams` is supplied (§3), with all five R-F1 source quantities owned by EthFork. Actual size/base-fee consumers, division safety, full `BlockConfig`, configuration coherence and index adequacy remain open.
-- **System addresses and budgets:** the raw ten-field `SystemAddrs` is supplied (§3); actual system-call/request consumers, F8 runnerEnv projection at both runner entries and construction/source coherence remain open. Controls must vary the supplied address independently of the F20 topic, through user and unchecked/checked system paths; unchanged checked-system guard/error ordering and request processing remain separate.
-- **Transaction parameters:** the raw three-field `TxParams` is supplied (§3); actual admission/intrinsic-cost consumers, full `BlockConfig`, configuration coherence and blob-budget premises remain open.
+- **Block parameters:** the raw three-field `BlockParams` is supplied (§3), with all five R-F1 source quantities owned by EthFork. Actual size/base-fee consumers, division safety, selected Fork configuration and coherence and index adequacy remain open.
+- **System addresses and budgets:** the raw ten-field `SystemAddrs` is supplied (§3); actual system-call/request consumers, use of the supplied F8 projection at both runner entries and construction/source coherence remain open. Controls must vary the supplied address independently of the F20 topic, through user and unchecked/checked system paths; unchanged checked-system guard/error ordering and request processing remain separate.
+- **Transaction parameters:** the raw three-field `TxParams` is supplied (§3); actual admission/intrinsic-cost consumers, selected Fork configuration and coherence and blob-budget premises remain open.
 - **F20 implementation/refinement:** acquire and thread the F20 record, prove constructor/context preservation and wrapper effect order, and establish backend coherence. DECISIONS §6 records the design; these production obligations remain open.
 - **Typed root consumers (Q53):** Q97 supplies the already-RLP withdrawal
   dictionary (§§3–5). The Bytes-identity, legacy-RLP and typed-envelope
@@ -1344,7 +1370,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Input schema identifiers:** the five Fork-owned constants and private complete facade controls are supplied (§3). EthStateless §3/§7 supplies the selected nominal transport and aliases. Decoder/admission, guest and resource obligations remain open.
 - **Input wire limits:** the five Fork-owned values and private complete facade controls are supplied (§3). The actual input schemas and their Q81 certifications are supplied in EthStateless, with the Withdrawal member schema in EthBlock; Q88 guest-first decoding and header validation remain EthStateless obligations.
 - **Block parameters:** complete R-F1 data, the actual private subtraction operands and all five quantity controls are supplied (§3); raw construction remains unrestricted in EthBlock. Size/base-fee consumers, division safety, full BlockConfig/WF/coherence and index adequacy remain open.
-- **System address assembly (F8):** the concrete R-F2 value and complete private twenty-byte/budget controls are supplied (§3). Full config assembly, runnerEnv/context/child transport and both producer refinements remain unimplemented. Require all twenty literal bytes, complete output logs and independently varied synthetic address/topic controls at consumer owners; the raw SystemAddrs provider and unchanged implemented VmConfig values do not discharge these obligations.
+- **System address assembly (F8):** the concrete R-F2 value and complete private twenty-byte/budget controls are supplied (§3). Selected config assembly, use of the supplied raw projection at actual runner entries, context and child transport, and both producer refinements remain open. Require all twenty literal bytes, complete output logs and independently varied synthetic address/topic controls at consumer owners; the raw SystemAddrs provider and unchanged implemented VmConfig values do not discharge these obligations.
 - **Transaction parameters:** complete R-F3 data and private full-field controls are supplied (§3); raw construction remains unrestricted in EthBlock. Admission/intrinsic costing, full BlockConfig/WF and blob-budget specialization remain open.
 - **Fork activation is excluded** (CONTRACT §5). `forkCriteria` is unscheduled at the pin, and the guest never checks the payload timestamp against any activation. This is a deliberate exclusion that follows the reference, and the L1 consumer must supply activation/chain anchoring outside this guest.
 - **EIP-7997 (deterministic factory)** is listed in `__init__.py:15` but has no code in the Amsterdam package [V, by grep]. There is no `apply_fork` irregularity and no predeploy insertion. The fixture area `eip7997_deterministic_factory_contract` (21) presumably relies on pre-state allocation [I, not checked].

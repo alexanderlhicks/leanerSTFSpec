@@ -1,7 +1,7 @@
 # `EthStateFull`: the full-state backend
 
-*Status: informal specification, draft. The full-state carrier, `ofMath` and the standalone storage setter are supplied. Provider integration remains open. Date: 2026-11-27. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D9, D10, D22 · questions: B2 (Q30), Q57.*
+*Status: informal specification, draft. The full-state carrier, `ofMath`, provider, standalone root, account and storage setters and code insertion are supplied. Caller integration remains open. Date: 2026-11-28. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Navigation: interface findings F1, F2, F20, F21 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D9, D10, D22 · questions: B2 (Q30), Q57.*
 
 Requirement IDs are `FS1`–`FS7`; interface findings are owned by DECISIONS §3. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -14,13 +14,23 @@ Requirement IDs are `FS1`–`FS7`; interface findings are owned by DECISIONS §3
 - FS1. `State` holds an account trie (secured, default `None`), per-address storage tries (secured, default `0`) and a code store keyed by hash that is **excluded from equality** (`state_mpt.py:34–47`). In Lean the state is a `MathState` with `MathState.WF`.
 - FS2. `get_code h`: `b""` for `EMPTY_CODE_HASH`, else the store entry; a missing hash raises `KeyError` (`state_mpt.py:49–57`). In Lean: `WitnessError.missing (.code h)` (B2: missing code is an error, empty code a successful value), unreachable under `CodeComplete σ` [inference for the corpus].
 - FS3. `get_account_optional` is a trie lookup (`state_mpt.py:59–65`); `get_storage` is `0` without a storage trie, else a lookup whose result must be a `U256` (`state_mpt.py:67–80`). It does **not** check that the account exists; `MathState.WF` (no orphan storage) makes this unobservable.
-- FS4. `compute_state_root d` (`state_mpt.py:82–120`): copy the tries; drop storage tries of `d.storage_clears`; apply `d.account_changes`; apply `d.storage_changes` (creating a trie if needed and removing it if it becomes empty); the root of the account trie with each existing account's storage root (`EMPTY_TRIE_ROOT` without a trie). `code_changes` is ignored. The Lean `stateRoot` returns `mathStateRoot (σ.apply d)` through
+- FS4. `compute_state_root d` (`state_mpt.py:82–120`): copy the tries; drop storage tries of `d.storage_clears`; apply `d.account_changes`; apply `d.storage_changes` (creating a trie if needed and removing it if it becomes empty); the root of the account trie with each existing account's storage root (`EMPTY_TRIE_ROOT` without a trie). `code_changes` is ignored. The Lean provider's `stateRoot d` returns `mathStateRoot (σ.apply d)` through
   `KeccakQuery` (D5) and succeeds on WF inputs at Id. Prove agreement with the
   source result under the preparation and interpretation premises of
   EthStateCommit §7.2 (Q100).
 - FS5. `apply_changes_to_state` (`state_mpt.py:133–161`), used between blocks by the chain runner (`forks/amsterdam/fork.py:259`) and by `execution_engine/new_payload.py`: clears first, then accounts, then storage, then `code_store.update(code_changes)`. In Lean: `σ ↦ σ.apply d`.
-- FS6. `store_code` (`state_mpt.py:164–171`) stores non-empty code under its keccak (through the oracle, D5) and returns the hash (genesis loading); `set_account` (`:174–184`); `set_storage` (`:187–206`) **asserts that the account exists**, then writes and removes empty tries; `state_root` = `compute_state_root(BlockDiff())` (`:209–213`); `close_state` (`:123–130`) releases resources and has no Lean counterpart beyond dropping the value.
-- FS7. **Progress:** at Id, the planned `getAccount?`, `getStorage` and
+- FS6. `store_code` (`state_mpt.py:164–171`) computes Keccak on the complete
+  code bytes and returns the digest. It replaces the raw code entry at that digest
+  when the digest differs from `EMPTY_CODE_HASH`. F21 gives the Lean operation
+  its insertion-only certificate (§§5/7). `set_account` (`:174–184`)
+  changes the selected account and retains storage and code.
+  `FullState.setAccount` packages that result with the supplied WF proof.
+  `set_storage` (`:187–206`) **asserts that the
+  account exists**, then writes and removes empty tries. `state_root` calls
+  `compute_state_root(BlockDiff())` (`:209–213`). The supplied standalone Lean root uses
+  the captured current state. `close_state` (`:123–130`)
+  releases resources. In Lean, drop the value.
+- FS7. **Progress:** at Id, the provider's `getAccount?`, `getStorage` and
   `stateRoot` operations succeed on well-formed inputs under the §5
   contract, including the well-formed diff for the root. `getCode` succeeds
   at the reserved empty-code hash and at hashes present in the code table
@@ -33,16 +43,16 @@ Requirement IDs are `FS1`–`FS7`; interface findings are owned by DECISIONS §3
 | EELS item | Line | Spec declaration | Notes |
 |---|---|---|---|
 | `state_mpt.py::State` | 34–47 | `FullState`, `FullState.ofMath` | The supplied FS1 carrier retains all three mathematical maps and their two invariant proofs. EELS excludes the code store from its dataclass equality. |
-| `state_mpt.py::State.get_code` | 49 | `FullState.toPreState.getCode` | |
-| `state_mpt.py::State.get_account_optional` | 59 | `….getAccount?` | |
-| `state_mpt.py::State.get_storage` | 67 | `….getStorage` | |
-| `state_mpt.py::State.compute_state_root` | 82 | `….stateRoot` | `mathStateRoot (σ.apply d)` |
+| `state_mpt.py::State.get_code` | 49–57 | `FullState.toPreState.getCode` | Supplied. Return the reserved empty result, actual bytes or the missing-code witness error. |
+| `state_mpt.py::State.get_account_optional` | 59–65 | `….getAccount?` | Supplied raw optional lookup in pure success. |
+| `state_mpt.py::State.get_storage` | 67–80 | `….getStorage` | Supplied raw word lookup in pure success. |
+| `state_mpt.py::State.compute_state_root` | 82–120 | `….stateRoot` | Supplied SC4 action on `σ.apply d` with typed success. |
 | `state_mpt.py::close_state` | 123 | — (no-op) | resource release |
 | `state_mpt.py::apply_changes_to_state` | 133 | `FullState.applyChanges` | `σ.apply d` |
-| `state_mpt.py::store_code` | 164 | `FullState.storeCode` | computes and returns the hash |
-| `state_mpt.py::set_account` | 174 | `FullState.setAccount` | genesis/tests |
+| `state_mpt.py::store_code` | 164–171 | `FullState.storeCode` | Supplied F21 operation and complete projection law (§§5/7). The reserved digest returns the original carrier. Other answers install the complete bytes at the certified digest. |
+| `state_mpt.py::set_account` | 174–184 | `FullState.setAccount` | Supplied FS6 setter over EthState's raw account update. The caller supplies structural WF of the result. |
 | `state_mpt.py::set_storage` | 187–206 | `FullState.setStorage` | Supplied FS6 setter. Check account presence before writing, then erase at zero and prune the touched empty map. |
-| `state_mpt.py::state_root` | 209 | `FullState.stateRoot` | |
+| `state_mpt.py::state_root` | 209–213 | `FullState.stateRoot` | Supplied SC4 action on the current raw state. |
 
 **External semantics.** Python `dict` copy/update (value semantics in Lean); the `Trie` functions from `merkle_patricia_trie.py` (`EthCommit`).
 
@@ -57,6 +67,32 @@ FullState` returns the supplied state and proofs by construction. It is pure
 and total for these inputs. The private projection and reconstruction checks
 in §4 retain the complete input state. The operational equality policy and
 remaining backend operations remain open (§10).
+
+### Implemented provider and standalone root (FS2–FS4 and FS6)
+
+`STFSpec/StateFull.lean` supplies `FullState.toPreState` and
+`FullState.stateRoot` over the caller's `Monad` and `KeccakQuery` instances.
+The provider retains the supplied state and constants. The account and
+storage fields return the exact mathematical observations in pure
+success. The code field uses `MathState.code?` with the supplied
+empty-code hash. It returns the whole bytes on presence and
+`.error (.missing (.code h))` on absence at hash `h`.
+
+The transition root binds `mathStateRoot consts (s.σ.apply d)` and returns
+the result in pure success. It accepts every raw diff. The standalone
+root calls the same mathematical root on `s.σ`. The caller supplies
+the constants for both actions. EELS `src/ethereum/state_mpt.py:49–120,209–213`.
+Source root correspondence retains the preparation and interpretation
+premises in EthStateCommit §7.2.
+
+### Implemented standalone account setter (FS6)
+
+`FullState.setAccount` packages the result of the raw `MathState.setAccount`
+operation and the supplied structural proof. It reuses the carrier's code
+authenticity proof because the code map is unchanged. A supplied account
+is present even when it has default values. `none` erases the account
+while retaining its storage map. EELS `src/ethereum/state_mpt.py:174–184`
+and `src/ethereum/merkle_patricia_trie.py:325–338`.
 
 ### Implemented standalone storage setter (FS6)
 
@@ -77,6 +113,19 @@ Python removes that check. A missing nonzero write creates orphan storage
 and a missing zero succeeds with unchanged maps. Both Lean calls return
 the same typed absence error.
 
+### Implemented code insertion (FS6, F21)
+
+`STFSpec/StateFull.lean` supplies `FullState.storeCode` and
+`FullState.storeCode_project` at the exact §5 types. The operation uses
+the explicit certified-action bind. The continuation returns the whole
+input carrier at the supplied reserved hash. For a nonreserved answer,
+it inserts the complete bytes and packages the preserved structural
+proof and the authentication proof for the new table. The proof uses
+the returned digest certificate at the written key and the original
+table's proof at every other key. The ordinary projection proof uses
+the complete `observes` equality and `LawfulMonad`. The caller supplies
+the hash constants and certified action.
+
 ## 4. Tests
 
 - **Carrier (FS1):** `STFSpec/Conformance/StateFull/CarrierChecks.lean`
@@ -84,6 +133,28 @@ the same typed absence error.
   state and a state with a present account whose nonreserved code hash is
   missing from an authentic empty code table. The latter uses the public
   mathematical account and code observers.
+- **Provider and roots (FS2–FS4 and FS6):**
+  `STFSpec/Conformance/StateFull/ProviderChecks.lean` checks complete
+  account, word and code results, absent and reserved cases, and code
+  coherence at Id. Its observing controls compare the complete root and
+  preimage list against the SC4 action. They check silence of lookups and
+  the empty root, and an outer oracle failure before typed success. Pinned
+  observations in both Python modes compare current, live write,
+  clear-and-rewrite and deletion roots and retain the complete pre-state.
+  Raw orphan writes and code-only changes are visible in the raw applied
+  maps and leave the account root unchanged in the tested cases.
+  A focused archive check reproduces the before and after roots of
+  `simple_transfer_mainnet.json` in the Amsterdam EIP-7708 area from
+  its supplied allocations and the derived account and storage diff.
+- **Account setter (FS6):** `STFSpec/Conformance/StateFull/AccountChecks.lean`
+  checks the exact raw option and carrier equations and the structural
+  proof boundary. The complete finite snapshots cover insertion of a
+  default-shaped account and one with unavailable code, replacement with
+  retained storage, deletion with no selected storage and raw deletion
+  with selected slots still visible. Eight authenticated source probes
+  in each Python mode compare the complete maps before and after
+  each call, including the retained orphan map and its account restored
+  by a raw insertion.
 - **Storage setter (FS6):** `STFSpec/Conformance/StateFull/StorageChecks.lean`
   compares complete account, storage and code states for insertion,
   insertion on a present empty account, replacement, zero deletion,
@@ -92,6 +163,18 @@ the same typed absence error.
   source cases agree in normal and
   optimized pinned Python. The absence controls exercise the assertion
   difference in §3.
+- **Code insertion (FS6, F21):** `STFSpec/Conformance/StateFull/CodeInsertionChecks.lean`
+  compares the digest and complete raw maps for insertion, repeat and
+  the concrete reserved skip. The observing controls use a selected
+  reserve whose authentic entry already exists. They check whole
+  carrier retention, the query preimage and trace, and propagation
+  of the selected typed error and Option absence. A private lawful
+  observing proof uses the public whole-action projection equation.
+  Six authenticated source probes in each Python mode check the complete
+  maps before, during and after the query. They include the original
+  query exception and a synthetic nonreserved answer. That answer tests
+  the Python write branch only. F21's nonreserved certificate requires
+  the concrete code digest (§7).
 - **Planned EEST coverage.** Use this backend in `EthConformance` to check every post-state root in the 295 `blockchain_tests` and `blockchain_tests_engine` area directories in `STFSpec/informal/eest-fixture-index.txt`. Multi-block fixtures will exercise `applyChanges`.
 - **EELS unit tests:** `tests/json_loader/test_genesis.py` (genesis roots via `store_code`/`set_account`/`set_storage`); `helpers/load_blockchain_tests.py` is the reference runner.
 - **`core` `#guard` cases:** empty state root; a diff that clears an address and rewrites one slot (root equals building the post-state from scratch); a diff deleting an account (its storage trie dropped by the clear); `getCode` of `emptyCodeHash` and of a missing hash.
@@ -109,9 +192,27 @@ variable {m : Type → Type} [Monad m] [KeccakQuery m]      -- D5; public uses t
 def FullState.toPreState (s : FullState) (consts : HashConsts) : PreState m   -- lookups are `pure`; stateRoot hashes
 def FullState.applyChanges (s : FullState) (d : BlockDiff) (h : BlockDiff.WF s.σ d)
     (hc : CodeChangesAuthentic d) : FullState
-def FullState.storeCode (s : FullState) (code : ByteArray) : m (Hash32 × FullState)
+def FullState.storeCode {m : Type → Type} [Monad m] [KeccakQuery m]
+    (s : FullState) (consts : HashConsts) (code : ByteArray)
+    (answer : m {h : Hash32 //
+      h ≠ consts.emptyCodeHash → Id.run (KeccakQuery.keccak (m := Id) code) = h})
+    (observes : Subtype.val <$> answer = KeccakQuery.keccak (m := m) code) :
+    m (Hash32 × FullState)
+
+theorem FullState.storeCode_project {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (s : FullState) (consts : HashConsts) (code : ByteArray)
+    (answer : m {h : Hash32 //
+      h ≠ consts.emptyCodeHash → Id.run (KeccakQuery.keccak (m := Id) code) = h})
+    (observes : Subtype.val <$> answer = KeccakQuery.keccak (m := m) code) :
+    (fun result : Hash32 × FullState ↦ (result.1, result.2.σ)) <$>
+        s.storeCode consts code answer observes =
+      (do
+        let h ← KeccakQuery.keccak (m := m) code
+        pure (h, if h = consts.emptyCodeHash then s.σ
+          else {s.σ with code := s.σ.code.insert h code}))
+
 def FullState.setAccount (s : FullState) (a : Address) (acc : Option Account)
-    (h : MathState.WF (s.σ.setAccount a acc)) : FullState -- raw deletion alone does not clear storage
+    (h : MathState.WF (s.σ.setAccount a acc)) : FullState -- deletion retains the selected storage map
 def FullState.setStorage (s : FullState) (a : Address) (k : Bytes32) (v : U256) : Except StateError FullState
 def FullState.stateRoot (s : FullState) (consts : HashConsts) : m Hash32
 def CodeComplete (σ : MathState) : Prop -- every account-referenced nonempty code hash is available
@@ -122,25 +223,76 @@ theorem FullState.models (s : FullState) : Models (s.toPreState constsId) s.σ
 theorem FullState.progress (s : FullState) : ∀ a key d, BlockDiff.WF s.σ d → (getAccount?, getStorage, stateRoot succeed)
 ```
 
-The provider factory (F20) closes over `s` and receives the caller's `consts`, returning `s.toPreState consts` in `m`. It performs no acquisition. The resulting `PreState` closures retain that same record for empty-code and root observations; their operations need no parallel constants input. `FullState` itself contains no constants field, so `toPreState` and the separate `stateRoot` helper retain their necessary data parameter.
+The F20 factory can return `pure (s.toPreState consts)` from the caller's
+constants. The provider record retains that same record for empty-code
+and root observations. Both `toPreState` and standalone `stateRoot` take
+the record as an explicit data parameter.
 
 ## 6. Data structures
 
-`MathState` (nested `ExtTreeMap`s, `EthState`). Persistence: read-only during a block (shared by the `PreState` closures); updated linearly between blocks. Complexity: lookups O(log n); `stateRoot` rebuilds `mathStateRoot` **from scratch**, O(N·L) for N entries and key length L plus one keccak per hashed node — the same asymptotics as EELS's `patricialize`, acceptable for fixtures but not for mainnet-size states. An incremental variant (`EthCommit.buildMpt` once, then `mptSet` per diff) is a later representation replacement against the same `Models` contract.
+The provider shares the current `MathState` and its nested ordered maps
+throughout the block. Lookup costs follow the corresponding map lookups.
+The transition root applies the raw diff and rebuilds the mathematical
+root. The standalone root starts from the current maps. EthStateCommit
+§6 owns the SC4 traversal, encoding and trie cost boundary. An
+incremental variant (`EthCommit.buildMpt` once, then `mptSet` per diff)
+remains a representation replacement against the same `Models` contract.
 
 ## 7. Contract and laws
 
-- [C] `ModelsLookups consts (s.toPreState consts) s.σ` at Id: by the observer definitions for every supplied record, with no acquisition. Full binary `Models` and its `ModelsCode` clause remain at `constsId` (Q57), so the execution-context lookup premise follows under concrete record coherence. `ModelsCode`: every returned `(h, c)` has `keccak256 c = h`, from `CodeAuthentic`; `storeCode` computes the hash and `applyChanges` requires `CodeChangesAuthentic`. Authentication and `CodeComplete` are separate: completeness ensures progress for account-referenced code.
-- [C] `ModelsRoot`: the mathematical target is
-  `stateRoot d = mathStateRoot (σ.apply d)` (FS4). The source can reach the
-  same finite raw map through different insertion histories. Prove the
-  commuting equation with the preparation and interpretation premises in
-  EthStateCommit §7.2 (Q100).
+- [C] The private client proves `ModelsLookups consts (s.toPreState consts) s.σ`
+  at Id for every supplied record. For this provider, `ModelsCode` holds
+  exactly when the supplied empty-code hash is the concrete one in
+  `constsId`. The reserved answer uses the digest of empty bytes under that
+  premise. Other successful answers inherit the carrier's authentication
+  proof. Full binary `Models` retains its concrete interpretation (Q57).
+  Code lookup progress for account references also requires availability.
+- [C] The private root equations expose the complete monadic actions in §3.
+  The transition root uses the base bind followed by pure success. Both
+  keep the actual SC4 action. The full `ModelsRoot` and source commuting
+  proofs remain open. A source can reach the same finite raw map through
+  different insertion histories. The preparation and interpretation
+  premises in EthStateCommit §7.2 (Q100) govern that comparison.
 - [C] `applyChanges` preserves `WF` given `BlockDiff.WF`; `s.toPreState.stateRoot d = .ok (stateRoot (applyChanges s d))` (with the required WF/authenticity proofs).
-- [T] Progress FS7 requires the §5 proof for the account, storage and root
-  operations. Code lookup progress uses the availability premise in FS2.
-  The supplied setter's success requires account presence, which structural
-  well-formedness alone does not imply (FS6, §3).
+- [T] FS7 covers the account and storage lookups and the provider root
+  under the §5 contract. Code lookup progress uses the availability premise
+  in FS2. The supplied storage setter requires a present account for success
+  (FS6, §3).
+
+### Full-state account updates (FS6)
+
+For a supplied `FullState`, inserting any account preserves structural WF.
+Erasing an account preserves WF exactly when the old storage map has no
+entry at that address. The raw update retains storage at the selected
+address and every other address. A retained map at an erased address would
+violate the account-presence clause. The caller supplies the proof on the
+resulting state in both cases. The private conformance client proves
+these conditions and checks that the setter packages the entire raw state
+with the supplied proof and the preserved authentication proof.
+Code lookup availability remains a separate premise.
+
+### Full-state code insertion (FS6, F21)
+
+The operation takes the caller's `HashConsts` and explicitly binds the
+certified `answer`. Its effects follow the supplied monad's bind. When the
+continuation receives `consts.emptyCodeHash`, it returns that digest and the
+original complete `FullState`. At another digest it uses the conditional
+proof to establish authentication of the new entry. It returns that digest
+and the carrier with the complete code bytes stored at that key, replacing
+any prior entry there. It retains the accounts, storage and every other raw
+code entry. The only branch test is equality with the supplied reserved hash.
+
+The `observes` premise equates the entire action obtained by erasing the
+certificate with the actual `KeccakQuery.keccak` action on these bytes.
+Only `storeCode_project` adds `LawfulMonad`. It projects the entire result
+action to the digest and mathematical state and equates it with binding the
+actual query and choosing the same raw result. Constructing the executable
+certified action and proving its erasure are caller obligations.
+
+Correspondence to EELS `src/ethereum/state_mpt.py:164–171` requires the
+concrete hash interpretation and a coherent caller-supplied
+`emptyCodeHash`. A raw reserved answer needs no proof about the concrete
+digest because it leaves the code store intact.
 
 ### Informal correctness argument
 
@@ -151,9 +303,9 @@ The provider factory (F20) closes over `s` and receives the caller's `consts`, r
 **Argument.** Account and storage lookup are direct finite-map observations with the specified absent defaults. Code lookup returns empty code for the empty-code hash, and otherwise returns the stored bytes or the named missing-code failure. Applying a diff follows the same clear/delete/write equations as MathState.apply; induction over entries preserves structural well-formedness under the supplied update premises. Authentic new code preserves CodeAuthentic. Root computation uses the defining canonical two-level trie construction, so its result is the mathematical root of the updated state. Taking successful-answer equations gives Models; taking existence of the required map entries gives progress. These are distinct deductions. A raw account deletion is not automatically a valid FullState update because it can leave orphaned storage.
 
 **Open obligations.** Make the progress domain and CodeComplete explicit
-in every caller and prove apply preservation. Integrate the SC4 fold
-supplied by EthStateCommit §3 into the provider and prove the source boundary
-and `ModelsRoot` (EthStateCommit §7.2).
+in every caller and prove apply preservation. Prove the source boundary
+and `ModelsRoot` for the supplied SC4 root actions (EthStateCommit §7.2).
+Generic coupling and whole backend agreement remain open.
 Equality of states may omit the code store operationally, but proofs using
 code must retain its authenticity and availability hypotheses.
 
@@ -167,17 +319,26 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 ## 9. Open decisions
 
-- D5 (broad scope, monad-parametric): `toPreState` returns `PreState m`; `storeCode` and `stateRoot` hash through the oracle; `Models` and the progress theorem are stated at `m := Id`.
+- D5 (broad scope, monad-parametric). `toPreState` returns `PreState m`
+  and `stateRoot` hashes through the oracle. F21 governs how `storeCode`
+  uses its certified Keccak action. `Models` and the progress theorem
+  are stated at `m := Id`.
 - D10 (accepted): included.
 - D22: the state is read-only within a block, so the persistence rule does not bind; trees are kept for `=`-reasoning.
 - NEW-STATE-2: resolved: DECISIONS B2 (Q30) (FS2).
 
 ## 10. Gaps
 
-- **Backend integration:** §3 supplies the carrier, `ofMath` and the
-  standalone storage setter. Provider construction, lookups, root
-  computation, the full diff operation, other updates and operational
-  equality remain open.
+- **Backend integration:** §3 supplies the carrier, `ofMath`, provider,
+  standalone root, account setter and storage setter. Caller construction, full diff
+  application, account-update caller integration and operational equality remain open.
+  Source root correspondence, generic coupling, full `Models` and
+  `ModelsRoot`, and reachable progress remain open (§7).
+
+- **Full-state code insertion:** §§3–5 and §7 supply the F21 action,
+  complete projection law and local conformance. Caller construction,
+  a common certificate adapter, availability and backend progress remain
+  open.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 

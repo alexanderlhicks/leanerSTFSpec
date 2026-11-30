@@ -466,6 +466,7 @@ source handler ordering and actual frame ownership/allocation remain consumer wo
 | D3 | Forks | Amsterdam only, with parameter records, fork modules and a composition module (§8) | — |
 | D4 | Hash implementations | reference · reference + proved fast | measurement; keccak dominates witness cost |
 | D5 | Keccak abstraction scope | `KeccakQuery` on trie/witness/code/header kernels only · **every keccak, with monad-parametric interfaces including precompiles**. Constants acquisition (F20): inside the block kernel · **once by the caller at the guest, standalone and engine-driver boundaries** | the agreement prototype and the security theorem's scope establish whether a narrower oracle scope is sufficient; production evidence that F20 cannot preserve reference failure order or coherent oracle interpretation (DECISIONS §6) |
+| F21 | Full-state code installation with concrete `CodeAuthentic` | A concrete Id entry point · a generic certified action proving concrete digest equality for every answer · the same generic action with a certificate only for nonreserved insertion · a carrier authenticated relative to a supplied hash model | The local proof domain depends on whether the returned digest causes a raw write. Revisit for a consumer needing a different carrier authentication model or a reusable certificate adapter. |
 | D6 | Field arithmetic source | vendor the carry-preserving variant of CompPoly's `…Defs` · upstream the fix to CompPoly | width settled by measurement (carry-preserving CIOS, `p < R`: `Wide8`/`W12`); remaining: source, `sub`/`neg` and `W12` laws, observers, inversion |
 | D7 | Curve coordinates | affine · projective internally | pairing/MSM measurement |
 | D8 | Missing witness data | `Except WitnessError (Option α)` | — |
@@ -474,6 +475,7 @@ source handler ordering and actual frame ownership/allocation remain consumer wo
 | D11 | Memory representation | `ByteArray` · zero-extending buffer | exercise 1 plus measurement |
 | D12 | Precompile deliverables | (i) executable · (ii) mathematical correctness · (iii) cryptographic security | — (tracked and scheduled separately) |
 | D13 | Call execution | recursive runner (EELS-shaped) · explicit continuation stack | the fuel-adequacy investigation (REVIEW §7 G2–G7). Because of the stepping/runner split, either choice keeps the opcode proofs |
+| Q102 | SSTORE raw access price | A: add the configured ZERO initializer to the selected warm or cold price · B: use the selected price directly | Both agree when the initializer is zero. A repriced source run can distinguish the sentry and the later payment. Both keep the separate initial state amount at literal zero. DECISIONS Q102 owns the disposition. |
 | D14 | Failure semantics | the O1–O13 mapping, clarified as (O3: empty header list; O4: eager witness decoding; O11: checked runner versus public function; O12: reconciled with the discrepancy policy) | O12's resolution (DISC-001) |
 | D15 | BLS12-381/KZG reference | ethereum/cryptography-specs · own | packaging and toolchain |
 | D16 | State/commitment separation | `EthState` independent of `EthCommit`; two backends | replacement exercise R2 |
@@ -1181,6 +1183,33 @@ selects A. EthStateCommit SC4 and §7.2 own the action and source boundary.
 | B. Source insertion order | The source's last entry wins at a shared digest path. Preserve account and per-address slot order separately, with update and lifetime laws. |
 | C. Checked conflict | Report a conflict when leaves differ at a shared digest path. This requires a checked carrier or operation, diagnostic order and both preimages. |
 
+**Header gas-limit helper options (Q103).** DECISIONS Q103 owns the disposition.
+EthBlock §§5 and 7 own the selected interface and argument.
+
+| Option | Consequence at zero factor |
+|---|---|
+| A. Local positivity | The caller establishes positivity before calling the Bool helper. The admitted formula follows the source. |
+| B. Total Bool | A zero Nat quotient gives an empty strict interval. A caller using the ordinary rejection would report the existing gas-limit error. |
+| C. Typed configuration failure | Distinguish a zero factor from the Bool rejection. This requires an error carrier and caller propagation. |
+
+The carrier alternatives are the two selected Nat fields, the existing
+`GasCosts` record or the whole `BlockConfig`. The first two are class-free.
+The whole configuration also carries the precompile Monad. The chosen
+`GasCosts` interface uses only the factor and minimum fields.
+
+**Raw transaction carrier options (Q104).** DECISIONS Q104 selects Payload A
+and Sequences A. EthBlock §5 gives the complete raw signatures.
+
+| Option | Caller consequences |
+|---|---|
+| Payload A. `Base.Bytes` | Matches the immutable VM calldata type. A future RLP model can observe the packed buffer. |
+| Payload B. `ByteArray` | Matches the raw byte RLP provider. The VM adapter would wrap the buffer as `Base.Bytes`. |
+| Sequences A. `Array Access` and `Array VersionedHash` | Supports positional access and matches the VM blob hash sequence. A future RLP model can use the full ordered list views. |
+| Sequences B. `List Access` and `List VersionedHash` | Uses the ordered RLP list provider directly. The VM blob hash handoff would convert the list to an array. |
+
+`BlockTx.typed` keeps its independently specified `ByteArray` payload under
+all four options.
+
 **Non-top child settlement options (F11).** DECISIONS F11 adopts option B.
 EthVmRunner §7 owns the producer and continuation contracts.
 
@@ -1191,6 +1220,19 @@ EthVmRunner §7 owns the producer and continuation contracts.
 
 The bound on returned child potential and strict iteration progress require
 their own proofs.
+
+**Block access list gas-limit price options (Q101).** DECISIONS Q101 owns
+the selection. EthBlock §5 owns the signature. B8 owns schedule placement.
+
+| Option | Input and result at zero |
+|---|---|
+| A. Positive price | Pass the selected Nat price with a proof of positivity. The caller supplies the proof. An exceeded-limit error carries the item count and quotient. |
+| B. Checked division | Pass the selected Nat price and return a distinct failure at zero after counting. A guest classification would need a separate decision. |
+| C. Product threshold | Compare the product of the item count and selected price with the gas limit. Return the quotient in an exceeded-limit error. At zero the product test accepts every list. |
+
+All three options give the same complete result at positive prices.
+An implementation of the product test would need a cost comparison
+for multiplication at arbitrary sizes.
 
 ## 12. Not yet decided
 
