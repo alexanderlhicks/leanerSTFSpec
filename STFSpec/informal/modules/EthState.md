@@ -630,6 +630,12 @@ runtime enumeration, decision procedure, effect, failure or metadata normalizati
 | Structural consequence of clear-before-write, zero deletion and touched-empty pruning at those sources | `MathState.wf_apply_of_structuralPremises` | **Discharged:** initial `MathState.WF σ` and `BlockDiff.StructuralPremises σ d` imply all three output WF clauses. Callers establish both premises; this is not reachable extraction. | Public Apply slot/account/inner-map laws and MathState WF laws; private proofs of independent premise omissions, malformed initial zero/empty/orphan states, deletion with clear and clear/reintroduction. |
 | Effect-only predicate congruence; replay metadata is B1 guidance | `BlockDiff.structuralPremises_congr_effects` | **Discharged:** equality of accountChanges, storageChanges, codeChanges and storageClears implies predicate iff, with no metadata equality premise. | Public `apply_congr_effects`; private arbitrary clients and complete finite observations for missing/present-empty/extra/duplicate/foreign metadata. Q105 specifies static diff WF in §7.4. |
 
+### Supplied static diff well-formedness (Q105)
+
+| Source and model | Lean declaration | Domain and law | Focused evidence |
+|---|---|---|---|
+| Q105 models the raw write domains at EELS `src/ethereum/state.py:55–83` and `src/ethereum/forks/amsterdam/witness_state.py:146–202` at `59c1473d`. | `BlockDiff.WF` in `STFSpec/State/Structural.lean`, exported by State | The logical predicate uses the raw account and patch lookups and the slot-order lookup at each actual patch. `BlockDiff.wf_iff` gives its four clauses (§7.4). | Public-law clients and complete raw cases in `BlockDiffWfControls.lean` (§4). |
+
 ### Implemented supplied-record lookup agreement
 
 `State/ModelsLookups.lean` supplies exactly the R8/Q57 proposition, exported by State.
@@ -1199,6 +1205,13 @@ production provider, progress, root/authentication, resource or release result.
   deletion with/without clear, clear/reintroduction, zero last-slot pruning, empty patches
   with/without clear, account replacement before writes, arbitrary code and unusual metadata.
   These logical/finite cases do not execute tracker, backend/root or guest operations.
+- **Static diff well-formedness (Q105).** The private proofs in
+  `BlockDiffWfControls.lean` use the State facade and the Q58 preservation law.
+  They accept both slot-order tags at an empty patch and an exact list containing
+  a stored zero key. They reject missing, duplicate and foreign slot keys and
+  missing, duplicate and misplaced outer addresses. The positive cases include
+  duplicate order metadata outside the patch domain, including at a cleared
+  tombstone with no patch.
 
 ## 5. Interface
 
@@ -1225,8 +1238,8 @@ class premises or authored public laws in the carrier module; their nominal boun
 supplies no source refinement. The separate class-free `TxState.new` initializes
 fresh transaction data over the whole supplied block (§3/§4).
 The bounded structural predicate and preservation laws are supplied
-(§3/§7.4). Q105 specifies the full diff predicate and its law in §7.4.
-Both are implementation targets. Section 10 lists the remaining State obligations.
+(§3/§7.4). The full static diff predicate and its single public law are supplied
+under Q105 (§3/§7.4). Section 10 lists the remaining State obligations.
 The R8 lookup relation is supplied as ModelsLookups (§3/§5). The EELS default-empty BlockDiff
 convenience constructor remains deferred (§10).
 
@@ -1292,7 +1305,7 @@ def MathState.apply (σ) (d : BlockDiff) : MathState                  -- R5
 def BlockDiff.StructuralPremises (σ : MathState) (d : BlockDiff) : Prop := -- Q58
   (∀ a : Address, d.accountChanges[a]? = some none → a ∈ d.storageClears) ∧
   (∀ a : Address, d.storageChanges[a]?.isSome = true → (σ.apply d).account? a ≠ none)
-def BlockDiff.WF (σ : MathState) (d : BlockDiff) : Prop              -- Q105, §7.4 target
+def BlockDiff.WF (σ : MathState) (d : BlockDiff) : Prop              -- Q105, supplied in §7.4
 def ModelsLookups (consts : HashConsts) (ps : PreState Id) (σ : MathState) : Prop := -- R8/Q57
   (∀ a o, ps.getAccount? a = .ok o → σ.account? a = o) ∧
   (∀ a k v, ps.getStorage a k = .ok v → σ.storageAt a k = v) ∧
@@ -1938,7 +1951,7 @@ theorem BlockDiff.structuralPremises_congr_effects (σ : MathState) (d e : Block
 ```
 
 **Static diff well-formedness (Q105).** The predicate `BlockDiff.WF σ d` [C]
-has the signature in §5 and one ordinary public law. Both are implementation targets.
+has the signature in §5 and one ordinary public law, supplied by `State/Structural.lean`.
 
 ```lean
 theorem BlockDiff.wf_iff (σ : MathState) (d : BlockDiff) :
@@ -2289,9 +2302,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   The provider and constants still come from the supplied block context.
 - **Bounded structural support (Q58):** StructuralPremises and its §7.4 laws are supplied
   (§3).
-- **Static diff well-formedness (Q105).** Implement `BlockDiff.WF` and
-  `BlockDiff.wf_iff` as specified in §7.4. Reachable extraction, replay history,
-  `AccountWritesLookedUp` and F7 remain open.
+- **Reachable diff well-formedness (Q105).** Prove that reachable extraction
+  establishes the supplied predicate (§7.4). Replay history, `AccountWritesLookedUp`
+  and F7 remain open.
 - **`AccountWritesLookedUp`** (R32) is argued from a grep of `forks/amsterdam/` callers of `set_account`; it needs a Lean statement that is meaningful for a pure provider (currently only an instrumented-execution formulation is sketched) and a proof across system transactions, withdrawals and the throwaway pre-check state (R28).
 - **Reachable post-account presence** remains to be proved. In particular,
   check that EIP-7702 delegation and creation paths establish the second Q58

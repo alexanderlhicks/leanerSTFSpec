@@ -5,10 +5,10 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 import STFSpec.State.Apply
 
 /-!
-# Bounded structural preservation
+# Static block diff well-formedness and structural preservation
 
-Library `EthState`: the two sufficient raw diff premises and conditional preservation of
-the three structural `MathState.WF` clauses. Replay metadata, history and code are separate.
+Library `EthState`. Q58 supplies the two raw premises for conditional preservation of
+`MathState.WF`. Q105 adds exact enumeration of the raw changes and their keys.
 Spec guidance: `STFSpec/informal/modules/EthState.md` §7.4.
 -/
 
@@ -40,6 +40,33 @@ theorem structuralPremises_storage_clear (σ : MathState) (d : BlockDiff)
 theorem structuralPremises_account_present (σ : MathState) (d : BlockDiff)
     (hp : StructuralPremises σ d) (a : Address)
     (hs : d.storageChanges[a]?.isSome = true) : (σ.apply d).account? a ≠ none := hp.2 a hs
+
+/-- Structural premises and duplicate-free enumeration of the raw account and storage changes.
+At each actual patch, an absent order supplies `[]`. -/
+def WF (σ : MathState) (d : BlockDiff) : Prop :=
+  StructuralPremises σ d ∧
+  (d.accountOrder.Nodup ∧
+    ∀ a : Address, a ∈ d.accountOrder ↔ d.accountChanges[a]?.isSome = true) ∧
+  (d.storageAddressOrder.Nodup ∧
+    ∀ a : Address, a ∈ d.storageAddressOrder ↔ d.storageChanges[a]?.isSome = true) ∧
+  (∀ (a : Address) (patch : Std.ExtTreeMap Bytes32 U256),
+    d.storageChanges[a]? = some patch →
+    let order := (d.storageSlotOrder[a]?).getD []
+    order.Nodup ∧ ∀ k : Bytes32, k ∈ order ↔ patch[k]?.isSome = true)
+
+/-- Q105 gives the four clauses of static block diff well-formedness. -/
+theorem wf_iff (σ : MathState) (d : BlockDiff) :
+    BlockDiff.WF σ d ↔
+      BlockDiff.StructuralPremises σ d ∧
+      (d.accountOrder.Nodup ∧
+        ∀ a : Address, a ∈ d.accountOrder ↔ d.accountChanges[a]?.isSome = true) ∧
+      (d.storageAddressOrder.Nodup ∧
+        ∀ a : Address, a ∈ d.storageAddressOrder ↔ d.storageChanges[a]?.isSome = true) ∧
+      (∀ (a : Address) (patch : Std.ExtTreeMap Bytes32 U256),
+        d.storageChanges[a]? = some patch →
+        let order := (d.storageSlotOrder[a]?).getD []
+        order.Nodup ∧ ∀ k : Bytes32, k ∈ order ↔ patch[k]?.isSome = true) :=
+  Iff.rfl
 
 end BlockDiff
 

@@ -57,6 +57,7 @@ and storage reads, hash-only code lookup, ancestor access recording, ordered
 account writes, storage clear, account destruction, balance-preserving clear,
 account modification, Ether transfers and credits, balance and nonce updates,
 code installation, transient storage operations and marking a created account.
+The static block diff predicate and its Q105 law are supplied.
 The source map records the scope and laws of each operation.
 Spec guidance: `STFSpec/informal/modules/EthState.md`.
 -/

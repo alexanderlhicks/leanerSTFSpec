@@ -1,6 +1,6 @@
 # Informal specification review and implementation gates
 
-*Status: live implementation gates. Dated findings retained. Date: 2026-11-29.*
+*Status: live implementation gates. Dated findings retained. Date: 2026-11-30.*
 
 **Structure.** §1–§2 are a dated record of the review of 2026-09-28; do not update them except to mark supersession. §3–§5 are **live**: the per-module gates and the implementation contract, kept current. §6 is a dated readiness assessment (2026-11-04); replace it, rather than patching it, when readiness changes. §7 (acceptance criteria) is **live**.
 
@@ -664,6 +664,7 @@ readiness result follows.
 
 | Supplied operation | Source and Lean entry | Focused evidence |
 |---|---|---|
+| Static block diff well-formedness | Q105 and EthState §3 map the raw write domains to `BlockDiff.WF` and `BlockDiff.wf_iff` in `State/Structural.lean`. | `BlockDiffWfControls.lean` checks admitted and rejected enumerations, both empty-patch tags, extra metadata and the Q58 preservation consequence. |
 | MCOPY | EELS `vm/instructions/memory.py:142–175` at `59c1473d`. `mcopy` in `LocalCopy.lean`. | `MemoryCopyControls.lean` and complete source comparisons cover both overlap directions, new zero bytes, unchanged empty windows, and failure before allocation. The private byte law uses the expanded source snapshot. |
 | LOG0 through LOG4 | EELS `vm/instructions/log.py:28–86` at `59c1473d`. `logN` in `LogOpcode.lean`. | `LogOpcodeControls.lean` and complete pinned comparisons cover every topic count and underflow prefix. Native checks observe charge, expansion, static failure, and ordered complete topics and data. |
 | CREATE and CREATE2 handlers | EELS `vm/instructions/system.py:59–171,188–239,242–304` at `59c1473d`. `create`, `create2` and their shared creation logic in `Create.lean`. | `CreateControls.lean` compares the parent frames, requests, child entry and ordered State and Keccak observations. EthVmInstructions §§4 and 7 give the 41 pinned cases and the private local laws. |
@@ -1451,8 +1452,8 @@ public-law clients cover the selected-clause iff, both eliminations, initial-WF
 conditional preservation and equal-four-effects congruence. Private omission proofs
 and complete finite guards cover empty/zero patches, malformed initial states,
 delete/clear/reintroduction, account replacement and arbitrary metadata/code/account
-fields. EthState §7.4 specifies the Q105 predicate and law. Implementation,
-reachable diff WF, first-write history, state-root agreement, backend
+fields. EthState §7.4 supplies the Q105 predicate and law. Reachable diff WF,
+first-write history, state-root agreement, backend
 integration and the whole-State gates remain open.
 
 Q53's [EthCommit](modules/EthCommit.md#3-eels-source-map) and

@@ -571,9 +571,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   The provider and constants still come from the supplied block context.
 - **Bounded structural support (Q58):** StructuralPremises and its §7.4 laws are supplied
   (§3).
-- **Static diff well-formedness (Q105).** Implement `BlockDiff.WF` and
-  `BlockDiff.wf_iff` as specified in §7.4. Reachable extraction, replay history,
-  `AccountWritesLookedUp` and F7 remain open.
+- **Reachable diff well-formedness (Q105).** Prove that reachable extraction
+  establishes the supplied predicate (§7.4). Replay history, `AccountWritesLookedUp`
+  and F7 remain open.
 - **`AccountWritesLookedUp`** (R32) is argued from a grep of `forks/amsterdam/` callers of `set_account`; it needs a Lean statement that is meaningful for a pure provider (currently only an instrumented-execution formulation is sketched) and a proof across system transactions, withdrawals and the throwaway pre-check state (R28).
 - **Reachable post-account presence** remains to be proved. In particular,
   check that EIP-7702 delegation and creation paths establish the second Q58
