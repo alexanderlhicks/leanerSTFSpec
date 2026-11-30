@@ -1,7 +1,7 @@
 # `EthState`: state semantics, the pre-state contract, transaction and block overlays
 
-*Status: informal specification, draft; §3 lists the supplied declarations and §10 the remaining work. Date: 2026-11-23. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F7, F19, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D2, D5, D8, D9, D14, D16, D18, D22, D23, D25 · questions: B1 (Q29/Q36), B2 (Q30), B14 (Q31), F7, Q57, Q58, Q84, Q85.*
+*Status: informal specification, draft; §3 lists the supplied declarations and §10 the remaining work. Date: 2026-11-30. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Navigation: interface findings F1, F2, F7, F19, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D2, D5, D8, D9, D14, D16, D18, D22, D23, D25 · questions: B1 (Q29/Q36), B2 (Q30), B14 (Q31), F7, Q57, Q58, Q84, Q85, Q105.*
 
 Line references are to the pinned source under `src/ethereum/` (`state.py`, and `forks/amsterdam/state_tracker.py` abbreviated `st:`). "[verified]" means read in the pinned source and, where marked, executed against the pinned `ethereum_types`/`ethereum_rlp`; "[inference]" means a conclusion from reading that no test or proof yet backs. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -628,7 +628,7 @@ runtime enumeration, decision procedure, effect, failure or metadata normalizati
 |---|---|---|---|
 | Sufficient structural premises motivated by `state_mpt.py:133–161,187–206` and `merkle_patricia_trie.py:325–347`; not a separate EELS operation | `BlockDiff.StructuralPremises : MathState → BlockDiff → Prop` | **Discharged:** exactly deletion-tombstone-to-clear and raw storage-change-address-to-post-account presence, including empty patches and zero writes. No initial WF, code, account-value or metadata restriction. Pure logical contract; no failure/handler. | `structuralPremises_iff`, `structuralPremises_storage_clear`, `structuralPremises_account_present`; private arbitrary clients in `StructuralCallerProofs.lean`, omission/empty/zero counterexamples in `StructuralGuards.lean`. |
 | Structural consequence of clear-before-write, zero deletion and touched-empty pruning at those sources | `MathState.wf_apply_of_structuralPremises` | **Discharged:** initial `MathState.WF σ` and `BlockDiff.StructuralPremises σ d` imply all three output WF clauses. Callers establish both premises; this is not reachable extraction. | Public Apply slot/account/inner-map laws and MathState WF laws; private proofs of independent premise omissions, malformed initial zero/empty/orphan states, deletion with clear and clear/reintroduction. |
-| Effect-only predicate congruence; replay metadata is B1 guidance | `BlockDiff.structuralPremises_congr_effects` | **Discharged:** equality of accountChanges, storageChanges, codeChanges and storageClears implies predicate iff, with no metadata equality premise. | Public `apply_congr_effects`; private arbitrary clients and complete finite observations for missing/present-empty/extra/duplicate/foreign metadata. No full optional-map policy is selected. |
+| Effect-only predicate congruence; replay metadata is B1 guidance | `BlockDiff.structuralPremises_congr_effects` | **Discharged:** equality of accountChanges, storageChanges, codeChanges and storageClears implies predicate iff, with no metadata equality premise. | Public `apply_congr_effects`; private arbitrary clients and complete finite observations for missing/present-empty/extra/duplicate/foreign metadata. Q105 specifies static diff WF in §7.4. |
 
 ### Implemented supplied-record lookup agreement
 
@@ -1225,8 +1225,8 @@ class premises or authored public laws in the carrier module; their nominal boun
 supplies no source refinement. The separate class-free `TxState.new` initializes
 fresh transaction data over the whole supplied block (§3/§4).
 The bounded structural predicate and preservation laws are supplied
-(§3/§7.4). MathState mutation, diff WF/history/reachable preservation and actual
-PreState providers remain unimplemented targets.
+(§3/§7.4). Q105 specifies the full diff predicate and its law in §7.4.
+Both are implementation targets. Section 10 lists the remaining State obligations.
 The R8 lookup relation is supplied as ModelsLookups (§3/§5). The EELS default-empty BlockDiff
 convenience constructor remains deferred (§10).
 
@@ -1292,7 +1292,7 @@ def MathState.apply (σ) (d : BlockDiff) : MathState                  -- R5
 def BlockDiff.StructuralPremises (σ : MathState) (d : BlockDiff) : Prop := -- Q58
   (∀ a : Address, d.accountChanges[a]? = some none → a ∈ d.storageClears) ∧
   (∀ a : Address, d.storageChanges[a]?.isSome = true → (σ.apply d).account? a ≠ none)
-def BlockDiff.WF (σ) (d) : Prop       -- §7.4; optional slot-order-map domain still open
+def BlockDiff.WF (σ : MathState) (d : BlockDiff) : Prop              -- Q105, §7.4 target
 def ModelsLookups (consts : HashConsts) (ps : PreState Id) (σ : MathState) : Prop := -- R8/Q57
   (∀ a o, ps.getAccount? a = .ok o → σ.account? a = o) ∧
   (∀ a k v, ps.getStorage a k = .ok v → σ.storageAt a k = v) ∧
@@ -1447,7 +1447,7 @@ theorem BlockState.storageReadSet_iff {m : Type → Type} (b : BlockState m)
 | Type | Representation | Model | Abstraction | Invariant | Persistence | Complexity |
 |---|---|---|---|---|---|---|
 | `Account` | structure | itself | identity | — | value | O(1) |
-| `BlockDiff` | `ExtTreeMap`s + account/address/slot order lists | seven exact raw fields; reachable extraction supplies replay invariants separately | whole optional lookups, exact metadata and clear membership | raw constructor admits any value; reachable extraction must enumerate each map domain exactly once and restart slot order after a clear (§7.4/§7.5) | value; read-only after extraction | raw fields retained; extraction traverses supplied live order entries and maps slot-index values once, with no next-range scan; composed measurements outstanding |
+| `BlockDiff` | `ExtTreeMap`s + account/address/slot order lists | seven exact raw fields; reachable extraction supplies replay invariants separately | whole optional lookups, exact metadata and clear membership | raw constructor admits any value; reachable extraction must establish §7.4 WF and restart slot order after a clear (§7.5) | value; read-only after extraction | raw fields retained; extraction traverses supplied live order entries and maps slot-index values once, with no next-range scan; composed measurements outstanding |
 | `WriteOrder K` | two persistent `ExtTreeMap`s and a `Nat` counter | duplicate-free list of keys | `toList` in position order | intrinsic `WF`: exact inverse and position bound; separate `Agrees`: associated write domain | snapshot-reachable | required analytical bounds: O(log n) tree-path work for record/erase, O(n) live-entry extraction, O(1) saved-root selection (excluding comparison and reclamation costs); no range(next) scan; C1/C4 integration measurements open |
 | `MathState` | nested `ExtTreeMap`s | finite maps with defaults | `account?`, `storageAt`, `code?` | `WF` | value | O(log n) lookups |
 | `TxRevertible` | nested persistent `ExtTreeMap`/`ExtTreeSet` (D22) | a `BlockDiff` layered over the block view, plus transient map | `asDiff`, `transient` | WriteOrder observers enumerate live first writes for accounts, storage addresses and slots; clears ⊆ addresses; inner maps are post-clear writes only | **snapshot-reachable: worst-case persistent** | read O(log A + log S); write O(log A + log S) path copy; snapshot O(1); revert O(1) plus reclamation of the discarded version; `destroyStorage` O(s) for `s` pending writes of that address |
@@ -1539,8 +1539,10 @@ There is no public decidability/iteration API, codeReadSet or equality law for r
 HashSets. These projections neither add observations nor implement tracker reads,
 merge, monotonicity, ordering or lifecycle.
 
-**Raw extraction contract (Q85).** Exactly these seven whole-field laws are supplied,
-for every `b : BlockState m` without a class or validity premise:
+**Raw extraction contract (Q85).** Extraction copies all four effect fields,
+derives the three order fields through `WriteOrder.toList` and preserves the
+domain of the slot-order map. The seven supplied whole-field laws hold for every
+`b : BlockState m` without a class or validity premise.
 
 ```lean
 theorem extractBlockDiff_accountChanges (b : BlockState m) :
@@ -1568,7 +1570,7 @@ constants, three read sets and the ancestor offset are discarded independently.
 Whole-result, optional lookup, congruence, application and independence clients
 stay private. Raw extraction adds no extra helper, view, WF or history interface;
 the separate mathematical block view is supplied in §3/§7.2.
-Full optional-map WF is still open under Q58; Q85 selects only raw extraction.
+The static diff predicate has its own contract in §7.4 (Q105).
 
 **Account value seam.** (R1–R3)
 
@@ -1935,7 +1937,47 @@ theorem BlockDiff.structuralPremises_congr_effects (σ : MathState) (d e : Block
     BlockDiff.StructuralPremises σ d ↔ BlockDiff.StructuralPremises σ e
 ```
 
-- **Full diff WF remains open.** `BlockDiff.WF σ₀ d` [C] requires the structural clauses above and account, storage-address and per-address slot lists enumerating raw write domains without duplicate actual keys. Account enumeration includes tombstones, storage-address enumeration includes empty patches, and slot enumeration includes zero writes. The optional `storageSlotOrder` map's missing/extra-entry policy remains unspecified; no defaulted or exact-domain completion is selected by Q58. Enumeration also does not establish actual first-live-write history (§7.5). Reachable extraction must establish full WF separately; EELS `set_account(..., None)` alone does not clear storage or read the account. Neither StructuralPremises nor full static WF proves the history condition below.
+**Static diff well-formedness (Q105).** The predicate `BlockDiff.WF σ d` [C]
+has the signature in §5 and one ordinary public law. Both are implementation targets.
+
+```lean
+theorem BlockDiff.wf_iff (σ : MathState) (d : BlockDiff) :
+    BlockDiff.WF σ d ↔
+      BlockDiff.StructuralPremises σ d ∧
+      (d.accountOrder.Nodup ∧
+        ∀ a : Address, a ∈ d.accountOrder ↔ d.accountChanges[a]?.isSome = true) ∧
+      (d.storageAddressOrder.Nodup ∧
+        ∀ a : Address, a ∈ d.storageAddressOrder ↔ d.storageChanges[a]?.isSome = true) ∧
+      (∀ (a : Address) (patch : Std.ExtTreeMap Bytes32 U256),
+        d.storageChanges[a]? = some patch →
+        let order := (d.storageSlotOrder[a]?).getD []
+        order.Nodup ∧ ∀ k : Bytes32, k ∈ order ↔ patch[k]?.isSome = true)
+```
+
+The account list includes deletion tombstones. The storage-address list includes
+every present raw patch, including an empty one. At each present patch, read a
+missing slot-order entry as `[]` for the enumeration. An empty patch admits
+either a missing entry or a present `[]`. A nonempty patch requires a present
+list, with one occurrence of every raw key, including keys with zero-valued writes.
+At an address without a raw patch, any slot-order entry is outside the predicate.
+
+W6 step 1 visits every raw storage patch. A present empty patch still reaches
+address-level replay and can require the old storage-root preimage. A clear
+with no patch enters the address set in W6 step 3. EELS carries the write
+orders in its effect dictionaries. The slot helper visits nonzero writes
+before zero deletions in each patch, preserving dictionary order within each
+group. EELS `src/ethereum/state.py:55–83`,
+`src/ethereum/forks/amsterdam/witness_state.py:146–202` and
+`src/ethereum/forks/amsterdam/incremental_mpt.py:445–463` at `59c1473d`.
+
+With initial `MathState.WF`, the structural conjunct gives the existing Q58
+preservation law. The list clauses express membership and uniqueness.
+Reachable extraction must establish the predicate. Source agreement for the
+order of the lists requires the history argument in §7.5 (B1, R25). R14 permits
+a raw account deletion without a storage clear or an account read. Reachable
+callers must establish the clear and read obligations. `AccountWritesLookedUp`
+and F7 remain open.
+
 - `AccountWritesLookedUp` [R] (R32): every address in `accountChanges` was the argument of a successful `preState.getAccount?` call during the block. As a Lean statement it is the equivalent observable property "every address in `b.accountWrites` is in `b.accountReads` and its first read fell through to the provider"; it is stated over an instrumented execution in the proof library, since a pure provider cannot record calls.
 
 ### 7.5 Internal order-index laws and State order
@@ -2150,8 +2192,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   direct metadata transport selects no public normalization policy or new Q85
   disposition. The account and code model laws use the transaction view. Additional
   observer laws need their own consumers.
-- Q85: raw extraction follows the §7 direct observer/domain-preserving equations; the disposition is owned by DECISIONS. Full WF, history and F7 remain separate.
-- Q58: the bounded structural predicate and laws in §7.4; full optional slot-order-map policy, replay history and reachability remain open.
+- Q85: §7 gives the seven raw extraction laws.
+- Q58: §7.4 gives the bounded structural predicate and laws.
+- Q105 (static diff well-formedness). Which optional slot-order entries must
+  enumerate raw storage keys? DECISIONS Q105 records the disposition and §7.4
+  gives the predicate and law.
 
 ## 10. Gaps
 
@@ -2174,9 +2219,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   with its account observer law and private conversion, the mathematical
   original-storage observer with the private R12 bridge, plus raw three-field
   TxState and the StateM transformer alias, are supplied (§3/§5/§7). The
-  owning laws and test rows specify their domains. Further raw mutations, diff
-  WF/history/reachable preservation, actual provider operations, other contextual
-  tracker/full-model proofs, other StateError operation/adapter semantics and freezing,
+  owning laws and test rows specify their domains. Further raw mutations, reachable
+  preservation, replay history, witness provider operations, other contextual tracker
+  and full-model proofs, other StateError operation and adapter semantics and freezing,
   witness diagnostic refinement, other tracker effects/errors, ordered-write integration,
   reachability, integration of snapshots with the runner, acquisition/coherence,
   future context preservation and operational source refinement remain open.
@@ -2243,10 +2288,14 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   full-model lookup projection under concrete Id coherence remain open.
   The provider and constants still come from the supplied block context.
 - **Bounded structural support (Q58):** StructuralPremises and its §7.4 laws are supplied
-  (§3). Full BlockDiff.WF optional slot-order-map missing/extra-entry policy, replay
-  history/reachability, AccountWritesLookedUp and F7 remain open.
+  (§3).
+- **Static diff well-formedness (Q105).** Implement `BlockDiff.WF` and
+  `BlockDiff.wf_iff` as specified in §7.4. Reachable extraction, replay history,
+  `AccountWritesLookedUp` and F7 remain open.
 - **`AccountWritesLookedUp`** (R32) is argued from a grep of `forks/amsterdam/` callers of `set_account`; it needs a Lean statement that is meaningful for a pure provider (currently only an instrumented-execution formulation is sketched) and a proof across system transactions, withdrawals and the throwaway pre-check state (R28).
-- **`BlockDiff.WF` (ii)** is an inference; in particular 7702 delegation and creation paths must be checked to never leave storage changes for an absent account.
+- **Reachable post-account presence** remains to be proved. In particular,
+  check that EIP-7702 delegation and creation paths establish the second Q58
+  clause at every raw storage-patch address.
 - **R15 reachability:** §§3/4/7.1/7.5 supply the standalone write and its
   typed absence error, complete action and local order laws, and the conditional
   visible-word equation. The whole-state commuting equation, the public

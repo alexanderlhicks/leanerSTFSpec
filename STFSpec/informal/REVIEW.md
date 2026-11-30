@@ -1451,7 +1451,9 @@ public-law clients cover the selected-clause iff, both eliminations, initial-WF
 conditional preservation and equal-four-effects congruence. Private omission proofs
 and complete finite guards cover empty/zero patches, malformed initial states,
 delete/clear/reintroduction, account replacement and arbitrary metadata/code/account
-fields. Root, backend, full-WF/history and whole-State gates remain separate.
+fields. EthState §7.4 specifies the Q105 predicate and law. Implementation,
+reachable diff WF, first-write history, state-root agreement, backend
+integration and the whole-State gates remain open.
 
 Q53's [EthCommit](modules/EthCommit.md#3-eels-source-map) and
 [EthBlock](modules/EthBlock.md#3-eels-source-map) rows describe scoped seams.

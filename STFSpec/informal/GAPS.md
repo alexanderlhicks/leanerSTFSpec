@@ -501,9 +501,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   with its account observer law and private conversion, the mathematical
   original-storage observer with the private R12 bridge, plus raw three-field
   TxState and the StateM transformer alias, are supplied (§3/§5/§7). The
-  owning laws and test rows specify their domains. Further raw mutations, diff
-  WF/history/reachable preservation, actual provider operations, other contextual
-  tracker/full-model proofs, other StateError operation/adapter semantics and freezing,
+  owning laws and test rows specify their domains. Further raw mutations, reachable
+  preservation, replay history, witness provider operations, other contextual tracker
+  and full-model proofs, other StateError operation and adapter semantics and freezing,
   witness diagnostic refinement, other tracker effects/errors, ordered-write integration,
   reachability, integration of snapshots with the runner, acquisition/coherence,
   future context preservation and operational source refinement remain open.
@@ -570,10 +570,14 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   full-model lookup projection under concrete Id coherence remain open.
   The provider and constants still come from the supplied block context.
 - **Bounded structural support (Q58):** StructuralPremises and its §7.4 laws are supplied
-  (§3). Full BlockDiff.WF optional slot-order-map missing/extra-entry policy, replay
-  history/reachability, AccountWritesLookedUp and F7 remain open.
+  (§3).
+- **Static diff well-formedness (Q105).** Implement `BlockDiff.WF` and
+  `BlockDiff.wf_iff` as specified in §7.4. Reachable extraction, replay history,
+  `AccountWritesLookedUp` and F7 remain open.
 - **`AccountWritesLookedUp`** (R32) is argued from a grep of `forks/amsterdam/` callers of `set_account`; it needs a Lean statement that is meaningful for a pure provider (currently only an instrumented-execution formulation is sketched) and a proof across system transactions, withdrawals and the throwaway pre-check state (R28).
-- **`BlockDiff.WF` (ii)** is an inference; in particular 7702 delegation and creation paths must be checked to never leave storage changes for an absent account.
+- **Reachable post-account presence** remains to be proved. In particular,
+  check that EIP-7702 delegation and creation paths establish the second Q58
+  clause at every raw storage-patch address.
 - **R15 reachability:** §§3/4/7.1/7.5 supply the standalone write and its
   typed absence error, complete action and local order laws, and the conditional
   visible-word equation. The whole-state commuting equation, the public
