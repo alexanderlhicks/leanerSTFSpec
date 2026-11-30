@@ -1231,7 +1231,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   outer entry sum with private facade clients and complete finite source
   comparisons (§§3–5 and 7). The raw access entry and the transaction
   collections are supplied. Codecs, envelope dispatch, validity, intrinsic
-  gas, conversion to state access sets and the enclosing block remain open.
+  gas and conversion to state access sets remain open.
+
+- **Raw block.** The four-field R-BLK carrier and private facade clients are
+  supplied (§§3–5 and 7). Block codecs, header and ommer validation, body
+  processing, Q53 root inputs and guest integration remain open.
 
 - **Block access list:** the six raw records, outer array alias, six forward
   RLP models and typed hash are supplied with private facade clients (§§3–5).

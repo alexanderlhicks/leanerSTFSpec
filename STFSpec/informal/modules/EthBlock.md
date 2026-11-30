@@ -215,7 +215,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::check_gas_limit` | 1118 | `checkGasLimit` | Bool |
 | `forks/amsterdam/blocks.py::Withdrawal` | 38–66 | `Withdrawal` | raw carrier, forward RLP model and certified SSZ dictionary supplied below |
 | `forks/amsterdam/blocks.py::Header` | 72 | `Header` | raw 23-field carrier supplied below |
-| `forks/amsterdam/blocks.py::Block` | 276 | `Block` | `transactions : Array BlockTx` uses the supplied raw entry carrier (EELS `blocks.py:308`). The enclosing record remains open. |
+| `forks/amsterdam/blocks.py::Block` | 276–324 | `Block` | The four raw fields use the supplied `Header`, `BlockTx` and `Withdrawal` carriers. |
 | `forks/amsterdam/blocks.py::Log` | 330 | `Vm.Core.Log` | reused in `Receipt` (D27) |
 | `forks/amsterdam/blocks.py::Receipt` | 363–391 | `Receipt` | raw carrier supplied below |
 | `forks/amsterdam/blocks.py::encode_receipt` | 394–414 | `encodeReceipt` | Result carrier `EncodedReceipt` supplied below. Envelope dispatch remains open. |
@@ -347,6 +347,15 @@ The review reproducer now uses `uv.lock`, including `ethereum-rlp` 0.1.6; see [R
 | Exact pinned EELS source | Planned declaration/domain | Success/effects | Ordered failure/domain boundary | Required model/composition law | Required validation |
 |---|---|---|---|---|---|
 | `src/ethereum/forks/amsterdam/vm/__init__.py:101–111`; `transactions.py:535–554`; `blocks.py:394–414`; `fork.py:1038–1042,1073–1084,1106–1111,326–329` | The withdrawal byte dictionary is supplied below. Optional transaction/receipt value interpretations and dense composition remain open | Unsecured/default-None inputs; legacy RLP once, Bytes identity; RLP ordinal byte keys and supplied F20 empty root; C8 effects retained | `none` means default deletion; nondefault empty Bytes is unsafe, not silently deleted; no new preparation error/O-row; source-schema/assembled `Encodable` and host premises remain caller obligations | Arrays equal the encoded prepared map of the corresponding safe typed trie; existing EthCommit `root`/`mathRoot` equation, no second root API | Legacy and each typed transaction (0x01–0x04), legacy/typed receipts, withdrawal already-RLP, ordinal keys 0/1/127/128/256, empty/nonempty blocks and nonliteral empty constants; proof-only consumer clients |
+
+### Supplied raw block
+
+`STFSpec/Block/Block.lean`, exported by `STFSpec.Block`, supplies the four
+R-BLK fields in source order.
+
+| Exact pinned EELS source and domain | Lean declaration and types | Effects and failures | Local contract and validation |
+|---|---|---|---|
+| `src/ethereum/forks/amsterdam/blocks.py:276–324`. Every value of the four field types in §5. | `Block : Type`, `Block.mk : Header → Array BlockTx → Array Header → Array Withdrawal → Block` and the four projections | Pure field storage | Private facade clients check exact types, complete readback, reconstruction, equality from all four fields and independent replacements. Six interpreted cases observe complete fields and match the pinned source constructor (§4). |
 
 ### Supplied withdrawal trie byte dictionary (Q97)
 
@@ -809,6 +818,14 @@ separate obligations.
   the U256 bound. Separate guards check both `BlockTx` arms, including empty
   typed bytes and bytes with embedded zeros or unrecognized leading bytes.
 
+- **Raw block.** `RawBlockChecks.lean` checks the four-field contract in §7
+  through the Block facade. Six interpreted controls compare complete observations
+  with the constructor at `59c1473d` in isolated normal and optimized Python.
+  They cover empty arrays, both transaction arms, repeated transactions,
+  empty and malformed typed buffers, nonempty ordered ommers and unsorted
+  repeated withdrawals. Four cases replace one field and compare the three
+  siblings. Every control compares all nested fields and bytes in order.
+
 - **Raw block access list.** `BlockAccessListControls.lean` imports only the
   Block facade. Private clients check the six constructor types, each
   projection type, the outer alias, complete construction and reconstruction,
@@ -1238,7 +1255,12 @@ inductive BlockTx where
   | legacy (tx : LegacyTransaction)
   | typed (bytes : ByteArray)
 
-structure Block
+structure Block where
+  header : Header
+  transactions : Array BlockTx
+  ommers : Array Header
+  withdrawals : Array Withdrawal
+
 structure Receipt where
   succeeded : Bool
   cumulativeGasUsed : Nat
@@ -1493,6 +1515,13 @@ entry retains all bytes, including the empty array. All nested sequences
 retain every occurrence in its supplied position. These storage properties
 require only the field types.
 
+**Raw block (R-BLK).** Construction retains the four supplied fields
+independently. All four fields determine equality, and reconstruction from the
+projections returns the original block. Each field replacement preserves all
+three siblings. The three arrays retain their supplied order and multiplicity.
+Every transaction entry retains its variant and whole payload, and every
+ommer and withdrawal retains its complete record. R-EB owns ommer admission.
+
 **Precompile routing (Q83).** BlockConfig transports the same Core table to
 RunnerEnv; Block never imports Precompiles. Action factorization and its exact Id
 law add no observer parameter or construction premise. Actual generic producer
@@ -1701,7 +1730,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   outer entry sum with private facade clients and complete finite source
   comparisons (§§3–5 and 7). The raw access entry and the transaction
   collections are supplied. Codecs, envelope dispatch, validity, intrinsic
-  gas, conversion to state access sets and the enclosing block remain open.
+  gas and conversion to state access sets remain open.
+
+- **Raw block.** The four-field R-BLK carrier and private facade clients are
+  supplied (§§3–5 and 7). Block codecs, header and ommer validation, body
+  processing, Q53 root inputs and guest integration remain open.
 
 - **Block access list:** the six raw records, outer array alias, six forward
   RLP models and typed hash are supplied with private facade clients (§§3–5).

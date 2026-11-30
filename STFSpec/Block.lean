@@ -23,6 +23,7 @@ import STFSpec.Block.BlockAccessListHash
 import STFSpec.Block.BlockOutput
 import STFSpec.Block.Access
 import STFSpec.Block.Transaction
+import STFSpec.Block.Block
 
 /-!
 # STFSpec.Block
@@ -40,6 +41,7 @@ named trie byte dictionary.
 The block access list carriers have six forward RLP models and a typed hash.
 The raw block output, transaction access entry, five decoded transaction records and two
 transaction sums are supplied.
+The raw Amsterdam block carrier is supplied.
 The remaining pipeline is scaffolding.
 Spec guidance: `STFSpec/informal/modules/EthBlock.md`.
 -/
