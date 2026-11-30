@@ -22,6 +22,7 @@ import STFSpec.Block.BlockAccessListRlp
 import STFSpec.Block.BlockAccessListHash
 import STFSpec.Block.BlockOutput
 import STFSpec.Block.Access
+import STFSpec.Block.Transaction
 
 /-!
 # STFSpec.Block
@@ -37,7 +38,8 @@ The raw withdrawal carrier has a forward RLP model, certified SSZ dictionary and
 named trie byte dictionary.
 `Receipt`, `Header`, `PrevHeader` and `ParentHeader` have forward RLP models.
 The block access list carriers have six forward RLP models and a typed hash.
-The raw block output carrier and transaction access entry are supplied.
+The raw block output, transaction access entry, five decoded transaction records and two
+transaction sums are supplied.
 The remaining pipeline is scaffolding.
 Spec guidance: `STFSpec/informal/modules/EthBlock.md`.
 -/

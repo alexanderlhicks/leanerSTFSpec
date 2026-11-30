@@ -1227,10 +1227,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthBlock`](modules/EthBlock.md)
 
-- **Transaction access lists.** The raw entry is supplied (§§3–5 and 7).
-  The outer transaction collections and their encoding and decoding remain
-  open, along with validity, intrinsic gas and conversion to state access
-  sets.
+- **Raw transactions.** Q104 supplies the five raw records, decoded sum and
+  outer entry sum with private facade clients and complete finite source
+  comparisons (§§3–5 and 7). The raw access entry and the transaction
+  collections are supplied. Codecs, envelope dispatch, validity, intrinsic
+  gas, conversion to state access sets and the enclosing block remain open.
 
 - **Block access list:** the six raw records, outer array alias, six forward
   RLP models and typed hash are supplied with private facade clients (§§3–5).

@@ -1181,6 +1181,19 @@ selects A. EthStateCommit SC4 and §7.2 own the action and source boundary.
 | B. Source insertion order | The source's last entry wins at a shared digest path. Preserve account and per-address slot order separately, with update and lifetime laws. |
 | C. Checked conflict | Report a conflict when leaves differ at a shared digest path. This requires a checked carrier or operation, diagnostic order and both preimages. |
 
+**Raw transaction carrier options (Q104).** DECISIONS Q104 selects Payload A
+and Sequences A. EthBlock §5 gives the complete raw signatures.
+
+| Option | Caller consequences |
+|---|---|
+| Payload A. `Base.Bytes` | Matches the immutable VM calldata type. A future RLP model can observe the packed buffer. |
+| Payload B. `ByteArray` | Matches the raw byte RLP provider. The VM adapter would wrap the buffer as `Base.Bytes`. |
+| Sequences A. `Array Access` and `Array VersionedHash` | Supports positional access and matches the VM blob hash sequence. A future RLP model can use the full ordered list views. |
+| Sequences B. `List Access` and `List VersionedHash` | Uses the ordered RLP list provider directly. The VM blob hash handoff would convert the list to an array. |
+
+`BlockTx.typed` keeps its independently specified `ByteArray` payload under
+all four options.
+
 **Non-top child settlement options (F11).** DECISIONS F11 adopts option B.
 EthVmRunner §7 owns the producer and continuation contracts.
 

@@ -4,11 +4,11 @@
 Raw receipts and headers with their forward RLP models are supplied, along with receipt envelope variants, withdrawals and parameter records.
 Withdrawal has a certified SSZ dictionary, forward RLP model and named trie byte dictionary.
 Block access list records have forward RLP models and a typed hash.
-The raw block output carrier and transaction access entry are supplied.
+The raw block output, transaction access entry, five decoded transaction records and two transaction sums are supplied.
 Calldata token count, deposit extraction, requests hash and logs bloom are supplied.
 Block execution remains open.
-Date: 2026-11-27. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99.*
+Date: 2026-11-29. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q104.*
 
 Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** means read in the pinned source; **[I]** means an inference that has not been checked by running code. EELS `Uint` is `Nat`; `U64`, `U256`, `U32` are the `EthBase` fixed-width types. In `ethereum-types` 0.4.1, fixed-width constructors, `+` and `*` **raise `OverflowError`** when out of range, and every unsigned `-` raises when the result would be negative (`ethereum_types/numeric.py:44–47, 103–128`) [V]. Nothing wraps unless it calls `wrapping_*`. Where such a raise is reachable, this spec names it as an explicit constructor (§2.12). EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -23,8 +23,8 @@ Each requirement has an identifier (R-…) so that tests and proofs can cite it.
 ### 2.1 Types and codecs
 
 - **R-HDR.** `Header` must have the 23 Amsterdam fields, in RLP order (`blocks.py:72–270`): `parentHash`, `ommersHash`, `coinbase`, `stateRoot`, `transactionsRoot`, `receiptRoot`, `bloom : Bloom`, `difficulty : Nat`, `number : Nat`, `gasLimit : Nat`, `gasUsed : Nat`, `timestamp : U256`, `extraData : Bytes`, `prevRandao : Bytes32`, `nonce : Bytes8`, `baseFeePerGas : Nat`, `withdrawalsRoot`, `blobGasUsed : U64`, `excessBlobGas : U64`, `parentBeaconBlockRoot`, `requestsHash : Hash32`, `blockAccessListHash : Hash32` (EIP-7928), `slotNumber : U64` (EIP-7843). `PrevHeader` (bpo5, `forks/bpo5/blocks.py:71`) is the first 21 of these fields [V, by `diff`]. `ParentHeader := amsterdam Header | bpo5 PrevHeader` carries the parent everywhere EELS types `Header | PreviousHeader` (`fork.py:149, 425`). Its `rlp` must re-encode the variant it came from, because `validateHeader` hashes it (`fork.py:476`).
-- **R-BLK.** `Block = {header, transactions : Array BlockTx, ommers : Array Header, withdrawals : Array Withdrawal}` (`blocks.py:276`). `BlockTx := legacy LegacyTransaction | typed Bytes` mirrors `Tuple[Bytes | LegacyTransaction, …]`. `Withdrawal = {index : U64, validatorIndex : U64, address, amount : U64}` (Gwei) (`blocks.py:38`).
-- **R-TX.** The five transaction structures must have exactly the EELS fields in RLP order (`transactions.py:89–490`). Type-specific points: `LegacyTransaction.v : U256`, and the typed variants have `yParity : U256`. `BlobTransaction.to` and `SetCodeTransaction.to` are `Address`, not optional, while the other variants have `to : Option Address` for `Bytes0 | Address`. `SetCodeTransaction.nonce : U64` whereas the other four are `U256`. `SetCodeTransaction.authorizations : Array Authorization`, with `Authorization = {chainId : U256, address, nonce : U64, yParity : U8, r s : U256}` taken from `EthBase` (`fork_types.py:87`, owned by G1).
+- **R-BLK.** `Block = {header, transactions : Array BlockTx, ommers : Array Header, withdrawals : Array Withdrawal}` (`blocks.py:276`). `BlockTx := legacy LegacyTransaction | typed ByteArray` gives one entry of `Tuple[Bytes | LegacyTransaction, …]` (`blocks.py:308`). `Withdrawal = {index : U64, validatorIndex : U64, address, amount : U64}` (Gwei) (`blocks.py:38`).
+- **R-TX.** The five transaction structures have exactly the EELS fields in source order (`transactions.py:89–490`). Q104 fixes the decoded payload and sequence types in §5. Legacy stores `v : U256` and each typed record stores `yParity : U256`. Blob and SetCode require an `Address` recipient. The other three use `Option Address` for `Bytes0 | Address`. SetCode uses `nonce : U64` and the other four use `nonce : U256`. SetCode stores `Array Authorization` with the `EthBase` field types, including its own `yParity : U8` (`fork_types.py:87`, G1).
 - **R-TX-ENC.** `encodeTransaction` (`transactions.py:535`): legacy is returned as the structure (RLP-encoded where bytes are needed); type *k* ∈ {1,2,3,4} is `[k] ++ rlp tx`.
 - **R-TX-DEC.** `decodeTransaction` (`:557`) on `typed b`: `b[0] ∈ {1,2,3,4}` decodes `b[1:]` as that type; `0xC0 ≤ b[0] ≤ 0xFE` decodes the whole of `b` as legacy; any other first byte in `0x00…0xBF` raises `TransactionTypeError b[0]`. Two branches are not EthereumExceptions: `b[0] = 0xFF` fails an `assert` (`:579`), and `b = []` fails with `IndexError` (`tx[0]`). The spec gives both explicit constructors (`BlockError.txDecode`) [V]. An RLP failure inside a typed payload (`rlp.DecodingError`, not an EthereumException) is also `txDecode`. **Scope of these errors.** On the complete guest path, an empty transaction is rejected first at `execution_engine/new_payload.py:104` (O6), and every other deterministic payload-transaction decode failure is consumed by `is_valid_versioned_hashes` (`new_payload.py:55–63`), which returns `False` and so gives O6 before `execute_block` runs; legacy payload bytes are also pre-decoded when the block is built (`validation_helpers.py:88–97`, G6). A **standalone** `executeBlock` (for example `blockchain_tests` through `stateTransition`) still raises its own decode errors (`TransactionTypeError` was reproduced), so the `txDecode` constructors are live and must not be removed. A host-resource failure (`RecursionError`, `MemoryError`) during `execute_block`'s repeated decode (`fork.py:827`) is not excluded by the first decode's success; it belongs to O12/DISC-001, not here.
 - **R-RCPT.** `Receipt` stores an independent `Bool`, `Nat`, `Base.Bloom` and ordered `Array Vm.Core.Log` in §5 field order (`blocks.py:363–391`, D27). Q99 fixes the forward Receipt RLP model (§7). `EncodedReceipt` retains a complete legacy receipt or arbitrary typed bytes. `encodeReceipt tx r` (`blocks.py:394–414`) must return `[k] ++ rlp r` for a typed transaction of type *k* and the bare receipt for legacy. The only required caller of `decodeReceipt` (`blocks.py:417–436`) is `parseDepositRequests`. It decodes receipts this module produced.
@@ -215,7 +215,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::check_gas_limit` | 1118 | `checkGasLimit` | Bool |
 | `forks/amsterdam/blocks.py::Withdrawal` | 38–66 | `Withdrawal` | raw carrier, forward RLP model and certified SSZ dictionary supplied below |
 | `forks/amsterdam/blocks.py::Header` | 72 | `Header` | raw 23-field carrier supplied below |
-| `forks/amsterdam/blocks.py::Block` | 276 | `Block` | `transactions : Array BlockTx` |
+| `forks/amsterdam/blocks.py::Block` | 276 | `Block` | `transactions : Array BlockTx` uses the supplied raw entry carrier (EELS `blocks.py:308`). The enclosing record remains open. |
 | `forks/amsterdam/blocks.py::Log` | 330 | `Vm.Core.Log` | reused in `Receipt` (D27) |
 | `forks/amsterdam/blocks.py::Receipt` | 363–391 | `Receipt` | raw carrier supplied below |
 | `forks/amsterdam/blocks.py::encode_receipt` | 394–414 | `encodeReceipt` | Result carrier `EncodedReceipt` supplied below. Envelope dispatch remains open. |
@@ -229,12 +229,12 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/bpo5/blocks.py::decode_receipt` | 393 | — | unused: only the bpo5 `Header` is decoded (`stateless.py:227`) |
 | `forks/amsterdam/transactions.py::IntrinsicGasCost` | 43 | `IntrinsicGasCost` | `execution`, `calldataFloor` |
 | `forks/amsterdam/transactions.py::VERSIONED_HASH_VERSION_KZG` | 64 | `versionedHashVersionKzg` | `0x01` |
-| `forks/amsterdam/transactions.py::LegacyTransaction` | 89 | `LegacyTransaction` | type 0 |
+| `forks/amsterdam/transactions.py::LegacyTransaction` | 89–143 | `STFSpec.Block.LegacyTransaction` | Raw nine-field carrier supplied below |
 | `forks/amsterdam/transactions.py::Access` | 152–166 | `STFSpec.Block.Access` | Raw two-field carrier supplied below |
-| `forks/amsterdam/transactions.py::AccessListTransaction` | 172 | `AccessListTransaction` | type 1 |
-| `forks/amsterdam/transactions.py::FeeMarketTransaction` | 245 | `FeeMarketTransaction` | type 2 |
-| `forks/amsterdam/transactions.py::BlobTransaction` | 323 | `BlobTransaction` | type 3; `to : Address` |
-| `forks/amsterdam/transactions.py::SetCodeTransaction` | 412 | `SetCodeTransaction` | type 4; `nonce : U64` |
+| `forks/amsterdam/transactions.py::AccessListTransaction` | 172–236 | `STFSpec.Block.AccessListTransaction` | Raw eleven-field carrier supplied below |
+| `forks/amsterdam/transactions.py::FeeMarketTransaction` | 245–314 | `STFSpec.Block.FeeMarketTransaction` | Raw twelve-field carrier supplied below |
+| `forks/amsterdam/transactions.py::BlobTransaction` | 323–403 | `STFSpec.Block.BlobTransaction` | Raw fourteen-field carrier supplied below |
+| `forks/amsterdam/transactions.py::SetCodeTransaction` | 412–487 | `STFSpec.Block.SetCodeTransaction` | Raw thirteen-field carrier supplied below |
 | `forks/amsterdam/transactions.py::encode_transaction` | 535 | `encodeTransaction` |  |
 | `forks/amsterdam/transactions.py::decode_transaction` | 557 | `decodeTransaction` | R-TX-DEC |
 | `forks/amsterdam/transactions.py::validate_transaction` | 587 | `validateTransaction` | order R-VT |
@@ -636,6 +636,17 @@ actual public projections, retaining the subtraction rather than a literal.
 |---|---|---|
 | `src/ethereum/forks/amsterdam/transactions.py:152–166` at `59c1473d`, with an `Address` and a finite `Tuple[Bytes32, ...]` | `STFSpec/Block/Access.lean`, exported by `STFSpec.Block`. `Access.mk : Address → Array Bytes32 → Access`, with projections `Access.account` and `Access.slots` in source field order. | The array retains every supplied slot at its original position. The fields admit every well-typed pair, including empty slot arrays and repeated slots. Ordinary structure reductions give the complete contract in §7. The private facade clients and two full byte controls are in §4. |
 
+### Supplied raw transactions (Q104)
+
+`STFSpec/Block/Transaction.lean` supplies the five R-TX records and their
+decoded sum at EELS `transactions.py:493–499`, along with the R-BLK entry
+sum. The Block facade exports the seven types in §5.
+The records use the Base providers for unsigned words,
+addresses, bytes, versioned hashes and authorizations. The access lists use
+the Block `Access` provider. EELS `fork_types.py:32,87` gives the hash alias and
+authorization fields. The observations in §4 exercise storage. The source
+boundary with encode and decode is at EELS `transactions.py:535–585`.
+
 ### Supplied raw transaction parameters
 
 `STFSpec.Block.TxParams` is exported through `STFSpec.Block`; its three independent
@@ -787,6 +798,16 @@ separate obligations.
   address byte and every slot byte in an empty sequence and an unsorted sequence
   with its first slot repeated. The byte samples include leading zeros and high
   bits.
+
+- **Raw transactions (Q104).** `TransactionCarrierChecks.lean` checks complete
+  projections and reconstruction on arbitrary fields through the Block
+  facade. The private sum clients check exact payload equality and distinguish
+  variants. Ten interpreted controls compare every field against pinned EELS
+  record observations, including absent versus zero-address recipients, all
+  nested bytes and ordered duplicates of accesses, slots, blob hashes and
+  authorizations. Execution gas and fee fields of source type `Uint` exceed
+  the U256 bound. Separate guards check both `BlockTx` arms, including empty
+  typed bytes and bytes with embedded zeros or unrecognized leading bytes.
 
 - **Raw block access list.** `BlockAccessListControls.lean` imports only the
   Block facade. Private clients check the six constructor types, each
@@ -1135,10 +1156,88 @@ instance ParentHeader.instRlpEncode : Codec.RlpEncode ParentHeader
 structure Access where
   account : Address
   slots : Array Bytes32
-structure LegacyTransaction; structure AccessListTransaction; structure FeeMarketTransaction
-structure BlobTransaction; structure SetCodeTransaction
-inductive Transaction | legacy | accessList | feeMarket | blob | setCode
-inductive BlockTx | legacy (t : LegacyTransaction) | typed (b : ByteArray)
+
+-- supplied raw transaction records and sums (Q104)
+structure LegacyTransaction where
+  nonce : U256
+  gasPrice : Nat
+  gas : Nat
+  to : Option Address
+  value : U256
+  data : Base.Bytes
+  v : U256
+  r : U256
+  s : U256
+
+structure AccessListTransaction where
+  chainId : U64
+  nonce : U256
+  gasPrice : Nat
+  gas : Nat
+  to : Option Address
+  value : U256
+  data : Base.Bytes
+  accessList : Array Access
+  yParity : U256
+  r : U256
+  s : U256
+
+structure FeeMarketTransaction where
+  chainId : U64
+  nonce : U256
+  maxPriorityFeePerGas : Nat
+  maxFeePerGas : Nat
+  gas : Nat
+  to : Option Address
+  value : U256
+  data : Base.Bytes
+  accessList : Array Access
+  yParity : U256
+  r : U256
+  s : U256
+
+structure BlobTransaction where
+  chainId : U64
+  nonce : U256
+  maxPriorityFeePerGas : Nat
+  maxFeePerGas : Nat
+  gas : Nat
+  to : Address
+  value : U256
+  data : Base.Bytes
+  accessList : Array Access
+  maxFeePerBlobGas : U256
+  blobVersionedHashes : Array VersionedHash
+  yParity : U256
+  r : U256
+  s : U256
+
+structure SetCodeTransaction where
+  chainId : U64
+  nonce : U64
+  maxPriorityFeePerGas : Nat
+  maxFeePerGas : Nat
+  gas : Nat
+  to : Address
+  value : U256
+  data : Base.Bytes
+  accessList : Array Access
+  authorizations : Array Authorization
+  yParity : U256
+  r : U256
+  s : U256
+
+inductive Transaction where
+  | legacy (tx : LegacyTransaction)
+  | accessList (tx : AccessListTransaction)
+  | feeMarket (tx : FeeMarketTransaction)
+  | blob (tx : BlobTransaction)
+  | setCode (tx : SetCodeTransaction)
+
+inductive BlockTx where
+  | legacy (tx : LegacyTransaction)
+  | typed (bytes : ByteArray)
+
 structure Block
 structure Receipt where
   succeeded : Bool
@@ -1386,6 +1485,14 @@ other. These reductions apply to every finite slot array and retain order,
 duplicates and all bytes. The private clients in §4 prove them through the Block
 facade.
 
+**Raw transactions (Q104).** Construction stores every well-typed field
+independently. Projecting the fields in §5 order returns the original
+inputs. Reconstructing from those projections returns the whole record.
+Each sum arm retains the entire value supplied to it. Each typed block
+entry retains all bytes, including the empty array. All nested sequences
+retain every occurrence in its supplied position. These storage properties
+require only the field types.
+
 **Precompile routing (Q83).** BlockConfig transports the same Core table to
 RunnerEnv; Block never imports Precompiles. Action factorization and its exact Id
 law add no observer parameter or construction premise. Actual generic producer
@@ -1586,13 +1693,15 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - Q96 owns the raw block access list representation in §5. Q98 owns the forward
   RLP interface in §§3–5.
 - Q99 owns the disposition on the visibility of the embedded receipt log model. The supplied model is in §§3, 5 and 7.
+- Q104 owns the decoded transaction payload and sequence choices in §5.
 
 ## 10. Gaps
 
-- **Transaction access lists.** The raw entry is supplied (§§3–5 and 7).
-  The outer transaction collections and their encoding and decoding remain
-  open, along with validity, intrinsic gas and conversion to state access
-  sets.
+- **Raw transactions.** Q104 supplies the five raw records, decoded sum and
+  outer entry sum with private facade clients and complete finite source
+  comparisons (§§3–5 and 7). The raw access entry and the transaction
+  collections are supplied. Codecs, envelope dispatch, validity, intrinsic
+  gas, conversion to state access sets and the enclosing block remain open.
 
 - **Block access list:** the six raw records, outer array alias, six forward
   RLP models and typed hash are supplied with private facade clients (§§3–5).
