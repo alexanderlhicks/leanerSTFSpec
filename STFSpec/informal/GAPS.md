@@ -1040,10 +1040,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **F8 address inheritance and SELFDESTRUCT:** the CALL child-context equations, composed inheritance through nested execution and actual SELFDESTRUCT emission remain unimplemented. Require complete logs under independently varied nonliteral address and topic, zero balance, unequal/equal beneficiary and existing gas/static/state-fault ordering. Preserve revert/halt log discard through the runner.
 
-- **SSTORE (Q102).** §§3–5 and 7 supply the pure charge calculation,
-  its sole whole-result law and complete finite controls. The live handler,
-  dispatch, shared derived-price ownership, provider and runner relation,
-  caller account presence, R15 reachability, O13 and G2–G7 remain open.
+- **SSTORE (Q102).** §§3–5 and 7 supply the charge calculation, its
+  whole-result law, and the standalone handler with private ordered
+  action equations and bounded controls. Dispatch, shared derived-price
+  ownership, reachable provider and runner relations, caller account
+  presence, R15 reachability, O13 and G2–G7 remain open.
 
 - **Standalone SLOAD supplied.** §3/§4/§5/§7 own the handler, private
   action and accounting laws, and bounded direct-source controls. Dispatch,
