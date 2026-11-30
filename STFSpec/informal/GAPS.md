@@ -985,6 +985,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   (§4). Dispatch, trace refinement, composed progress and the resource
   bound for paid large windows remain open.
 
+- **RETURNDATACOPY integration.** The local handler, ordered action,
+  exact slice and accounting laws are supplied (§§3–5 and §7). The caller
+  source relation, dispatch, halt settlement, trace refinement, composed
+  progress and O12 remain open.
+
 - **Bounded context words.** §§3/4/7 own the nine standalone handlers and
   their local laws and controls. The scalar operations and caller bounds for MSIZE, NUMBER, GASLIMIT, Q93
   and Q95 have separate obligations.

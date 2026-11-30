@@ -76,6 +76,7 @@ PUSH0 through PUSH32 have complete run equations and local Id accounting laws.
 The settled `ChildOutcome` carrier and its supplied local proof are also available.
 The `childFrame` constructor supplies the mutable frame for CALL and CREATE.
 CALLDATACOPY and CODECOPY have local ordered run and accounting laws.
+RETURNDATACOPY has local run, source-bound and accounting laws.
 MCOPY has local snapshot, memory and accounting laws.
 The immutable CREATE child context has its complete construction and F8 inheritance laws.
 CALLDATASIZE, CODESIZE and RETURNDATASIZE have local ordered run and accounting laws.

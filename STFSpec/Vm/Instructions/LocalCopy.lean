@@ -3,15 +3,17 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 -/
 
 import STFSpec.Base.Numeric
+import STFSpec.Base.U256Arithmetic
 import STFSpec.Vm.Core.MemoryGas
 import STFSpec.Vm.Instructions.Handler
 
 /-!
-# Copy from call data or executing code
+# Local copy instructions
 
-Library `EthVmInstructions`. CALLDATACOPY and CODECOPY pop three words, charge
-for the destination window and copy the padded input after payment.
-See `STFSpec/informal/modules/EthVmInstructions.md`.
+Library `EthVmInstructions`. CALLDATACOPY and CODECOPY copy padded inputs.
+RETURNDATACOPY checks the source bounds after charging and copies the exact
+slice. MCOPY copies a snapshot from expanded memory.
+Spec guidance: `STFSpec/informal/modules/EthVmInstructions.md`.
 -/
 
 namespace STFSpec.Vm.Instructions
@@ -104,8 +106,8 @@ private def localCopyAfterPops (source : Bytes) (base : Nat) (ctx : FrameCtx) (f
         (calculateGasExtendMemory_aligned ctx.config f.memory [(destination, length)])
         (same.symm ▸ covered)
 
-private def localCopyResult (source : Bytes) (base : Nat) (ctx : FrameCtx) (f : Frame) :
-    StepResult ctx :=
+@[inline] private def copyResult (ctx : FrameCtx) (f : Frame)
+    (afterPops : Frame → U256 → U256 → U256 → StepResult ctx) : StepResult ctx :=
   match copyPop f with
   | .error (residual, error) => .halt residual error
   | .ok (destination, rest) =>
@@ -114,7 +116,19 @@ private def localCopyResult (source : Bytes) (base : Nat) (ctx : FrameCtx) (f : 
     | .ok (offset, rest) =>
       match copyPop rest with
       | .error (residual, error) => .halt residual error
-      | .ok (length, residual) => localCopyAfterPops source base ctx residual destination offset length
+      | .ok (length, residual) => afterPops residual destination offset length
+
+private theorem copyResult_of_pops (ctx : FrameCtx) (f : Frame)
+    (afterPops : Frame → U256 → U256 → U256 → StepResult ctx)
+    (destination offset length : U256) (s₁ s₂ s₃ : Stack)
+    (first : f.stack.pop = .ok (destination, s₁)) (second : s₁.pop = .ok (offset, s₂))
+    (third : s₂.pop = .ok (length, s₃)) :
+    copyResult ctx f afterPops = afterPops { f with stack := s₃ } destination offset length := by
+  simp only [copyResult, copyPop_eq_reference, copyPopReference, first, second, third]
+
+private def localCopyResult (source : Bytes) (base : Nat) (ctx : FrameCtx) (f : Frame) :
+    StepResult ctx :=
+  copyResult ctx f (localCopyAfterPops source base ctx)
 
 private def runLocalCopy {m : Type → Type} [Monad m]
     (source : FrameCtx → Bytes) (base : VmConfig → Nat) : Handler m :=
@@ -136,14 +150,14 @@ private theorem localCopy_of_pops (source : Bytes) (base : Nat) (ctx : FrameCtx)
     (third : s₂.pop = .ok (length, s₃)) :
     localCopyResult source base ctx f =
       localCopyAfterPops source base ctx { f with stack := s₃ } destination offset length := by
-  simp only [localCopyResult, copyPop_eq_reference, copyPopReference, first, second, third]
+  exact copyResult_of_pops _ _ _ _ _ _ _ _ _ first second third
 
 private theorem localCopy_run_first_underflow {m : Type → Type} [Monad m]
     (source : FrameCtx → Bytes) (base : VmConfig → Nat)
     (ctx : FrameCtx) (f : Frame) (w : VmWorld m) (missing : f.stack.pop = .error .stackUnderflow) :
     ((runLocalCopy source base ctx f).run w).run = pure (.ok (.halt f .stackUnderflow, w)) := by
   change pure (Except.ok (localCopyResult (source ctx) (base ctx.config) ctx f, w)) = _
-  simp only [localCopyResult, copyPop_eq_reference, copyPopReference, missing]
+  simp only [localCopyResult, copyResult, copyPop_eq_reference, copyPopReference, missing]
 
 private theorem localCopy_run_second_underflow {m : Type → Type} [Monad m]
     (source : FrameCtx → Bytes) (base : VmConfig → Nat)
@@ -152,7 +166,7 @@ private theorem localCopy_run_second_underflow {m : Type → Type} [Monad m]
     ((runLocalCopy source base ctx f).run w).run =
       pure (.ok (.halt { f with stack := s₁ } .stackUnderflow, w)) := by
   change pure (Except.ok (localCopyResult (source ctx) (base ctx.config) ctx f, w)) = _
-  simp only [localCopyResult, copyPop_eq_reference, copyPopReference, first, missing]
+  simp only [localCopyResult, copyResult, copyPop_eq_reference, copyPopReference, first, missing]
 
 private theorem localCopy_run_third_underflow {m : Type → Type} [Monad m]
     (source : FrameCtx → Bytes) (base : VmConfig → Nat)
@@ -162,7 +176,8 @@ private theorem localCopy_run_third_underflow {m : Type → Type} [Monad m]
     ((runLocalCopy source base ctx f).run w).run =
       pure (.ok (.halt { f with stack := s₂ } .stackUnderflow, w)) := by
   change pure (Except.ok (localCopyResult (source ctx) (base ctx.config) ctx f, w)) = _
-  simp only [localCopyResult, copyPop_eq_reference, copyPopReference, first, second, missing]
+  simp only [localCopyResult, copyResult, copyPop_eq_reference, copyPopReference, first, second,
+    missing]
 
 private theorem localCopy_run_denied {m : Type → Type} [Monad m]
     (source : FrameCtx → Bytes) (base : VmConfig → Nat) (ctx : FrameCtx) (f : Frame) (w : VmWorld m)
@@ -313,15 +328,7 @@ private def memoryCopyAfterPops (ctx : FrameCtx) (f : Frame)
         (same.symm ▸ src) (same.symm ▸ dst)
 
 private def memoryCopyResult (ctx : FrameCtx) (f : Frame) : StepResult ctx :=
-  match copyPop f with
-  | .error (residual, error) => .halt residual error
-  | .ok (destination, rest) =>
-    match copyPop rest with
-    | .error (residual, error) => .halt residual error
-    | .ok (source, rest) =>
-      match copyPop rest with
-      | .error (residual, error) => .halt residual error
-      | .ok (length, residual) => memoryCopyAfterPops ctx residual destination source length
+  copyResult ctx f (memoryCopyAfterPops ctx)
 
 /-- Copy an admitted source snapshot into memory after charging for both windows.
 Pinned EELS `src/ethereum/forks/amsterdam/vm/instructions/memory.py:142–175`. -/
@@ -333,13 +340,13 @@ private theorem memoryCopy_of_pops (ctx : FrameCtx) (f : Frame)
     (first : f.stack.pop = .ok (destination, s₁)) (second : s₁.pop = .ok (source, s₂))
     (third : s₂.pop = .ok (length, s₃)) :
     memoryCopyResult ctx f = memoryCopyAfterPops ctx { f with stack := s₃ } destination source length := by
-  simp only [memoryCopyResult, copyPop_eq_reference, copyPopReference, first, second, third]
+  exact copyResult_of_pops _ _ _ _ _ _ _ _ _ first second third
 
 private theorem mcopy_run_first_underflow {m : Type → Type} [Monad m]
     (ctx : FrameCtx) (f : Frame) (w : VmWorld m) (missing : f.stack.pop = .error .stackUnderflow) :
     ((mcopy ctx f).run w).run = pure (.ok (.halt f .stackUnderflow, w)) := by
   change pure (Except.ok (memoryCopyResult ctx f, w)) = _
-  simp only [memoryCopyResult, copyPop_eq_reference, copyPopReference, missing]
+  simp only [memoryCopyResult, copyResult, copyPop_eq_reference, copyPopReference, missing]
 
 private theorem mcopy_run_second_underflow {m : Type → Type} [Monad m]
     (ctx : FrameCtx) (f : Frame) (w : VmWorld m) (destination : U256) (s₁ : Stack)
@@ -347,7 +354,7 @@ private theorem mcopy_run_second_underflow {m : Type → Type} [Monad m]
     ((mcopy ctx f).run w).run =
       pure (.ok (.halt { f with stack := s₁ } .stackUnderflow, w)) := by
   change pure (Except.ok (memoryCopyResult ctx f, w)) = _
-  simp only [memoryCopyResult, copyPop_eq_reference, copyPopReference, first, missing]
+  simp only [memoryCopyResult, copyResult, copyPop_eq_reference, copyPopReference, first, missing]
 
 private theorem mcopy_run_third_underflow {m : Type → Type} [Monad m]
     (ctx : FrameCtx) (f : Frame) (w : VmWorld m) (destination source : U256) (s₁ s₂ : Stack)
@@ -356,7 +363,8 @@ private theorem mcopy_run_third_underflow {m : Type → Type} [Monad m]
     ((mcopy ctx f).run w).run =
       pure (.ok (.halt { f with stack := s₂ } .stackUnderflow, w)) := by
   change pure (Except.ok (memoryCopyResult ctx f, w)) = _
-  simp only [memoryCopyResult, copyPop_eq_reference, copyPopReference, first, second, missing]
+  simp only [memoryCopyResult, copyResult, copyPop_eq_reference, copyPopReference, first, second,
+    missing]
 
 private theorem mcopy_run_denied {m : Type → Type} [Monad m]
     (ctx : FrameCtx) (f : Frame) (w : VmWorld m)
@@ -446,6 +454,188 @@ private theorem mcopy_continue_progress (ctx : FrameCtx) (f next : Frame)
     next.gasMeter.phi + 1 ≤ f.gasMeter.phi := by
   have accounting := mcopy_continue_phi ctx f next w w' destination source length s₁ s₂ s₃
     first second third ran
+  omega
+
+/-! ### RETURNDATACOPY -/
+
+private def returnCopyCharge (cfg : VmConfig) (length : U256) (quote : ExtendMemory) : Nat :=
+  cfg.costs.opcodeReturnDataCopyBase +
+    cfg.costs.opcodeReturnDataCopyPerWord * (ceil32 length.toNat / 32) + quote.cost
+
+private theorem returnCopy_slice_size (source : Bytes) (offset length : U256)
+    (within : offset.toNat + length.toNat ≤ source.size) :
+    (source.extract offset.toNat (offset.toNat + length.toNat)).size = length.toNat := by
+  rw [Bytes.size_extract, Nat.min_eq_left within, Nat.add_sub_cancel_left]
+
+private theorem returnCopy_slice_end (source : Bytes) (offset length : U256)
+    (within : offset.toNat + length.toNat ≤ source.size) (fits : source.size < 2 ^ 256) :
+    (U256.add offset length).toNat = offset.toNat + length.toNat :=
+  U256.toNat_add_of_lt offset length (Nat.lt_of_le_of_lt within fits)
+
+private def returnCopyWindow (source : Bytes) (destination offset length : U256)
+    (memory : Memory) (extent : Nat) (aligned : extent % 32 = 0)
+    (covered : length.toNat = 0 ∨ destination.toNat + length.toNat ≤ memory.size + extent)
+    (within : offset.toNat + length.toNat ≤ source.size) : Memory :=
+  let expanded := memory.expand extent aligned
+  let value := source.extract offset.toNat (offset.toNat + length.toNat)
+  expanded.write destination.toNat value (by
+    rw [returnCopy_slice_size _ _ _ within, copy_expanded_size]
+    exact covered)
+
+private theorem returnCopyWindow_toBytes (source : Bytes) (destination offset length : U256)
+    (memory : Memory) (extent : Nat) (aligned : extent % 32 = 0)
+    (covered : length.toNat = 0 ∨ destination.toNat + length.toNat ≤ memory.size + extent)
+    (within : offset.toNat + length.toNat ≤ source.size) :
+    let bytes := memory.toBytes ++ List.replicate extent 0
+    (returnCopyWindow source destination offset length memory extent
+      aligned covered within).toBytes =
+      bytes.take destination.toNat ++ (source.toList.drop offset.toNat).take length.toNat ++
+        bytes.drop (destination.toNat + length.toNat) := by
+  simp only [returnCopyWindow, Memory.toBytes_write, Memory.toBytes_expand,
+    returnCopy_slice_size _ _ _ within, Bytes.toList_extract, Nat.add_sub_cancel_left]
+
+private def returnCopyAfterPops (ctx : FrameCtx) (f : Frame) (destination offset length : U256) :
+    StepResult ctx :=
+  let quote := copyQuote ctx.config f.memory destination length
+  match chargeGas f.gasMeter (returnCopyCharge ctx.config length quote) with
+  | .error error => .halt f error
+  | .ok meter =>
+    if within : offset.toNat + length.toNat ≤ f.returnData.size then
+      have covered := calculateGasExtendMemory_covers ctx.config f.memory
+        [(destination, length)] destination length (by simp)
+      copyAdvance ctx f meter fun memory same ↦
+        returnCopyWindow f.returnData destination offset length memory quote.expandBy
+          (calculateGasExtendMemory_aligned ctx.config f.memory [(destination, length)])
+          (same.symm ▸ covered) within
+    else
+      .halt { f with gasMeter := meter } .outOfBoundsRead
+
+/-- Charge for the destination window, then copy the admitted return-data slice to memory.
+Pinned EELS `src/ethereum/forks/amsterdam/vm/instructions/environment.py:434–473`. -/
+def returndatacopy {m : Type → Type} [Monad m] : Handler m :=
+  fun ctx f ↦ pure (copyResult ctx f (returnCopyAfterPops ctx))
+
+private theorem returndatacopy_run_first_underflow {m : Type → Type} [Monad m]
+    (ctx : FrameCtx) (f : Frame) (w : VmWorld m) (missing : f.stack.pop = .error .stackUnderflow) :
+    ((returndatacopy ctx f).run w).run = pure (.ok (.halt f .stackUnderflow, w)) := by
+  change pure (Except.ok (copyResult ctx f (returnCopyAfterPops ctx), w)) = _
+  simp only [copyResult, copyPop_eq_reference, copyPopReference, missing]
+
+private theorem returndatacopy_run_second_underflow {m : Type → Type} [Monad m]
+    (ctx : FrameCtx) (f : Frame) (w : VmWorld m) (destination : U256) (s₁ : Stack)
+    (first : f.stack.pop = .ok (destination, s₁)) (missing : s₁.pop = .error .stackUnderflow) :
+    ((returndatacopy ctx f).run w).run =
+      pure (.ok (.halt { f with stack := s₁ } .stackUnderflow, w)) := by
+  change pure (Except.ok (copyResult ctx f (returnCopyAfterPops ctx), w)) = _
+  simp only [copyResult, copyPop_eq_reference, copyPopReference, first, missing]
+
+private theorem returndatacopy_run_third_underflow {m : Type → Type} [Monad m]
+    (ctx : FrameCtx) (f : Frame) (w : VmWorld m) (destination offset : U256) (s₁ s₂ : Stack)
+    (first : f.stack.pop = .ok (destination, s₁)) (second : s₁.pop = .ok (offset, s₂))
+    (missing : s₂.pop = .error .stackUnderflow) :
+    ((returndatacopy ctx f).run w).run =
+      pure (.ok (.halt { f with stack := s₂ } .stackUnderflow, w)) := by
+  change pure (Except.ok (copyResult ctx f (returnCopyAfterPops ctx), w)) = _
+  simp only [copyResult, copyPop_eq_reference, copyPopReference, first, second, missing]
+
+private theorem returndatacopy_run_denied {m : Type → Type} [Monad m]
+    (ctx : FrameCtx) (f : Frame) (w : VmWorld m)
+    (destination offset length : U256) (s₁ s₂ s₃ : Stack)
+    (first : f.stack.pop = .ok (destination, s₁)) (second : s₁.pop = .ok (offset, s₂))
+    (third : s₂.pop = .ok (length, s₃))
+    (short : f.gasMeter.gasLeft < returnCopyCharge ctx.config length
+      (copyQuote ctx.config f.memory destination length)) :
+    ((returndatacopy ctx f).run w).run =
+      pure (.ok (.halt { f with stack := s₃ } .outOfGas, w)) := by
+  have denied := (chargeGas_eq_error_iff _ _ _).mpr ⟨short, rfl⟩
+  change pure (Except.ok (copyResult ctx f (returnCopyAfterPops ctx), w)) = _
+  rw [copyResult_of_pops _ _ _ _ _ _ _ _ _ first second third]
+  simp only [returnCopyAfterPops, denied]
+
+private theorem returndatacopy_run_out_of_bounds {m : Type → Type} [Monad m]
+    (ctx : FrameCtx) (f : Frame) (w : VmWorld m)
+    (destination offset length : U256) (s₁ s₂ s₃ : Stack)
+    (first : f.stack.pop = .ok (destination, s₁)) (second : s₁.pop = .ok (offset, s₂))
+    (third : s₂.pop = .ok (length, s₃))
+    (enough : returnCopyCharge ctx.config length
+      (copyQuote ctx.config f.memory destination length) ≤ f.gasMeter.gasLeft)
+    (outside : f.returnData.size < offset.toNat + length.toNat) :
+    let quote := copyQuote ctx.config f.memory destination length
+    let price := returnCopyCharge ctx.config length quote
+    ((returndatacopy ctx f).run w).run =
+      pure (.ok (.halt { f with stack := s₃, gasMeter.gasLeft := f.gasMeter.gasLeft - price }
+        .outOfBoundsRead, w)) := by
+  change pure (Except.ok (copyResult ctx f (returnCopyAfterPops ctx), w)) = _
+  rw [copyResult_of_pops _ _ _ _ _ _ _ _ _ first second third]
+  simp only [returnCopyAfterPops, chargeGas_of_le _ _ enough,
+    dite_eq_right (Nat.not_le.mpr outside)]
+
+private theorem returndatacopy_run_success {m : Type → Type} [Monad m]
+    (ctx : FrameCtx) (f : Frame) (w : VmWorld m)
+    (destination offset length : U256) (s₁ s₂ s₃ : Stack)
+    (first : f.stack.pop = .ok (destination, s₁)) (second : s₁.pop = .ok (offset, s₂))
+    (third : s₂.pop = .ok (length, s₃))
+    (enough : returnCopyCharge ctx.config length
+      (copyQuote ctx.config f.memory destination length) ≤ f.gasMeter.gasLeft)
+    (within : offset.toNat + length.toNat ≤ f.returnData.size) :
+    let quote := copyQuote ctx.config f.memory destination length
+    let price := returnCopyCharge ctx.config length quote
+    let bytes := f.memory.toBytes ++ List.replicate quote.expandBy 0
+    ∃ memory : Memory,
+      memory.toBytes = bytes.take destination.toNat ++
+        (f.returnData.toList.drop offset.toNat).take length.toNat ++
+        bytes.drop (destination.toNat + length.toNat) ∧
+      ((returndatacopy ctx f).run w).run =
+        pure (.ok (.continue { f with
+          stack := s₃, memory, pc := f.pc + 1,
+          gasMeter.gasLeft := f.gasMeter.gasLeft - price }, w)) := by
+  let quote := copyQuote ctx.config f.memory destination length
+  let aligned := calculateGasExtendMemory_aligned ctx.config f.memory [(destination, length)]
+  have covered := calculateGasExtendMemory_covers ctx.config f.memory
+    [(destination, length)] destination length (by simp)
+  refine ⟨returnCopyWindow f.returnData destination offset length f.memory quote.expandBy
+    aligned covered within, returnCopyWindow_toBytes _ _ _ _ _ _ _ _ within, ?_⟩
+  change pure (Except.ok (copyResult ctx f (returnCopyAfterPops ctx), w)) = _
+  rw [copyResult_of_pops _ _ _ _ _ _ _ _ _ first second third]
+  simp only [returnCopyAfterPops, chargeGas_of_le _ _ enough, dite_eq_left within, copyAdvance_eq]
+  rfl
+
+private theorem returndatacopy_continue_phi (ctx : FrameCtx) (f next : Frame)
+    (w w' : VmWorld Id) (destination offset length : U256) (s₁ s₂ s₃ : Stack)
+    (first : f.stack.pop = .ok (destination, s₁)) (second : s₁.pop = .ok (offset, s₂))
+    (third : s₂.pop = .ok (length, s₃))
+    (ran : ((returndatacopy ctx f).run w).run = .ok (.continue next, w')) :
+    next.gasMeter.phi + returnCopyCharge ctx.config length
+      (copyQuote ctx.config f.memory destination length) = f.gasMeter.phi := by
+  change Except.ok (copyResult ctx f (returnCopyAfterPops ctx), w) =
+    .ok (.continue next, w') at ran
+  have step := (Prod.mk.inj (Except.ok.inj ran)).1
+  rw [copyResult_of_pops _ _ _ _ _ _ _ _ _ first second third] at step
+  unfold returnCopyAfterPops at step
+  dsimp only at step
+  cases paid : chargeGas f.gasMeter
+      (returnCopyCharge ctx.config length (copyQuote ctx.config f.memory destination length)) with
+  | error error =>
+    simp only [paid] at step
+    cases step
+  | ok meter =>
+    simp only [paid] at step
+    split at step
+    · rw [copyAdvance_eq] at step
+      cases step
+      exact chargeGas_phi _ _ _ paid
+    · cases step
+
+private theorem returndatacopy_continue_progress (ctx : FrameCtx) (f next : Frame)
+    (w w' : VmWorld Id) (destination offset length : U256) (s₁ s₂ s₃ : Stack)
+    (first : f.stack.pop = .ok (destination, s₁)) (second : s₁.pop = .ok (offset, s₂))
+    (third : s₂.pop = .ok (length, s₃))
+    (ran : ((returndatacopy ctx f).run w).run = .ok (.continue next, w'))
+    (positive : 1 ≤ returnCopyCharge ctx.config length
+      (copyQuote ctx.config f.memory destination length)) :
+    next.gasMeter.phi + 1 ≤ f.gasMeter.phi := by
+  have accounting := returndatacopy_continue_phi ctx f next w w' destination offset length
+    s₁ s₂ s₃ first second third ran
   omega
 
 end STFSpec.Vm.Instructions
