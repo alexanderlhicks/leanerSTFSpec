@@ -1,6 +1,6 @@
 # Informal specification review and implementation gates
 
-*Status: live implementation gates. Dated findings retained. Date: 2026-11-29.*
+*Status: live implementation gates. Dated findings retained. Date: 2026-11-30.*
 
 **Structure.** §1–§2 are a dated record of the review of 2026-09-28; do not update them except to mark supersession. §3–§5 are **live**: the per-module gates and the implementation contract, kept current. §6 is a dated readiness assessment (2026-11-04); replace it, rather than patching it, when readiness changes. §7 (acceptance criteria) is **live**.
 
@@ -484,12 +484,12 @@ State fault and the complete continuation with potential accounting. Source
 agreement uses the pinned prices and related entry fields. Dispatch,
 interpreter trace refinement and the composed gates remain open.
 
-EthVmInstructions §§3–5 and 7 supplies the Q102 pure SSTORE charge
-function and its one ordinary whole-result law. The result keeps a signed
-refund and distinguishes an active zero credit from an absent credit.
-The guided sentry in §2.4 uses the same access expression before warming
-or reading. The live handler's payment and State boundaries, dispatch,
-shared derived pricing, R15 reachability, O13 and G2–G7 remain open.
+EthVmInstructions §§3–5 and 7 supplies the Q102 SSTORE charge
+calculation and standalone handler. Private equations cover the exact
+early frames, sentry ordering, both payments and the lifted R12, R11 and
+guarded R15 actions. The 54 pinned meter cases and the boundary controls
+exercise the public facade (§4). Dispatch, shared derived pricing, R15
+reachability, O13 and G2–G7 remain open.
 
 EthVmInstructions §3/§4/§5/§7 supplies standalone BLOBHASH. Its private
 laws cover ordered pop and charge, exact whole-frame and world results,
@@ -664,6 +664,7 @@ readiness result follows.
 
 | Supplied operation | Source and Lean entry | Focused evidence |
 |---|---|---|
+| SSTORE | EELS `vm/instructions/storage.py:68–161`, `vm/gas.py:362–456,594–616` and `state_tracker.py:262–324,457–481` at `59c1473d`. `sstore : Handler m` in `Sstore.lean`. | EthVmInstructions §§3 and 7 record the exact local action equations. `SstoreControls.lean` checks the 54 pinned meter cases and the boundary cases in §4. Ordinary source execution supplies the guarded R15 read. |
 | MCOPY | EELS `vm/instructions/memory.py:142–175` at `59c1473d`. `mcopy` in `LocalCopy.lean`. | `MemoryCopyControls.lean` and complete source comparisons cover both overlap directions, new zero bytes, unchanged empty windows, and failure before allocation. The private byte law uses the expanded source snapshot. |
 | LOG0 through LOG4 | EELS `vm/instructions/log.py:28–86` at `59c1473d`. `logN` in `LogOpcode.lean`. | `LogOpcodeControls.lean` and complete pinned comparisons cover every topic count and underflow prefix. Native checks observe charge, expansion, static failure, and ordered complete topics and data. |
 | CREATE and CREATE2 handlers | EELS `vm/instructions/system.py:59–171,188–239,242–304` at `59c1473d`. `create`, `create2` and their shared creation logic in `Create.lean`. | `CreateControls.lean` compares the parent frames, requests, child entry and ordered State and Keccak observations. EthVmInstructions §§4 and 7 give the 41 pinned cases and the private local laws. |
@@ -1341,8 +1342,9 @@ and the mathematical block view. The private `Id` proof gives that word
 and the identical transaction on the initial WF/ModelsLookups/success
 domain. Eleven finite controls check the operational read and agree with
 pinned source. The added model controls check a supplied raw base,
-including when the runtime query fails. The public precedence laws and
-SSTORE composition remain open.
+including when the runtime query fails. The public storage precedence laws
+remain open. EthVmInstructions §7 records the standalone SSTORE handler's
+use of this action before the current storage read.
 
 EthState §3/§4/§7.1 supplies the standalone current storage action. The
 private proofs cover branch actions under Monad and exact error, whole-state
@@ -1350,15 +1352,17 @@ framing, read membership and conditional model agreement at Id. Bounded
 native/interpreted controls compare to the authenticated pinned source in
 normal and optimized modes. The comparison preserves the distinction between
 the source's read insertion on failure and the typed Lean error without a
-transaction. The current and original public SSTORE precedence laws remain
-open, along with full-State integration.
+transaction. EthVmInstructions §7 records the standalone SSTORE handler's
+use of this action after the original storage read. The current and original
+public storage precedence laws remain open, along with full-State integration.
 
 EthState §§3/4/7.1/7.5 supplies the standalone R15 write through the State
 facade. Private equations and controls cover admission, exact failure,
 observation and overlay retention, local write order and the visible word
 after a successful account read at Id. The owner records the pinned-source
-normal and optimized behavior. SSTORE composition, reachable-fault
-classification and R25 incorporation remain open.
+normal and optimized behavior. EthVmInstructions §7 records its
+local SSTORE use. Reachable-fault classification and R25 incorporation
+remain open.
 
 EthState §3/§4/§7.5 supplies the standalone R16 storage clear through the State
 facade. The private equations cover the literal Monad-only action, slot-key

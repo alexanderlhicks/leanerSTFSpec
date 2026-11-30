@@ -1,6 +1,6 @@
 # `EthVmInstructions`: one handler per opcode, `StepResult`, child requests and resume operations
 
-*Status: informal specification, draft. Section 3 records the supplied operations and local laws. Date: 2026-11-27. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Section 3 records the supplied operations and local laws. Date: 2026-11-30. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F8, F10, F11, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D13, D14, D17, D18, D26, D27 · questions: B7/Q24, B8/Q1, B14/Q23, Q91, Q92, Q93, Q94, Q95, Q102, F11.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise; `I/` abbreviates `instructions/`. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -328,7 +328,7 @@ EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:450–465` at the pin.
 | `forks/amsterdam/vm/instructions/memory.py::mload` | 89–116 | `mload` (supplied) | Offset pop, paid 32-byte big-endian read and push, PC + 1 |
 | `forks/amsterdam/vm/instructions/memory.py::msize` | 119 | `msize` | Unimplemented |
 | `forks/amsterdam/vm/instructions/memory.py::mcopy` | 142 | `mcopy` | Standalone two-window snapshot copy with local action and accounting laws (§§3–5 and §7). |
-| `forks/amsterdam/vm/instructions/storage.py::*` | 37–216 | `sload` (supplied below), `sstore`, `tload` (supplied below), `tstore` (supplied below) | |
+| `forks/amsterdam/vm/instructions/storage.py::*` | 37–216 | `sload` and `sstore` (supplied below), `tload` (supplied below), `tstore` (supplied below) | |
 | `forks/amsterdam/vm/instructions/control_flow.py::*` | 22–171 | `stop`, `jump`, `jumpi`, `pc`, `gasLeft`, `jumpdest` | The supplied standalone handlers and local contracts are recorded below. |
 | `forks/amsterdam/vm/instructions/log.py::*` | 32 | `logN` | The standalone handler and local laws cover all five aliases (§§3–5 and §7). |
 | `forks/amsterdam/vm/instructions/system.py::*` | 66–1023 | `genericCreate`, `create`, `create2`, `return_`, `GenericCall` (→ `CallRequest`), `genericCall`, `call`, `callcode`, `selfdestruct`, `delegatecall`, `staticcall`, `revert`, plus `resumeAfterCall`, `resumeAfterCreate` | the EELS functions are split at the dispatch point (§2.5–2.6) |
@@ -369,7 +369,7 @@ EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:450–465` at the pin.
 | Source at the pin | Lean declarations and domain | Value and ordered effects | Law and controls |
 |---|---|---|---|
 | `src/ethereum/forks/amsterdam/vm/instructions/storage.py:88–151` and `src/ethereum/forks/amsterdam/vm/gas.py:40–60` | `SstoreCharges` and `sstoreCharges` in `STFSpec/Vm/Instructions/SstoreCharges.lean`, exported by the Instructions facade (§5, Q102) | On every raw configuration and slot triple, the pure value gives both charges, the signed refund adjustment and the optional state credit. | The sole ordinary whole-result law is `sstoreCharges_eq` (§7). The complete finite controls and source observations are in §4. |
-| `src/ethereum/forks/amsterdam/vm/instructions/storage.py:68–161` | Guided `sstore : Handler m` under `Monad m` (§5, Q102) | The handler checks the pre-read sentry, then follows the R12/R11 reads, refund and optional credit, execution and state payments, R15 write and PC advance (§2.4). | The handler and its ordered action laws remain open. |
+| `src/ethereum/forks/amsterdam/vm/instructions/storage.py:68–161` and `src/ethereum/forks/amsterdam/state_tracker.py:457–481` | `STFSpec.Vm.Instructions.sstore : Handler m` in `STFSpec/Vm/Instructions/Sstore.lean`, exported by the Instructions facade. Accepts every supplied context, frame and world under `Monad m` (§5, Q102). | Static execution and the two pops precede the sentry. Sentry denial retains both pops and skips warming and State. After admission, perform the R12 and R11 reads, adjust the refund and apply any state credit, pay execution and state gas, call the R15 guard and write, then advance the PC (§2.4). A payment halt retains the warmed residual frame, reached meter and transaction from the current read. State failures use `VmFault.state`. | Supplied private run equations (§7) and standalone controls (§4). |
 
 ### Supplied SLOAD handler
 
@@ -1509,9 +1509,25 @@ calls in both Python modes. The credit trace distinguishes a reached zero
 amount from an absent call. Repricing preserves the storage-set product
 premise in §2.4.
 
-Future handler controls must distinguish sentry, original and current read
-failures, the two payment boundaries and a paid unchanged write reaching R15.
-Check the PC and reached observations through those stages (§2.4).
+**Standalone SSTORE controls (Q102).**
+`STFSpec/Conformance/Vm/Instructions/SstoreControls.lean` checks 54 pinned
+word and warmth combinations through the public handler. The controls
+check all six meter fields, the residual frame, the exact slot write and
+its order, and the reached transaction observations. Additional cases
+cover static execution, each pop failure, stipend and repriced sentry
+denial, each payment failure, original and current provider failures, and
+R15 faults. A paid unchanged word reaches R15. A success using the
+storage provider checks both reads before the guarded account read and a
+first write to the address. Separate successes check a zero-valued credit
+and a state payment that spills into execution gas.
+
+Pinned-source controls run the actual storage and gas operations in
+ordinary and optimized Python. The ordinary R15 assertion records the
+account read, including when the account is absent or the account provider
+fails. Optimized Python skips the assertion and its read. The Lean handler
+calls the guarded R15 operation. The Q102 sentry case sets ZERO to 7 and
+the cold access price to 2,300. With 2,301 execution gas the sentry checks
+2,307 and fails after both pops, before either read or warming.
 
 **Standalone SLOAD controls.**
 `STFSpec/Conformance/Vm/Instructions/SloadControls.lean` exercises the public
@@ -2080,7 +2096,7 @@ structure SstoreCharges where
   stateCredit : Option Nat
 def sstoreCharges (cfg : VmConfig) (original current new : U256)
     (cold : Bool) : SstoreCharges
--- Guided SSTORE action (Q102).
+-- Supplied standalone SSTORE handler (Q102).
 def sstore {m : Type → Type} [Monad m] : Handler m
 
 def extcodehash {m : Type → Type} [Monad m] : Handler m
@@ -3595,10 +3611,28 @@ The local product in this equation specifies the value. The ownership
 of shared derived prices remains a separate question. `some 0` retains
 the active credit stage even though its numeric meter effect is
 identity. The sentry uses just the access expression before either
-storage read can supply the complete charge result. The live handler
-must establish the ordered Core payments and State observations of
-§2.4. Caller account presence, R15 reachability, O13 and G2–G7 remain
-separate obligations.
+storage read can supply the complete charge result.
+
+**Supplied standalone SSTORE handler (Q102).** The private
+`sstore_eq_reference` equation equates the handler's two
+ownership-preserving pops with the source-shaped prefix under `Monad m`.
+The static, pop and sentry equations expose the exact halt frame and
+unchanged world at each early failure. Successful pops retain the
+remaining stack and successful sentry admission warms the selected slot
+before invoking the State actions.
+
+The private `read_charge_write_run` equation uses `LawfulMonad m` to
+expand the actual lifted actions. It gives the original read on the entry
+transaction, the current read on the first result, and the guarded write
+on the second result after both payments. Refund adjustment and optional
+state credit precede both payments. Execution payment failure returns the
+meter after those adjustments. State payment failure returns the meter
+after execution payment. Both retain the current read's transaction,
+the residual stack and warmed slots, and the entry PC. Every State error
+is wrapped unchanged by `VmFault.state`. A successful write supplies the
+complete returned transaction and advances the PC once. The handler
+requires only `Monad m`. Caller account presence, R15 reachability, O13
+and G2–G7 remain open.
 
 The CREATE laws above give the
 request fields, parent meter and resume equations. The corresponding CALL
@@ -4233,10 +4267,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **F8 address inheritance and SELFDESTRUCT:** the CALL child-context equations, composed inheritance through nested execution and actual SELFDESTRUCT emission remain unimplemented. Require complete logs under independently varied nonliteral address and topic, zero balance, unequal/equal beneficiary and existing gas/static/state-fault ordering. Preserve revert/halt log discard through the runner.
 
-- **SSTORE (Q102).** §§3–5 and 7 supply the pure charge calculation,
-  its sole whole-result law and complete finite controls. The live handler,
-  dispatch, shared derived-price ownership, provider and runner relation,
-  caller account presence, R15 reachability, O13 and G2–G7 remain open.
+- **SSTORE (Q102).** §§3–5 and 7 supply the charge calculation, its
+  whole-result law, and the standalone handler with private ordered
+  action equations and bounded controls. Dispatch, shared derived-price
+  ownership, reachable provider and runner relations, caller account
+  presence, R15 reachability, O13 and G2–G7 remain open.
 
 - **Standalone SLOAD supplied.** §3/§4/§5/§7 own the handler, private
   action and accounting laws, and bounded direct-source controls. Dispatch,
