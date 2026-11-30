@@ -2,7 +2,7 @@
 
 *Status: informal specification, draft.
 Raw receipts and headers with their forward RLP models are supplied, along with receipt envelope variants, withdrawals and parameter records.
-The nominal `HeaderError` carrier is supplied.
+The nominal header and block error carriers, two Block error adapters and F14 alias are supplied.
 Withdrawal has a certified SSZ dictionary, forward RLP model and named trie byte dictionary.
 Block access list records have forward RLP models and a typed hash.
 The raw block output carrier and transaction access entry are supplied.
@@ -561,8 +561,25 @@ follows the header rejection sites in R-VH. EELS uses the same
 rejection inside the base-fee helper.
 EELS `src/ethereum/forks/amsterdam/fork.py:387–389,445–478`.
 The private conformance client checks exhaustive case analysis and
-constructor order (§4). Producing these errors during validation and
-embedding them in the block outcome remain separate (§10).
+constructor order (§4). The block error carrier below retains each
+`HeaderError` payload. Actual validation and outcome routing remain
+open (§10).
+
+### Supplied nominal block errors
+
+`STFSpec/Block/BlockError.lean` exports the five carriers, two explicit
+adapters and class-free `BlockM` alias through the Block facade.
+
+| Provenance | Lean boundary | Supplied scope |
+|---|---|---|
+| R-TX-DEC, R-VT, R-CT and R-PT 3 | `GasDim`, `TxError`, `TxDecodeError` | Keep the complete guided constructor payloads, including the charge dimension, expected and actual chain IDs, and codec error. |
+| R-VH, R-EB, R-BAL and §2.12 | `ArithFault`, `BlockError` | Keep the full typed failures, including transaction indexes, the nominal header tag, both BAL quantities and each provider error. `ArithFault.balanceOverflow` remains reserved. |
+| Project routing under D8 and D14 | `BlockError.ofStateError`, `BlockError.ofVmFault` | Apply the exact constructor routes in §7. |
+| Project transformer specialization under F14 | `BlockM` | Use Runner's supplied `CheckedT BlockError m` with its existing result nesting. |
+
+The cited requirements identify EELS rejection sites. The Lean adapters
+and checked channels follow the project contracts. Executable decoding,
+protocol rejection and consumer integration remain open (§10).
 
 ### Supplied header forward RLP models
 
@@ -792,6 +809,16 @@ integration, F20 coherence, full block execution and guest/EEST readiness remain
 separate obligations.
 
 ## 4. Tests
+
+- **Block errors.** `BlockErrorChecks.lean` uses the Block facade to
+  reconstruct every `BlockError` and to check exact routing for every
+  State and VM error. Private proofs preserve arbitrary witness
+  payloads, both chain IDs with their index, and nested RLP diagnostics.
+  They distinguish the reserved arithmetic balance-overflow tag from
+  the reached State error. An arbitrary-action proof checks both
+  transformer runs, and interpreted guards distinguish internal
+  failure, typed failure and success with complete fuel depth and BAL
+  quantities.
 
 - **Header errors.** `HeaderErrorChecks.lean` uses the public Block
   facade to check exhaustive elimination, all twelve constructor
@@ -1026,7 +1053,10 @@ These are future consumer checks; the guidance clarification claims no new confo
 
 ## 5. Interface
 
-Core §3/§4/§5/§7 supplies nominal OverflowSite/VmFault values with full StateError payloads. The displayed BlockError embeddings and ofStateError/ofVmFault adapters remain unimplemented; nominal storage supplies neither actual system-call propagation nor O4/O13 projection.
+EthVmCore supplies the nominal `OverflowSite` and `VmFault` values
+with complete `StateError` payloads. The block carriers and adapters
+below accept those supplied values. Actual system-call propagation and
+O4/O13 projection remain open.
 
 Reference field order, widths and inherited records are catalogued in [REFERENCE-RECORDS](../REFERENCE-RECORDS.md), generated from the exact pin. Wire-schema owners must use those layouts and prove their codec instances. Runtime records may use the explicit abstraction below; omitted fields or `…` remain implementation blockers, not implicit freedom to choose semantics.
 
@@ -1195,6 +1225,7 @@ inductive TxError
   | initCodeTooLarge | transactionGasLimitExceeded | invalidSender | invalidSignature
   | insufficientBalance | nonceMismatch (tooLow : Bool) | gasUsedExceedsLimit (d : GasDim)
   | insufficientTransactionGas (reason : Fin 4) | nonceOverflow
+inductive TxDecodeError | empty | unsupported (byte : UInt8) | reservedFF | rlp (e : RlpError)
 inductive BlockError
   | invalidTransaction (index : Nat) (e : TxError)
   | txDecode (index : Nat) (e : TxDecodeError) -- RLP DecodingError / 0xFF assert / empty bytes
@@ -1209,16 +1240,16 @@ inductive BlockError
   | state (e : StateError) | vmFault (e : VmFault) -- explicit adapters; retain non-EVM faults
   | arith (f : ArithFault)                -- reachable OverflowError sites (O13)
 
+def BlockError.ofStateError : StateError → BlockError
+def BlockError.ofVmFault : VmFault → BlockError
+abbrev BlockM (m : Type → Type) := CheckedT BlockError m -- class-free F14 alias
+
 -- Everything that hashes or reads the pre-state is generic in the oracle monad (D5):
 variable {m : Type → Type} [Monad m] [KeccakQuery m]
-abbrev BlockM (m) := CheckedT BlockError m                  -- CheckedT from EthVmRunner (F14)
 
 -- codecs and hashes
 def encodeTransaction : Transaction → BlockTx
-inductive TxDecodeError | empty | unsupported (byte : UInt8) | reservedFF | rlp (e : RlpError)
 def decodeTransaction : BlockTx → Except TxDecodeError Transaction
-def BlockError.ofStateError : StateError → BlockError -- witness maps to .witness, otherwise .state
-def BlockError.ofVmFault : VmFault → BlockError       -- state delegates to ofStateError, otherwise .vmFault
 def getTransactionHash : BlockTx → m Hash32
 def signingHashPre155 signingHash155 signingHash2930 signingHash1559 signingHash4844 signingHash7702  -- each … → m Hash32
 def encodeReceipt : Transaction → Receipt → EncodedReceipt
@@ -1401,6 +1432,19 @@ filtering, BlockOutput/header/BlockError and guest integration remain separate.
 EELS keeps change *lists* and sorts at the end (`:649–685`). A map keyed by index gives the same result, because EELS itself keeps at most one entry per index: replace-in-place, or maximum for nonces. It is also sorted by construction. The equivalence is a [C] lemma (§7). The builder is not reachable from a call snapshot (it is touched only at incorporation), so ARCHITECTURE §5.0 permits a `HashMap`. The ordered tree is chosen so that `build` needs no sort and its output order follows from `ordered_keys_toList` (ARCHITECTURE §5.6). `ofList`/`union` are not used on the hot path (ARCHITECTURE §5.0 caveat); per-transaction updates are single inserts.
 
 ## 7. Contract and laws
+
+The block error constructors retain their complete payloads. The State
+adapter maps `.witness e` to `.witness e` and every other State error `e`
+to `.state e`. The VM adapter sends `.state e` through that same State
+adapter and retains any other VM fault `f` as `.vmFault f`. Reached State
+balance overflow thus carries `.state .balanceOverflow`.
+
+For every base type constructor `m`, `BlockM m α` is
+`CheckedT BlockError m α`. Its two runs expose
+`m (Except InternalError (Except BlockError α))` and retain the complete
+base action. The check of this reduction and the checks of constructor
+routing are private. Actual consumers must still propagate these
+channels under §2.12 and F14.
 
 The raw `Access` stores the supplied `Address` and the complete `Array Bytes32`
 independently. Construction projects both inputs, and reconstruction from those
@@ -1654,10 +1698,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   scope supplies no arbitrary Python/coercion/cache/host or source-runtime result.
   Execution, resource/C1–C4, security and readiness gates remain open.
 
-- **Nominal header errors:** §§3–5 supply the complete R-VH carrier
-  and finite site observations. The actual validation predicates and
-  failure order proof, arithmetic errors, BlockError embedding and
-  guest outcome composition remain open.
+- **Nominal header errors.** §§3–5 supply the complete R-VH carrier
+  and finite site observations. The actual validation predicates,
+  failure order, header arithmetic and routing into block and guest
+  outcomes remain open.
 
 - **Raw headers:** R-HDR storage and the nine common parent projections are supplied
   with private complete arbitrary clients and finite native/interpreted/source
@@ -1670,7 +1714,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Implemented bounded scope:** `countTokensInData`, `extractDepositData`, `computeRequestsHash` and `logsBloom`, with their complete all-finite result/action laws, extraction success-size law and lawful Bloom empty/sequential-append laws, are supplied (§3/§5/§7). Their 266-case, 142-case, 298-case and 20-case complete native/source observations supply finite coupling only. Bloom observations retain all 85 ordered query occurrences of its 20-case catalogue; the operation requires no oracle law or `LawfulMonad`, while the action laws use lawful sequencing. Its independent single-log test attribution repair is owned by §4. Actual receipt/block integration, generic oracle coupling, compiled ownership and all C1–C4 claims remain open. The request commitment retains each inner and outer Q46 bound for source/FIPS agreement, host/API/native premises, separate streaming/materialized-storage limits and no cryptographic binding claim. Original fixture literal provenance adds no fixture/EVM execution claim. Source/runtime authentication, intermediate allocation and host-resource guarantees, BlockError/request collection integration, composed intrinsic gas/floor and the remaining block pipeline remain open. No readiness or resource gate closes.
 
-- **Checked control handoff:** Runner §3/§5/§7 supplies minimal source-free CheckedResult/CheckedT carriers. Actual BlockM execution and VmFault mapping/internal-error propagation through runVmChecked, system calls and body execution remain unimplemented (F14). The F11 producer proof and G2–G7 remain open.
+- **Checked control handoff.** §§3–5 and 7 supply the nominal block
+  errors, the two explicit adapters and the F14 `BlockM` alias.
+  Transaction decoders, actual use of the adapters with `runVmChecked`,
+  internal-error propagation through system calls and block execution,
+  and guest outcome classification remain open. The F11 producer proof
+  and G2–G7 remain open.
 
 - **Precompile table handoff (Q83):** preserve Fork→BlockConfig→RunnerEnv routing and
   the supplied Monad-only carrier (Core §3/§5/§7). The raw shared types and the Q83

@@ -1269,10 +1269,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   scope supplies no arbitrary Python/coercion/cache/host or source-runtime result.
   Execution, resource/C1–C4, security and readiness gates remain open.
 
-- **Nominal header errors:** §§3–5 supply the complete R-VH carrier
-  and finite site observations. The actual validation predicates and
-  failure order proof, arithmetic errors, BlockError embedding and
-  guest outcome composition remain open.
+- **Nominal header errors.** §§3–5 supply the complete R-VH carrier
+  and finite site observations. The actual validation predicates,
+  failure order, header arithmetic and routing into block and guest
+  outcomes remain open.
 
 - **Raw headers:** R-HDR storage and the nine common parent projections are supplied
   with private complete arbitrary clients and finite native/interpreted/source
@@ -1285,7 +1285,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Implemented bounded scope:** `countTokensInData`, `extractDepositData`, `computeRequestsHash` and `logsBloom`, with their complete all-finite result/action laws, extraction success-size law and lawful Bloom empty/sequential-append laws, are supplied (§3/§5/§7). Their 266-case, 142-case, 298-case and 20-case complete native/source observations supply finite coupling only. Bloom observations retain all 85 ordered query occurrences of its 20-case catalogue; the operation requires no oracle law or `LawfulMonad`, while the action laws use lawful sequencing. Its independent single-log test attribution repair is owned by §4. Actual receipt/block integration, generic oracle coupling, compiled ownership and all C1–C4 claims remain open. The request commitment retains each inner and outer Q46 bound for source/FIPS agreement, host/API/native premises, separate streaming/materialized-storage limits and no cryptographic binding claim. Original fixture literal provenance adds no fixture/EVM execution claim. Source/runtime authentication, intermediate allocation and host-resource guarantees, BlockError/request collection integration, composed intrinsic gas/floor and the remaining block pipeline remain open. No readiness or resource gate closes.
 
-- **Checked control handoff:** Runner §3/§5/§7 supplies minimal source-free CheckedResult/CheckedT carriers. Actual BlockM execution and VmFault mapping/internal-error propagation through runVmChecked, system calls and body execution remain unimplemented (F14). The F11 producer proof and G2–G7 remain open.
+- **Checked control handoff.** §§3–5 and 7 supply the nominal block
+  errors, the two explicit adapters and the F14 `BlockM` alias.
+  Transaction decoders, actual use of the adapters with `runVmChecked`,
+  internal-error propagation through system calls and block execution,
+  and guest outcome classification remain open. The F11 producer proof
+  and G2–G7 remain open.
 
 - **Precompile table handoff (Q83):** preserve Fork→BlockConfig→RunnerEnv routing and
   the supplied Monad-only carrier (Core §3/§5/§7). The raw shared types and the Q83
