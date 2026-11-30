@@ -1248,6 +1248,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   the reached division premises and rejection propagation. Whole-header
   validation remains open.
 
+- **Maximum execution gas fee (R-CT).** The standalone product and its private
+  checks are supplied (§§3–5 and 7). Inclusion caller integration, the effective
+  gas price, the blob surcharge and the surrounding failure order remain open.
+
 - **Raw transactions.** Q104 supplies the five raw records, decoded sum and
   outer entry sum with private facade clients and complete finite source
   comparisons (§§3–5 and 7). The raw access entry and the transaction

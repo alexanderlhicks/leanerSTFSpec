@@ -788,6 +788,12 @@ field updates. Two interpreted controls compare every address and slot byte,
 including an empty array and an unsorted array with a repeated slot. Transaction
 collections, codecs, validity, intrinsic gas and state access sets remain open.
 
+EthBlock §§3–5 and 7 supply `calculateMaxGasFee` through the Block facade.
+Private clients prove the complete product for all five variants. Twenty
+interpreted cases compare the pinned results, including limits that differ
+from the stored gas and products wider than 256 bits. The inclusion call
+and its ordered checks remain open (EthBlock §10).
+
 EthBlock §§3–5 and 7 supply the raw `IntrinsicGasCost` carrier through the
 Block facade. Private clients check exact construction, both projections and
 reconstruction. Calculation, admission and settlement remain open in EthBlock §10.
