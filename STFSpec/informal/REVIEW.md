@@ -789,6 +789,13 @@ field updates. Two interpreted controls compare every address and slot byte,
 including an empty array and an unsorted array with a repeated slot. Transaction
 collections, codecs, validity, intrinsic gas and state access sets remain open.
 
+Q106 specifies the effective gas-price type, helper and complete law in
+EthBlock §§5 and 7. Exercise both local failure forms and the capped
+priority boundaries (§4). Source evidence must account for both formatted
+operands on capped rejection (§7). The inclusion caller supplies the actual index
+and must preserve the order of the surrounding R-CT checks (§§2.5 and 2.12).
+Implementation and caller composition remain open.
+
 EthBlock §§3–5 and 7 supply the raw `IntrinsicGasCost` carrier through the
 Block facade. Private clients check exact construction, both projections and
 reconstruction. Calculation, admission and settlement remain open in EthBlock §10.

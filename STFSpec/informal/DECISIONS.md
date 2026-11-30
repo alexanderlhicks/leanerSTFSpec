@@ -1,6 +1,6 @@
 # Decisions
 
-*Status: current. Date: 2026-11-27. This is the single register of design decisions and question dispositions: statuses are recorded only here. Other documents cite entries by ID (P1, D5, B8, F7, Q20) and never restate them.*
+*Status: current. Date: 2026-11-30. This is the single register of design decisions and question dispositions: statuses are recorded only here. Other documents cite entries by ID (P1, D5, B8, F7, Q20) and never restate them.*
 
 | Status | Meaning |
 |---|---|
@@ -178,6 +178,7 @@ Questions that do not affect interfaces, or that are resolved or tracked elsewhe
 | Q102 | SSTORE raw access initializer and charge result | **Accepted by the maintainer (2026-11-27).** Select A in ARCHITECTURE §11. Use `cfg.costs.zero` plus the selected access price in both the pre-read sentry and the later execution charge. Start the separate state amount at literal zero. EthVmInstructions §§2.4/5/7 owns `SstoreCharges`, `sstoreCharges`, `sstore` and the whole-result law `sstoreCharges_eq`, including signed refunds and optional state credit. The pure charge carrier, operation and whole-result law are supplied in EthVmInstructions §3. The storage-set product is a value law. Shared derived-price ownership, live handler and dispatch, provider and runner proofs, R15 reachability and G2–G7 remain separate. Revisit for a pin or pricing change that changes these source computations. |
 | Q103 | Header gas-limit helper domain and carrier | **Accepted by the maintainer (2026-11-28).** Select local factor positivity and the existing class-free `GasCosts` carrier in ARCHITECTURE §11. EthBlock §§3–5 and 7 own the operation and its checks. Base-fee premises and caller rejection remain separate. Revisit for a caller that must interpret a raw zero factor. |
 | Q104 | Raw transaction payload and sequence types | **Accepted by the maintainer (2026-11-29).** Select Payload A and Sequences A in ARCHITECTURE §11. All five decoded records use `Base.Bytes` for `data`. Use `Array Access` for the four access lists and `Array VersionedHash` for the blob hash sequence. The outer `BlockTx.typed` arm retains its `ByteArray` type. EthBlock §5 owns the five raw layouts and two sum signatures. Codecs, envelope dispatch, admission and the enclosing block have separate contracts. |
+| Q106 | Effective gas-price error boundary | **Accepted by the maintainer (2026-11-30).** Select A in ARCHITECTURE §11. EthBlock §§5 and 7 specify `EffectiveGasPriceError`, `calculateEffectiveGasPrice` and the single complete ordinary law `calculateEffectiveGasPrice_eq`. The helper uses raw Nat inputs. The block caller supplies its actual index and applies the existing indexed error forms (EthBlock §2.12). EthBlock §7 owns the reached host premise for concrete source agreement. Implementation and inclusion wiring remain open. Revisit if the source helper acquires context that affects its price or diagnostic. |
 
 ## 5. Adding or changing a decision
 

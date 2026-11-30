@@ -9,8 +9,8 @@ The raw block output, transaction access entry, five decoded transaction records
 The raw block configuration, runner environment projection and raw intrinsic gas cost carrier are supplied.
 Calldata token count, deposit extraction, requests hash, logs bloom and the standalone header gas-limit check are supplied.
 Block execution remains open.
-Date: 2026-11-29. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104.*
+Date: 2026-11-30. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q106.*
 
 Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** means read in the pinned source; **[I]** means an inference that has not been checked by running code. EELS `Uint` is `Nat`; `U64`, `U256`, `U32` are the `EthBase` fixed-width types. In `ethereum-types` 0.4.1, fixed-width constructors, `+` and `*` **raise `OverflowError`** when out of range, and every unsigned `-` raises when the result would be negative (`ethereum_types/numeric.py:44–47, 103–128`) [V]. Nothing wraps unless it calls `wrapping_*`. Where such a raise is reachable, this spec names it as an explicit constructor (§2.12). EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -82,7 +82,7 @@ It returns `IntrinsicGasCost`.
 3. A fresh `TxState` over the block state (`EthState`).
 4. `check_block_gas_capacity` (`vm/gas.py:1038`, G4, consumed). With `L = header.gasLimit`: `min(TX_MAX_GAS_LIMIT, gas) > L − blockGasUsed` raises `gasUsedExceedsLimit .execution`; `gas > L − blockStateGasUsed` raises `gasUsedExceedsLimit .state`; `blobGas > MAX_BLOB_GAS_PER_BLOCK [2 752 512] − blobGasUsed` raises `blobGasLimitExceeded`.
 5. `getAccount sender`. This is an observed read, and it can fail with `WitnessError` (O4).
-6. `calculateEffectiveGasPrice` (`transactions.py:811`). For types 2–4, `maxFeePerGas < baseFee` raises `insufficientMaxFeePerGas maxFee baseFee`, and otherwise the price is `baseFee + min(maxPriority, maxFee − baseFee)`. For types 0 and 1, `gasPrice < baseFee` raises **plain `InvalidBlock`** (`:836`); this is `BlockError.gasPriceBelowBaseFee`, not a `TxError`, although EEST may label it as a transaction exception (Gaps).
+6. Call `calculateEffectiveGasPrice tx baseFee` (Q106, §7). The caller maps either local error at the current transaction index (§2.12). The source reaches this step after the sender read and before the maximum fee and nonce checks (`fork.py:546–567`).
 7. `maxGasFee = gas · (maxFeePerGas | gasPrice)`. For type 3, `check_max_fee_per_blob_gas` (`gas.py:1001`) raises `insufficientMaxFeePerBlobGas` if `maxFeePerBlobGas < blobGasPrice(header.excessBlobGas)`; then `maxGasFee += blobGas · maxFeePerBlobGas`.
 8. `checkNonce` (`:850`): an account nonce greater than the transaction's raises `nonceMismatch .tooLow`, and a smaller one raises `.tooHigh`.
 9. `balance < maxGasFee + value` raises `insufficientBalance`.
@@ -199,6 +199,14 @@ It returns `IntrinsicGasCost`.
 Classification follows the first reference handler that consumes the failure (D14; CONTRACT §4):
 - **Admission.** Every `InvalidTransaction` raised by admission (R-VT, R-CT, R-PT 3) is fatal to the block (`BlockError.invalidTransaction i e`): O7.
 - **Invalid block.** Every `InvalidBlock` raise site is its own `BlockError` constructor: O6.
+- **Effective gas price (Q106).** The R-CT caller attaches the actual
+  transaction index `i`. Map `.gasPriceBelowBaseFee` to
+  `BlockError.gasPriceBelowBaseFee i` (O6). Map
+  `.insufficientMaxFeePerGas maxFee baseFee` to
+  `BlockError.invalidTransaction i (TxError.insufficientMaxFeePerGas maxFee baseFee)`
+  (O7). These map the source's plain `InvalidBlock` and typed
+  `InsufficientMaxFeePerGasError`, respectively. The premise for reaching
+  the typed capped exception is in §7. The EEST label is warning-only (§10, Q9).
 - **Transaction decoding** (`BlockError.txDecode`, R-TX-DEC): on the guest path every deterministic decode failure is consumed earlier and is O6; on a standalone `executeBlock` the constructors are live (scope in R-TX-DEC).
 - **Frames.** Reverts and halts are data (O8/O9), never errors.
 - **Witness.** `WitnessError` from `PreState` lookups or the root is `BlockError.witness` (O4, D8).
@@ -260,7 +268,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/transactions.py::validate_transaction` | 587 | `validateTransaction` | order R-VT |
 | `forks/amsterdam/transactions.py::calculate_intrinsic_cost` | 687 | `calculateIntrinsicCost` | R-IG |
 | `forks/amsterdam/transactions.py::count_tokens_in_data` | 799–809 | `countTokensInData : ByteArray → Nat` | Supplied on every finite input; whole result law and validation below |
-| `forks/amsterdam/transactions.py::calculate_effective_gas_price` | 811 | `calculateEffectiveGasPrice` | legacy/2930 below base fee ⇒ `BlockError`, not `TxError` |
+| `forks/amsterdam/transactions.py::calculate_effective_gas_price` | 811–837 | `calculateEffectiveGasPrice` (Q106) | Implementation target. Compare the selected cap or plain price before the admitted calculation. Return a local price error (§7). The inclusion caller maps it at the actual index (§2.12). |
 | `forks/amsterdam/transactions.py::calculate_max_gas_fee` | 840 | `calculateMaxGasFee` |  |
 | `forks/amsterdam/transactions.py::check_nonce` | 850 | `checkNonce` |  |
 | `forks/amsterdam/transactions.py::chain_id` | 860 | `chainId` | Unimplemented. Checked U64 conversion in R-CHAINID |
@@ -331,8 +339,8 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/exceptions.py::TransactionTypeContractCreationError.__init__` | 56 | (constructor fields) | fields carried as constructor arguments |
 | `forks/amsterdam/exceptions.py::BlobGasLimitExceededError` | 64 | `TxError.blobGasLimitExceeded` |  |
 | `forks/amsterdam/exceptions.py::InsufficientMaxFeePerBlobGasError` | 70 | `TxError.insufficientMaxFeePerBlobGas` |  |
-| `forks/amsterdam/exceptions.py::InsufficientMaxFeePerGasError` | 76 | `TxError.insufficientMaxFeePerGas` |  |
-| `forks/amsterdam/exceptions.py::InsufficientMaxFeePerGasError.__init__` | 91 | (constructor fields) | fields carried as constructor arguments |
+| `forks/amsterdam/exceptions.py::InsufficientMaxFeePerGasError` | 76 | `EffectiveGasPriceError.insufficientMaxFeePerGas` (Q106) | The caller attaches the index and preserves both operands in `TxError.insufficientMaxFeePerGas` (§2.12). |
+| `forks/amsterdam/exceptions.py::InsufficientMaxFeePerGasError.__init__` | 91–99 | (constructor fields) | The source formats both operands before assigning the fields (§7). |
 | `forks/amsterdam/exceptions.py::InvalidBlobVersionedHashError` | 102 | `TxError.invalidBlobVersionedHash` |  |
 | `forks/amsterdam/exceptions.py::NoBlobDataError` | 108 | `TxError.noBlobData` |  |
 | `forks/amsterdam/exceptions.py::BlobCountExceededError` | 114 | `TxError.blobCountExceeded` |  |
@@ -858,6 +866,15 @@ integration, F20 coherence, full block execution and guest/EEST readiness remain
 separate obligations.
 
 ## 4. Tests
+
+- **Effective gas price (Q106).** Check complete results for all five
+  variants. For plain prices, cover below, equal and above the base fee.
+  For capped prices, cover rejection with both operands, cap equality, and
+  priority below, equal to and above the residual cap. Compare wide raw
+  Nat values in Lean. In the pinned source comparison, check both formatted
+  operands at the reached host boundary and the capped rejection at the
+  maximum guest base fee (§7). Caller controls check both indexed results
+  and their order relative to the sender read and later inclusion checks.
 
 - **Raw intrinsic gas cost.** `IntrinsicGasCostChecks.lean` imports only the
   Block facade. Private clients check the constructor and projection types,
@@ -1394,6 +1411,9 @@ inductive DepositError | length | pubkeyOffset | wcOffset | amountOffset | signa
 inductive ArithFault | chainIdOverflow | excessBlobGasOverflow   -- O13 members (§2.12)
   | balanceOverflow    -- reserved: the create_ether/move_ether sites surface as .state .balanceOverflow (EthState R29)
   | negativeRefund     -- consumed from G4's U256(refund_counter); :279 unreachable, :312 unresolved (Gaps)
+inductive EffectiveGasPriceError where
+  | gasPriceBelowBaseFee
+  | insufficientMaxFeePerGas (maxFee baseFee : Nat)
 inductive TxError
   | wrongChainId (expected actual : U64)
   | transactionTypeContractCreation | blobGasLimitExceeded | insufficientMaxFeePerBlobGas
@@ -1439,7 +1459,8 @@ def recoverSender : Transaction → m (Except BlockError Address)
 def countTokensInData : ByteArray → Nat
 def calculateIntrinsicCost (cfg : BlockConfig m) : Transaction → Address → IntrinsicGasCost
 def validateTransaction (cfg) : Transaction → Address → Except TxError IntrinsicGasCost
-def calculateEffectiveGasPrice : Transaction → Nat → Except BlockError Nat
+def calculateEffectiveGasPrice (tx : Transaction) (baseFee : Nat) :
+    Except EffectiveGasPriceError Nat
 def calculateMaxGasFee : Transaction → Nat → Nat
 def checkNonce : Transaction → Nat → Except TxError Unit
 def checkGasLimit (costs : GasCosts) (gasLimit parentGasLimit : Nat)
@@ -1758,6 +1779,49 @@ address. Actual callers and source coherence remain open.
 
 Per operation (model-based, D25):
 
+**Effective gas price (Q106).** The type and helper in §5 are implementation
+targets. The single complete ordinary law is
+
+```lean
+theorem calculateEffectiveGasPrice_eq (tx : Transaction) (baseFee : Nat) :
+    calculateEffectiveGasPrice tx baseFee =
+      let plain : Nat → Except EffectiveGasPriceError Nat := fun gasPrice =>
+        if gasPrice < baseFee then .error .gasPriceBelowBaseFee else .ok gasPrice
+      let capped : Nat → Nat → Except EffectiveGasPriceError Nat := fun priority maxFee =>
+        if maxFee < baseFee then .error (.insufficientMaxFeePerGas maxFee baseFee)
+        else .ok (baseFee + min priority (maxFee - baseFee))
+      match tx with
+      | .legacy t => plain t.gasPrice
+      | .accessList t => plain t.gasPrice
+      | .feeMarket t => capped t.maxPriorityFeePerGas t.maxFeePerGas
+      | .blob t => capped t.maxPriorityFeePerGas t.maxFeePerGas
+      | .setCode t => capped t.maxPriorityFeePerGas t.maxFeePerGas
+```
+
+The capped test precedes the subtraction. The raw Lean model carries all
+supplied Nat values, including both actual operands on capped rejection.
+EELS `src/ethereum/forks/amsterdam/transactions.py:811–837` at the pin.
+
+Concrete pinned Python correspondence assumes completion of the arithmetic
+and exception construction that the input reaches. On capped rejection,
+`InsufficientMaxFeePerGasError` formats both fee operands before assigning
+its typed payload. A failed conversion can raise `ValueError` before the
+payload exists. The plain branch raises `InvalidBlock` directly. Admitted
+branches return the computed fee. EELS
+`src/ethereum/forks/amsterdam/exceptions.py:76–100` at the pin.
+
+On the source guest path, the decoded SSZ uint256 base fee passes unchanged
+through the reconstructed header and block environment to the price
+helper. Capped rejection has `maxFee < baseFee`, which bounds both formatted
+operands to 78 decimal digits. On the validated CPython host, any enabled
+decimal conversion limit is at least 640 digits. This suffices for both
+conversions at that site. Guest correspondence still depends on the
+remaining caller proofs. CONTRACT O12 and §6 and DISC-001 own the
+interpretation of host limits. EELS
+`src/ethereum/forks/amsterdam/execution_engine/types.py:62`,
+`src/ethereum/forks/amsterdam/execution_engine/validation_helpers.py:75` and
+`src/ethereum/forks/amsterdam/fork.py:303–310,548–550` at the pin.
+
 - **Calldata tokens (supplied).** `countTokensInData_eq` gives the complete zeros + 4·(size − zeros) equation on every finite `ByteArray`. The private ordinary packed/reference equality relates a linear packed weighted fold to a structural list reference; the reference formula identifies the exact source expression. Filter length ≤ input length discharges the source `Uint` subtraction, and `Nat` preserves its unbounded result. Private public-law clients establish empty = 0, concatenation additivity and size ≤ tokens ≤ 4·size. This helper's zero-sensitive token count does not change the separate all-bytes calldata-floor rule in R-IG. [R][T]
 
 - **Deposit extraction (supplied).** `extractDepositData_eq` preserves the first reached constructor among the eleven source guards and every successful output byte, without a domain premise. Full unbounded BE reads reject high-bit corruptions. All offsets are admitted before size checks, so fixed size/data windows equal the source's reached dynamic offsets. `size_extractDepositData` derives exact 192-byte output from success and the admitted 576-byte length using public slice/append/export laws. No ignored-padding or field-content check is added. Source intermediate slice allocation/failure and O12 host resources remain separate. [R][T]
@@ -1889,8 +1953,14 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - Q103 owns the disposition on the local domain and carrier of `checkGasLimit`.
   Sections 5 and 7 give its interface and private checks.
 - Q104 owns the decoded transaction payload and sequence choices in §5.
+- Q106 settles where effective-price failures acquire a transaction index.
+  Sections 2.12, 5 and 7 give the caller mapping, local interface and law.
 
 ## 10. Gaps
+
+- **Effective gas price (Q106).** Implement the local error, helper and
+  single complete law (§§5 and 7). The indexed caller mapping and the
+  inclusion-order proof remain open (§§2.5 and 2.12).
 
 - **Intrinsic gas.** The raw result carrier is supplied (§§3–5 and 7).
   R-IG calculation, R-VT admission and use in gas settlement remain open.
