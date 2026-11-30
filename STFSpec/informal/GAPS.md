@@ -1271,8 +1271,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   at the block consumer remain open. The dictionary introduces no fixture,
   execution, resource or readiness result.
 
-- **Raw receipts:** The R-RCPT carriers and forward RLP model are supplied
-  (§§3–5 and 7). Typed envelope dispatch, receipt decoding and production, Q53
+- **Receipts:** The R-RCPT carriers, forward RLP model and standalone envelope
+  encoder are supplied (§§3–5 and 7). Receipt decoding and production, Q53
   receipt trie inputs and request integration remain open. The required decode
   path in R-RCPT consumes produced receipts. Completion on arbitrary typed bytes
   is open. For a decodable body with an unknown prefix, pinned EELS raises on
@@ -1281,7 +1281,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   (`src/ethereum/forks/amsterdam/blocks.py:432–434`).
 
 - **Raw block output:** the ten-field record and private facade clients are
-  supplied (§§3–5). Source initialization, receipt envelope encoding, ordinal keys and
+  supplied (§§3–5). Source initialization, receipt integration, ordinal keys and
   dense root-input composition (Q53), accumulation and runner integration
   remain open.
 
