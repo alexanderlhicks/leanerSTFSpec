@@ -452,6 +452,7 @@ import STFSpec.Conformance.Block.DepositDataCallerProofs
 import STFSpec.Conformance.Block.DepositDataGuards
 import STFSpec.Conformance.Block.CalldataTokensCallerProofs
 import STFSpec.Conformance.Block.CalldataTokensGuards
+import STFSpec.Conformance.Block.IntrinsicGasCostChecks
 
 import STFSpec.Conformance.Fork.AmsterdamVmGuards
 import STFSpec.Conformance.Fork.AmsterdamVmCallerProofs

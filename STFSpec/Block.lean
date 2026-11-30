@@ -14,6 +14,7 @@ import STFSpec.Block.LogsBloom
 import STFSpec.Block.RequestsHash
 import STFSpec.Block.DepositData
 import STFSpec.Block.CalldataTokens
+import STFSpec.Block.IntrinsicGasCost
 import STFSpec.Block.BlockParams
 import STFSpec.Block.TxParams
 import STFSpec.Block.SystemAddrs

@@ -5,9 +5,10 @@ Raw receipts and headers with their forward RLP models are supplied, along with 
 Withdrawal has a certified SSZ dictionary, forward RLP model and named trie byte dictionary.
 Block access list records have forward RLP models and a typed hash.
 The raw block output carrier and transaction access entry are supplied.
+The raw intrinsic gas cost carrier is supplied.
 Calldata token count, deposit extraction, requests hash and logs bloom are supplied.
 Block execution remains open.
-Date: 2026-11-27. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+Date: 2026-11-29. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99.*
 
 Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** means read in the pinned source; **[I]** means an inference that has not been checked by running code. EELS `Uint` is `Nat`; `U64`, `U256`, `U32` are the `EthBase` fixed-width types. In `ethereum-types` 0.4.1, fixed-width constructors, `+` and `*` **raise `OverflowError`** when out of range, and every unsigned `-` raises when the result would be negative (`ethereum_types/numeric.py:44–47, 103–128`) [V]. Nothing wraps unless it calls `wrapping_*`. Where such a raise is reachable, this spec names it as an explicit constructor (§2.12). EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -227,7 +228,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/bpo5/blocks.py::Receipt` | 340 | — | unused: only the bpo5 `Header` is decoded (`stateless.py:227`) |
 | `forks/bpo5/blocks.py::encode_receipt` | 370 | — | unused: only the bpo5 `Header` is decoded (`stateless.py:227`) |
 | `forks/bpo5/blocks.py::decode_receipt` | 393 | — | unused: only the bpo5 `Header` is decoded (`stateless.py:227`) |
-| `forks/amsterdam/transactions.py::IntrinsicGasCost` | 43 | `IntrinsicGasCost` | `execution`, `calldataFloor` |
+| `forks/amsterdam/transactions.py::IntrinsicGasCost` | 43–55 | `IntrinsicGasCost` | Raw carrier supplied below. |
 | `forks/amsterdam/transactions.py::VERSIONED_HASH_VERSION_KZG` | 64 | `versionedHashVersionKzg` | `0x01` |
 | `forks/amsterdam/transactions.py::LegacyTransaction` | 89 | `LegacyTransaction` | type 0 |
 | `forks/amsterdam/transactions.py::Access` | 152–166 | `STFSpec.Block.Access` | Raw two-field carrier supplied below |
@@ -610,6 +611,12 @@ obligations remain open.
 |---|---|---|---|
 | `src/ethereum/forks/amsterdam/transactions.py:799–808` at `59c1473d`, every finite bytes value with an unbounded `Uint` result | `STFSpec/Block/CalldataTokens.lean`, `countTokensInData : ByteArray → Nat` | `countTokensInData_eq` gives zeros + 4·(size − zeros). A private equality relates the packed fold to the reference definition. | `STFSpec/Conformance/Block/CalldataTokensCallerProofs.lean` uses the public law for empty input, concatenation and size bounds. `CalldataTokensGuards.lean` checks small complete results. `scripts/CalldataTokensNativeTests.lean` emits 266 complete input/result rows from the preimplementation catalogue, including all 256 singletons and 10 KiB cases. The optional source mode of `count_tokens_differential.py` matched all 266 Lean rows against EELS at `59c1473d` in normal and optimized Python. `scripts/test_count_tokens_output_parser.py` checks both modes for malformed, duplicate, missing or extra rows and keys, malformed hex, wrong results, booleans and floats in integer fields, the old pin and the old function line. The source comparison covers the recorded inputs, interpreter and imported modules. Universal runtime authentication, host-resource limits, cost, composed intrinsic gas (R-IG) and guest agreement remain open. |
 
+### Supplied raw intrinsic gas cost
+
+| Pinned EELS layout | Lean declaration | Domain and validation |
+|---|---|---|
+| `src/ethereum/forks/amsterdam/transactions.py:43–55` declares `execution` followed by `calldata_floor`, both `ExecutionGas`. `src/ethereum/forks/amsterdam/fork_types.py:37` gives `ExecutionGas = NewType("ExecutionGas", Uint)`. | `STFSpec/Block/IntrinsicGasCost.lean` supplies `STFSpec.Block.IntrinsicGasCost` through the public Block facade. Its two `Nat` fields preserve the source order. | Raw storage accepts every pair of natural numbers. Section 4 checks both values through public construction and projections. Calculation, admission and settlement remain open. |
+
 ### Supplied raw block parameters
 
 `STFSpec.Block.BlockParams` is exported through `STFSpec.Block`, with exactly the
@@ -779,6 +786,12 @@ integration, F20 coherence, full block execution and guest/EEST readiness remain
 separate obligations.
 
 ## 4. Tests
+
+- **Raw intrinsic gas cost.** `IntrinsicGasCostChecks.lean` imports only the
+  Block facade. Private clients check the constructor and projection types,
+  ordered projection of both arbitrary inputs and reconstruction of the record.
+  Four interpreted guards compare both fields for unequal positive values, two
+  zeros and a value above `2^256` in either field with zero in the other.
 
 - **Raw transaction access entry.** `AccessControls.lean` imports the Block
   facade. Private clients check the exact constructor and projection types,
@@ -1152,7 +1165,12 @@ instance Receipt.instRlpEncode : Codec.RlpEncode Receipt
 inductive EncodedReceipt where
   | legacy (r : Receipt)
   | typed (b : ByteArray)
-structure IntrinsicGasCost where execution calldataFloor : Nat
+
+-- Supplied raw carrier (§3).
+structure IntrinsicGasCost where
+  execution : Nat
+  calldataFloor : Nat
+
 structure ChainContext where chainId : U64; blockHashes : Array Hash32; parentHeader : ParentHeader
 
 -- errors (§2.12); one constructor per EELS class / raise site
@@ -1379,6 +1397,11 @@ EELS keeps change *lists* and sorts at the end (`:649–685`). A map keyed by in
 
 ## 7. Contract and laws
 
+The raw `IntrinsicGasCost` stores two independent natural numbers. Its
+projections return the two constructor inputs in order. Construction from
+both projections returns the original record. The private facade clients in
+§4 check these structure reductions for arbitrary values.
+
 The raw `Access` stores the supplied `Address` and the complete `Array Bytes32`
 independently. Construction projects both inputs, and reconstruction from those
 projections returns the original record. Replacing either field preserves the
@@ -1588,6 +1611,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - Q99 owns the disposition on the visibility of the embedded receipt log model. The supplied model is in §§3, 5 and 7.
 
 ## 10. Gaps
+
+- **Intrinsic gas.** The raw result carrier is supplied (§§3–5 and 7).
+  R-IG calculation, R-VT admission and use in gas settlement remain open.
 
 - **Transaction access lists.** The raw entry is supplied (§§3–5 and 7).
   The outer transaction collections and their encoding and decoding remain

@@ -1227,6 +1227,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthBlock`](modules/EthBlock.md)
 
+- **Intrinsic gas.** The raw result carrier is supplied (§§3–5 and 7).
+  R-IG calculation, R-VT admission and use in gas settlement remain open.
+
 - **Transaction access lists.** The raw entry is supplied (§§3–5 and 7).
   The outer transaction collections and their encoding and decoding remain
   open, along with validity, intrinsic gas and conversion to state access
