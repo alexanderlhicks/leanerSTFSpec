@@ -484,13 +484,12 @@ State fault and the complete continuation with potential accounting. Source
 agreement uses the pinned prices and related entry fields. Dispatch,
 interpreter trace refinement and the composed gates remain open.
 
-Q102 specifies the SSTORE charge value and ordered handler in
-EthVmInstructions §§2.4/5/7. The separate sentry uses the same access
-expression as the execution price before warming or reading. The pure
-result keeps a signed refund and distinguishes an active zero credit.
-Prove the whole-result law and the live handler's payment and State
-boundaries. Shared derived pricing, R15 reachability, O13 and G2–G7
-retain their separate obligations.
+EthVmInstructions §§3–5 and 7 supplies the Q102 pure SSTORE charge
+function and its one ordinary whole-result law. The result keeps a signed
+refund and distinguishes an active zero credit from an absent credit.
+The guided sentry in §2.4 uses the same access expression before warming
+or reading. The live handler's payment and State boundaries, dispatch,
+shared derived pricing, R15 reachability, O13 and G2–G7 remain open.
 
 EthVmInstructions §3/§4/§5/§7 supplies standalone BLOBHASH. Its private
 laws cover ordered pop and charge, exact whole-frame and world results,

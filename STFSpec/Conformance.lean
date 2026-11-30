@@ -96,6 +96,7 @@ import STFSpec.Conformance.Vm.Instructions.DelegationDesignatorControls
 import STFSpec.Conformance.Vm.Instructions.DelegationResolutionControls
 import STFSpec.Conformance.Vm.Instructions.SelfBalanceControls
 import STFSpec.Conformance.Vm.Instructions.SloadControls
+import STFSpec.Conformance.Vm.Instructions.SstoreChargesChecks
 import STFSpec.Conformance.Vm.Instructions.ExtCodeHashControls
 import STFSpec.Conformance.Vm.Instructions.BlobHashControls
 import STFSpec.Conformance.Vm.Instructions.BlockHashControls

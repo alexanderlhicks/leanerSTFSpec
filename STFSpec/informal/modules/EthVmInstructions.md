@@ -364,11 +364,12 @@ EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:450–465` at the pin.
 |---|---|---|---|
 | `src/ethereum/forks/amsterdam/vm/eoa_delegation.py:84–109` | `STFSpec.Vm.Instructions.resolveDelegatedCodeAddress` in `STFSpec/Vm/Instructions/DelegationResolution.lean`, exported by the Instructions facade | Lift the account and code reads in order. A State failure returns an outer fault. Ordinary code preserves the address, meter and warmth. A designator selects the price by its destination and charges execution gas. Denial returns an inner halt with the reached world. Payment returns the delegate, paid meter and updated warmth. | Whole generic action and five Id laws (§7). Recording providers, raw tariffs and direct-source cases (§4). |
 
-### Guided SSTORE handler and charge result
+### Supplied SSTORE charge result and guided handler
 
 | Source at the pin | Lean declarations and domain | Value and ordered effects | Law and controls |
 |---|---|---|---|
-| `src/ethereum/forks/amsterdam/vm/instructions/storage.py:68–161` and `src/ethereum/forks/amsterdam/vm/gas.py:40–60` | `SstoreCharges`, `sstoreCharges` on all raw configurations and words, and `sstore : Handler m` under `Monad m` (§5, Q102) | The pure value gives both charges, the signed refund and optional credit. The handler checks the pre-read sentry, then follows the R12/R11 reads, refund and optional credit, execution and state payments, R15 write and PC advance (§2.4). | The sole ordinary whole-result law is `sstoreCharges_eq` (§7). Handler and proof implementation remain open. |
+| `src/ethereum/forks/amsterdam/vm/instructions/storage.py:88–151` and `src/ethereum/forks/amsterdam/vm/gas.py:40–60` | `SstoreCharges` and `sstoreCharges` in `STFSpec/Vm/Instructions/SstoreCharges.lean`, exported by the Instructions facade (§5, Q102) | On every raw configuration and slot triple, the pure value gives both charges, the signed refund adjustment and the optional state credit. | The sole ordinary whole-result law is `sstoreCharges_eq` (§7). The complete finite controls and source observations are in §4. |
+| `src/ethereum/forks/amsterdam/vm/instructions/storage.py:68–161` | Guided `sstore : Handler m` under `Monad m` (§5, Q102) | The handler checks the pre-read sentry, then follows the R12/R11 reads, refund and optional credit, execution and state payments, R15 write and PC advance (§2.4). | The handler and its ordered action laws remain open. |
 
 ### Supplied SLOAD handler
 
@@ -1497,14 +1498,20 @@ zero grants and two unequal grants above 2^256, including each large grant paire
 with zero. The pinned source comparison is a reading of the inline assignments
 in §3.
 
-**Guided SSTORE controls (Q102).** Check the complete charge result across
-warm and cold access and zero, unchanged, changed and restored values.
-Exercise signed clear refund adjustment, the configured ZERO sentry
-and the active zero-credit branch. Source controls distinguish sentry,
-original and current read failures, the two payment boundaries, and a
-paid unchanged write reaching R15. Check the PC and reached observations
-through those stages (§2.4). The handler and its source refinement
-remain to be implemented.
+**SSTORE charge controls (Q102).** `SstoreChargesChecks.lean` checks all four
+fields through the public Instructions facade. The cases cover warm and cold
+access, a configured ZERO seed above the sentry stipend, clean zero creation,
+signed clear grants and reversals, restoration, and unchanged zero and
+full-width words. With the state-byte price set to zero, restoring an
+originally zero slot from a nonzero current word gives `some 0`. Pinned
+source controls supply the slot reads and record numeric charges and credit
+calls in both Python modes. The credit trace distinguishes a reached zero
+amount from an absent call. Repricing preserves the storage-set product
+premise in §2.4.
+
+Future handler controls must distinguish sentry, original and current read
+failures, the two payment boundaries and a paid unchanged write reaching R15.
+Check the PC and reached observations through those stages (§2.4).
 
 **Standalone SLOAD controls.**
 `STFSpec/Conformance/Vm/Instructions/SloadControls.lean` exercises the public
@@ -2065,7 +2072,7 @@ def balance {m : Type → Type} [Monad m] : Handler m
 def selfBalance {m : Type → Type} [Monad m] : Handler m
 def sload {m : Type → Type} [Monad m] : Handler m
 
--- Guided standalone SSTORE (Q102).
+-- Supplied pure SSTORE charge API (Q102).
 structure SstoreCharges where
   execution : Nat
   state : Nat
@@ -2073,6 +2080,7 @@ structure SstoreCharges where
   stateCredit : Option Nat
 def sstoreCharges (cfg : VmConfig) (original current new : U256)
     (cold : Bool) : SstoreCharges
+-- Guided SSTORE action (Q102).
 def sstore {m : Type → Type} [Monad m] : Handler m
 
 def extcodehash {m : Type → Type} [Monad m] : Handler m
@@ -3558,8 +3566,8 @@ warmth and residual stack, and increments the exact Nat PC. The Id
 continuation spends exactly the selected price in meter potential and
 makes strict local progress when that price is positive.
 
-**SSTORE charge result (Q102).** The only public charge law identifies
-the whole result on every raw input.
+**Supplied SSTORE charge result (Q102).** The ordinary public law identifies
+all four fields on every raw input.
 
 ```lean
 theorem sstoreCharges_eq (cfg : VmConfig) (original current new : U256)
@@ -4225,11 +4233,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **F8 address inheritance and SELFDESTRUCT:** the CALL child-context equations, composed inheritance through nested execution and actual SELFDESTRUCT emission remain unimplemented. Require complete logs under independently varied nonliteral address and topic, zero balance, unequal/equal beneficiary and existing gas/static/state-fault ordering. Preserve revert/halt log discard through the runner.
 
-- **SSTORE guidance (Q102).** §§2.4/3/5/7 specify the charge result,
-  source initializer and ordered handler. The charge function, sole
-  whole-result law, handler and tests remain open. The live provider
-  and runner relation, R15 reachability, O13 and G2–G7 retain their
-  separate obligations.
+- **SSTORE (Q102).** §§3–5 and 7 supply the pure charge calculation,
+  its sole whole-result law and complete finite controls. The live handler,
+  dispatch, shared derived-price ownership, provider and runner relation,
+  caller account presence, R15 reachability, O13 and G2–G7 remain open.
 
 - **Standalone SLOAD supplied.** §3/§4/§5/§7 own the handler, private
   action and accounting laws, and bounded direct-source controls. Dispatch,
