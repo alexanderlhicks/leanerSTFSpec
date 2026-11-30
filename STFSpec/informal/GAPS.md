@@ -1248,6 +1248,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   the reached division premises and rejection propagation. Whole-header
   validation remains open.
 
+- **Transaction nonce (R-CT).** The standalone comparison and its private
+  checks are supplied (§§3–5 and 7). The account lookup, ordered inclusion
+  caller, nonce increment and reachability remain open.
+
 - **Raw transactions.** Q104 supplies the five raw records, decoded sum and
   outer entry sum with private facade clients and complete finite source
   comparisons (§§3–5 and 7). The raw access entry and the transaction

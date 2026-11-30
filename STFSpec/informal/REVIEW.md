@@ -664,6 +664,7 @@ readiness result follows.
 
 | Supplied operation | Source and Lean entry | Focused evidence |
 |---|---|---|
+| Transaction nonce | EELS `src/ethereum/forks/amsterdam/transactions.py:850–857` at `59c1473d`. `checkNonce` in `STFSpec/Block/Nonce.lean`. | `NonceControls.lean` and EthBlock §4 cover the complete results, all five carriers and sender values beyond their maxima. Inclusion caller checks remain open. |
 | MCOPY | EELS `vm/instructions/memory.py:142–175` at `59c1473d`. `mcopy` in `LocalCopy.lean`. | `MemoryCopyControls.lean` and complete source comparisons cover both overlap directions, new zero bytes, unchanged empty windows, and failure before allocation. The private byte law uses the expanded source snapshot. |
 | LOG0 through LOG4 | EELS `vm/instructions/log.py:28–86` at `59c1473d`. `logN` in `LogOpcode.lean`. | `LogOpcodeControls.lean` and complete pinned comparisons cover every topic count and underflow prefix. Native checks observe charge, expansion, static failure, and ordered complete topics and data. |
 | CREATE and CREATE2 handlers | EELS `vm/instructions/system.py:59–171,188–239,242–304` at `59c1473d`. `create`, `create2` and their shared creation logic in `Create.lean`. | `CreateControls.lean` compares the parent frames, requests, child entry and ordered State and Keccak observations. EthVmInstructions §§4 and 7 give the 41 pinned cases and the private local laws. |

@@ -8,8 +8,8 @@ Block access list records have forward RLP models and a typed hash.
 The raw block output, transaction access entry, five decoded transaction records and two transaction sums are supplied.
 The raw block configuration, runner environment projection and raw intrinsic gas cost carrier are supplied.
 Calldata token count, deposit extraction, requests hash, logs bloom and the standalone header gas-limit check are supplied.
-Block execution remains open.
-Date: 2026-11-29. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+The standalone nonce check is supplied. Block execution remains open.
+Date: 2026-11-30. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104.*
 
 Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** means read in the pinned source; **[I]** means an inference that has not been checked by running code. EELS `Uint` is `Nat`; `U64`, `U256`, `U32` are the `EthBase` fixed-width types. In `ethereum-types` 0.4.1, fixed-width constructors, `+` and `*` **raise `OverflowError`** when out of range, and every unsigned `-` raises when the result would be negative (`ethereum_types/numeric.py:44–47, 103–128`) [V]. Nothing wraps unless it calls `wrapping_*`. Where such a raise is reachable, this spec names it as an explicit constructor (§2.12). EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -84,7 +84,7 @@ It returns `IntrinsicGasCost`.
 5. `getAccount sender`. This is an observed read, and it can fail with `WitnessError` (O4).
 6. `calculateEffectiveGasPrice` (`transactions.py:811`). For types 2–4, `maxFeePerGas < baseFee` raises `insufficientMaxFeePerGas maxFee baseFee`, and otherwise the price is `baseFee + min(maxPriority, maxFee − baseFee)`. For types 0 and 1, `gasPrice < baseFee` raises **plain `InvalidBlock`** (`:836`); this is `BlockError.gasPriceBelowBaseFee`, not a `TxError`, although EEST may label it as a transaction exception (Gaps).
 7. `maxGasFee = gas · (maxFeePerGas | gasPrice)`. For type 3, `check_max_fee_per_blob_gas` (`gas.py:1001`) raises `insufficientMaxFeePerBlobGas` if `maxFeePerBlobGas < blobGasPrice(header.excessBlobGas)`; then `maxGasFee += blobGas · maxFeePerBlobGas`.
-8. `checkNonce` (`:850`): an account nonce greater than the transaction's raises `nonceMismatch .tooLow`, and a smaller one raises `.tooHigh`.
+8. `checkNonce tx account.nonce` (`transactions.py:850–857`) returns `.error (.nonceMismatch true)` when the account nonce exceeds the transaction nonce. It returns `.error (.nonceMismatch false)` when the account nonce is smaller and `.ok ()` when they are equal.
 9. `balance < maxGasFee + value` raises `insufficientBalance`.
 10. `getCode` of the sender (observed code read; may fail with O4). If `codeHash ≠ EMPTY_CODE_HASH` and the code is not a valid EIP-7702 delegation (`vm/eoa_delegation.py:42`), it raises `invalidSender` (EIP-3607).
 11. `allocate_evm_gas` (`gas.py:1105`); the access-list address and slot sets; `authorizations`. For a creation, `recipient = compute_contract_address sender account.nonce`. `accountsWithPaidWrites = {sender} ∪ ({recipient} if creation or value > 0)`. `txHash = keccak(encode tx)`. The result is `TransactionEnvironment` (G4 type).
@@ -262,7 +262,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/transactions.py::count_tokens_in_data` | 799–809 | `countTokensInData : ByteArray → Nat` | Supplied on every finite input; whole result law and validation below |
 | `forks/amsterdam/transactions.py::calculate_effective_gas_price` | 811 | `calculateEffectiveGasPrice` | legacy/2930 below base fee ⇒ `BlockError`, not `TxError` |
 | `forks/amsterdam/transactions.py::calculate_max_gas_fee` | 840 | `calculateMaxGasFee` |  |
-| `forks/amsterdam/transactions.py::check_nonce` | 850 | `checkNonce` |  |
+| `forks/amsterdam/transactions.py::check_nonce` | 850–857 | `checkNonce : Transaction → Nat → Except TxError Unit` | **Discharged.** Pure comparison on every raw transaction and supplied sender nonce. The exact ordered results are in §7 and the private equations and source comparisons in §4. R-CT passes the sender account nonce after fee checks at `fork.py:567`. |
 | `forks/amsterdam/transactions.py::chain_id` | 860 | `chainId` | Unimplemented. Checked U64 conversion in R-CHAINID |
 | `forks/amsterdam/transactions.py::recover_sender` | 878 | `recoverSender` | Unimplemented. Transaction-only input for R-SIG and R-SENDER |
 | `forks/amsterdam/transactions.py::signing_hash_pre155` | 942 | `signingHashPre155` |  |
@@ -859,6 +859,15 @@ separate obligations.
 
 ## 4. Tests
 
+- **Transaction nonce (R-CT).** `NonceControls.lean` checks the complete
+  result through the Block facade. Private proofs give the selected nonce and
+  all three comparison branches for arbitrary inputs. Seventy-five interpreted
+  cases cover all five constructors, zero, one, a set high bit and the maximum
+  carrier nonce. The sender cases include equality, adjacent values, values
+  beyond the carrier maximum and a 301-bit value. The pinned comparison
+  checks both exact exception messages and the complete equality result.
+  EELS `src/ethereum/forks/amsterdam/transactions.py:850–857` at `59c1473d`.
+
 - **Raw intrinsic gas cost.** `IntrinsicGasCostChecks.lean` imports only the
   Block facade. Private clients check the constructor and projection types,
   ordered projection of both arbitrary inputs and reconstruction of the record.
@@ -1441,7 +1450,7 @@ def calculateIntrinsicCost (cfg : BlockConfig m) : Transaction → Address → I
 def validateTransaction (cfg) : Transaction → Address → Except TxError IntrinsicGasCost
 def calculateEffectiveGasPrice : Transaction → Nat → Except BlockError Nat
 def calculateMaxGasFee : Transaction → Nat → Nat
-def checkNonce : Transaction → Nat → Except TxError Unit
+def checkNonce (transaction : Transaction) (senderNonce : Nat) : Except TxError Unit
 def checkGasLimit (costs : GasCosts) (gasLimit parentGasLimit : Nat)
     (positive : 0 < costs.limitAdjustmentFactor) : Bool
 def calculateBaseFeePerGas (cfg) : Nat → Nat → Nat → Nat → Except BlockError Nat
@@ -1758,6 +1767,20 @@ address. Actual callers and source coherence remain open.
 
 Per operation (model-based, D25):
 
+- **Transaction nonce (R-CT).** Read the transaction nonce as a natural
+  number with `U256.toNat` for legacy, access-list, fee-market and blob
+  transactions or `U64.toNat` for set-code. With the selected nonce `n` and
+  supplied sender nonce `s`, check `n < s` first and return
+  `.error (.nonceMismatch true)` on success of that comparison. Then check
+  `s < n` and return `.error (.nonceMismatch false)` when it holds.
+  Equality returns `.ok ()`, including at the raw carrier maximum. The
+  operation is pure and admits every supplied sender `Nat`. The two
+  payloads correspond to the source messages `nonce too low` and
+  `nonce too high`, respectively. The R-CT caller obtains the sender nonce
+  and owns the ordered inclusion checks. EELS
+  `src/ethereum/forks/amsterdam/transactions.py:850–857` and
+  `src/ethereum/forks/amsterdam/fork.py:560–570` at `59c1473d`. [R][T]
+
 - **Calldata tokens (supplied).** `countTokensInData_eq` gives the complete zeros + 4·(size − zeros) equation on every finite `ByteArray`. The private ordinary packed/reference equality relates a linear packed weighted fold to a structural list reference; the reference formula identifies the exact source expression. Filter length ≤ input length discharges the source `Uint` subtraction, and `Nat` preserves its unbounded result. Private public-law clients establish empty = 0, concatenation additivity and size ≤ tokens ≤ 4·size. This helper's zero-sensitive token count does not change the separate all-bytes calldata-floor rule in R-IG. [R][T]
 
 - **Deposit extraction (supplied).** `extractDepositData_eq` preserves the first reached constructor among the eleven source guards and every successful output byte, without a domain premise. Full unbounded BE reads reject high-bit corruptions. All offsets are admitted before size checks, so fixed size/data windows equal the source's reached dynamic offsets. `size_extractDepositData` derives exact 192-byte output from success and the admitted 576-byte length using public slice/append/export laws. No ignored-padding or field-content check is added. Source intermediate slice allocation/failure and O12 host resources remain separate. [R][T]
@@ -1898,6 +1921,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   supplied (§§3–5 and 7). The base-fee caller must establish factor positivity,
   the reached division premises and rejection propagation. Whole-header
   validation remains open.
+
+- **Transaction nonce (R-CT).** The standalone comparison and its private
+  checks are supplied (§§3–5 and 7). The account lookup, ordered inclusion
+  caller, nonce increment and reachability remain open.
 
 - **Raw transactions.** Q104 supplies the five raw records, decoded sum and
   outer entry sum with private facade clients and complete finite source
