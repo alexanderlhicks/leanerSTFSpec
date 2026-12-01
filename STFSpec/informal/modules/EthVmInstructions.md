@@ -1,7 +1,7 @@
 # `EthVmInstructions`: one handler per opcode, `StepResult`, child requests and resume operations
 
 *Status: informal specification, draft. Section 3 records the supplied operations and local laws. Date: 2026-11-30. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F8, F10, F11, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D13, D14, D17, D18, D26, D27 · questions: B7/Q24, B8/Q1, B14/Q23, Q91, Q92, Q93, Q94, Q95, Q102, F11.*
+*Navigation: interface findings F1, F8, F10, F11, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D13, D14, D17, D18, D26, D27 · questions: B7/Q24, B8/Q1, B14/Q23, Q91, Q92, Q93, Q94, Q95, Q102, Q109, F11.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise; `I/` abbreviates `instructions/`. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -24,9 +24,9 @@ Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm
   classification, including O4 for wrapped witness errors. BLOCKHASH beyond
   the available headers and the BLOBBASEFEE `U256` conversion overflow also
   propagate as `VmFault` and fall under O13. These faults are distinct from
-  exceptional halts. The guest's NUMBER and GASLIMIT values fit U256 by their
-  SSZ widths. Q93 specifies raw GASPRICE and BASEFEE conversion below.
-  EthVmCore R-EXC-2 gives the caller bounds and guest classification.
+  exceptional halts. Q93 and Q109 specify the raw fee and block-field
+  conversions below. EthVmCore R-EXC-2 gives the caller bounds and guest
+  classification.
 
 **Stack-immediate reads (Q91).** Charge the selected execution price before
 reading the code. If the charge fails, halt with the entry frame and
@@ -93,9 +93,9 @@ Stack columns list operands top first. "mem" = memory-expansion cost of the list
 | 40 | BLOCKHASH | `I/block.py:22` | n → h | 20 | 0 unless `n < number ≤ n + 256`; else `block_hashes[−(number − n)]` and `track_ancestor_access(number − n)` (a block-level observation, never reverted). If `number − n > \|block_hashes\|` EELS raises `IndexError` (`I/block.py:58`) → `VmFault.ancestorHashUnavailable` (O13) [V: `stateless.py:246` supplies only the witness headers. CONTRACT O13 records the pinned witness fixture.] |
 | 41 | COINBASE | `:71` | → coinbase | 2 | |
 | 42 | TIMESTAMP | `:105` | → time | 2 | |
-| 43 | NUMBER | `:139` | → number | 2 | `U256(number)` |
+| 43 | NUMBER | `:139` | → number | 2 | Check and push the block number after payment (Q109). |
 | 44 | PREVRANDAO | `:172` | → randao | 2 | |
-| 45 | GASLIMIT | `:205` | → limit | 2 | |
+| 45 | GASLIMIT | `:205` | → limit | 2 | Check and push the block gas limit after payment (Q109). |
 | 46 | CHAINID | `:238` | → chain id | 2 | |
 | 47 | SELFBALANCE | `I/environment.py:513` | → bal | 5 | read after charge |
 | 48 | BASEFEE | `:539` | → base fee | 2 | Check and push `base_fee_per_gas` after its own charge (Q93 below). |
@@ -183,6 +183,15 @@ fitting cast, full-stack halt returns the complete paid frame and world.
 Success pushes the word, increments the Nat PC by one and preserves
 the rest of the paid frame and the supplied world. EELS
 `I/control_flow.py:101–122,125–146` at `59c1473d`.
+
+**Raw NUMBER and GASLIMIT (Q109).** NUMBER pays
+`ctx.config.costs.opcodeNumber` and selects `ctx.blockEnv.number`.
+GASLIMIT pays `ctx.config.costs.opcodeGasLimit` and selects
+`ctx.blockEnv.blockGasLimit`. Payment precedes the checked conversion
+of the selected value with `U256.ofNat?`. The push follows a fitting
+conversion. EELS reads the selected field after payment. Section 7
+specifies the four outcomes. EELS `I/block.py:139–169,205–235` at
+`59c1473d`.
 
 ### 2.3 Dispatch
 
@@ -420,6 +429,16 @@ equality relates it to the direct `Stack.push` match on every word.
 The Instructions facade exports both handlers from
 `STFSpec/Vm/Instructions/PcGasWords.lean`. The interfaces, four result
 paths and controls appear in §§2/4/5/7.
+
+### Planned standalone NUMBER and GASLIMIT handlers (Q109)
+
+| EELS source at `59c1473d` | Lean target | Contract |
+|---|---|---|
+| `src/ethereum/forks/amsterdam/vm/instructions/block.py:139–169` | `STFSpec.Vm.Instructions.number` | Pay the NUMBER tariff, then check the block number. Its paid conversion fault carries `.blockNumber`. |
+| `src/ethereum/forks/amsterdam/vm/instructions/block.py:205–235` | `STFSpec.Vm.Instructions.gasLimit` | Pay the GASLIMIT tariff, then check the block gas limit. Its paid conversion fault carries `.blockGasLimit`. |
+
+Sections 5 and 7 specify the targets and private equations. Both
+handlers and their controls remain open.
 
 ### Supplied TLOAD handler
 
@@ -987,6 +1006,13 @@ Memory laws supply expansion alignment and the local write proof.
 | `vm/instructions/log.py:28–86` | `logN (n : Fin 5)` in `LogOpcode.lean` | Pop the window and exactly `n` topics. Charge the full configured cost. Expand before checking static mode. A successful call appends the whole log in pop order and advances PC. |
 
 ## 4. Tests
+
+**Planned NUMBER and GASLIMIT controls (Q109).** Vary the selected
+tariff and field independently of the other tariff and field. Check
+denial, paid conversion overflow with room and at stack capacity,
+paid fitting stack overflow and complete continuation. Compare the
+last fitting and first wider values, the selected sites, the entire
+meter and the complete returned frame and world where present.
 
 **RETURN and REVERT controls (Q92).**
 
@@ -2138,6 +2164,10 @@ def baseFee {m : Type → Type} [Monad m] : Handler m
 def pc {m : Type → Type} [Monad m] : Handler m
 def gasLeft {m : Type → Type} [Monad m] : Handler m
 
+-- Planned standalone NUMBER and GASLIMIT handlers (Q109).
+def number {m : Type → Type} [Monad m] : Handler m
+def gasLimit {m : Type → Type} [Monad m] : Handler m
+
 -- Supplied standalone byte-size handlers (Q94).
 def calldatasize {m : Type → Type} [Monad m] : Handler m
 def codesize {m : Type → Type} [Monad m] : Handler m
@@ -2147,7 +2177,7 @@ def returndatasize {m : Type → Type} [Monad m] : Handler m
 def create {m : Type → Type} [Monad m] [KeccakQuery m] : Handler m
 def create2 {m : Type → Type} [Monad m] [KeccakQuery m] : Handler m
 
--- Remaining handlers (public): extcodesize, number, gasLimit,
+-- Remaining handlers (public): extcodesize,
 -- blobBaseFee, msize, call, callcode, delegatecall, staticcall,
 -- selfdestruct : Handler m
 def genericCall …                    -- internal, return FrameExit
@@ -4121,6 +4151,24 @@ the selected price from meter potential, so a positive price gives strict
 decrease. The fitting GAS premise is on the paid execution balance. The
 source relation and caller bounds remain open.
 
+**Planned NUMBER and GASLIMIT local laws (Q109).** Provide private
+equations for the four ordered outcomes.
+
+- Denied payment yields an out-of-gas halt with the complete entry
+  frame and world for any raw block field.
+- Paid conversion failure yields `.error (.u256Overflow .blockNumber)`
+  or `.error (.u256Overflow .blockGasLimit)` according to §2. The result
+  carries just the fault. The source has reached the paid prefix.
+- A fitting conversion attempts the push. A full stack yields a
+  stack-overflow halt with the complete paid frame and world.
+- Success pushes the exact fitting word and advances the Nat PC
+  once. Retain the whole paid frame apart from the stack and PC,
+  and retain the whole supplied world.
+
+The standalone handlers accept every supplied context, frame and
+world. The exact fitting premises for the guest caller are in
+EthVmCore R-EXC-2.
+
 **Resume laws** [C]: return-data rules of ARCHITECTURE §6 (`CALL`: child output in all three outcomes; `CREATE`: ∅ on success, child output on failure); stack effect (one push); memory: only the window `[outOffset, outOffset + min(outSize, |output|))` changes; logs/deletions/warm sets merged iff success; `pc` advanced by 1.
 
 **Delegation designator** [C]. The two supplied ordinary laws cover
@@ -4236,6 +4284,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Q92** owns the selected raw RETURN and REVERT charge rule (§§2.9/7).
 - **Q94** settles the raw byte-size word rule (§§2 and 7).
 - **Q95** settles the raw PC and GAS conversions (§§2 and 7).
+- **Q109** settles the raw NUMBER and GASLIMIT conversions (§§2 and 7).
 - **F11** (adopted): the internal non-top runner return carries the
   `ChildSettled` proof (EthVmRunner §7). The actual producer remains open.
 
@@ -4376,7 +4425,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   missing-header case and records its pinned witness fixture.
   Dispatch, guest fault propagation, composed source refinement and
   constructor freezing (DECISIONS B14) remain open.
-- **BLOBBASEFEE `U256` overflow** (`I/environment.py:607`) is argued reachable on an unanchored parent header (O13), but not witnessed. It also costs `taylor_exponential` time proportional to its result (DISC-002). The NUMBER and GASLIMIT guest bounds are in R-GEN-7.
+- **BLOBBASEFEE `U256` overflow** (`I/environment.py:607`) is argued reachable on an unanchored parent header (O13), but not witnessed. It also costs `taylor_exponential` time proportional to its result (DISC-002). The Q109 guest bounds are in EthVmCore R-EXC-2.
 - **GASPRICE and BASEFEE standalone handlers supplied (Q93).** §§3/4/7 own
   the ordered action equations and complete controls. Actual source entry
   refinement and trace, dispatch, runner propagation and composed progress
@@ -4385,6 +4434,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   and controls are supplied (§§3–5 and §7). Prove the pinned source relation,
   the actual caller bounds in EthVmCore R-EXC-2, dispatch, runner fault
   propagation and composed progress.
+- **Planned NUMBER and GASLIMIT (Q109).** Implement the two handlers,
+  private equations and controls in §§3–5 and 7. Dispatch, trace
+  correspondence and the actual caller bounds remain open.
 - **Byte-size handlers supplied (Q94).** §§2–5 and §7 cover the three
   standalone entries, local laws and controls. Actual caller field
   relations, dispatch and proof of the pinned source relation remain open.

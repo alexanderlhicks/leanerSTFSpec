@@ -661,6 +661,14 @@ readiness result follows.
 | PC | EELS `vm/instructions/control_flow.py:101–122` at `59c1473d`; `pc` in `PcGasWords.lean` | Complete local stage laws and `PcGasWordControls.lean`. Compare the entry PC, paid fault site and full frame results in both Lean and pinned Python modes. |
 | GAS | EELS `vm/instructions/control_flow.py:125–146` at `59c1473d`; `gasLeft` in `PcGasWords.lean` | The same proofs and controls check the paid execution balance independently of other meter fields. Compiled traces confirm payment precedes conversion. |
 
+| Planned Q109 handler | Source and Lean target | Required local evidence |
+|---|---|---|
+| NUMBER | EELS `vm/instructions/block.py:139–169` at `59c1473d`. `number` in the Instructions facade. | Check the selected price and block number through all four outcomes in EthVmInstructions §7. Paid overflow retains the exact Core site. |
+| GASLIMIT | EELS `vm/instructions/block.py:205–235` at `59c1473d`. `gasLimit` in the Instructions facade. | Check the selected price and block gas limit with the same four outcomes. Vary the other price and field independently. |
+
+Both site constructors and exhaustive private clients remain open.
+The guest caller needs the field transport proofs in EthVmCore R-EXC-2.
+
 | Supplied pricing operation | Source and Lean entry | Focused evidence |
 |---|---|---|
 | MODEXP complexity | EELS `vm/precompiled_contracts/modexp.py:76–99` at `59c1473d`. `Modexp.complexity`. | `ModexpPricingControls.lean` and complete comparisons cover equal widths and the 32/33 and 40/41 breaks. |

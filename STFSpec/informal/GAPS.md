@@ -834,6 +834,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   local exclusion proofs before a runner can rule out the faults
   (R-EXC-2).
 
+- **Q109 NUMBER and GASLIMIT sites.** Add the two planned constructors
+  and extend the private exhaustive facade clients (§§3–5 and 7).
+  Prove the payload-to-frame bounds at the actual calls (R-EXC-2).
+
 - **Logical action factorization is supplied (Q83):** §3/§5/§7 own exactly
   SatisfiesM and its Id iff law, with private complete-meter/effect/counterexample
   clients. The four raw shared declarations PrecompileResult, PrecompileFn,
@@ -1115,7 +1119,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   missing-header case and records its pinned witness fixture.
   Dispatch, guest fault propagation, composed source refinement and
   constructor freezing (DECISIONS B14) remain open.
-- **BLOBBASEFEE `U256` overflow** (`I/environment.py:607`) is argued reachable on an unanchored parent header (O13), but not witnessed. It also costs `taylor_exponential` time proportional to its result (DISC-002). The NUMBER and GASLIMIT guest bounds are in R-GEN-7.
+- **BLOBBASEFEE `U256` overflow** (`I/environment.py:607`) is argued reachable on an unanchored parent header (O13), but not witnessed. It also costs `taylor_exponential` time proportional to its result (DISC-002). The Q109 guest bounds are in EthVmCore R-EXC-2.
 - **GASPRICE and BASEFEE standalone handlers supplied (Q93).** §§3/4/7 own
   the ordered action equations and complete controls. Actual source entry
   refinement and trace, dispatch, runner propagation and composed progress
@@ -1124,6 +1128,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   and controls are supplied (§§3–5 and §7). Prove the pinned source relation,
   the actual caller bounds in EthVmCore R-EXC-2, dispatch, runner fault
   propagation and composed progress.
+- **Planned NUMBER and GASLIMIT (Q109).** Implement the two handlers,
+  private equations and controls in §§3–5 and 7. Dispatch, trace
+  correspondence and the actual caller bounds remain open.
 - **Byte-size handlers supplied (Q94).** §§2–5 and §7 cover the three
   standalone entries, local laws and controls. Actual caller field
   relations, dispatch and proof of the pinned source relation remain open.

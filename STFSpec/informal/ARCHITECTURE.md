@@ -1247,6 +1247,20 @@ All three options give the same complete result at positive prices.
 An implementation of the product test would need a cost comparison
 for multiplication at arbitrary sizes.
 
+**NUMBER and GASLIMIT raw conversion options (Q109).** DECISIONS Q109
+owns the selection. Both options retain the independent block fields,
+prices, paid checked conversion before the push and local guest bounds
+in EthVmCore R-EXC-2.
+
+| Option | Raw conversion fault |
+|---|---|
+| A. Distinct sites | Use `OverflowSite.blockNumber` for NUMBER and `OverflowSite.blockGasLimit` for GASLIMIT. The fault value identifies the reached conversion. |
+| B. Shared site | Use `OverflowSite.blockContext` for either failure. A client that needs the reached conversion also needs the opcode or equivalent context. |
+
+A paid full stack with a selected value of `2^256` reaches the
+conversion fault under either option. The stack check occurs only
+after a fitting conversion.
+
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).
