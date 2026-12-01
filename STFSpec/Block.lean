@@ -6,6 +6,7 @@ import STFSpec.Block.Header
 import STFSpec.Block.HeaderError
 import STFSpec.Block.BlockError
 import STFSpec.Block.HeaderRlp
+import STFSpec.Block.ChainContext
 import STFSpec.Block.GasLimit
 import STFSpec.Block.BaseFee
 import STFSpec.Block.Receipt
@@ -37,6 +38,7 @@ import STFSpec.Block.Access
 import STFSpec.Block.Transaction
 import STFSpec.Block.TransactionEnvelope
 import STFSpec.Block.Block
+import STFSpec.Block.BlockChain
 import STFSpec.Block.MaxGasFee
 import STFSpec.Block.Nonce
 import STFSpec.Block.EffectiveGasPrice
@@ -65,6 +67,7 @@ transaction sums are supplied.
 `decodeTransaction` selects the wire schema and preserves the complete Codec error.
 The transaction signing and full hashes query Keccak on their complete preimages.
 The raw Amsterdam block carrier, standalone intrinsic pricing and static admission are supplied.
+The raw block chain, recent hash helper and raw chain context are supplied.
 The remaining pipeline is scaffolding.
 Spec guidance: `STFSpec/informal/modules/EthBlock.md`.
 -/

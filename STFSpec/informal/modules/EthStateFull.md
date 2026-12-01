@@ -1,7 +1,7 @@
 # `EthStateFull`: the full-state backend
 
-*Status: informal specification, draft. The full-state carrier, `ofMath`, provider, standalone root, account and storage setters and code insertion are supplied. Caller integration remains open. Date: 2026-11-28. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F20, F21 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D9, D10, D22 · questions: B2 (Q30), Q57.*
+*Status: informal specification, draft. The full-state carrier, `ofMath`, provider, standalone root, account and storage setters, code insertion and certified diff application are supplied. Caller integration remains open. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Navigation: interface findings F1, F2, F20, F21 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D9, D10, D22 · questions: B2 (Q30), Q57, Q105.*
 
 Requirement IDs are `FS1`–`FS7`; interface findings are owned by DECISIONS §3. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -18,7 +18,7 @@ Requirement IDs are `FS1`–`FS7`; interface findings are owned by DECISIONS §3
   `KeccakQuery` (D5) and succeeds on WF inputs at Id. Prove agreement with the
   source result under the preparation and interpretation premises of
   EthStateCommit §7.2 (Q100).
-- FS5. `apply_changes_to_state` (`state_mpt.py:133–161`), used between blocks by the chain runner (`forks/amsterdam/fork.py:259`) and by `execution_engine/new_payload.py`: clears first, then accounts, then storage, then `code_store.update(code_changes)`. In Lean: `σ ↦ σ.apply d`.
+- FS5. `apply_changes_to_state` (`state_mpt.py:133–161`), used between blocks by the chain runner (`forks/amsterdam/fork.py:259`) and by `execution_engine/new_payload.py`: clears first, then accounts, then storage, then `code_store.update(code_changes)`. The supplied `FullState.applyChanges` packages `σ.apply d` with preserved proofs for the certified inputs in §5.
 - FS6. `store_code` (`state_mpt.py:164–171`) computes Keccak on the complete
   code bytes and returns the digest. It replaces the raw code entry at that digest
   when the digest differs from `EMPTY_CODE_HASH`. F21 gives the Lean operation
@@ -48,7 +48,7 @@ Requirement IDs are `FS1`–`FS7`; interface findings are owned by DECISIONS §3
 | `state_mpt.py::State.get_storage` | 67–80 | `….getStorage` | Supplied raw word lookup in pure success. |
 | `state_mpt.py::State.compute_state_root` | 82–120 | `….stateRoot` | Supplied SC4 action on `σ.apply d` with typed success. |
 | `state_mpt.py::close_state` | 123 | — (no-op) | resource release |
-| `state_mpt.py::apply_changes_to_state` | 133 | `FullState.applyChanges` | `σ.apply d` |
+| `state_mpt.py::apply_changes_to_state` | 133–161 | `FullState.applyChanges` | Supplied FS5 operation. Package `σ.apply d` under the two §5 certificates. The private checks compare the complete result and corresponding root action (§§4 and 7). |
 | `state_mpt.py::store_code` | 164–171 | `FullState.storeCode` | Supplied F21 operation and complete projection law (§§5/7). The reserved digest returns the original carrier. Other answers install the complete bytes at the certified digest. |
 | `state_mpt.py::set_account` | 174–184 | `FullState.setAccount` | Supplied FS6 setter over EthState's raw account update. The caller supplies structural WF of the result. |
 | `state_mpt.py::set_storage` | 187–206 | `FullState.setStorage` | Supplied FS6 setter. Check account presence before writing, then erase at zero and prune the touched empty map. |
@@ -84,6 +84,25 @@ root calls the same mathematical root on `s.σ`. The caller supplies
 the constants for both actions. EELS `src/ethereum/state_mpt.py:49–120,209–213`.
 Source root correspondence retains the preparation and interpretation
 premises in EthStateCommit §7.2.
+
+### Implemented certified diff application (FS5)
+
+`STFSpec/StateFull.lean` supplies `FullState.applyChanges` at the exact
+§5 type. It packages the complete `s.σ.apply d`. The structural proof
+uses the Q58 clause of Q105's `BlockDiff.WF`, read through
+`BlockDiff.wf_iff`, and EthState's preservation theorem. At a code
+change's key, raw code lookup gives the supplied changed bytes and
+their authentication proof. At every other key the input proof still
+applies. The operation performs the existing pure map application.
+EELS `src/ethereum/state_mpt.py:133–161` at `59c1473d`.
+
+The provider root action still accepts every raw diff (§3). On a
+certified diff it agrees as an entire `m` action with binding the
+post-state's standalone root with the same constants and returning
+pure success (§7). The ordinary equation uses the existing `Monad`
+and `KeccakQuery` constraints. Source root correspondence uses the
+SC4 preparation and interpretation premises (EthStateCommit §7.2).
+Actual caller certificate transport remains open.
 
 ### Implemented standalone account setter (FS6)
 
@@ -127,6 +146,22 @@ the complete `observes` equality and `LawfulMonad`. The caller supplies
 the hash constants and certified action.
 
 ## 4. Tests
+
+- **Certified diff application (FS5):**
+  `STFSpec/Conformance/StateFull/ApplyChangesChecks.lean` proves the
+  complete mathematical projection and whole provider and post-state
+  root action equation on arbitrary certified inputs. Focused
+  tests cover six admitted cases, comparing the full account, storage
+  and raw code maps and exact roots to pinned EELS in both Python modes.
+  They include an empty diff, clear and rewrite, deletion with a
+  clear, a last zero write, an empty patch, account creation with a
+  slot and authenticated code insertion. Four raw source cases
+  outside the certificates cover uncleared deletion, an orphan slot,
+  an unauthentic overwrite and an overwrite at the reserved hash with
+  nonempty bytes whose digest differs from that hash.
+  The source computes the root before mutating, retains the whole
+  pre-state on that call, and then compares the root after applying.
+  EELS `src/ethereum/state_mpt.py:89–120,133–161` at `59c1473d`.
 
 - **Carrier (FS1):** `STFSpec/Conformance/StateFull/CarrierChecks.lean`
   verifies all three projections and reconstruction. It checks an empty
@@ -190,6 +225,7 @@ structure FullState where
   codeAuthentic : CodeAuthentic σ       -- EthStateCommit; not implied by structural WF
 variable {m : Type → Type} [Monad m] [KeccakQuery m]      -- D5; public uses take m := Id
 def FullState.toPreState (s : FullState) (consts : HashConsts) : PreState m   -- lookups are `pure`; stateRoot hashes
+-- Supplied certified diff application (FS5).
 def FullState.applyChanges (s : FullState) (d : BlockDiff) (h : BlockDiff.WF s.σ d)
     (hc : CodeChangesAuthentic d) : FullState
 def FullState.storeCode {m : Type → Type} [Monad m] [KeccakQuery m]
@@ -253,7 +289,17 @@ remains a representation replacement against the same `Models` contract.
   proofs remain open. A source can reach the same finite raw map through
   different insertion histories. The preparation and interpretation
   premises in EthStateCommit §7.2 (Q100) govern that comparison.
-- [C] `applyChanges` preserves `WF` given `BlockDiff.WF`; `s.toPreState.stateRoot d = .ok (stateRoot (applyChanges s d))` (with the required WF/authenticity proofs).
+- [C] On the supplied `BlockDiff.WF s.σ d` and `CodeChangesAuthentic d`,
+  the whole projection of `s.applyChanges d h hc` is `s.σ.apply d`.
+  Both full-state proofs are preserved by the exact structural and
+  code lookup laws in §3. For any supplied constants and existing
+  `Monad` and `KeccakQuery` instances, the entire
+  `(s.toPreState consts).stateRoot d` action binds the standalone
+  `(s.applyChanges d h hc).stateRoot consts` and returns its root
+  in pure success. The private ordinary facade checks prove both
+  equations. The actual diff producer and caller still owe the
+  certificates. SC4 source and generic backend correspondence retain
+  their premises (EthStateCommit §7.2).
 - [T] FS7 covers the account and storage lookups and the provider root
   under the §5 contract. Code lookup progress uses the availability premise
   in FS2. The supplied storage setter requires a present account for success
@@ -300,10 +346,10 @@ digest because it leaves the code store intact.
 
 **Premises.** EthStateCommit laws, MathState.WF, CodeAuthentic, CodeComplete when code progress is required, and a reachable well-formed diff with authentic code changes.
 
-**Argument.** Account and storage lookup are direct finite-map observations with the specified absent defaults. Code lookup returns empty code for the empty-code hash, and otherwise returns the stored bytes or the named missing-code failure. Applying a diff follows the same clear/delete/write equations as MathState.apply; induction over entries preserves structural well-formedness under the supplied update premises. Authentic new code preserves CodeAuthentic. Root computation uses the defining canonical two-level trie construction, so its result is the mathematical root of the updated state. Taking successful-answer equations gives Models; taking existence of the required map entries gives progress. These are distinct deductions. A raw account deletion is not automatically a valid FullState update because it can leave orphaned storage.
+**Argument.** Account and storage lookup are direct finite-map observations with the specified absent defaults. Code lookup returns empty code for the empty-code hash, and otherwise returns the stored bytes or the named missing-code failure. The supplied certified diff application follows the existing clear, account, storage and code equations of `MathState.apply`. Its structural preservation and raw code authentication use the two caller certificates. Root computation uses the defining canonical two-level trie construction, so its result is the mathematical root of the updated state. Taking successful-answer equations gives Models; taking existence of the required map entries gives progress. These are distinct deductions. A raw account deletion is not automatically a valid FullState update because it can leave orphaned storage.
 
 **Open obligations.** Make the progress domain and CodeComplete explicit
-in every caller and prove apply preservation. Prove the source boundary
+in every caller and transport the certificates for the diff actually produced. Prove the source boundary
 and `ModelsRoot` for the supplied SC4 root actions (EthStateCommit §7.2).
 Generic coupling and whole backend agreement remain open.
 Equality of states may omit the code store operationally, but proofs using
@@ -315,7 +361,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Depends on:** `EthStateCommit`
 - **Used by:** `EthConformance`.
-- **Seams:** a `PreState` for `executeBlock`; `applyChanges` for multi-block fixtures.
+- **Seams:** a `PreState` for `executeBlock` and certified `applyChanges` for
+  multi-block fixtures. The future full-state specialization of
+  `stateTransition` supplies both certificates when it calls `applyChanges`.
 
 ## 9. Open decisions
 
@@ -330,8 +378,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 ## 10. Gaps
 
 - **Backend integration:** §3 supplies the carrier, `ofMath`, provider,
-  standalone root, account setter and storage setter. Caller construction, full diff
-  application, account-update caller integration and operational equality remain open.
+  standalone root, account and storage setters and certified diff application.
+  Actual diff certificate transport, full-state `stateTransition` wiring, account
+  update caller integration and operational equality remain open.
   Source root correspondence, generic coupling, full `Models` and
   `ModelsRoot`, and reachable progress remain open (§7).
 

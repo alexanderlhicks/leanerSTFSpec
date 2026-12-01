@@ -119,6 +119,7 @@ import STFSpec.Conformance.Vm.Core.PrecompileCallerProofs
 import STFSpec.Conformance.Block.HeaderRlpCallerProofs
 import STFSpec.Conformance.Block.HeaderRlpControls
 import STFSpec.Conformance.Block.HeaderCallerProofs
+import STFSpec.Conformance.Block.ChainContextControls
 import STFSpec.Conformance.Block.HeaderErrorChecks
 import STFSpec.Conformance.Block.BlockErrorChecks
 import STFSpec.Conformance.Block.GasLimitControls
@@ -134,6 +135,7 @@ import STFSpec.Conformance.Block.WithdrawalSszControls
 import STFSpec.Conformance.Block.WithdrawalRlpCallerProofs
 import STFSpec.Conformance.Block.WithdrawalRlpControls
 import STFSpec.Conformance.Block.BalBuilderOutputControls
+import STFSpec.Conformance.Block.BalUpdaterControls
 import STFSpec.Conformance.Block.BlockAccessListControls
 import STFSpec.Conformance.Block.BlockAccessListRlpControls
 import STFSpec.Conformance.Block.AccessControls
@@ -147,6 +149,7 @@ import STFSpec.Conformance.Block.NonceControls
 import STFSpec.Conformance.Block.WithdrawalTrieValueControls
 import STFSpec.Conformance.Block.BlockAccessListHashControls
 import STFSpec.Conformance.Block.BlockAccessListGasLimitControls
+import STFSpec.Conformance.Block.BlockChainControls
 import STFSpec.Conformance.Block.BlockOutputControls
 import STFSpec.Conformance.Block.BlockParamsCallerProofs
 import STFSpec.Conformance.Block.BlockConfigChecks
@@ -372,6 +375,7 @@ import STFSpec.Conformance.StateCommit.MathStateRootEffects
 import STFSpec.Conformance.StateFull.CarrierChecks
 import STFSpec.Conformance.StateFull.AccountChecks
 import STFSpec.Conformance.StateFull.ProviderChecks
+import STFSpec.Conformance.StateFull.ApplyChangesChecks
 import STFSpec.Conformance.StateFull.StorageChecks
 import STFSpec.Conformance.StateFull.CodeInsertionChecks
 
