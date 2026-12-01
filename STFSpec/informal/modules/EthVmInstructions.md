@@ -24,7 +24,7 @@ Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm
   classification, including O4 for wrapped witness errors. BLOCKHASH beyond
   the available headers and the BLOBBASEFEE `U256` conversion overflow also
   propagate as `VmFault` and fall under O13. These faults are distinct from
-  exceptional halts. Q93 and Q109 specify the raw fee and block-field
+  exceptional halts. Q93 and Q109 supply the raw fee and block-field
   conversions below. EthVmCore R-EXC-2 gives the caller bounds and guest
   classification.
 
@@ -430,15 +430,16 @@ The Instructions facade exports both handlers from
 `STFSpec/Vm/Instructions/PcGasWords.lean`. The interfaces, four result
 paths and controls appear in §§2/4/5/7.
 
-### Planned standalone NUMBER and GASLIMIT handlers (Q109)
+### Supplied standalone NUMBER and GASLIMIT handlers (Q109)
 
-| EELS source at `59c1473d` | Lean target | Contract |
+| EELS source at `59c1473d` | Lean declaration | Contract |
 |---|---|---|
 | `src/ethereum/forks/amsterdam/vm/instructions/block.py:139–169` | `STFSpec.Vm.Instructions.number` | Pay the NUMBER tariff, then check the block number. Its paid conversion fault carries `.blockNumber`. |
 | `src/ethereum/forks/amsterdam/vm/instructions/block.py:205–235` | `STFSpec.Vm.Instructions.gasLimit` | Pay the GASLIMIT tariff, then check the block gas limit. Its paid conversion fault carries `.blockGasLimit`. |
 
-Sections 5 and 7 specify the targets and private equations. Both
-handlers and their controls remain open.
+The Instructions facade exports both handlers from
+`STFSpec/Vm/Instructions/FeeWords.lean`. Sections 4, 5 and 7 record the
+controls, signatures and private ordered equations.
 
 ### Supplied TLOAD handler
 
@@ -1007,12 +1008,16 @@ Memory laws supply expansion alignment and the local write proof.
 
 ## 4. Tests
 
-**Planned NUMBER and GASLIMIT controls (Q109).** Vary the selected
-tariff and field independently of the other tariff and field. Check
-denial, paid conversion overflow with room and at stack capacity,
-paid fitting stack overflow and complete continuation. Compare the
-last fitting and first wider values, the selected sites, the entire
-meter and the complete returned frame and world where present.
+**Supplied NUMBER and GASLIMIT controls (Q109).**
+`STFSpec/Conformance/Vm/Instructions/FeeWordControls.lean` checks twelve
+paired cases through the Instructions facade. These vary the selected
+tariff and field independently of the other tariff and field. They cover
+denial, paid conversion overflow with room and at stack capacity, paid
+fitting stack overflow and complete continuation. The checks include the
+last fitting and first wider values, exact fault sites, all returned frame
+fields and sampled world values. The private equations retain the whole
+world whenever the result carries it (§7). Pinned source comparisons
+check the charged prefix and stack and PC updates.
 
 **RETURN and REVERT controls (Q92).**
 
@@ -2164,7 +2169,7 @@ def baseFee {m : Type → Type} [Monad m] : Handler m
 def pc {m : Type → Type} [Monad m] : Handler m
 def gasLeft {m : Type → Type} [Monad m] : Handler m
 
--- Planned standalone NUMBER and GASLIMIT handlers (Q109).
+-- Supplied standalone NUMBER and GASLIMIT handlers (Q109).
 def number {m : Type → Type} [Monad m] : Handler m
 def gasLimit {m : Type → Type} [Monad m] : Handler m
 
@@ -4151,8 +4156,11 @@ the selected price from meter potential, so a positive price gives strict
 decrease. The fitting GAS premise is on the paid execution balance. The
 source relation and caller bounds remain open.
 
-**Planned NUMBER and GASLIMIT local laws (Q109).** Provide private
-equations for the four ordered outcomes.
+**Supplied NUMBER and GASLIMIT local laws (Q109).** Both handlers reuse
+the private checked context-word operation and its equations in
+`FeeWords.lean`. Each instantiates the operation with its own configured
+price, immutable raw block field and exact fault site. The private
+equations give these four ordered outcomes.
 
 - Denied payment yields an out-of-gas halt with the complete entry
   frame and world for any raw block field.
@@ -4166,8 +4174,9 @@ equations for the four ordered outcomes.
   and retain the whole supplied world.
 
 The standalone handlers accept every supplied context, frame and
-world. The exact fitting premises for the guest caller are in
-EthVmCore R-EXC-2.
+world. The Id continuation spends exactly the selected price from
+meter potential. A positive price gives strict local progress. The exact
+fitting premises for the guest caller are in EthVmCore R-EXC-2.
 
 **Resume laws** [C]: return-data rules of ARCHITECTURE §6 (`CALL`: child output in all three outcomes; `CREATE`: ∅ on success, child output on failure); stack effect (one push); memory: only the window `[outOffset, outOffset + min(outSize, |output|))` changes; logs/deletions/warm sets merged iff success; `pc` advanced by 1.
 
@@ -4434,9 +4443,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   and controls are supplied (§§3–5 and §7). Prove the pinned source relation,
   the actual caller bounds in EthVmCore R-EXC-2, dispatch, runner fault
   propagation and composed progress.
-- **Planned NUMBER and GASLIMIT (Q109).** Implement the two handlers,
-  private equations and controls in §§3–5 and 7. Dispatch, trace
-  correspondence and the actual caller bounds remain open.
+- **Supplied NUMBER and GASLIMIT (Q109).** The handlers, private equations
+  and controls are supplied (§§3–5 and 7). Dispatch, runner fault propagation,
+  interpreter trace correspondence and the actual caller bounds remain open.
 - **Byte-size handlers supplied (Q94).** §§2–5 and §7 cover the three
   standalone entries, local laws and controls. Actual caller field
   relations, dispatch and proof of the pinned source relation remain open.

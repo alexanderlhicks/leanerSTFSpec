@@ -661,12 +661,12 @@ readiness result follows.
 | PC | EELS `vm/instructions/control_flow.py:101–122` at `59c1473d`; `pc` in `PcGasWords.lean` | Complete local stage laws and `PcGasWordControls.lean`. Compare the entry PC, paid fault site and full frame results in both Lean and pinned Python modes. |
 | GAS | EELS `vm/instructions/control_flow.py:125–146` at `59c1473d`; `gasLeft` in `PcGasWords.lean` | The same proofs and controls check the paid execution balance independently of other meter fields. Compiled traces confirm payment precedes conversion. |
 
-| Planned Q109 handler | Source and Lean target | Required local evidence |
+| Supplied Q109 handler | Source and Lean entry | Focused evidence |
 |---|---|---|
-| NUMBER | EELS `vm/instructions/block.py:139–169` at `59c1473d`. `number` in the Instructions facade. | Check the selected price and block number through all four outcomes in EthVmInstructions §7. Paid overflow retains the exact Core site. |
-| GASLIMIT | EELS `vm/instructions/block.py:205–235` at `59c1473d`. `gasLimit` in the Instructions facade. | Check the selected price and block gas limit with the same four outcomes. Vary the other price and field independently. |
+| NUMBER | EELS `vm/instructions/block.py:139–169` at `59c1473d`. `number` in `FeeWords.lean`. | EthVmInstructions §7 gives the four private local equations and Id accounting. `FeeWordControls.lean` checks the selected price, raw field and complete result. |
+| GASLIMIT | EELS `vm/instructions/block.py:205–235` at `59c1473d`. `gasLimit` in `FeeWords.lean`. | The same equations and controls check the other configured price and field. Both paid overflow results retain the exact Core site. |
 
-Both site constructors and exhaustive private clients remain open.
+Both site constructors and exhaustive private clients are supplied.
 The guest caller needs the field transport proofs in EthVmCore R-EXC-2.
 
 | Supplied pricing operation | Source and Lean entry | Focused evidence |

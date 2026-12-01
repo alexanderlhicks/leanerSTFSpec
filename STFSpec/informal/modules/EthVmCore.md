@@ -125,7 +125,7 @@ empty memory (`interpreter.py:221`, `instructions/system.py:159,428`).
   CONTRACT O13 owns guest classification. EELS
   `instructions/control_flow.py:101–122,125–146`.
 
-  Q109 specifies `OverflowSite.blockNumber` and `OverflowSite.blockGasLimit`
+  Q109 supplies `OverflowSite.blockNumber` and `OverflowSite.blockGasLimit`
   for paid raw NUMBER and GASLIMIT conversions. The outer
   `.error (.u256Overflow site)` carries the site alone. EthVmInstructions
   §7 owns the ordered action. The local fitting facts for the actual
@@ -188,7 +188,7 @@ in its Except result; no rollback of underlying effects is implied.
 | R-EXC-2/§5; `instructions/environment.py:606–607`, `interpreter.py:279,312` identify future conversion sites | `OverflowSite.blobBaseFee`, `OverflowSite.refundCounter : OverflowSite` | Pure nominal construction/elimination only | Private `Conformance/Vm/Core/VmFaultCallerProofs.lean` exact types, exhaustive dependent eliminator and distinct-site proof | Carrier supplied; actual checked casts unimplemented |
 | Q93; `instructions/environment.py:307–327,539–559` at the pin | `OverflowSite.gasPrice`, `OverflowSite.baseFee : OverflowSite` | Nominal sites for paid raw fee conversion faults | Private `VmFaultCallerProofs.lean` exact types, exhaustive elimination, distinct-site proof and complete observations | Sites supplied. EthVmInstructions owns both raw producers and §10 retains the caller obligations. |
 | Q95; `instructions/control_flow.py:101–122,125–146` at the pin | `OverflowSite.pc`, `OverflowSite.gasLeft : OverflowSite` | Separate sites for paid entry PC and paid execution balance | Private `VmFaultCallerProofs.lean` exact types, exhaustive elimination, distinct-site proof and complete observations | Sites and standalone producers are supplied. Actual caller bounds remain open. |
-| Q109; `instructions/block.py:139–169,205–235` at the pin | `OverflowSite.blockNumber`, `OverflowSite.blockGasLimit : OverflowSite` | Distinct nominal sites for paid raw block-field conversions | Extend the private exhaustive facade clients to both sites | Planned. |
+| Q109; `instructions/block.py:139–169,205–235` at the pin | `OverflowSite.blockNumber`, `OverflowSite.blockGasLimit : OverflowSite` | Distinct nominal sites for paid raw block-field conversions | Private exact types, exhaustive elimination, distinct-site proof and complete observations in `VmFaultCallerProofs.lean` | Sites and standalone producers supplied. Actual caller bounds remain open. |
 | R-EXC-2/§5; State R29, `instructions/block.py:58–62` and the above conversion sites | `VmFault.state : STFSpec.State.StateError → VmFault`; `ancestorHashUnavailable : Nat → VmFault`; `u256Overflow : OverflowSite → VmFault` | Retains the complete supplied state error, raw unbounded offset or conversion site; no action or output projection | Private public-Core-facade exact constructors, exhaustive dependent eliminator, whole-value reconstruction, three injectivity proofs, all pairwise outer-tag disjointness and complete controls (§4) | Carrier supplied; producers, propagation, classification proofs and B14 freezing remain open |
 
 `Core/VmFault.lean` imports the actual State-owned `StateError`, which already wraps
@@ -1863,7 +1863,7 @@ Reproduce with `lake build STFSpec.Conformance.Vm.Core.PrecompileCallerProofs --
 
 ## 5. Interface
 
-The six supplied `OverflowSite` constructors and the supplied `VmFault`
+The eight supplied `OverflowSite` constructors and the supplied `VmFault`
 constructors are shown below in declaration-before-use order. `VmFault.state` consumes the
 existing `STFSpec.State.StateError`. Every raw Nat offset, including zero and
 arbitrarily large values, is admitted by the carrier; this says nothing about
@@ -1929,7 +1929,8 @@ structure VmConfig where
 -- the hash-query class of EthHash; handlers that hash (EthVmInstructions) add it.
 structure VmWorld (m : Type → Type) where
   tx : TxState m             -- single owner of block, revertible writes, and observations
-inductive OverflowSite | blobBaseFee | refundCounter | gasPrice | baseFee | pc | gasLeft   -- R-EXC-2, Q93, Q95
+inductive OverflowSite | blobBaseFee | refundCounter | gasPrice | baseFee | pc | gasLeft
+                       | blockNumber | blockGasLimit   -- R-EXC-2, Q93, Q95, Q109
 inductive VmFault | state (e : STFSpec.State.StateError) | ancestorHashUnavailable (offset : Nat)
                   | u256Overflow (site : OverflowSite)   -- supplied nominal carrier (R-EXC-2)
 abbrev VmM (m : Type → Type) := StateT (VmWorld m) (ExceptT VmFault m) -- supplied raw alias
@@ -2263,7 +2264,7 @@ Q63's helpers compute values only. All cfg inputs are admitted; no config-WF/zer
 
 Gas-policy-dependent helpers take `VmConfig` or the relevant cost record explicitly. Opcode handlers use `ctx.config`, and child contexts retain it. `BlockConfig` constructs the runner environment and this context from the same records. There are no free `costs` variables or hidden Amsterdam defaults in generic semantics. The current stack/depth proofs use the literal `STACK_DEPTH_LIMIT = 1024`; supporting a different limit requires changing those proofs and indexed types.
 
-Q109 plans two additions to `OverflowSite` with these signatures.
+Q109 appends two supplied constructors to `OverflowSite` with these signatures.
 
 ```lean
 OverflowSite.blockNumber : OverflowSite
@@ -2338,10 +2339,10 @@ including the precedence and effects of those fault producers. State lifting,
 error adaptation, classification and reachability have their own contracts.
 The same clients cover the two Q95 sites and distinguish their complete
 observations. EthVmInstructions §7 owns their raw action laws. R-EXC-2
-owns the actual caller bounds. Under Q109, extend the private facade
-clients to the two planned constructors. The existing `VmFault.u256Overflow`
-constructor retains either exact site. The raw producers belong to
-EthVmInstructions §7.
+owns the actual caller bounds. The private facade clients also cover the
+Q109 sites in exhaustive elimination and complete observations. The
+existing `VmFault.u256Overflow` constructor retains either exact site.
+EthVmInstructions §7 owns both raw producers.
 The raw offset domain carries no admissibility claim. D14/O4/O11/O13 and B14 retain
 their existing owners; failure-ledger closure and freezing remain open.
 
@@ -3477,7 +3478,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   action factorization and its Id law. Generic construction assumptions, adapter
   equations, effect/transformer bridges and nominal-halt equivalence remain open.
 
-- **Q109** owns the two planned raw block-field conversion sites (§§2.6/5).
+- **Q109** owns the two raw block-field conversion sites (§§2.6/5).
   EthVmInstructions §§2 and 7 specify the handlers.
 
 ## 10. Gaps
@@ -3538,9 +3539,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   local exclusion proofs before a runner can rule out the faults
   (R-EXC-2).
 
-- **Q109 NUMBER and GASLIMIT sites.** Add the two planned constructors
-  and extend the private exhaustive facade clients (§§3–5 and 7).
-  Prove the payload-to-frame bounds at the actual calls (R-EXC-2).
+- **Q109 NUMBER and GASLIMIT sites.** Both constructors and the private
+  exhaustive facade clients are supplied (§§3–5 and 7). The actual calls
+  need the payload-to-frame bounds (R-EXC-2).
 
 - **Logical action factorization is supplied (Q83):** §3/§5/§7 own exactly
   SatisfiesM and its Id iff law, with private complete-meter/effect/counterexample
