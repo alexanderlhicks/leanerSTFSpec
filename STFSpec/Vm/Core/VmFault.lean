@@ -29,6 +29,10 @@ inductive OverflowSite where
   | pc
   /-- The paid execution-balance conversion in GAS. -/
   | gasLeft
+  /-- The block number conversion in NUMBER after payment. -/
+  | blockNumber
+  /-- The block gas-limit conversion in GASLIMIT after payment. -/
+  | blockGasLimit
 
 /-- Nominal non-frame faults, distinct from exceptional halts and internal failures. -/
 inductive VmFault where

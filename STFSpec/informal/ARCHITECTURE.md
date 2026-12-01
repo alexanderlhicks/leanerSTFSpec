@@ -1,6 +1,6 @@
 # Spec architecture
 
-*Status: current (v2.6, 2026-11-30). Decision statuses and question dispositions are owned by [DECISIONS](DECISIONS.md); the acceptance criteria are in [REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks). Project status is in the README.*
+*Status: current (v2.6, 2026-12-01). Decision statuses and question dispositions are owned by [DECISIONS](DECISIONS.md); the acceptance criteria are in [REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks). Project status is in the README.*
 
 This document is the intended breakdown of the spec: the libraries, what each may depend on, the data structures each starts with, the *boundary* each must preserve when its implementation changes, and the properties to be proved. It follows [`CONTRIBUTING.md`](../../CONTRIBUTING.md): EEST zkevm conformance is mandatory and decisive, legibility is first-class, and performance comes from asymptotically good data structures. Everything here is a design contract, not a proved result; for example, the source-checked gas accounting in §5.5 is evidence for a proof obligation, not a termination theorem.
 
@@ -656,6 +656,70 @@ A consumer traversing the slot-order map itself needs a separate domain check.
 First-write order (B1), reachable extraction, read-before-write history and F7
 require separate proofs.
 
+**Raw intrinsic pricing law options (Q111).** EthBlock §§2.3, 5 and 7 own
+the interface and equation. Both options retain `BlockConfig m` with
+`Monad m` and the existing two-field `IntrinsicGasCost`. They preserve both
+selected calldata prices and every access-list and authorization occurrence.
+
+| Option | Public result laws |
+|---|---|
+| A. Complete result | One ordinary equality gives both fields in the same record. Clients can project either field. |
+| B. Field projections | Two ordinary equalities give one field each. A private complete equation supports both rewrites. |
+
+The two field equalities determine the complete record. An ordinary
+access-fold equality can stay private with either option. The live
+source selectors must match the corresponding supplied fields for
+repriced correspondence. Read the disposition in DECISIONS Q111.
+
+**Raw BAL mutation index options (Q112).** Both options retain the
+existing BalBuilder carrier, its private fields, and the same finite-map
+updates. EthBlock §§2.11, 5 and 7 own the operation contract.
+
+| Option | Selection on a write or removal |
+|---|---|
+| A. Explicit U32 | Pass an index to each indexed operation. The stored index can differ and is preserved. |
+| B. Stored U32 | Select the builder's current index. Applying an edit at another index with the same final stored index takes a change of index, the edit and restoration. |
+
+Storage reads and touched accounts carry no index under either option.
+Normal incorporation already obtains the stored index and can pass it
+directly under A. Both options retain the two first-use memo tables.
+EELS `src/ethereum/forks/amsterdam/block_access_lists.py:351–622,765–825`.
+Read the disposition in DECISIONS Q112.
+
+**Static admission law options (Q113).** EthBlock §§2.4, 5 and 7 own the
+raw operation, source order and result. Both options retain the same
+`BlockConfig m`, `Transaction`, sender and `Except TxError IntrinsicGasCost`.
+The operation calls the Q111 pricing helper after the preliminary checks.
+
+| Option | Public laws |
+|---|---|
+| A. Complete result | One ordinary equation specifies the ordered result. Clients derive successful bounds from it. |
+| B. Complete result and success bounds | Keep the complete equation and supply a separate conditional success law for pricing equality and the four local bounds. |
+
+R-CT allocation needs the two execution bounds. The existing settlement
+helper takes floor-versus-transaction. Floor-versus-cap records the fourth
+R-VT check. Read the disposition in DECISIONS Q113.
+
+**Base-fee calculation options (Q114).** EthBlock §§2.6, 5 and 7 own
+the ordered result. Both domain options compute the parent target before
+checking the child gas limit. They agree wherever the source reaches only
+positive divisors.
+
+| Domain option | Reached division |
+|---|---|
+| A. Branch-local proofs | Require positive elasticity and adjustment factor. Require positive target for accepted above-target use and positive fee-change denominator for accepted unequal usage. Below-target use already gives a positive target. |
+| B. Checked raw configuration | Represent a reached zero divisor as a typed result. Each diagnostic and its caller outcome need their own disposition. |
+
+| Argument option | Provider selection |
+|---|---|
+| GasCosts and BlockParams | Pass both provider records directly. The pure arithmetic signature has no monad parameter. |
+| BlockConfig m | Pass the single existing configuration and its Monad parameter, then project its two provider records. |
+
+Both argument options read the same four selected fields. The header
+caller already holds both provider records in its configuration. Read
+the disposition in DECISIONS Q114. EELS
+`src/ethereum/forks/amsterdam/fork.py:387–421,1147–1155`.
+
 **Pure lookup selected-access options (Q59).** DECISIONS Q59 owns the disposition;
 EthCommit C20/§§5/7 owns its supplied diagnostic and §7.0.5 constructor equations.
 Candidate A retains the total bare `Ref → Nibbles → Except TrieError (Option ByteArray)`
@@ -1223,6 +1287,39 @@ and Sequences A. EthBlock §5 gives the complete raw signatures.
 `BlockTx.typed` keeps its independently specified `ByteArray` payload under
 all four options.
 
+**Effective gas-price options (Q106).** DECISIONS Q106 owns the choice.
+The source helper takes a decoded transaction and base fee. The complete
+block error also needs the actual transaction index from the caller.
+
+| Option | Interface and caller obligation |
+|---|---|
+| A. Local price error | The pure helper returns `Except EffectiveGasPriceError Nat`. The inclusion caller applies the indexed mappings in EthBlock §2.12. |
+| B. Indexed block error | The pure helper also takes the actual index and returns `Except BlockError Nat`. A price-only caller still supplies an index. |
+
+A matches the source inputs and lets a price-only consumer use the local
+result. Both options preserve the two block failure forms, the payload
+order and the admitted price. EthBlock §7 owns the concrete source
+premises and the raw Nat law.
+
+**Block gas-capacity options (Q110).** DECISIONS Q110 owns both choices.
+Pinned EELS computes the three remaining budgets before comparing the
+requests. EthVmCore §§5 and 7 give the selected interface and whole
+result. The two choices are independent.
+
+| Domain option | Effect on the helper |
+|---|---|
+| A. Three local proofs | The caller supplies one bound per subtraction. The helper returns the three ordinary rejection forms. |
+| B. Checked raw counters | The helper admits every counter record. Three additional local errors identify the first failed subtraction before any capacity comparison. Actual guest fault classification would require separate evidence and disposition. |
+
+| Policy inputs | Effect on the helper |
+|---|---|
+| A. GasCosts and a selected U64 blob maximum | The caller passes `cfg.gas` and the maximum. The helper selects `txMaxGasLimit` from that record. |
+| B. Two selected budgets | The caller passes the selected Nat execution cap and U64 blob maximum. |
+
+Both policy options keep the block limit in the existing environment.
+B8 owns derivation of the pinned maximum. EthBlock R-CT specifies the
+actual call and index attachment.
+
 **Non-top child settlement options (F11).** DECISIONS F11 adopts option B.
 EthVmRunner §7 owns the producer and continuation contracts.
 
@@ -1246,6 +1343,41 @@ the selection. EthBlock §5 owns the signature. B8 owns schedule placement.
 All three options give the same complete result at positive prices.
 An implementation of the product test would need a cost comparison
 for multiplication at arbitrary sizes.
+
+**EXTCODESIZE raw code size options (Q107).** DECISIONS Q107 owns the
+selection. Each option retains the one pop, entry warmth and payment
+order, and the two paid reads of EthVmInstructions §2. Successful
+source comparison uses its local fitting-length premise under A and B.
+
+| Option | Consequence for the raw handler |
+|---|---|
+| A. Total modular word | Apply Q94's `U256.ofNat` to the complete returned raw byte count. The existing handler domain admits every provider result. |
+| B. Checked conversion | An oversized result raises a new conversion fault after both reads. The raw handler would need a new fault site and callers for it. |
+| C. Proof-carrying provider answer | Require a fitting-length certificate on returned bytes through the provider contract or a certified adapter. The certificate covers overlay and provider results. |
+
+**CALL child staticness options (Q108).** DECISIONS Q108 owns the
+selection. Both options use the same local depth premise and inherit
+the complete environments and F8 policy. EthVmInstructions §7 gives
+the selected constructor's complete equation.
+
+| Option | Consequence for an admitted raw call request |
+|---|---|
+| A. Combine in the child constructor | Store the opcode's own flag. The child combines it with the parent flag. A false raw flag under a static parent yields a static child. |
+| B. Combine in the producer | Store the final flag. The child uses the supplied flag. Actual producers must combine both inputs for source agreement. |
+
+**NUMBER and GASLIMIT raw conversion options (Q109).** DECISIONS Q109
+owns the selection. Both options retain the independent block fields,
+prices, paid checked conversion before the push and local guest bounds
+in EthVmCore R-EXC-2.
+
+| Option | Raw conversion fault |
+|---|---|
+| A. Distinct sites | Use `OverflowSite.blockNumber` for NUMBER and `OverflowSite.blockGasLimit` for GASLIMIT. The fault value identifies the reached conversion. |
+| B. Shared site | Use `OverflowSite.blockContext` for either failure. A client that needs the reached conversion also needs the opcode or equivalent context. |
+
+A paid full stack with a selected value of `2^256` reaches the
+conversion fault under either option. The stack check occurs only
+after a fitting conversion.
 
 ## 12. Not yet decided
 

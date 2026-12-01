@@ -92,6 +92,7 @@ import STFSpec.Conformance.Vm.Instructions.BlockContextWordControls
 import STFSpec.Conformance.Vm.Instructions.DynamicSwapControls
 import STFSpec.Conformance.Vm.Instructions.BalanceControls
 import STFSpec.Conformance.Vm.Instructions.ExtCodeCopyControls
+import STFSpec.Conformance.Vm.Instructions.ExtCodeSizeControls
 import STFSpec.Conformance.Vm.Instructions.DelegationDesignatorControls
 import STFSpec.Conformance.Vm.Instructions.DelegationResolutionControls
 import STFSpec.Conformance.Vm.Instructions.SelfBalanceControls
@@ -106,6 +107,7 @@ import STFSpec.Conformance.Vm.Instructions.LocalCopyControls
 import STFSpec.Conformance.Vm.Instructions.MemoryCopyControls
 import STFSpec.Conformance.Vm.Instructions.LogOpcodeControls
 import STFSpec.Conformance.Vm.Instructions.CreateChildContextControls
+import STFSpec.Conformance.Vm.Instructions.CallChildContextControls
 import STFSpec.Conformance.Vm.Instructions.CreateControls
 import STFSpec.Conformance.Vm.Instructions.CreateResumeControls
 import STFSpec.Conformance.Vm.Instructions.FeeWordControls
@@ -120,18 +122,24 @@ import STFSpec.Conformance.Block.HeaderCallerProofs
 import STFSpec.Conformance.Block.HeaderErrorChecks
 import STFSpec.Conformance.Block.BlockErrorChecks
 import STFSpec.Conformance.Block.GasLimitControls
+import STFSpec.Conformance.Block.BaseFeeControls
 import STFSpec.Conformance.Block.ReceiptCallerProofs
 import STFSpec.Conformance.Block.ReceiptGuards
 import STFSpec.Conformance.Block.ReceiptRlpControls
 import STFSpec.Conformance.Block.ReceiptEnvelopeControls
+import STFSpec.Conformance.Block.ReceiptProductionControls
 import STFSpec.Conformance.Block.WithdrawalCallerProofs
 import STFSpec.Conformance.Block.WithdrawalGuards
 import STFSpec.Conformance.Block.WithdrawalSszControls
 import STFSpec.Conformance.Block.WithdrawalRlpCallerProofs
 import STFSpec.Conformance.Block.WithdrawalRlpControls
+import STFSpec.Conformance.Block.BalBuilderOutputControls
 import STFSpec.Conformance.Block.BlockAccessListControls
 import STFSpec.Conformance.Block.BlockAccessListRlpControls
 import STFSpec.Conformance.Block.AccessControls
+import STFSpec.Conformance.Block.TransactionEnvelopeControls
+import STFSpec.Conformance.Block.TransactionDecodeControls
+import STFSpec.Conformance.Block.TransactionHashControls
 import STFSpec.Conformance.Block.TransactionCarrierChecks
 import STFSpec.Conformance.Block.RawBlockChecks
 import STFSpec.Conformance.Block.MaxGasFeeChecks
@@ -197,6 +205,7 @@ import STFSpec.Conformance.Hash.Ripemd160CompressionGuards
 import STFSpec.Conformance.Hash.Blake2CompressionGuards
 import STFSpec.Conformance.Hash.Blake2CompressionCallerProofs
 import STFSpec.Conformance.Hash.KeccakQueryGuards
+import STFSpec.Conformance.Curve.PointCarrierChecks
 import STFSpec.Conformance.Hash.KeccakQueryCallerProofs
 import STFSpec.Conformance.Hash.PackedKeccakGuards
 import STFSpec.Conformance.Hash.PackedKeccakCallerProofs
@@ -409,6 +418,7 @@ import STFSpec.Conformance.Vm.Core.GasCostsCallerProofs
 import STFSpec.Conformance.Vm.Core.ConfigCallerProofs
 import STFSpec.Conformance.Vm.Core.BlockGasCallerProofs
 import STFSpec.Conformance.Vm.Core.BlockGasGuards
+import STFSpec.Conformance.Vm.Core.BlockGasCapacityControls
 import STFSpec.Conformance.Vm.Core.GasMeterGuards
 
 import STFSpec.Conformance.Vm.Core.GasRollbackCallerProofs
@@ -469,6 +479,9 @@ import STFSpec.Conformance.Block.DepositDataGuards
 import STFSpec.Conformance.Block.CalldataTokensCallerProofs
 import STFSpec.Conformance.Block.CalldataTokensGuards
 import STFSpec.Conformance.Block.IntrinsicGasCostChecks
+import STFSpec.Conformance.Block.EffectiveGasPriceControls
+import STFSpec.Conformance.Block.IntrinsicPricingControls
+import STFSpec.Conformance.Block.StaticAdmissionControls
 
 import STFSpec.Conformance.Fork.AmsterdamVmGuards
 import STFSpec.Conformance.Fork.AmsterdamVmCallerProofs

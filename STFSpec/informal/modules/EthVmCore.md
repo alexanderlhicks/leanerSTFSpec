@@ -1,7 +1,7 @@
 # `EthVmCore`: EVM frame, environments, stack, memory, 2-D gas meter, jumpdest analysis
 
-*Status: informal specification, draft; §3 lists the supplied declarations and §10 the remaining work. Date: 2026-11-27. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F3, F8, F9, F11, F12, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D11, D13, D14, D17, D22, D23, D24, D25, D27 · questions: B7/Q24, B8/Q1/Q26/Q43, B14/Q23, F11, Q61, Q62, Q63, Q64, Q65, Q66, Q82, Q83, Q93, Q95.*
+*Status: informal specification, draft; §3 lists the supplied declarations and §10 the remaining work. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Navigation: interface findings F1, F2, F3, F8, F9, F11, F12, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D11, D13, D14, D17, D22, D23, D24, D25, D27 · questions: B7/Q24, B8/Q1/Q26/Q43, B14/Q23, F11, Q61, Q62, Q63, Q64, Q65, Q66, Q82, Q83, Q93, Q95, Q109, Q110.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless they start with another directory. "[V]" marks a claim checked against the pinned source by reading; "[I]" marks an inference not yet checked by execution or proof. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -91,9 +91,19 @@ empty memory (`interpreter.py:221`, `instructions/system.py:159,428`).
 | `calculate_blob_gas_price e` (:957) | `taylor_exponential(1, e, 11684671)` (`utils/numeric.py`, EthBase) |
 | `calculate_data_fee` (:979) | total blob gas × blob gas price |
 | `check_max_fee_per_blob_gas` (:1001) | no check without blobs; else fail iff `max_fee_per_blob_gas < price` |
-| `check_block_gas_capacity` (:1038) | fail iff `min(2^24, tx_gas) > limit − block_gas_used`, or `tx_gas > limit − block_state_gas_used`, or `tx_blob_gas > 21·2^17 − blob_gas_used`, in that order |
+| `check_block_gas_capacity` (:1038) | Q110 certifies the three remaining-budget subtractions. Check the capped execution request, full state request and full blob request in that order (§7). |
 | `allocate_evm_gas tx_gas intr` (:1105) | `available = txGas − intrinsicExecution`; `execution = min(cfg.costs.txMaxGasLimit − intrinsicExecution, available)`; reservoir `= available − execution`. Q65's supplied helper takes exactly the two local subtraction proofs in §5; source matching of the live cap is separate. |
 | `settle_transaction_gas` (:1163) | `p = txGas − gasLeft − stateGasLeft`; `c = min(p/5, refund.toNat)` for U256 refund; `gasUsed = max(p − c, floor)`; `S = stateGasUsed.toNat` clamps signed state usage; `executionGasUsed = max(p − S, floor)` (EIP-7778: pre-refund); returned gas `= txGas − gasUsed`. Q66's three local bounds and source order are in §5/§7. |
+
+**Block capacity (Q110).** The helper reads `costs.txMaxGasLimit` and
+uses the caller's selected `blobMaximum : U64`. The block gas limit
+bounds both the existing execution and state usage. The blob maximum
+bounds the existing blob usage. The caller supplies these three local
+proofs. Pinned EELS computes the three remaining budgets in execution,
+state and blob order before any comparison. The helper classifies the
+three ordered ordinary rejections in §7. Fork policy owns the schedule
+values (B8). At the pin the module-scoped blob maximum is `21 · 2^17`.
+EELS `src/ethereum/forks/amsterdam/vm/gas.py:131–137,253–255,1073–1088`.
 
 - **R-GAS-1** Every EELS `assert` above is a precondition of the Lean operation, discharged by callers (§7). The Lean operations must not contain fallible checks that EELS does not have.
 - **R-GAS-2** Gas amounts are unbounded `Nat`; charging is checked; no wrapping, no saturating subtraction that hides a failed check.
@@ -102,7 +112,7 @@ empty memory (`interpreter.py:221`, `instructions/system.py:159,428`).
 ### 2.6 Exceptions
 
 - **R-EXC-1** `ExceptionalHalt` (`exceptions.py:17`) has the subclasses `StackUnderflowError`, `StackOverflowError`, `OutOfGasError`, `InvalidOpcode(code)`, `InvalidJumpDestError`, `StackDepthLimitError`, `WriteInStaticContext`, `OutOfBoundsRead`, `InvalidParameter`, `InvalidContractPrefix`, `AddressCollision`, `KZGProofError`; precompiles also raise bare `ExceptionalHalt` (`precompiled_contracts/modexp.py:34, 38, 42`). `Revert` (`:24`) is **not** an exceptional halt. The Lean type must keep one constructor per class (for traces and receipts' diagnostics) although every exceptional halt has the same effect (O8): spill restored, remaining execution gas forfeited, output empty.
-- **R-EXC-2** Non-EVM failures that EELS raises from inside the VM as ordinary Python exceptions must be kept **separate** from `ExceptionalHalt` in a `VmFault` type, because the guest maps them to a failure output rather than to a halted frame (`stateless.py:294` catches `Exception`): `state` (a complete `StateError`; missing trie/code data arrives as `state (.witness e)` and maps to O4 through the adapters), `ancestorHashUnavailable` (BLOCKHASH beyond the witness headers, a Python `IndexError`, see EthVmInstructions), `u256Overflow` (Python `OverflowError` from `ethereum_types`: an out-of-range top-level refund in `U256(refund_counter)` (`interpreter.py:279,312`; §3 preserves both checked casts and their order, with the preparation-zero argument owned by EthVmRunner R-TOP-2), or `U256(calculate_blob_gas_price(…))` in BLOBBASEFEE (`instructions/environment.py:607`)). A recipient balance exceeding 2^256−1 in `move_ether` is also an `OverflowError`; it is raised inside `EthState` and arrives as `state`. The guest NUMBER and GASLIMIT inputs fit U256 by their SSZ widths. CONTRACT **O13** and D14 govern the listed non-witness guest failures: the existing invalid output, one named constructor each, never a catch-all; witness failures map to O4. BLOCKHASH's `IndexError` (`instructions/block.py:58`) is witnessed by the fixture `test_validation_headers_invalid_ancestor_chain[…-missing_oldest_blockhash_ancestor]` (`eip8025_optional_proofs/witness_validation_headers/validation_headers_invalid_ancestor_chain.json`; `validation_headers_missing_oldest_blockhash_ancestor` at v21.0.0); the reachability of the others is argued in the failure ledger (maintained outside this repository). `InternalError` (O11) is a different type again (EthVmRunner).
+- **R-EXC-2** Non-EVM failures that EELS raises from inside the VM as ordinary Python exceptions must be kept **separate** from `ExceptionalHalt` in a `VmFault` type, because the guest maps them to a failure output rather than to a halted frame (`stateless.py:294` catches `Exception`): `state` (a complete `StateError`; missing trie/code data arrives as `state (.witness e)` and maps to O4 through the adapters), `ancestorHashUnavailable` (BLOCKHASH beyond the witness headers, a Python `IndexError`, see EthVmInstructions), `u256Overflow` (Python `OverflowError` from `ethereum_types`: an out-of-range top-level refund in `U256(refund_counter)` (`interpreter.py:279,312`; §3 preserves both checked casts and their order, with the preparation-zero argument owned by EthVmRunner R-TOP-2), or `U256(calculate_blob_gas_price(…))` in BLOBBASEFEE (`instructions/environment.py:607`)). A recipient balance exceeding 2^256−1 in `move_ether` is also an `OverflowError`; it is raised inside `EthState` and arrives as `state`. The NUMBER and GASLIMIT caller bounds belong to Q109 below. CONTRACT **O13** and D14 govern the listed non-witness guest failures: the existing invalid output, one named constructor each, never a catch-all; witness failures map to O4. BLOCKHASH's `IndexError` (`instructions/block.py:58`) is witnessed by the fixture `test_validation_headers_invalid_ancestor_chain[…-missing_oldest_blockhash_ancestor]` (`eip8025_optional_proofs/witness_validation_headers/validation_headers_invalid_ancestor_chain.json`; `validation_headers_missing_oldest_blockhash_ancestor` at v21.0.0); the reachability of the others is argued in the failure ledger (maintained outside this repository). `InternalError` (O11) is a different type again (EthVmRunner).
 
   Q93 supplies `OverflowSite.gasPrice` and `OverflowSite.baseFee`
   for the corresponding paid raw fee conversions
@@ -124,6 +134,25 @@ empty memory (`interpreter.py:221`, `instructions/system.py:159,428`).
   return paths. EthVmInstructions §2 owns the ordered producers.
   CONTRACT O13 owns guest classification. EELS
   `instructions/control_flow.py:101–122,125–146`.
+
+  Q109 supplies `OverflowSite.blockNumber` and `OverflowSite.blockGasLimit`
+  for paid raw NUMBER and GASLIMIT conversions. The outer
+  `.error (.u256Overflow site)` carries the site alone. EthVmInstructions
+  §7 owns the ordered action. The local fitting facts for the actual
+  calls are `ctx.blockEnv.number < 2^256` and
+  `ctx.blockEnv.blockGasLimit < 2^256`, respectively.
+
+  In the decoded guest route, the source payload fields are uint64.
+  Header and block environment construction carry each exact value.
+  Both Lean payload fields use `Base.U64`. The production Lean caller
+  must prove the transfer of each value through header and frame
+  assembly, including child and system-call routes. Transporting the
+  uint64 bounds rules out both conversion faults on that route. The
+  raw `BlockEnvironment` fields remain independent Nat values.
+  CONTRACT O13 owns guest classification. EELS
+  `execution_engine/types.py:57–58`, `execution_engine/validation_helpers.py:68–69`,
+  `fork.py:303–310,709–774`, `interpreter.py:199–202` and
+  `instructions/system.py:135,404` at the pin.
 
   On the decoded guest system route, the current payload fee fits
   `uint256` (`execution_engine/types.py:62`). Header and block environment
@@ -169,6 +198,7 @@ in its Except result; no rollback of underlying effects is implied.
 | R-EXC-2/§5; `instructions/environment.py:606–607`, `interpreter.py:279,312` identify future conversion sites | `OverflowSite.blobBaseFee`, `OverflowSite.refundCounter : OverflowSite` | Pure nominal construction/elimination only | Private `Conformance/Vm/Core/VmFaultCallerProofs.lean` exact types, exhaustive dependent eliminator and distinct-site proof | Carrier supplied; actual checked casts unimplemented |
 | Q93; `instructions/environment.py:307–327,539–559` at the pin | `OverflowSite.gasPrice`, `OverflowSite.baseFee : OverflowSite` | Nominal sites for paid raw fee conversion faults | Private `VmFaultCallerProofs.lean` exact types, exhaustive elimination, distinct-site proof and complete observations | Sites supplied. EthVmInstructions owns both raw producers and §10 retains the caller obligations. |
 | Q95; `instructions/control_flow.py:101–122,125–146` at the pin | `OverflowSite.pc`, `OverflowSite.gasLeft : OverflowSite` | Separate sites for paid entry PC and paid execution balance | Private `VmFaultCallerProofs.lean` exact types, exhaustive elimination, distinct-site proof and complete observations | Sites and standalone producers are supplied. Actual caller bounds remain open. |
+| Q109; `instructions/block.py:139–169,205–235` at the pin | `OverflowSite.blockNumber`, `OverflowSite.blockGasLimit : OverflowSite` | Distinct nominal sites for paid raw block-field conversions | Private exact types, exhaustive elimination, distinct-site proof and complete observations in `VmFaultCallerProofs.lean` | Sites and standalone producers supplied. Actual caller bounds remain open. |
 | R-EXC-2/§5; State R29, `instructions/block.py:58–62` and the above conversion sites | `VmFault.state : STFSpec.State.StateError → VmFault`; `ancestorHashUnavailable : Nat → VmFault`; `u256Overflow : OverflowSite → VmFault` | Retains the complete supplied state error, raw unbounded offset or conversion site; no action or output projection | Private public-Core-facade exact constructors, exhaustive dependent eliminator, whole-value reconstruction, three injectivity proofs, all pairwise outer-tag disjointness and complete controls (§4) | Carrier supplied; producers, propagation, classification proofs and B14 freezing remain open |
 
 `Core/VmFault.lean` imports the actual State-owned `StateError`, which already wraps
@@ -353,7 +383,7 @@ remain open.
 
 | EELS source at `e1a316a06fc3d3e0a5da36fdc78580811e9d8a36` | Lean declaration | Domain, effects and ordered failures | Laws and regression clients | Status |
 |---|---|---|---|---|
-| `src/ethereum/forks/amsterdam/vm/__init__.py:160,162,167–177`; F8 policy fields; `interpreter.py:79` depth bound | `STFSpec.Vm.Core.FrameCtx` in `STFSpec/Vm/Core/Context.lean`, exported by the Core facade | Exactly fifteen data fields and the sole local `depth_le : depth ≤ STACK_DEPTH_LIMIT` proof in §5 order. The imported existing literal admits 0 through 1024 inclusive, independently of raw config.limits.stackDepthLimit. All other complete supplied fields remain independent. No effects, runtime guards, errors, defaults, derived instances or global coherence/WF premise. | Private `ContextCallerProofs.lean` checks the complete constructor signature, every projection including the proof, reconstruction and all fifteen independent data replacements; only depth replacement supplies a fresh local bound. `ContextGuards.lean` owns the complete controls below. Ordinary raw-record equations reduce directly; no manually authored public law package. | **supplied raw data**; actual creation/inheritance and source coherence remain open; EthVmInstructions owns the supplied read-only result/signature types |
+| `src/ethereum/forks/amsterdam/vm/__init__.py:160,162,167–177`; F8 policy fields; `interpreter.py:79` depth bound | `STFSpec.Vm.Core.FrameCtx` in `STFSpec/Vm/Core/Context.lean`, exported by the Core facade | Exactly fifteen data fields and the sole local `depth_le : depth ≤ STACK_DEPTH_LIMIT` proof in §5 order. The imported existing literal admits 0 through 1024 inclusive, independently of raw config.limits.stackDepthLimit. All other complete supplied fields remain independent. No effects, runtime guards, errors, defaults, derived instances or global coherence/WF premise. | Private `ContextCallerProofs.lean` checks the complete constructor signature, every projection including the proof, reconstruction and all fifteen independent data replacements; only depth replacement supplies a fresh local bound. `ContextGuards.lean` owns the complete controls below. Ordinary raw-record equations reduce directly; no manually authored public law package. | **supplied raw data**; EthVmInstructions owns the read-only result/signature types and the local CALL and CREATE contexts. Runner context assembly, composed inheritance and source coherence remain open. |
 | The same source `Evm:147–185`, R-ENV-3 partition | `STFSpec.Vm.Core.Evm` in the same leaf/facade | Exactly `ctx : FrameCtx` and `frame : Frame`. Every pair of supplied values is admitted; no additional coherence/WF proof, state or control field. No effects or failures. | Private complete constructor signature/projections/reconstruction and independent context/frame replacements; all three complete controls retain an arbitrary whole Frame. | **supplied raw data**; no whole source-Evm execution equivalence |
 
 The source Evm has 26 fields: thirteen fixed context fields, nine mutable Frame
@@ -391,11 +421,12 @@ every provider input. Reproduce with:
 lake build STFSpec.Conformance.Vm.Core.ContextCallerProofs STFSpec.Conformance.Vm.Core.ContextGuards --wfail
 ```
 
-EthVmInstructions §7 supplies the immutable CREATE context and its local F8
-inheritance. The CALL context, createEvm, RunnerEnv assembly, Fork→Block→Runner
-address transport, producer emission, world/handler/control/parent integration,
-F20 lifetime, the runner settlement producer proof (F11), G1–G7, C1–C4 and
-VM/guest/EEST/readiness remain open.
+EthVmInstructions §7 supplies the immutable CALL and CREATE contexts and their
+local F8 inheritance equations. The actual CALL request producer, createEvm,
+RunnerEnv assembly, Fork→Block→Runner address transport, nested child transport,
+producer emission and world/handler/control/parent integration remain open.
+The remaining obligations also include F20 lifetime, the runner settlement
+producer proof (F11), G1–G7, C1–C4 and VM/guest/EEST/readiness.
 
 ### Supplied raw child settlement predicate
 
@@ -576,8 +607,15 @@ existing Base.U64 domain. The record has no authored instances, factory, proof f
 limit, policy or adapter. Cumulative gas paid (`__init__.py:100`), tries,
 receipt keys, logs, requests and BAL stay outside this projection. This is
 field/type correspondence on intended typed source values, not a full source
-constructor, mutable-object or capacity-operation refinement. Capacity arithmetic,
-checked failures/precedence and actual block integration remain separate (§10).
+constructor, mutable-object or capacity-operation refinement. Q110 uses the
+exact raw projection carrier for the capacity helper and leaves actual block
+integration open (§10).
+
+### Supplied block gas-capacity helper (Q110)
+
+| EELS source at `59c1473d` | Lean target | Domain and result |
+|---|---|---|
+| `src/ethereum/forks/amsterdam/vm/gas.py:1038–1088` | `checkBlockGasCapacity` in `STFSpec/Vm/Core/BlockGasCapacity.lean`, exported by the Core facade | Three local subtraction proofs. Check capped execution, full state and full blob capacity in source order. The three local errors and sole complete law are supplied (§§5 and 7). The actual Block caller remains open. |
 
 ### Supplied chronological logs and ropes
 
@@ -1533,6 +1571,16 @@ uv run --no-project --python 3.12 python -B -O scripts/test_transaction_gas_allo
 
 ## 4. Tests
 
+- **Block gas capacity (Q110).** `BlockGasCapacityControls.lean` checks
+  the complete result through the Core facade on all three subtraction
+  bounds. Its twelve cases cover exact fits, separate and simultaneous
+  failures, execution caps below the full state request and independent
+  U64 blob budgets and counter endpoints. The controls vary unused
+  `GasCosts` fields at a fixed cap and maximum. A private arbitrary-input
+  client derives whole-result equality at a common execution cap. Pinned
+  source controls exercise subtraction priority on inputs outside the
+  local bounds, and compare complete results within the bounds.
+
 - **Supplied functional state lift clients:** `StateLiftCallerProofs.lean` imports
   only Core and uses `liftState_run` for the complete plain-Monad expression.
   A private simplification client requires LawfulMonad locally. Whole arbitrary Id
@@ -1843,7 +1891,7 @@ Reproduce with `lake build STFSpec.Conformance.Vm.Core.PrecompileCallerProofs --
 
 ## 5. Interface
 
-The six supplied `OverflowSite` constructors and the supplied `VmFault`
+The eight supplied `OverflowSite` constructors and the supplied `VmFault`
 constructors are shown below in declaration-before-use order. `VmFault.state` consumes the
 existing `STFSpec.State.StateError`. Every raw Nat offset, including zero and
 arbitrarily large values, is admitted by the carrier; this says nothing about
@@ -1909,7 +1957,8 @@ structure VmConfig where
 -- the hash-query class of EthHash; handlers that hash (EthVmInstructions) add it.
 structure VmWorld (m : Type → Type) where
   tx : TxState m             -- single owner of block, revertible writes, and observations
-inductive OverflowSite | blobBaseFee | refundCounter | gasPrice | baseFee | pc | gasLeft   -- R-EXC-2, Q93, Q95
+inductive OverflowSite | blobBaseFee | refundCounter | gasPrice | baseFee | pc | gasLeft
+                       | blockNumber | blockGasLimit   -- R-EXC-2, Q93, Q95, Q109
 inductive VmFault | state (e : STFSpec.State.StateError) | ancestorHashUnavailable (offset : Nat)
                   | u256Overflow (site : OverflowSite)   -- supplied nominal carrier (R-EXC-2)
 abbrev VmM (m : Type → Type) := StateT (VmWorld m) (ExceptT VmFault m) -- supplied raw alias
@@ -2164,7 +2213,17 @@ def calculateTotalBlobGas (numBlobs : Nat) : Except BlobGasArithmeticError U64
 def calculateBlobGasPrice : U64 → Nat
 def calculateDataFee (excessBlobGas : U64) (numBlobs : Nat) : Nat
 def checkMaxFeePerBlobGas (numBlobs : Nat) (maxFee : U256) (excess : U64) : Except BlobFeeError Unit
-def checkBlockGasCapacity (env : BlockEnvironment) (c : BlockGasCounters) (txGas : Nat) (txBlobGas : U64) : Except CapacityError Unit
+-- Supplied block gas capacity (Q110).
+inductive CapacityError where
+  | executionLimit
+  | stateLimit
+  | blobLimit
+
+def checkBlockGasCapacity (costs : GasCosts) (blobMaximum : U64)
+    (env : BlockEnvironment) (c : BlockGasCounters) (txGas : Nat) (txBlobGas : U64)
+    (executionFits : c.blockGasUsed ≤ env.blockGasLimit)
+    (stateFits : c.blockStateGasUsed ≤ env.blockGasLimit)
+    (blobFits : c.blobGasUsed.toNat ≤ blobMaximum.toNat) : Except CapacityError Unit
 -- Q65 allocation and Q66 settlement are supplied locally. Exact laws: §7.
 structure EvmGasAllocation where
   executionGas : Nat
@@ -2215,7 +2274,7 @@ def validJumpDestinations : Bytes → JumpdestMap
 def JumpdestMap.contains : JumpdestMap → Nat → Bool
 ```
 
-`TxState`, `TxRevertible` and `StateError` come from `EthState`. Observations live only at `world.tx.obs`, and ancestor access only at `world.tx.block.oldestAncestorOffset`. A snapshot retains only `TxRevertible`. `Log` and `LogRope` are declared here (D27/D24). Precompile types are also declared here; the producer and runner import them. `PrecompileFn m` is monadic so that ECRECOVER's public-key hash goes through `KeccakQuery` (D5); only `EthPrecompiles` needs `[KeccakQuery m]`. `meter_law` uses the supplied logical action factorization `SatisfiesM` (Q83). At `m := Id`, `satisfiesM_id_iff` gives the displayed successful meter consequence for every raw meter, preserving all five nonexecution fields including both spill pools. For arbitrary `m`, constructing a table requires an actual certified action and erasure equality; fixing the meter before the body alone does not prove that equality. Generic adapter equations, their local construction assumptions and concrete consumer bridges remain open (EthPrecompiles §5/§7). `BlobGasArithmeticError`, `BlobFeeError` and `CapacityError` are local errors mapped by `EthBlock`; their complete constructor lists remain a §10 obligation. These are Lean-like signatures: declarations must be ordered before their uses in Lean.
+`TxState`, `TxRevertible` and `StateError` come from `EthState`. Observations live only at `world.tx.obs`, and ancestor access only at `world.tx.block.oldestAncestorOffset`. A snapshot retains only `TxRevertible`. `Log` and `LogRope` are declared here (D27/D24). Precompile types are also declared here; the producer and runner import them. `PrecompileFn m` is monadic so that ECRECOVER's public-key hash goes through `KeccakQuery` (D5); only `EthPrecompiles` needs `[KeccakQuery m]`. `meter_law` uses the supplied logical action factorization `SatisfiesM` (Q83). At `m := Id`, `satisfiesM_id_iff` gives the displayed successful meter consequence for every raw meter, preserving all five nonexecution fields including both spill pools. For arbitrary `m`, constructing a table requires an actual certified action and erasure equality; fixing the meter before the body alone does not prove that equality. Generic adapter equations, their local construction assumptions and concrete consumer bridges remain open (EthPrecompiles §5/§7). `BlobGasArithmeticError` and `BlobFeeError` are local errors mapped by `EthBlock`. Their complete constructor lists remain a §10 obligation. Q110 specifies the complete local `CapacityError` and its Block mapping (EthBlock §2.12). These are Lean-like signatures: declarations must be ordered before their uses in Lean.
 
 The StateGasCosts, VmLimits and VmConfig signatures above are supplied raw data
 interfaces: the exact stored field order is the constructor order, and all six
@@ -2242,6 +2301,13 @@ The pure helper adds no error, charge/allocation, length check or child effect.
 Q63's helpers compute values only. All cfg inputs are admitted; no config-WF/zero-price/gas/resource proof argument is introduced. Only memoryPerWord affects standalone cost; extension additionally observes zero, old byte size and ordered windows. Private scalar support is permitted; it is not a third public API or a policy view. Existing Core-owned record types and EthFork-owned values retain their owners; the independent StateGasCosts representation gap is not settled here.
 
 Gas-policy-dependent helpers take `VmConfig` or the relevant cost record explicitly. Opcode handlers use `ctx.config`, and child contexts retain it. `BlockConfig` constructs the runner environment and this context from the same records. There are no free `costs` variables or hidden Amsterdam defaults in generic semantics. The current stack/depth proofs use the literal `STACK_DEPTH_LIMIT = 1024`; supporting a different limit requires changing those proofs and indexed types.
+
+Q109 appends the two supplied `OverflowSite` constructors in this order.
+
+```lean
+OverflowSite.blockNumber : OverflowSite
+OverflowSite.blockGasLimit : OverflowSite
+```
 
 ## 6. Data structures
 
@@ -2311,7 +2377,10 @@ including the precedence and effects of those fault producers. State lifting,
 error adaptation, classification and reachability have their own contracts.
 The same clients cover the two Q95 sites and distinguish their complete
 observations. EthVmInstructions §7 owns their raw action laws. R-EXC-2
-owns the actual caller bounds.
+owns the actual caller bounds. The private facade clients also cover the
+Q109 sites in exhaustive elimination and complete observations. The
+existing `VmFault.u256Overflow` constructor retains either exact site.
+EthVmInstructions §7 owns both raw producers.
 The raw offset domain carries no admissibility claim. D14/O4/O11/O13 and B14 retain
 their existing owners; failure-ledger closure and freezing remain open.
 
@@ -2505,6 +2574,35 @@ theorem BlockGasCounters.ext (a b : BlockGasCounters)
 theorem BlockGasCounters.eta (c : BlockGasCounters) :
     BlockGasCounters.mk c.blockGasUsed c.blockStateGasUsed c.blobGasUsed = c
 ```
+
+**Supplied block gas-capacity law (Q110).** The three local proofs certify
+successful source subtractions. The sole complete ordinary law is
+
+```lean
+theorem checkBlockGasCapacity_eq (costs : GasCosts) (blobMaximum : U64)
+    (env : BlockEnvironment) (c : BlockGasCounters) (txGas : Nat) (txBlobGas : U64)
+    (executionFits : c.blockGasUsed ≤ env.blockGasLimit)
+    (stateFits : c.blockStateGasUsed ≤ env.blockGasLimit)
+    (blobFits : c.blobGasUsed.toNat ≤ blobMaximum.toNat) :
+  checkBlockGasCapacity costs blobMaximum env c txGas txBlobGas
+      executionFits stateFits blobFits =
+    let executionAvailable := env.blockGasLimit - c.blockGasUsed
+    let stateAvailable := env.blockGasLimit - c.blockStateGasUsed
+    let blobAvailable := blobMaximum.toNat - c.blobGasUsed.toNat
+    if executionAvailable < min costs.txMaxGasLimit txGas then .error .executionLimit
+    else if stateAvailable < txGas then .error .stateLimit
+    else if blobAvailable < txBlobGas.toNat then .error .blobLimit
+    else .ok ()
+```
+
+The blob remainder fits U64 because it is at most the selected U64
+maximum. The equation uses the exact Nat observations for those blob
+values and imposes no extra width limit on execution or state gas.
+Only `txMaxGasLimit` from `costs` affects the result. The ordered
+comparison matches EELS after all three source subtractions succeed.
+EthBlock R-CT owns the counter bounds, selected maximum, indexed error
+mapping and actual call. EELS
+`src/ethereum/forks/amsterdam/vm/gas.py:1073–1088` at the pin.
 
 **Raw VM configuration data.** Exactly six ordinary laws are **discharged**
 for every raw record. Ext requires all four, three and three stored projection
@@ -3425,6 +3523,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - NEW-VM-1 (VM-internal Python faults): resolved by D14 (accepted), CONTRACT O13 and DECISIONS B14 (Q23); the constructors are those of R-EXC-2, frozen once this module's failure-ledger entries close.
 - NEW-VM-3: resolved by D27 (DECISIONS Q25).
 - NEW-VM-4: resolved by DECISIONS B8 (Q26).
+- **Q110** settles the three local subtraction proofs and policy inputs
+  of `checkBlockGasCapacity` (§§2.5/5/7).
 - **F11** (adopted): the internal non-top runner result carries `ChildSettled`
   (EthVmRunner §7). Proof production through execution remains open.
 - **Q61**: `txStateGasUsed` uses the local baseline-to-grant proof in §5/§7; DECISIONS owns the disposition. Caller premise reachability remains an obligation.
@@ -3446,6 +3546,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Q83:** DECISIONS owns the bounded predicate disposition; §5/§7 supply exactly
   action factorization and its Id law. Generic construction assumptions, adapter
   equations, effect/transformer bridges and nominal-halt equivalence remain open.
+
+- **Q109** owns the two raw block-field conversion sites (§§2.6/5).
+  EthVmInstructions §§2 and 7 specify the handlers.
 
 ## 10. Gaps
 
@@ -3505,6 +3608,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   local exclusion proofs before a runner can rule out the faults
   (R-EXC-2).
 
+- **Q109 NUMBER and GASLIMIT sites.** Both constructors and the private
+  exhaustive facade clients are supplied (§§3–5 and 7). The actual calls
+  need the payload-to-frame bounds (R-EXC-2).
+
 - **Logical action factorization is supplied (Q83):** §3/§5/§7 own exactly
   SatisfiesM and its Id iff law, with private complete-meter/effect/counterexample
   clients. The four raw shared declarations PrecompileResult, PrecompileFn,
@@ -3535,7 +3642,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   private complete generic clients and boundary controls. Raw config limits,
   code/map choices, supplied addresses, environments, frame and flags remain
   independent. EthVmInstructions §3/§5/§7 owns the supplied read-only Handler/StepResult
-  signatures. Actual creation/inheritance, source/config/history/code coherence,
+  signatures and the local CALL and CREATE contexts. Runner context assembly,
+  composed inheritance, source/config/history/code coherence,
   world/control/parent execution, F20 lifetime and the F11 producer proof,
   gas/fuel/resources and VM/guest/EEST/readiness remain open. No extra public law,
   default, instance or global coherence/WF predicate is supplied.
@@ -3544,9 +3652,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   operation and exactly two ordinary complete-Frame laws, private public-facade clients
   (including the exact padding bridge) and complete controls. The raw immutable
   `FrameCtx.systemAddress` field is supplied above. EthVmInstructions §7 supplies
-  local CREATE inheritance. Runner construction, CALL inheritance, both producer
-  refinements, transfer/static/gas ordering and composed Fork→Block→Runner
-  transport remain open. F20 acquisition/lifetime,
+  local CALL and CREATE inheritance. Runner context construction, nested child
+  transport, both producer refinements, transfer/static/gas ordering and
+  composed Fork→Block→Runner transport remain open. F20 acquisition/lifetime,
   generic D5 coupling, the runner settlement producer proof (F11), fuel, C1–C4
   and VM/guest/EEST/readiness remain open. No Core literal, global admission predicate or new runtime policy is introduced.
 
@@ -3577,9 +3685,13 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Raw block-gas counter data is supplied:** §3/§5/§7 own the exact
   Nat/Nat/U64 carrier, two ordinary ext/eta laws, private public-only clients
   and ten complete-value guards. Full EthBlock.BlockOutput construction,
-  block/counter coherence, capacity arithmetic and checked failures/precedence,
-  actual settlement integration and counter consumers remain unimplemented here;
-  the pure allocation and settlement helpers are supplied separately above. This raw data supplies no resource, G1–G7, whole VM/guest/EEST or readiness result.
+  block/counter coherence, actual settlement integration and counter
+  consumers remain unimplemented here. The pure allocation and settlement
+  helpers are supplied separately above. This raw data supplies no resource,
+  G1–G7, whole VM/guest/EEST or readiness result.
+- **Block gas capacity (Q110).** The helper, local error and sole complete
+  law are supplied (§§3–5 and 7). The actual counter bounds, B8 maximum
+  transport and R-CT composition remain open in EthBlock.
 
 - **Chronological Log/LogRope is supplied locally:** §3/§5/§7 own the complete raw
   Log, existing public rope constructors, two operations and six discharged ordinary

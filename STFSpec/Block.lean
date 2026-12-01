@@ -7,9 +7,11 @@ import STFSpec.Block.HeaderError
 import STFSpec.Block.BlockError
 import STFSpec.Block.HeaderRlp
 import STFSpec.Block.GasLimit
+import STFSpec.Block.BaseFee
 import STFSpec.Block.Receipt
 import STFSpec.Block.ReceiptRlp
 import STFSpec.Block.ReceiptEnvelope
+import STFSpec.Block.ReceiptProduction
 import STFSpec.Block.Withdrawal
 import STFSpec.Block.WithdrawalRlp
 import STFSpec.Block.WithdrawalSsz
@@ -19,20 +21,25 @@ import STFSpec.Block.RequestsHash
 import STFSpec.Block.DepositData
 import STFSpec.Block.CalldataTokens
 import STFSpec.Block.IntrinsicGasCost
+import STFSpec.Block.IntrinsicPricing
+import STFSpec.Block.StaticAdmission
 import STFSpec.Block.BlockParams
 import STFSpec.Block.TxParams
 import STFSpec.Block.SystemAddrs
 import STFSpec.Block.BlockConfig
 import STFSpec.Block.BlockAccessList
+import STFSpec.Block.BalBuilder
 import STFSpec.Block.BlockAccessListRlp
 import STFSpec.Block.BlockAccessListHash
 import STFSpec.Block.BlockAccessListGasLimit
 import STFSpec.Block.BlockOutput
 import STFSpec.Block.Access
 import STFSpec.Block.Transaction
+import STFSpec.Block.TransactionEnvelope
 import STFSpec.Block.Block
 import STFSpec.Block.MaxGasFee
 import STFSpec.Block.Nonce
+import STFSpec.Block.EffectiveGasPrice
 
 /-!
 # STFSpec.Block
@@ -48,11 +55,16 @@ The raw withdrawal carrier has a forward RLP model, certified SSZ dictionary and
 named trie byte dictionary.
 `Receipt`, `Header`, `PrevHeader` and `ParentHeader` have forward RLP models.
 `encodeReceipt` builds the envelope for each decoded transaction variant.
-The standalone header gas-limit check uses the selected adjustment factor and minimum.
+`makeReceipt` produces it from the supplied frame error, cumulative gas and logs.
+The standalone header gas-limit check and base-fee calculation use the selected policy.
 The block access list carriers have six forward RLP models and a typed hash.
+The BAL builder supplies index and table updates and ordered materialization.
 The raw block output, transaction access entry, five decoded transaction records and two
 transaction sums are supplied.
-The raw Amsterdam block carrier is supplied.
+`encodeTransaction` builds envelopes for the five decoded variants.
+`decodeTransaction` selects the wire schema and preserves the complete Codec error.
+The transaction signing and full hashes query Keccak on their complete preimages.
+The raw Amsterdam block carrier, standalone intrinsic pricing and static admission are supplied.
 The remaining pipeline is scaffolding.
 Spec guidance: `STFSpec/informal/modules/EthBlock.md`.
 -/

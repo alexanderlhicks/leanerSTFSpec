@@ -1,6 +1,6 @@
 # `EthCurve`: elliptic-curve groups, ECDSA, hash-to-curve maps and point codecs
 
-*Status: informal specification, draft; unimplemented. Date: 2026-11-05. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Raw coefficient and point carriers are supplied. Curve operations remain open. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: Montgomery backend results in `EthField` §6 and D6 · interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D25, D26 · questions: B13/Q41, Q44, Q45.*
 
 Tags: **[V]** verified by reading pinned source or running the pinned dependency (`esvenv`,
@@ -155,6 +155,25 @@ Scalar multiplication and cofactor clearing recurse structurally on the scalar's
 | `crypto/kzg.py::FQ` | 22 | `Bls12381.G1Proj` | EELS names a *point* type `FQ` (a triple of `FQ`) |
 | `crypto/kzg.py::FQ2` | 25 | `Bls12381.G2Proj` | likewise |
 
+### Supplied raw curve carriers
+
+`STFSpec/Curve/Point.lean` supplies the three raw types through
+`STFSpec.Curve`. R1 owns the curve coefficients. The locked tuple aliases
+`typing.py:93–94` establish the affine and projective tuple arities.
+The unpacking and return in `optimized_bn128/optimized_curve.py:146–150`
+and `optimized_bls12_381/optimized_curve.py:154–158` give the coordinate
+order. `Affine` adds an explicit infinity variant to the coordinate
+payload used by the mathematical interface.
+
+| Raw role | Lean declaration | Complete local contract |
+|---|---|---|
+| Generic coefficient storage (R1) | `Weierstrass F` | `a` and `b` are independent supplied values in that order. |
+| Affine model payload (R2), with pair arity from `typing.py:93` | `Affine F` | The infinity variant has no payload. The point variant retains both coordinates in order. |
+| Raw homogeneous coordinate storage (R2), triple arity from `typing.py:94` | `Proj F` | Store the complete supplied `x`, `y`, `z`, including distinct triples with the same zero third coordinate. |
+
+The types accept every `F : Type` without a field instance. The §7 storage
+contracts precede the point interpretation and arithmetic.
+
 **External semantics** to specify as total Lean definitions:
 - `py_ecc.optimized_bn128.optimized_curve.{add, multiply, normalize, is_inf, is_on_curve, b, b2,
   curve_order}` and `py_ecc.typing.Optimized_Point3D` (R2–R6);
@@ -171,6 +190,17 @@ Scalar multiplication and cofactor clearing recurse structurally on the scalar's
   `Crypto.Util.asn1.DerSequence` (R11), specified by FIPS 186-5 on the reachable domain.
 
 ## 4. Tests
+
+- **Raw curve carriers.** `Conformance/Curve/PointCarrierChecks.lean`
+  checks the exact constructors, arbitrary whole-field projections and
+  reconstruction through the Curve facade, plus arbitrary affine payload
+  observations and constructor distinction. Complete finite controls cover
+  asymmetric coordinates, two coefficients with different values, and
+  three distinct zero-third-coordinate triples. The pinned py-ecc source
+  checks both tuple arities and every coordinate in BN254 and BLS12-381
+  base and extension field payloads. These comparisons concern storage.
+  Curve predicates, normalization and projective equivalence have their
+  own R2 and R3 requirements.
 
 - **EEST fixture areas:** `byzantium/eip196_ec_add_mul` (6 files), `byzantium/eip197_ec_pairing`
   (11, including `ecpairing_fuzzed/invalid_g2_subgroup.json`), `prague/eip2537_bls_12_381_precompiles`
@@ -203,14 +233,18 @@ Scalar multiplication and cofactor clearing recurse structurally on the scalar's
 Public unless marked internal. Namespaces `STFSpec.Curve.*`.
 
 ```lean
--- generic short-Weierstrass data
-structure Weierstrass (F : Type) where a b : F
+-- Supplied raw short-Weierstrass data. The operations below remain open.
+structure Weierstrass (F : Type) where
+  a : F
+  b : F
 inductive Affine (F : Type) where                       -- public model
   | infinity
   | point (x y : F)
 
 structure Proj (F : Type) where                          -- homogeneous projective; D7
-  x y z : F
+  x : F
+  y : F
+  z : F
 namespace Proj
 def infinity : Proj F                                    -- (1, 1, 0) as py_ecc
 def isInfinity : Proj F → Bool                           -- z = 0
@@ -293,6 +327,15 @@ representation replacement: only `toAffine`-commuting equations are re-proved.
 
 ## 7. Contract and laws
 
+**Raw carrier laws (supplied).** Constructing a coefficient record or
+projective triple stores each field independently. Reconstructing from
+the projections returns the original record. The affine constructors
+are disjoint, and the point constructor retains both coordinates.
+These private clients apply to every well-typed payload. For raw
+projective storage, equality of triples entails equality of each
+coordinate. R2 owns the later projective interpretation of a zero third
+coordinate.
+
 Per operation (commuting equations, under the invariant; stated for every curve instance):
 - [C] `isOnCurve P ↔ toAffine P ∈ W` (with `∞` always on the curve).
 - [C] `toAffine (neg P) = −toAffine P`; `toAffine (double P) = 2 • toAffine P`;
@@ -368,6 +411,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   decide the recovery/verification basis.
 
 ## 10. Gaps
+
+- **Raw curve data:** `Weierstrass`, `Affine` and `Proj` are supplied
+  in §§3–5 and 7. Named curve parameter values and instances, projective
+  infinity construction, normalization, predicates and group operations
+  remain open.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 

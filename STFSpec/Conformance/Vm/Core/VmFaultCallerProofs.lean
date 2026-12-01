@@ -25,13 +25,16 @@ private def gasPriceSite : OverflowSite := OverflowSite.gasPrice
 private def baseFeeSite : OverflowSite := OverflowSite.baseFee
 private def pcSite : OverflowSite := OverflowSite.pc
 private def gasLeftSite : OverflowSite := OverflowSite.gasLeft
+private def blockNumberSite : OverflowSite := OverflowSite.blockNumber
+private def blockGasLimitSite : OverflowSite := OverflowSite.blockGasLimit
 private def stateConstructor : StateError → VmFault := VmFault.state
 private def ancestorConstructor : Nat → VmFault := VmFault.ancestorHashUnavailable
 private def overflowConstructor : OverflowSite → VmFault := VmFault.u256Overflow
 
 private def eliminateSite {P : OverflowSite → Sort u}
     (blob : P .blobBaseFee) (refund : P .refundCounter) (gasPrice : P .gasPrice) (baseFee : P .baseFee)
-    (pc : P .pc) (gasLeft : P .gasLeft) (site : OverflowSite) : P site :=
+    (pc : P .pc) (gasLeft : P .gasLeft) (blockNumber : P .blockNumber)
+    (blockGasLimit : P .blockGasLimit) (site : OverflowSite) : P site :=
   match site with
   | .blobBaseFee => blob
   | .refundCounter => refund
@@ -39,6 +42,8 @@ private def eliminateSite {P : OverflowSite → Sort u}
   | .baseFee => baseFee
   | .pc => pc
   | .gasLeft => gasLeft
+  | .blockNumber => blockNumber
+  | .blockGasLimit => blockGasLimit
 
 private def eliminateFault {P : VmFault → Sort u}
     (state : ∀ e, P (.state e)) (ancestor : ∀ offset, P (.ancestorHashUnavailable offset))
@@ -83,6 +88,10 @@ private theorem machine_sites_distinct : OverflowSite.pc ≠ .gasLeft := by
   intro h
   cases h
 
+private theorem block_sites_distinct : OverflowSite.blockNumber ≠ .blockGasLimit := by
+  intro h
+  cases h
+
 private theorem tags_distinct (e : StateError) (offset : Nat) (site : OverflowSite) :
     VmFault.state e ≠ .ancestorHashUnavailable offset ∧
     VmFault.state e ≠ .u256Overflow site ∧
@@ -112,6 +121,8 @@ private def siteValue : OverflowSite → Nat
   | .baseFee => 3
   | .pc => 4
   | .gasLeft => 5
+  | .blockNumber => 6
+  | .blockGasLimit => 7
 
 private def observe : VmFault →
     Sum (Nat × Option (Nat × Nat × List Nat)) (Sum Nat Nat)
@@ -152,6 +163,8 @@ private def payloadControls (bytes : List Nat) : Bool :=
 #guard observe (overflowConstructor baseFeeSite) == .inr (.inr 3)
 #guard observe (overflowConstructor pcSite) == .inr (.inr 4)
 #guard observe (overflowConstructor gasLeftSite) == .inr (.inr 5)
+#guard observe (overflowConstructor blockNumberSite) == .inr (.inr 6)
+#guard observe (overflowConstructor blockGasLimitSite) == .inr (.inr 7)
 #guard ([0, 1, 255, 256, 257, 2^64, 2^256, 2^4096] : List Nat).all
   (fun offset ↦ observe (ancestorConstructor offset) == .inr (.inl offset))
 

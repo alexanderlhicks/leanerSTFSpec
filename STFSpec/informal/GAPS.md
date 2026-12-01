@@ -230,6 +230,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthCurve`](modules/EthCurve.md)
 
+- **Raw curve data:** `Weierstrass`, `Affine` and `Proj` are supplied
+  in §§3–5 and 7. Named curve parameter values and instances, projective
+  infinity construction, normalization, predicates and group operations
+  remain open.
+
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **API alignment** (§8): the dependency now reaches `EthCurve`; recovery uses `Bool` parity and `Bytes64`, with explicit conversions in the block and runner adapters.
@@ -834,6 +839,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   local exclusion proofs before a runner can rule out the faults
   (R-EXC-2).
 
+- **Q109 NUMBER and GASLIMIT sites.** Both constructors and the private
+  exhaustive facade clients are supplied (§§3–5 and 7). The actual calls
+  need the payload-to-frame bounds (R-EXC-2).
+
 - **Logical action factorization is supplied (Q83):** §3/§5/§7 own exactly
   SatisfiesM and its Id iff law, with private complete-meter/effect/counterexample
   clients. The four raw shared declarations PrecompileResult, PrecompileFn,
@@ -864,7 +873,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   private complete generic clients and boundary controls. Raw config limits,
   code/map choices, supplied addresses, environments, frame and flags remain
   independent. EthVmInstructions §3/§5/§7 owns the supplied read-only Handler/StepResult
-  signatures. Actual creation/inheritance, source/config/history/code coherence,
+  signatures and the local CALL and CREATE contexts. Runner context assembly,
+  composed inheritance, source/config/history/code coherence,
   world/control/parent execution, F20 lifetime and the F11 producer proof,
   gas/fuel/resources and VM/guest/EEST/readiness remain open. No extra public law,
   default, instance or global coherence/WF predicate is supplied.
@@ -873,9 +883,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   operation and exactly two ordinary complete-Frame laws, private public-facade clients
   (including the exact padding bridge) and complete controls. The raw immutable
   `FrameCtx.systemAddress` field is supplied above. EthVmInstructions §7 supplies
-  local CREATE inheritance. Runner construction, CALL inheritance, both producer
-  refinements, transfer/static/gas ordering and composed Fork→Block→Runner
-  transport remain open. F20 acquisition/lifetime,
+  local CALL and CREATE inheritance. Runner context construction, nested child
+  transport, both producer refinements, transfer/static/gas ordering and
+  composed Fork→Block→Runner transport remain open. F20 acquisition/lifetime,
   generic D5 coupling, the runner settlement producer proof (F11), fuel, C1–C4
   and VM/guest/EEST/readiness remain open. No Core literal, global admission predicate or new runtime policy is introduced.
 
@@ -906,9 +916,13 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Raw block-gas counter data is supplied:** §3/§5/§7 own the exact
   Nat/Nat/U64 carrier, two ordinary ext/eta laws, private public-only clients
   and ten complete-value guards. Full EthBlock.BlockOutput construction,
-  block/counter coherence, capacity arithmetic and checked failures/precedence,
-  actual settlement integration and counter consumers remain unimplemented here;
-  the pure allocation and settlement helpers are supplied separately above. This raw data supplies no resource, G1–G7, whole VM/guest/EEST or readiness result.
+  block/counter coherence, actual settlement integration and counter
+  consumers remain unimplemented here. The pure allocation and settlement
+  helpers are supplied separately above. This raw data supplies no resource,
+  G1–G7, whole VM/guest/EEST or readiness result.
+- **Block gas capacity (Q110).** The helper, local error and sole complete
+  law are supplied (§§3–5 and 7). The actual counter bounds, B8 maximum
+  transport and R-CT composition remain open in EthBlock.
 
 - **Chronological Log/LogRope is supplied locally:** §3/§5/§7 own the complete raw
   Log, existing public rope constructors, two operations and six discharged ordinary
@@ -1012,11 +1026,14 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   frame controls. Runner settlement, trace, dispatch, composed
   ownership, gas and resource gates remain open.
 
-- **Opcode bytes supplied; dispatch open:** §3 owns the exact 153-member enum, total conversions, two discharged ordinary laws and complete literal byte controls. `opImplementation`, `step`, invalid-opcode halting and the remaining handlers and laws are open. The handler contracts own the `swapN` argument interpretation and CALL staticness. EthVmRunner §7 owns settlement proof production (F11). Source-runtime, composed resource, fuel and guest obligations remain open.
+- **Opcode bytes supplied; dispatch open:** §3 owns the exact 153-member enum, total conversions, two discharged ordinary laws and complete literal byte controls. `opImplementation`, `step`, invalid-opcode halting and the remaining handlers and laws are open. The handler contracts own the `swapN` argument interpretation. Q108 guides CALL staticness. EthVmRunner §7 owns settlement proof production (F11). Source-runtime, composed resource, fuel and guest obligations remain open.
 
 - **Raw request carriers supplied.** Section 3 owns the exact `CreateRequest`
   and `CallRequest` types and their facade controls. CALL request producers,
-  the CALL child context, CALL resume, and child-outcome producers remain open.
+  CALL resume and child-outcome producers remain open.
+- **Supplied CALL child context (Q108).** The constructor, sole complete law
+  and private controls are in §§3–5 and 7. Source producer agreement, runner
+  integration and nested execution remain open.
 - **CREATE and CREATE2 handlers supplied.** Sections 3, 4 and 7 own their
   ordered effects, local laws and bounded pinned controls. Dispatch to these
   handlers, whole source and admission refinement, child execution and
@@ -1047,7 +1064,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   EthVmRunner §7 owns the adopted proof-carrying route. The settled executor
   and generic Q83 effect bridge remain open.
 
-- **F8 address inheritance and SELFDESTRUCT:** the CALL child-context equations, composed inheritance through nested execution and actual SELFDESTRUCT emission remain unimplemented. Require complete logs under independently varied nonliteral address and topic, zero balance, unequal/equal beneficiary and existing gas/static/state-fault ordering. Preserve revert/halt log discard through the runner.
+- **F8 address inheritance and SELFDESTRUCT:** The Q108 local CALL context is supplied. Composed inheritance through nested execution and actual SELFDESTRUCT emission remain unimplemented. Require complete logs under independently varied nonliteral address and topic, zero balance, unequal/equal beneficiary and existing gas/static/state-fault ordering. Preserve revert/halt log discard through the runner.
 
 - **SSTORE (Q102).** §§3–5 and 7 supply the charge calculation, its
   whole-result law, and the standalone handler with private ordered
@@ -1115,7 +1132,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   missing-header case and records its pinned witness fixture.
   Dispatch, guest fault propagation, composed source refinement and
   constructor freezing (DECISIONS B14) remain open.
-- **BLOBBASEFEE `U256` overflow** (`I/environment.py:607`) is argued reachable on an unanchored parent header (O13), but not witnessed. It also costs `taylor_exponential` time proportional to its result (DISC-002). The NUMBER and GASLIMIT guest bounds are in R-GEN-7.
+- **BLOBBASEFEE `U256` overflow** (`I/environment.py:607`) is argued reachable on an unanchored parent header (O13), but not witnessed. It also costs `taylor_exponential` time proportional to its result (DISC-002). The Q109 guest bounds are in EthVmCore R-EXC-2.
 - **GASPRICE and BASEFEE standalone handlers supplied (Q93).** §§3/4/7 own
   the ordered action equations and complete controls. Actual source entry
   refinement and trace, dispatch, runner propagation and composed progress
@@ -1124,9 +1141,15 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   and controls are supplied (§§3–5 and §7). Prove the pinned source relation,
   the actual caller bounds in EthVmCore R-EXC-2, dispatch, runner fault
   propagation and composed progress.
+- **Supplied NUMBER and GASLIMIT (Q109).** The handlers, private equations
+  and controls are supplied (§§3–5 and 7). Dispatch, runner fault propagation,
+  interpreter trace correspondence and the actual caller bounds remain open.
 - **Byte-size handlers supplied (Q94).** §§2–5 and §7 cover the three
   standalone entries, local laws and controls. Actual caller field
   relations, dispatch and proof of the pinned source relation remain open.
+- **Standalone EXTCODESIZE supplied (Q107).** Sections 3–5 and 7 cover
+  the ordered handler, private equations and bounded source and facade
+  controls. Dispatch, trace correspondence and composed execution remain open.
 - **Standalone SELFBALANCE supplied.** §§3/4/5/7 own the handler,
   complete private run equations and bounded direct controls. Interpreter
   traces, dispatch, composed State, fuel and resource gates remain open.
@@ -1227,9 +1250,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Raw RunnerEnv is supplied:** §3/§5/§7 own its exact three-field Monad-only storage and private complete facade clients. Actual config/table assembly, runtime transport, execution, the F11 producer proof, D5 coupling, fuel, resource and guest/readiness remain open.
 
 - **F8 immutable address transport.** EthVmCore §3/§7 supplies the transfer-log
-  helper. EthVmInstructions §7 supplies local CREATE inheritance. The runner
-  has raw `RunnerEnv.systemAddress` storage. Copying in `createEvm`, composed
-  child transport, CALL inheritance and `processCall` emission remain open.
+  helper. EthVmInstructions §7 supplies local CALL and CREATE inheritance. The
+  runner has raw `RunnerEnv.systemAddress` storage. Copying in `createEvm`, wiring
+  the CALL constructor, nested child transport and `processCall` emission remain
+  open.
   Required controls vary a supplied address independently of the topic through
   user and system entry, nested CALL/CREATE and `processCreate` to `processCall`.
   Check whole emitted logs, zero/self-transfer suppression and log discard
@@ -1251,16 +1275,35 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthBlock`](modules/EthBlock.md)
 
-- **Intrinsic gas.** The raw result carrier is supplied (§§3–5 and 7).
-  R-IG calculation, R-VT admission and use in gas settlement remain open.
-- **Header gas limit (Q103).** The Bool helper and its private checks are
-  supplied (§§3–5 and 7). The base-fee caller must establish factor positivity,
-  the reached division premises and rejection propagation. Whole-header
-  validation remains open.
+- **Effective gas price (Q106).** The local error, helper and complete law
+  are supplied (§§3–5 and 7). The indexed caller mapping and inclusion-order
+  proof remain open (§§2.5 and 2.12).
+
+- **Block gas capacity (Q110).** Prove the three actual counter bounds
+  and transport the selected U64 blob maximum (B8). Implement the
+  ordered R-CT call and indexed rejection after blob-gas calculation and
+  before the sender read (§§2.5 and 2.12). EthVmCore supplies the helper.
+- **Static transaction admission (Q113).** The ordered R-VT operation,
+  complete result law, conditional local success law and pinned controls
+  are supplied (§§2.4, 3, 4 and 7). Transport of the bounds to R-CT
+  allocation and settlement, actual inclusion and guest integration
+  remain open.
+
+- **Intrinsic gas (Q111).** The raw result carrier, standalone helper,
+  sole complete public law and focused pinned comparisons are supplied
+  (§§3–5 and 7). Sender recovery, inclusion and capacity caller wiring,
+  runner inputs, source-host resource correspondence, settlement and
+  guest composition remain open.
+- **Header gas limit and base fee (Q103, Q114).** The standalone Bool
+  check, base-fee helper, private equations and focused controls are
+  supplied (§§3–5 and 7). Header validation must transport the four
+  premises, propagate gas-limit rejection, then compare the complete
+  fee. Whole-header validation and outcome classification remain open.
 
 - **Maximum execution gas fee (R-CT).** The standalone product and its private
-  checks are supplied (§§3–5 and 7). Inclusion caller integration, the effective
-  gas price, the blob surcharge and the surrounding failure order remain open.
+  checks are supplied (§§3–5 and 7). The inclusion caller must integrate the
+  execution fee and effective gas-price helpers, add the blob surcharge and
+  preserve the surrounding failure order.
 
 - **Transaction nonce (R-CT).** The standalone comparison and its private
   checks are supplied (§§3–5 and 7). The Block caller still needs to integrate
@@ -1270,8 +1313,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Raw transactions.** Q104 supplies the five raw records, decoded sum and
   outer entry sum with private facade clients and complete finite source
   comparisons (§§3–5 and 7). The raw access entry and the transaction
-  collections are supplied. Codecs, envelope dispatch, validity, intrinsic
-  gas and conversion to state access sets remain open.
+  collections, standalone access-list classifier, envelope codecs and R-HASH operations are supplied.
+  Decoder caller routing, the legacy trie byte dictionary, sender recovery,
+  inclusion checks, state access conversion and Q53 trie placement remain open.
 
 - **Raw block.** The four-field R-BLK carrier and private facade clients are
   supplied (§§3–5 and 7). Block codecs, header and ommer validation, body
@@ -1282,11 +1326,14 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   with private proofs and facade controls (§§3–5 and 7). The outer route uses
   the ordered List instance. General source correspondence retains assembled
   Q47, the source typed-dispatch, conversion and host premises, and the concrete
-  Keccak interpretation for the hash. Typed decoding, builder construction,
-  ordering, index accounting and read/write disjointness remain open. R-AB
-  still needs to supply the selected positive price, prove its positivity and
-  connect validation to the actual body sequence (§2.8). Block and guest
-  composition remain open.
+  Keccak interpretation for the hash. The BAL builder, empty initializer and
+  standalone index update are supplied (§§3–5 and 7). The ten raw Q112 mutations
+  and private finite-map equations are supplied (§§2.11 and 3–7). Both
+  materialization operations supply ordered output and account-local read/write
+  disjointness. Typed BAL decoding, memo capture, incorporation and index
+  accounting remain open. R-AB still needs to supply the selected positive price
+  and its proof and connect validation to the actual body sequence (§2.8).
+  Block and guest composition remain open.
 
 - **Withdrawal trie bytes:** the Q97 dictionary and its two local laws are
   supplied (§§3–5). Dense ordinal-map construction and its `PrepareSafe` proof,
@@ -1294,10 +1341,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   at the block consumer remain open. The dictionary introduces no fixture,
   execution, resource or readiness result.
 
-- **Receipts:** The R-RCPT carriers, forward RLP model and standalone envelope
-  encoder are supplied (§§3–5 and 7). Receipt decoding and production, Q53
-  receipt trie inputs and request integration remain open. The required decode
-  path in R-RCPT consumes produced receipts. Completion on arbitrary typed bytes
+- **Receipts:** The R-RCPT carriers, forward RLP model, envelope encoder and
+  standalone R-PT production are supplied (§§3–5 and 7). The R-PT call, receipt
+  decoding, Q53 receipt trie inputs and request integration remain open. The
+  required decode path in R-RCPT consumes produced receipts. Completion on arbitrary typed bytes
   is open. For a decodable body with an unknown prefix, pinned EELS raises on
   the prefix assertion when assertions are enabled. With assertions disabled,
   it decodes the body
@@ -1335,7 +1382,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Checked control handoff.** §§3–5 and 7 supply the nominal block
   errors, the two explicit adapters and the F14 `BlockM` alias.
-  Transaction decoders, actual use of the adapters with `runVmChecked`,
+  Transaction decoder caller routing, actual use of the adapters with `runVmChecked`,
   internal-error propagation through system calls and block execution,
   and guest outcome classification remain open. The F11 producer proof
   and G2–G7 remain open.
@@ -1348,9 +1395,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
-- **Block parameters:** the raw three-field `BlockParams` is supplied (§3), with all five R-F1 source quantities owned by EthFork. Actual size/base-fee consumers, division safety, selected Fork configuration and coherence and index adequacy remain open.
+- **Block parameters:** the raw three-field `BlockParams` is supplied (§3), with all five R-F1 source quantities owned by EthFork. Actual block-size and header consumers, selected Fork configuration, coherence and index adequacy remain open.
 - **System addresses and budgets:** the raw ten-field `SystemAddrs` is supplied (§3); actual system-call/request consumers, use of the supplied F8 projection at both runner entries and construction/source coherence remain open. Controls must vary the supplied address independently of the F20 topic, through user and unchecked/checked system paths; unchanged checked-system guard/error ordering and request processing remain separate.
-- **Transaction parameters:** the raw three-field `TxParams` is supplied (§3); actual admission/intrinsic-cost consumers, selected Fork configuration and coherence and blob-budget premises remain open.
+- **Transaction parameters:** the raw three-field `TxParams` is supplied (§3); the Q111 helper reads the two access floor-token fields. Admission callers, selected Fork configuration and coherence and blob-budget premises remain open.
 - **F20 implementation/refinement:** acquire and thread the F20 record, prove constructor/context preservation and wrapper effect order, and establish backend coherence. DECISIONS §6 records the design; these production obligations remain open.
 - **Typed root consumers (Q53):** Q97 supplies the already-RLP withdrawal
   dictionary (§§3–5). The Bytes-identity, legacy-RLP and typed-envelope
