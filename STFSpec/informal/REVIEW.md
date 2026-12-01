@@ -1,6 +1,6 @@
 # Informal specification review and implementation gates
 
-*Status: live implementation gates. Dated findings retained. Date: 2026-11-30.*
+*Status: live implementation gates. Dated findings retained. Date: 2026-12-01.*
 
 **Structure.** §1–§2 are a dated record of the review of 2026-09-28; do not update them except to mark supersession. §3–§5 are **live**: the per-module gates and the implementation contract, kept current. §6 is a dated readiness assessment (2026-11-04); replace it, rather than patching it, when readiness changes. §7 (acceptance criteria) is **live**.
 
@@ -806,7 +806,11 @@ and its ordered checks remain open (EthBlock §10).
 
 EthBlock §§3–5 and 7 supply the raw `IntrinsicGasCost` carrier through the
 Block facade. Private clients check exact construction, both projections and
-reconstruction. Calculation, admission and settlement remain open in EthBlock §10.
+reconstruction. Q111 specifies the planned `calculateIntrinsicCost` operation
+and sole complete result law in EthBlock §§5 and 7. EthBlock §4 requires
+full-result checks with both selected calldata prices and repeated
+access-list and authorization occurrences. The helper and law, actual
+admission and settlement remain open in EthBlock §10.
 
 EthBlock §§3–5 and 7 supply the four-field raw R-BLK carrier. The private
 facade clients and six complete interpreted and pinned constructor observations

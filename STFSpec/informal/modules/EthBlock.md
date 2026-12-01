@@ -9,8 +9,8 @@ The raw block output, transaction access entry, five decoded transaction records
 The raw block configuration, runner environment projection and raw intrinsic gas cost carrier are supplied.
 Calldata token count, deposit extraction, requests hash, logs bloom, the standalone header gas-limit check and the maximum execution gas fee are supplied.
 The standalone receipt envelope encoder and nonce check are supplied. Block execution remains open.
-Date: 2026-11-30. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104.*
+Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q111.*
 
 Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** means read in the pinned source; **[I]** means an inference that has not been checked by running code. EELS `Uint` is `Nat`; `U64`, `U256`, `U32` are the `EthBase` fixed-width types. In `ethereum-types` 0.4.1, fixed-width constructors, `+` and `*` **raise `OverflowError`** when out of range, and every unsigned `-` raises when the result would be negative (`ethereum_types/numeric.py:44–47, 103–128`) [V]. Nothing wraps unless it calls `wrapping_*`. Where such a raise is reachable, this spec names it as an explicit constructor (§2.12). EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -49,18 +49,39 @@ Each requirement has an identifier (R-…) so that tests and proofs can cite it.
 
 ### 2.3 Intrinsic gas (R-IG, `calculate_intrinsic_cost`, `transactions.py:687–796`)
 
-With `tokens(d) = zeros(d) + 4·nonzeros(d)` (`:799`) and the gas constants from `cfg.gas` (G4's `GasCosts`; Amsterdam values in brackets):
+Read the raw destination, unsigned value and data for every transaction.
+Legacy, access-list and fee-market transactions can carry the creation
+marker. Blob and set-code destinations are addresses. Use the gas schedule
+from `cfg.gas` and the access-list token counts from `cfg.tx`. EthFork R-F3
+owns the Amsterdam values.
 
-- `recipient` is `CREATE_ACCESS` [12000] for a creation (`to = none`); `COLD_ACCOUNT_ACCESS` [3000] plus `TX_VALUE_COST` [6000] if `value > 0` for a call with `to ≠ sender`; and **0 for a self-transfer** (`to = some sender`) (EIP-2780).
-- `initCode = init_code_cost(len data)` for a creation, else 0.
-- `dataCost = tokens(data) · TX_DATA_TOKEN_STANDARD` [4].
-- `alCost = Σ_access (TX_ACCESS_LIST_ADDRESS [2900] + |slots| · TX_ACCESS_LIST_STORAGE_KEY [2000])`, and `alTokens = Σ (80 + 128·|slots|)` (EIP-7981, `cfg.tx`). Then `alData = alTokens · TX_DATA_TOKEN_FLOOR` [16]. Only transaction types 1–4 have access lists (`has_access_list`, `:1118`).
-- `authCost = EXECUTION_PER_AUTH_BASE_COST [7816] · |authorizations|` (type 4 only).
-- `base = TX_BASE [12000] + recipient`.
-- **`execution = base + initCode + dataCost + alCost + alData + authCost`**.
-- **`calldataFloor = base + len(data) · 4 · 16 + alData`** (EIP-7623 floor; EIP-7976 counts every byte as 4 tokens). The floor excludes `initCode` and `authCost`.
+- In a creation, the recipient charge is `CREATE_ACCESS` and the init-code
+  charge is `initCodeCost cfg.runnerEnv.vm data.size`.
+- A self-transfer has zero recipient and init-code charges. Another call
+  pays `COLD_ACCOUNT_ACCESS` and adds `TX_VALUE_COST` when its value is
+  nonzero. Its init-code charge is zero.
+- The base is `TX_BASE` plus the recipient charge. Execution calldata
+  counts each zero byte once and each nonzero byte four times
+  (`:799–808`). Multiply the token count by the selected
+  `TX_DATA_TOKEN_STANDARD`.
+- Count each access-list address occurrence and each slot occurrence for
+  both the execution prices and the independent floor-token counts.
+  The four typed formats carry access lists. Multiply the summed floor
+  tokens by the selected `TX_DATA_TOKEN_FLOOR` to obtain the access data
+  surcharge. Add the surcharge to both results.
+- Each set-code authorization occurrence contributes the supplied
+  `EXECUTION_PER_AUTH_BASE_COST` to execution. The other formats have
+  zero authorization charge. These zero branches and the empty sums use
+  literal zero.
+- Execution adds the base, init-code charge, calldata charge, execution
+  access-list charge, access data surcharge and authorization charge.
+  The calldata floor adds the base, `len(data) · TX_DATA_TOKEN_STANDARD ·
+  TX_DATA_TOKEN_FLOOR` and the access data surcharge. At the pinned
+  Amsterdam prices the calldata product specializes to `len(data) · 4 · 16`.
 
-The state-dependent parts (new-account state gas, delegation writes) are charged in the top frame (G4), not here.
+Q111 gives the full raw equation in §7. Source correspondence under
+repricing uses the same live selectors as the supplied fields.
+New-account state gas and delegation writes are charged in the top frame (G4).
 
 ### 2.4 Static validity (R-VT, `validate_transaction`, `:587–684`), in order
 
@@ -258,7 +279,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/transactions.py::encode_transaction` | 535 | `encodeTransaction` |  |
 | `forks/amsterdam/transactions.py::decode_transaction` | 557 | `decodeTransaction` | R-TX-DEC |
 | `forks/amsterdam/transactions.py::validate_transaction` | 587 | `validateTransaction` | order R-VT |
-| `forks/amsterdam/transactions.py::calculate_intrinsic_cost` | 687 | `calculateIntrinsicCost` | R-IG |
+| `forks/amsterdam/transactions.py::calculate_intrinsic_cost` | 687–796 | `calculateIntrinsicCost` | Q111 specifies the pure R-IG helper and the single complete result law. Implementation and actual callers remain open. |
 | `forks/amsterdam/transactions.py::count_tokens_in_data` | 799–809 | `countTokensInData : ByteArray → Nat` | Supplied on every finite input; whole result law and validation below |
 | `forks/amsterdam/transactions.py::calculate_effective_gas_price` | 811 | `calculateEffectiveGasPrice` | legacy/2930 below base fee ⇒ `BlockError`, not `TxError` |
 | `forks/amsterdam/transactions.py::calculate_max_gas_fee` | 840–847 | `calculateMaxGasFee : Transaction → Nat → Nat` | **Discharged.** Accept every raw decoded variant and supplied natural execution gas limit. Return the exact limit times the selected cap, with no state effects or failure. Private whole-result equations and complete pinned comparisons are in §§4 and 7. R-CT passes the stored gas as the limit at `fork.py:551`. |
@@ -680,6 +701,16 @@ obligations remain open.
 |---|---|---|
 | `src/ethereum/forks/amsterdam/transactions.py:43–55` declares `execution` followed by `calldata_floor`, both `ExecutionGas`. `src/ethereum/forks/amsterdam/fork_types.py:37` gives `ExecutionGas = NewType("ExecutionGas", Uint)`. | `STFSpec/Block/IntrinsicGasCost.lean` supplies `STFSpec.Block.IntrinsicGasCost` through the public Block facade. Its two `Nat` fields preserve the source order. | Raw storage accepts every pair of natural numbers. Section 4 checks both values through public construction and projections. Calculation, admission and settlement remain open. |
 
+### Intrinsic gas calculation (Q111)
+
+EELS `src/ethereum/forks/amsterdam/transactions.py:687–796` at `59c1473d`
+computes both intrinsic gas costs and calls `init_code_cost` for creation
+(`vm/gas.py:864–882`). The Q111 interface admits all raw transaction and
+configuration records of the types in §5. Section 7 gives the sole
+public result law. The source reads Amsterdam selectors. A repriced
+comparison must bind the live gas prices and access-list floor-token
+counts to the supplied values. Implementation and its proof remain open.
+
 ### Supplied raw block parameters
 
 `STFSpec.Block.BlockParams` is exported through `STFSpec.Block`, with exactly the
@@ -891,6 +922,19 @@ separate obligations.
   ordered projection of both arbitrary inputs and reconstruction of the record.
   Four interpreted guards compare both fields for unequal positive values, two
   zeros and a value above `2^256` in either field with zero in the other.
+
+- **Intrinsic gas calculation (Q111).** Compare both fields through the
+  Block facade with pinned EELS `transactions.py:687–796` at `59c1473d`.
+  Cover all five raw variants, eligible creation destinations with
+  33-byte init code, self-transfer with nonzero value, and another
+  recipient with zero and high unsigned value. Vary the selected
+  standard and floor prices independently, including zero and a
+  repriced standard value distinct from four. Use mixed and empty
+  calldata, repeated accesses and slots, and repeated authorizations.
+  Check literal zero branches with a distinct configured zero field,
+  and complete Nat results above 256 bits. Compare normal and
+  optimized source modes with the same selected schedule. Actual
+  inclusion, failure order, state effects and settlement are separate.
 
 - **Block configuration.** `BlockConfigChecks.lean` checks every raw field,
   complete reconstruction and the exact runner environment through the
@@ -1487,7 +1531,8 @@ def chainId : Transaction → Except BlockError (Option U64)
 def recoverSender : Transaction → m (Except BlockError Address)
 -- gas and validity
 def countTokensInData : ByteArray → Nat
-def calculateIntrinsicCost (cfg : BlockConfig m) : Transaction → Address → IntrinsicGasCost
+def calculateIntrinsicCost {m : Type → Type} [Monad m]
+    (cfg : BlockConfig m) : Transaction → Address → IntrinsicGasCost
 def validateTransaction (cfg) : Transaction → Address → Except TxError IntrinsicGasCost
 def calculateEffectiveGasPrice : Transaction → Nat → Except BlockError Nat
 def calculateMaxGasFee (tx : Transaction) (gasLimit : Nat) : Nat
@@ -1920,6 +1965,48 @@ Per operation (model-based, D25):
 - **Determinism and totality.** Every function here is total. The only recursion is structural over the transaction, withdrawal, log and BAL arrays, apart from the runner calls, whose totality is `EthVmRunner`'s obligation (O11). [T]
 - **Conservation** (generic, a hypothesis on `cfg`; discharged for Amsterdam in `EthFork`): the sum of balance changes over sender, coinbase and burn in one transaction is 0 when the frame's value transfers are counted. [C] The strategy is open (Gaps).
 
+### Intrinsic gas calculation (Q111)
+
+The helper returns both Nat costs under the existing `Monad m` binder
+for `BlockConfig m`. It returns an ordinary value. Use the following
+single public equation. Any fused access fold proves the two occurrence
+sums by a private ordinary equality.
+
+```lean
+theorem calculateIntrinsicCost_eq {m : Type → Type} [Monad m]
+    (cfg : BlockConfig m) (tx : Transaction) (sender : Address) :
+    calculateIntrinsicCost cfg tx sender =
+      let fields : Option Address × U256 × Bytes × Array Access × Nat :=
+        match tx with
+        | .legacy t => (t.to, t.value, t.data, #[], 0)
+        | .accessList t => (t.to, t.value, t.data, t.accessList, 0)
+        | .feeMarket t => (t.to, t.value, t.data, t.accessList, 0)
+        | .blob t => (some t.to, t.value, t.data, t.accessList, 0)
+        | .setCode t => (some t.to, t.value, t.data, t.accessList, t.authorizations.size)
+      let (to, value, data, accesses, authorizationCount) := fields
+      let gas := cfg.gas
+      let base := gas.txBase + (match to with
+        | none => gas.createAccess
+        | some destination =>
+          if destination = sender then 0
+          else gas.coldAccountAccess + (if value = U256.zero then 0 else gas.txValueCost))
+      let init := if to.isNone then initCodeCost cfg.runnerEnv.vm data.size else 0
+      let dataCost := countTokensInData data.toByteArray * gas.txDataTokenStandard
+      let accessCost := (accesses.toList.map (fun entry =>
+        gas.txAccessListAddress + entry.slots.size * gas.txAccessListStorageKey)).sum
+      let accessTokens := (accesses.toList.map (fun entry =>
+        cfg.tx.accessListAddressFloorTokens +
+          entry.slots.size * cfg.tx.accessListStorageKeyFloorTokens)).sum
+      let accessData := accessTokens * gas.txDataTokenFloor
+      let authCost := gas.executionPerAuthBaseCost * authorizationCount
+      { execution := base + init + dataCost + accessCost + accessData + authCost
+        calldataFloor := base + data.size * gas.txDataTokenStandard * gas.txDataTokenFloor + accessData }
+```
+
+Source correspondence uses the same selected values and the typed raw
+inputs in §2.3. Sender recovery, R-VT admission, capacity checks and the
+top-frame charges have their own contracts.
+
 ### Informal correctness argument
 
 **Claim.** The ordered block pipeline reproduces validation, transaction/system execution, receipts, requests, BAL and final commitments, provided the runner/backend contracts and error adapters hold.
@@ -1981,11 +2068,16 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - Q103 owns the disposition on the local domain and carrier of `checkGasLimit`.
   Sections 5 and 7 give its interface and private checks.
 - Q104 owns the decoded transaction payload and sequence choices in §5.
+- Q111 selects the complete public equation for raw intrinsic pricing.
+  Sections 2.3, 5 and 7 give its inputs and both results.
 
 ## 10. Gaps
 
-- **Intrinsic gas.** The raw result carrier is supplied (§§3–5 and 7).
-  R-IG calculation, R-VT admission and use in gas settlement remain open.
+- **Intrinsic gas (Q111).** The raw result carrier is supplied
+  (§§3–5 and 7). The R-IG helper, its complete public law and pinned
+  comparisons remain open. Sender recovery, R-VT admission, capacity
+  checks, runner inputs, settlement and guest composition remain
+  separate obligations.
 - **Header gas limit (Q103).** The Bool helper and its private checks are
   supplied (§§3–5 and 7). The base-fee caller must establish factor positivity,
   the reached division premises and rejection propagation. Whole-header

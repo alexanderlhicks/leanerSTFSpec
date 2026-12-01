@@ -1251,8 +1251,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthBlock`](modules/EthBlock.md)
 
-- **Intrinsic gas.** The raw result carrier is supplied (§§3–5 and 7).
-  R-IG calculation, R-VT admission and use in gas settlement remain open.
+- **Intrinsic gas (Q111).** The raw result carrier is supplied
+  (§§3–5 and 7). The R-IG helper, its complete public law and pinned
+  comparisons remain open. Sender recovery, R-VT admission, capacity
+  checks, runner inputs, settlement and guest composition remain
+  separate obligations.
 - **Header gas limit (Q103).** The Bool helper and its private checks are
   supplied (§§3–5 and 7). The base-fee caller must establish factor positivity,
   the reached division premises and rejection propagation. Whole-header
