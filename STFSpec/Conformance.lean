@@ -363,6 +363,7 @@ import STFSpec.Conformance.StateCommit.MathStateRootEffects
 import STFSpec.Conformance.StateFull.CarrierChecks
 import STFSpec.Conformance.StateFull.AccountChecks
 import STFSpec.Conformance.StateFull.ProviderChecks
+import STFSpec.Conformance.StateFull.ApplyChangesChecks
 import STFSpec.Conformance.StateFull.StorageChecks
 import STFSpec.Conformance.StateFull.CodeInsertionChecks
 

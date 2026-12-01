@@ -745,8 +745,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 ### [`EthStateFull`](modules/EthStateFull.md)
 
 - **Backend integration:** §3 supplies the carrier, `ofMath`, provider,
-  standalone root, account setter and storage setter. Caller construction, full diff
-  application, account-update caller integration and operational equality remain open.
+  standalone root, account and storage setters and certified diff application.
+  Actual diff certificate transport, full-state `stateTransition` wiring, account
+  update caller integration and operational equality remain open.
   Source root correspondence, generic coupling, full `Models` and
   `ModelsRoot`, and reachable progress remain open (§7).
 
