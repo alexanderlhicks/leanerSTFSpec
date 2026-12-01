@@ -8,9 +8,9 @@ import STFSpec.Vm.Instructions
 /-!
 # Local copy controls
 
-Library `EthConformance`. CALLDATACOPY and CODECOPY compare the complete
-paid or halted frame through the Instructions facade.
-See `STFSpec/informal/modules/EthVmInstructions.md` §4.
+Library `EthConformance`. CALLDATACOPY, CODECOPY and RETURNDATACOPY compare
+complete successor or halted frames through the Instructions facade.
+Spec guidance: `STFSpec/informal/modules/EthVmInstructions.md` §4.
 -/
 
 namespace STFSpec.Conformance.Vm.Instructions.LocalCopyControls
@@ -100,29 +100,37 @@ private def worldModel (w : VmWorld Id) :=
 private def stackOf (words : List Nat) : Option Stack :=
   words.reverse.foldlM (fun stack word ↦ (stack.push (U256.ofNat word)).toOption) Stack.empty
 
-private def overwrite (atByte : Nat) (value : List UInt8) : List UInt8 :=
+private def overwrite (memory : Memory) (atByte : Nat) (value : List UInt8) : List UInt8 :=
   if value.isEmpty then memory.toBytes else
     let previous := memory.toBytes
     let required := (atByte + value.length + 31) / 32 * 32
     let expanded := previous ++ List.replicate (required - previous.length) 0
     expanded.take atByte ++ value ++ expanded.drop (atByte + value.length)
 
-private def check (action : Handler Id) (cfg : VmConfig) (budget paid : Nat)
-    (words tail : List Nat) (expected : Except ExceptionalHalt (Nat × List UInt8)) : Bool := Id.run do
-  let some stack := stackOf words | return false
+private def checkFrame (action : Handler Id) (cfg : VmConfig) (start : Frame) (paid : Nat)
+    (tail : List Nat) (expected : Except ExceptionalHalt (Nat × List UInt8)) : Bool := Id.run do
   let some remaining := stackOf tail | return false
-  let pc := 2^270 + 19
-  let start := frame pc budget stack
+  let popped := { start with stack := remaining }
+  let charged := { popped with gasMeter.gasLeft := paid }
   let result := ((action (context cfg) start).run world).run
   match result, expected with
   | .ok (.halt after .outOfGas, retained), .error .outOfGas
   | .ok (.halt after .stackUnderflow, retained), .error .stackUnderflow =>
-    return frameModel after == frameModel (frame pc budget remaining) &&
-      worldModel retained == worldModel world
+    return frameModel after == frameModel popped && worldModel retained == worldModel world
+  | .ok (.halt after .outOfBoundsRead, retained), .error .outOfBoundsRead =>
+    return frameModel after == frameModel charged && worldModel retained == worldModel world
   | .ok (.continue after, retained), .ok (atByte, value) =>
-    return frameModel { after with memory := start.memory } == frameModel (frame (pc + 1) paid remaining) &&
-      after.memory.toBytes == overwrite atByte value && worldModel retained == worldModel world
+    return frameModel { after with memory := start.memory } ==
+        frameModel { charged with pc := start.pc + 1 } &&
+      after.memory.toBytes == overwrite start.memory atByte value &&
+      worldModel retained == worldModel world
   | _, _ => return false
+
+private def check (action : Handler Id) (cfg : VmConfig) (budget paid : Nat)
+    (words tail : List Nat) (expected : Except ExceptionalHalt (Nat × List UInt8)) : Bool :=
+  Id.run do
+    let some stack := stackOf words | return false
+    return checkFrame action cfg (frame (2^270 + 19) budget stack) paid tail expected
 
 #guard check calldatacopy prices 0 0 [] [] (.error .stackUnderflow)
 #guard check calldatacopy prices 0 0 [31] [] (.error .stackUnderflow)
@@ -140,7 +148,52 @@ private def check (action : Handler Id) (cfg : VmConfig) (budget paid : Nat)
 #guard check codecopy prices 47 0 ([2, 2, 2] ++ List.range 1021) (List.range 1021)
   (.ok (2, [0x13, 0]))
 
+private def returnMemory : Memory :=
+  expanded.write 0 (Bytes.ofList ((List.range 32).map UInt8.ofNat)) (by
+    right
+    rw [expanded_size]
+    decide)
+
+private def returnPrices (base perWord : Nat) : VmConfig :=
+  let cfg := config 17 29 11 3 0
+  { cfg with costs.opcodeReturnDataCopyBase := base, costs.opcodeReturnDataCopyPerWord := perWord }
+
+private def checkReturnCopy (cfg : VmConfig) (budget paid : Nat) (words tail : List Nat)
+    (expected : Except ExceptionalHalt (Nat × List UInt8))
+    (source : Bytes := Bytes.ofList [255, 0, 128, 17, 63]) : Bool := Id.run do
+  let some stack := stackOf words | return false
+  let start := { frame 31 budget stack with memory := returnMemory, returnData := source }
+  return checkFrame returndatacopy cfg start paid tail expected
+
+private def pinnedReturnPrices : VmConfig := returnPrices 3 3
+
+#guard checkReturnCopy pinnedReturnPrices 0 0 [] [] (.error .stackUnderflow)
+#guard checkReturnCopy pinnedReturnPrices 0 0 [2] [] (.error .stackUnderflow)
+#guard checkReturnCopy pinnedReturnPrices 0 0 [2, 1] [] (.error .stackUnderflow)
+#guard checkReturnCopy pinnedReturnPrices 3 0 [2^256 - 1, 5, 0, 19] [19]
+  (.ok (2^256 - 1, []))
+#guard checkReturnCopy pinnedReturnPrices 3 0 [0, 6, 0, 19] [19] (.error .outOfBoundsRead)
+#guard checkReturnCopy pinnedReturnPrices 2 2 [0, 6, 0, 19] [19] (.error .outOfGas)
+#guard checkReturnCopy pinnedReturnPrices 6 0 [3, 4, 1, 19] [19] (.ok (3, [63]))
+#guard checkReturnCopy pinnedReturnPrices 6 0 [11, 0, 5, 19] [19]
+  (.ok (11, [255, 0, 128, 17, 63]))
+#guard checkReturnCopy pinnedReturnPrices 9 0 [31, 1, 2, 19] [19] (.ok (31, [0, 128]))
+#guard checkReturnCopy pinnedReturnPrices 9 0 [31, 4, 2, 19] [19] (.error .outOfBoundsRead)
+#guard checkReturnCopy pinnedReturnPrices 8 8 [31, 4, 2, 19] [19] (.error .outOfGas)
+#guard checkReturnCopy pinnedReturnPrices 6 0 [0, 2^256 - 1, 1, 19] [19]
+  (.error .outOfBoundsRead)
+#guard checkReturnCopy pinnedReturnPrices 3 0 [0, 2^256 - 1, 0, 19] [19]
+  (.error .outOfBoundsRead)
+#guard checkReturnCopy (returnPrices 23 28) 51 0 [0, 0, 1, 19] [19] (.ok (0, [255]))
+
+#guard checkReturnCopy pinnedReturnPrices 3 0 [0, 1, 0] [] (.error .outOfBoundsRead) Bytes.empty
+#guard checkReturnCopy { returnPrices 0 11 with costs.zero := 7 } 34 2 [0, 0, 33, 19] [19]
+  (.error .outOfBoundsRead)
+#guard checkReturnCopy { returnPrices 0 11 with costs.zero := 7 } 31 31 [0, 0, 33, 19] [19]
+  (.error .outOfGas)
+
 private def calldataSignature {m : Type → Type} [Monad m] : Handler m := calldatacopy
 private def codeSignature {m : Type → Type} [Monad m] : Handler m := codecopy
+private def returndataSignature {m : Type → Type} [Monad m] : Handler m := returndatacopy
 
 end STFSpec.Conformance.Vm.Instructions.LocalCopyControls
