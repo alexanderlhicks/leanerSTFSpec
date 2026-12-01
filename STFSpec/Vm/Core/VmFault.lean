@@ -42,5 +42,7 @@ inductive VmFault where
   | ancestorHashUnavailable (offset : Nat)
   /-- Retain the supplied unsigned conversion site. -/
   | u256Overflow (site : OverflowSite)
+  /-- A reached authorization entry with the creation flag set (Q121). -/
+  | authorizationInCreation
 
 end STFSpec.Vm.Core

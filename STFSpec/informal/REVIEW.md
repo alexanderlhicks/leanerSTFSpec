@@ -302,7 +302,10 @@ EELS function corresponds to this project adapter. Actual caller
 propagation, execution and G2–G7 remain open. F11 carries the child settlement
 proof at the internal return (EthVmRunner §7).
 
-Q121 guidance requires controls for direct raw creation entries with
+EthVmCore supplies the Q121 fault constructor and complete nominal
+controls. EthBlock §4 checks its current checked adapter routing.
+The actual authorization operation still requires controls for direct
+raw creation entries with
 empty and nonempty lists, for the empty-list wrapper bypass and for
 the reached outer fault within the F12 entry-meter domain. Check the
 normal and optimized assertion behavior at the pinned source. The
@@ -678,6 +681,7 @@ readiness result follows.
 
 | Standalone Q95 operation | Source and Lean entry | Focused evidence |
 |---|---|---|
+| Authorization creation fault | Q121 maps the reached normal Python assertion in EELS `vm/eoa_delegation.py:281` to the planned Runner check. `STFSpec/Vm/Core/VmFault.lean` supplies its nominal result. | EthVmCore §§3–5 and 7 and EthBlock §4 record exhaustive nominal and existing checked transport controls. The reached action and caller proof remain open. |
 | PC | EELS `vm/instructions/control_flow.py:101–122` at `59c1473d`; `pc` in `PcGasWords.lean` | Complete local stage laws and `PcGasWordControls.lean`. Compare the entry PC, paid fault site and full frame results in both Lean and pinned Python modes. |
 | GAS | EELS `vm/instructions/control_flow.py:125–146` at `59c1473d`; `gasLeft` in `PcGasWords.lean` | The same proofs and controls check the paid execution balance independently of other meter fields. Compiled traces confirm payment precedes conversion. |
 

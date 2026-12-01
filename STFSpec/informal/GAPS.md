@@ -784,10 +784,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthVmCore`](modules/EthVmCore.md)
 
-- **Authorization in a raw creation environment (Q121):** supply
-  `VmFault.authorizationInCreation` and extend the exhaustive nominal
-  fault clients. EthVmRunner and EthBlock own the producer and caller
-  proofs. Guest classification remains open under O13.
+- **Authorization in a raw creation environment (Q121).**
+  The nominal constructor and exhaustive clients are supplied (§§3–5
+  and 7). The reached Runner check, actual caller proof and guest
+  classification remain open with EthVmRunner, EthBlock and O13.
 
 - **Raw VmWorld/VmM wiring is supplied:** §3/§4/§5/§7 own exactly the complete
   single-TxState carrier and StateT-over-ExceptT alias, with private complete

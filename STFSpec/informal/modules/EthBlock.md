@@ -1281,7 +1281,9 @@ separate obligations.
   the reached State error. An arbitrary-action proof checks both
   transformer runs, and interpreted guards distinguish internal
   failure, typed failure and success with complete fuel depth and BAL
-  quantities.
+  quantities. A private Q121 client checks the complete result of
+  `runVmChecked` on a supplied fault and its generic Block mapping.
+  Actual authorization and decoded caller wiring remain open.
 
 - **Header errors.** `HeaderErrorChecks.lean` uses the public Block
   facade to check exhaustive elimination, all twelve constructor

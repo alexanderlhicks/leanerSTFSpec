@@ -114,7 +114,7 @@ EELS `src/ethereum/forks/amsterdam/vm/gas.py:131–137,253–255,1073–1088`.
 - **R-EXC-1** `ExceptionalHalt` (`exceptions.py:17`) has the subclasses `StackUnderflowError`, `StackOverflowError`, `OutOfGasError`, `InvalidOpcode(code)`, `InvalidJumpDestError`, `StackDepthLimitError`, `WriteInStaticContext`, `OutOfBoundsRead`, `InvalidParameter`, `InvalidContractPrefix`, `AddressCollision`, `KZGProofError`; precompiles also raise bare `ExceptionalHalt` (`precompiled_contracts/modexp.py:34, 38, 42`). `Revert` (`:24`) is **not** an exceptional halt. The Lean type must keep one constructor per class (for traces and receipts' diagnostics) although every exceptional halt has the same effect (O8): spill restored, remaining execution gas forfeited, output empty.
 - **R-EXC-2** Non-EVM failures that EELS raises from inside the VM as ordinary Python exceptions must be kept **separate** from `ExceptionalHalt` in a `VmFault` type, because the guest maps them to a failure output rather than to a halted frame (`stateless.py:294` catches `Exception`): `state` (a complete `StateError`; missing trie/code data arrives as `state (.witness e)` and maps to O4 through the adapters), `ancestorHashUnavailable` (BLOCKHASH beyond the witness headers, a Python `IndexError`, see EthVmInstructions), `u256Overflow` (Python `OverflowError` from `ethereum_types`: an out-of-range top-level refund in `U256(refund_counter)` (`interpreter.py:279,312`; §3 preserves both checked casts and their order, with the preparation-zero argument owned by EthVmRunner R-TOP-2), or `U256(calculate_blob_gas_price(…))` in BLOBBASEFEE (`instructions/environment.py:607`)). A recipient balance exceeding 2^256−1 in `move_ether` is also an `OverflowError`; it is raised inside `EthState` and arrives as `state`. The NUMBER and GASLIMIT caller bounds belong to Q109 below. CONTRACT **O13** and D14 govern the listed non-witness guest failures: the existing invalid output, one named constructor each, never a catch-all; witness failures map to O4. BLOCKHASH's `IndexError` (`instructions/block.py:58`) is witnessed by the fixture `test_validation_headers_invalid_ancestor_chain[…-missing_oldest_blockhash_ancestor]` (`eip8025_optional_proofs/witness_validation_headers/validation_headers_invalid_ancestor_chain.json`; `validation_headers_missing_oldest_blockhash_ancestor` at v21.0.0); the reachability of the others is argued in the failure ledger (maintained outside this repository). `InternalError` (O11) is a different type again (EthVmRunner).
 
-  Q121 adds the planned payload-free `VmFault.authorizationInCreation`
+  Q121 supplies the payload-free `VmFault.authorizationInCreation`
   for a reached `setDelegation` entry with its creation flag set
   (`eoa_delegation.py:281`). EthVmRunner §§2.3 and 7 own the action order
   and source-mode boundary. Guest classification remains open under O13.
@@ -205,6 +205,7 @@ in its Except result; no rollback of underlying effects is implied.
 | Q95; `instructions/control_flow.py:101–122,125–146` at the pin | `OverflowSite.pc`, `OverflowSite.gasLeft : OverflowSite` | Separate sites for paid entry PC and paid execution balance | Private `VmFaultCallerProofs.lean` exact types, exhaustive elimination, distinct-site proof and complete observations | Sites and standalone producers are supplied. Actual caller bounds remain open. |
 | Q109; `instructions/block.py:139–169,205–235` at the pin | `OverflowSite.blockNumber`, `OverflowSite.blockGasLimit : OverflowSite` | Distinct nominal sites for paid raw block-field conversions | Private exact types, exhaustive elimination, distinct-site proof and complete observations in `VmFaultCallerProofs.lean` | Sites and standalone producers supplied. Actual caller bounds remain open. |
 | R-EXC-2/§5; State R29, `instructions/block.py:58–62` and the above conversion sites | `VmFault.state : STFSpec.State.StateError → VmFault`; `ancestorHashUnavailable : Nat → VmFault`; `u256Overflow : OverflowSite → VmFault` | Retains the complete supplied state error, raw unbounded offset or conversion site; no action or output projection | Private public-Core-facade exact constructors, exhaustive dependent eliminator, whole-value reconstruction, three injectivity proofs, all pairwise outer-tag disjointness and complete controls (§4) | Carrier supplied; producers, propagation, classification proofs and B14 freezing remain open |
+| Q121 and R-EXC-2, `eoa_delegation.py:281` | `VmFault.authorizationInCreation : VmFault` | Payload-free nominal constructor | `VmFaultCallerProofs.lean` checks exact type, exhaustive elimination, reconstruction, disjointness and the complete tag. EthBlock §4 checks the existing adapters. | Constructor supplied. The reached Runner check, actual caller proof and O13 classification remain open. |
 
 `Core/VmFault.lean` imports the actual State-owned `StateError`, which already wraps
 `WitnessError`; there is no separate `VmFault.witness`. Core exports the leaf through
@@ -1663,15 +1664,15 @@ whether the repayment provider ran. The failed source cases supply settled
 revert and halt outcomes. The PR description's six frames refer to a
 separate orchestrator comparison.
 
-- **Supplied nominal fault controls:** private public-facade clients in
-  `VmFaultCallerProofs.lean` compares 354 complete values. These include all
-  340 StateError cases (every StateError/WitnessError/WitnessItem tag, zero/max/mixed
-  and every-position high/low 32-byte payloads), all six overflow sites and eight raw Nat offsets
-  `0, 1, 255, 256, 257, 2^64, 2^256, 2^4096`. Expectations retain complete nested
-  tags and every hash byte, or the entire Nat, without projection checksums.
-  Generic eliminators/reconstruction/injectivity/disjointness supplement finite
-  controls. No EELS runtime comparison is needed for supplied nominal storage;
-  these controls execute no source fault site and assert no offset reachability.
+- **Supplied nominal fault controls.** Private facade clients in
+  `VmFaultCallerProofs.lean` compare 357 complete values. These include
+  340 StateError cases with every nested tag and asymmetric 32-byte
+  payloads, all eight overflow sites, eight raw Nat offsets
+  `0, 1, 255, 256, 257, 2^64, 2^256, 2^4096` and the payload-free Q121
+  constructor. Expectations retain each nested tag, every hash byte and
+  the entire Nat. Generic elimination, reconstruction, injectivity and
+  disjointness supplement the finite controls. These nominal checks
+  leave actual source producers and offset reachability open.
   Reproduce with `lake build STFSpec.Conformance.Vm.Core.VmFaultCallerProofs --wfail`.
 
 - **Supplied allocation controls (Q65):** §3 owns the exact 36 complete
@@ -1897,8 +1898,8 @@ Reproduce with `lake build STFSpec.Conformance.Vm.Core.PrecompileCallerProofs --
 ## 5. Interface
 
 The eight supplied `OverflowSite` constructors and the supplied `VmFault`
-constructors are shown below in declaration-before-use order, along with
-the planned Q121 fault. `VmFault.state` consumes the
+constructors, including the Q121 fault, are shown below in
+declaration-before-use order. `VmFault.state` consumes the
 existing `STFSpec.State.StateError`. Every raw Nat offset, including zero and
 arbitrarily large values, is admitted by the carrier; this says nothing about
 BLOCKHASH reachability. The exact one-field VmWorld and VmM alias below are
@@ -1967,7 +1968,7 @@ inductive OverflowSite | blobBaseFee | refundCounter | gasPrice | baseFee | pc |
                        | blockNumber | blockGasLimit   -- R-EXC-2, Q93, Q95, Q109
 inductive VmFault | state (e : STFSpec.State.StateError) | ancestorHashUnavailable (offset : Nat)
                   | u256Overflow (site : OverflowSite)   -- supplied nominal carrier (R-EXC-2)
-                  | authorizationInCreation             -- planned (Q121)
+                  | authorizationInCreation             -- supplied (Q121)
 abbrev VmM (m : Type → Type) := StateT (VmWorld m) (ExceptT VmFault m) -- supplied raw alias
 def liftState [Monad m] : StateM m α → VmM m α  -- supplied; complete routing equation in §7
 
@@ -2387,7 +2388,9 @@ observations. EthVmInstructions §7 owns their raw action laws. R-EXC-2
 owns the actual caller bounds. The private facade clients also cover the
 Q109 sites in exhaustive elimination and complete observations. The
 existing `VmFault.u256Overflow` constructor retains either exact site.
-EthVmInstructions §7 owns both raw producers.
+EthVmInstructions §7 owns both raw producers. The payload-free Q121
+constructor is disjoint from all three payload-bearing constructors.
+EthVmRunner §7 owns the reached action.
 The raw offset domain carries no admissibility claim. D14/O4/O11/O13 and B14 retain
 their existing owners; failure-ledger closure and freezing remain open.
 
@@ -3559,10 +3562,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 ## 10. Gaps
 
-- **Authorization in a raw creation environment (Q121):** supply
-  `VmFault.authorizationInCreation` and extend the exhaustive nominal
-  fault clients. EthVmRunner and EthBlock own the producer and caller
-  proofs. Guest classification remains open under O13.
+- **Authorization in a raw creation environment (Q121).**
+  The nominal constructor and exhaustive clients are supplied (§§3–5
+  and 7). The reached Runner check, actual caller proof and guest
+  classification remain open with EthVmRunner, EthBlock and O13.
 
 - **Raw VmWorld/VmM wiring is supplied:** §3/§4/§5/§7 own exactly the complete
   single-TxState carrier and StateT-over-ExceptT alias, with private complete
