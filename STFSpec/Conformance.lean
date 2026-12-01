@@ -130,6 +130,7 @@ import STFSpec.Conformance.Block.WithdrawalSszControls
 import STFSpec.Conformance.Block.WithdrawalRlpCallerProofs
 import STFSpec.Conformance.Block.WithdrawalRlpControls
 import STFSpec.Conformance.Block.BalBuilderOutputControls
+import STFSpec.Conformance.Block.BalUpdaterControls
 import STFSpec.Conformance.Block.BlockAccessListControls
 import STFSpec.Conformance.Block.BlockAccessListRlpControls
 import STFSpec.Conformance.Block.AccessControls
