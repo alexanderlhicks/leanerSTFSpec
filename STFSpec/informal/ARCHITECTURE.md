@@ -671,6 +671,20 @@ access-fold equality can stay private with either option. The live
 source selectors must match the corresponding supplied fields for
 repriced correspondence. Read the disposition in DECISIONS Q111.
 
+**Static admission law options (Q113).** EthBlock §§2.4, 5 and 7 own the
+raw operation, source order and result. Both options retain the same
+`BlockConfig m`, `Transaction`, sender and `Except TxError IntrinsicGasCost`.
+The operation calls the Q111 pricing helper after the preliminary checks.
+
+| Option | Public laws |
+|---|---|
+| A. Complete result | One ordinary equation specifies the ordered result. Clients derive successful bounds from it. |
+| B. Complete result and success bounds | Keep the complete equation and supply a separate conditional success law for pricing equality and the four local bounds. |
+
+R-CT allocation needs the two execution bounds. The existing settlement
+helper takes floor-versus-transaction. Floor-versus-cap records the fourth
+R-VT check. Read the disposition in DECISIONS Q113.
+
 **Pure lookup selected-access options (Q59).** DECISIONS Q59 owns the disposition;
 EthCommit C20/§§5/7 owns its supplied diagnostic and §7.0.5 constructor equations.
 Candidate A retains the total bare `Ref → Nibbles → Except TrieError (Option ByteArray)`

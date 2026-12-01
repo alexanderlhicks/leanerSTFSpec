@@ -1251,6 +1251,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthBlock`](modules/EthBlock.md)
 
+- **Static transaction admission (Q113).** Implement the ordered
+  R-VT operation, complete result law and conditional local success
+  law, and compare the pinned source controls (§§2.4, 4 and 7).
+  Transport of the bounds through R-CT allocation and settlement,
+  actual inclusion and guest integration remain open.
+
 - **Intrinsic gas (Q111).** The raw result carrier, standalone helper,
   sole complete public law and focused pinned comparisons are supplied
   (§§3–5 and 7). Sender recovery, R-VT admission, capacity checks,

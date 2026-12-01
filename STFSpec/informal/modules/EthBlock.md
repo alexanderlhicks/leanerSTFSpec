@@ -10,7 +10,7 @@ The raw block configuration, runner environment projection and raw intrinsic gas
 Calldata token count, deposit extraction, requests hash, logs bloom, the standalone header gas-limit check and the maximum execution gas fee are supplied.
 The standalone receipt envelope encoder, nonce check and intrinsic pricing are supplied. Block execution remains open.
 Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q111.*
+*Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q111, Q113.*
 
 Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** means read in the pinned source; **[I]** means an inference that has not been checked by running code. EELS `Uint` is `Nat`; `U64`, `U256`, `U32` are the `EthBase` fixed-width types. In `ethereum-types` 0.4.1, fixed-width constructors, `+` and `*` **raise `OverflowError`** when out of range, and every unsigned `-` raises when the result would be negative (`ethereum_types/numeric.py:44–47, 103–128`) [V]. Nothing wraps unless it calls `wrapping_*`. Where such a raise is reachable, this spec names it as an explicit constructor (§2.12). EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -83,18 +83,47 @@ Q111 gives the full raw equation in §7. Source correspondence under
 repricing uses the same live selectors as the supplied fields.
 New-account state gas and delegation writes are charged in the top frame (G4).
 
-### 2.4 Static validity (R-VT, `validate_transaction`, `:587–684`), in order
+### 2.4 Static validity (R-VT, `validate_transaction`, `transactions.py:587–684`)
 
-1. `U256(nonce) ≥ 2⁶⁴ − 1` raises `nonceOverflow`.
-2. A creation with `len data > MAX_INIT_CODE_SIZE` [131072] (`vm/interpreter.py`) raises `initCodeTooLarge`.
-3. `gas > TX_MAX_TOTAL_GAS_LIMIT` [2³² − 1] raises `transactionGasLimitExceeded`.
-4. For types 2–4, `maxFeePerGas < maxPriorityFeePerGas` raises `priorityFeeGreaterThanMaxFee`.
-5. For type 3: `|hashes| = 0` raises `noBlobData`; `|hashes| > cfg.tx.blobCountLimit` [6] raises `blobCountExceeded`; any hash with first byte `≠ 0x01` raises `invalidBlobVersionedHash` (first failure in list order).
-6. For types 3 and 4, a missing `to` raises `transactionTypeContractCreation`. [I] This is unreachable from decoding, because `to : Address` cannot decode from `0x80`, but it is kept for fidelity.
-7. For type 4, an empty authorization list raises `emptyAuthorizationList`. EELS uses `not any(auths)`; an `Authorization` is always truthy [V, run at pin], so this means `auths = []`.
-8. Four checks raise `insufficientTransactionGas` (in order, one constructor argument per reason): `execution > gas`; `calldataFloor > gas`; `execution > TX_MAX_GAS_LIMIT` [2²⁴]; `calldataFloor > TX_MAX_GAS_LIMIT`.
+Q113 admits every raw transaction and configuration of the types in §5.
+Use the supplied sender. Check the following conditions in order.
 
-It returns `IntrinsicGasCost`.
+1. `nonce.toNat ≥ 2^64 - 1` raises `nonceOverflow`. Use the full
+   `U256` nonce for types 0–3 and the full `U64` nonce for set-code.
+2. A creation with `data.size > cfg.limits.maxInitCodeSize` raises
+   `initCodeTooLarge`. The pinned `MAX_INIT_CODE_SIZE` is 131072 bytes
+   (`vm/interpreter.py:81`).
+3. `gas > cfg.gas.txMaxTotalGasLimit` raises
+   `transactionGasLimitExceeded`. The Amsterdam total cap is `2^32 - 1`.
+4. For types 2–4, `maxFeePerGas < maxPriorityFeePerGas` raises
+   `priorityFeeGreaterThanMaxFee`.
+5. For blob transactions, an empty hash array raises `noBlobData`.
+   A count above `cfg.tx.blobCountLimit` raises `blobCountExceeded`.
+   Read the first byte of each supplied hash in array order. A byte
+   other than `0x01` raises `invalidBlobVersionedHash`.
+6. The source checks the blob and set-code recipient class at this point.
+   The corresponding Lean carriers require an `Address`, so this guard
+   is unreachable on their values. The existing
+   `transactionTypeContractCreation` tag records the source error.
+7. For set-code, an empty authorization array raises
+   `emptyAuthorizationList`. Every typed source authorization is
+   truthy, including an all-zero authorization, so `not any(auths)`
+   tests emptiness.
+8. Compute `calculateIntrinsicCost cfg tx sender` once. Compare the
+   returned execution and calldata floor with the transaction gas and
+   the separate `cfg.gas.txMaxGasLimit` in the following order. The
+   Amsterdam execution cap is `2^24`. The four strict exceedances
+   select these `insufficientTransactionGas` reasons.
+
+   | Reason | Failing comparison |
+   |---|---|
+   | 0 | `gas < cost.execution` |
+   | 1 | `gas < cost.calldataFloor` |
+   | 2 | `cfg.gas.txMaxGasLimit < cost.execution` |
+   | 3 | `cfg.gas.txMaxGasLimit < cost.calldataFloor` |
+
+If every check passes, return the original complete pricing result.
+Section 7 specifies the complete result and the successful bounds.
 
 ### 2.5 Inclusion checks (R-CT, `check_transaction`, `fork.py:481–625`), in order
 
@@ -278,7 +307,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/transactions.py::SetCodeTransaction` | 412–487 | `STFSpec.Block.SetCodeTransaction` | Raw thirteen-field carrier supplied below |
 | `forks/amsterdam/transactions.py::encode_transaction` | 535 | `encodeTransaction` |  |
 | `forks/amsterdam/transactions.py::decode_transaction` | 557 | `decodeTransaction` | R-TX-DEC |
-| `forks/amsterdam/transactions.py::validate_transaction` | 587 | `validateTransaction` | order R-VT |
+| `forks/amsterdam/transactions.py::validate_transaction` | 587–684 | `validateTransaction` | Planned Q113 operation with the ordered complete result and local success bounds (§7). |
 | `forks/amsterdam/transactions.py::calculate_intrinsic_cost` | 687–796 | `calculateIntrinsicCost` | The pure Q111 helper and its single complete result law are supplied. Actual callers remain open. |
 | `forks/amsterdam/transactions.py::count_tokens_in_data` | 799–809 | `countTokensInData : ByteArray → Nat` | Supplied on every finite input; whole result law and validation below |
 | `forks/amsterdam/transactions.py::calculate_effective_gas_price` | 811 | `calculateEffectiveGasPrice` | legacy/2930 below base fee ⇒ `BlockError`, not `TxError` |
@@ -716,6 +745,16 @@ the live gas prices and access-list floor-token counts to the supplied
 values. Section 4 records the compared inputs. Admission and settlement
 remain open.
 
+### Static transaction admission (Q113)
+
+EELS `src/ethereum/forks/amsterdam/transactions.py:587–684` at `59c1473d`
+checks the raw decoded transaction, calls pricing once and returns its
+complete result on success. Sections 2.4 and 7 give the ordered
+diagnostics and the two public laws. The typed recipient domain comes
+from the five carriers in §5. Source comparisons use matching selected
+init-code, gas and blob limits and the Q111 pricing selectors.
+Implementation and its proof remain open.
+
 ### Supplied raw block parameters
 
 `STFSpec.Block.BlockParams` is exported through `STFSpec.Block`, with exactly the
@@ -940,6 +979,18 @@ separate obligations.
   in normal and optimized Python with matching selected schedules.
   Actual inclusion, failure order, state effects and settlement are
   separate.
+
+- **Static transaction admission (Q113).** Check all five raw carriers at
+  the nonce threshold and immediately below it. Use high `U256` nonces
+  and the maximum set-code `U64` nonce. Check creation length, both gas
+  limits, the fee relation, empty and excessive blob arrays, the first
+  byte of each hash and empty authorization arrays. Pair competing
+  failures to check §2.4 order and verify that each preliminary failure
+  suppresses pricing. Compare each `Fin 4` reason, equality at the
+  selected gas bounds and both fields of the original successful
+  pricing result. Use the same selected limits and pricing in pinned
+  normal and optimized Python. The source-only malformed blob and
+  set-code recipient cases establish the guard's source position.
 
 - **Block configuration.** `BlockConfigChecks.lean` checks every raw field,
   complete reconstruction and the exact runner environment through the
@@ -1539,7 +1590,8 @@ def countTokensInData : ByteArray → Nat
 -- Supplied Q111 operation (§7).
 def calculateIntrinsicCost {m : Type → Type} [Monad m]
     (cfg : BlockConfig m) : Transaction → Address → IntrinsicGasCost
-def validateTransaction (cfg) : Transaction → Address → Except TxError IntrinsicGasCost
+def validateTransaction {m : Type → Type} [Monad m]
+    (cfg : BlockConfig m) : Transaction → Address → Except TxError IntrinsicGasCost
 def calculateEffectiveGasPrice : Transaction → Nat → Except BlockError Nat
 def calculateMaxGasFee (tx : Transaction) (gasLimit : Nat) : Nat
 def checkNonce (transaction : Transaction) (senderNonce : Nat) : Except TxError Unit
@@ -2013,6 +2065,83 @@ Source correspondence uses the same selected values and the typed raw
 inputs in §2.3. Sender recovery, R-VT admission, capacity checks and the
 top-frame charges have their own contracts.
 
+### Static transaction admission (Q113)
+
+The complete result equation specifies the preliminary guards, the single
+Q111 pricing result and the four final comparisons. The packed blob
+version test must agree with the head predicate below on every
+`VersionedHash`. The two laws use the existing `Monad m` binder for
+`BlockConfig m`.
+
+```lean
+theorem validateTransaction_eq {m : Type → Type} [Monad m]
+    (cfg : BlockConfig m) (tx : Transaction) (sender : Address) :
+    validateTransaction cfg tx sender = (
+      let common : Nat → Option Address → Nat → Nat → Except TxError Unit :=
+        fun nonce to size gas => do
+          if 2^64 - 1 ≤ nonce then throw .nonceOverflow
+          if to.isNone && decide (cfg.limits.maxInitCodeSize < size) then throw .initCodeTooLarge
+          if cfg.gas.txMaxTotalGasLimit < gas then throw .transactionGasLimitExceeded
+      let compareFees : Nat → Nat → Except TxError Unit := fun priority fee => do
+        if fee < priority then throw .priorityFeeGreaterThanMaxFee
+      let checkBlobs : Array VersionedHash → Except TxError Unit := fun hashes => do
+        if hashes.size = 0 then throw .noBlobData
+        if cfg.tx.blobCountLimit < hashes.size then throw .blobCountExceeded
+        if !hashes.toList.all (fun hash => hash.toBytes.toList.head? == some 0x01) then
+          throw .invalidBlobVersionedHash
+      let checked : Except TxError Unit := match tx with
+        | .legacy t => common t.nonce.toNat t.to t.data.size t.gas
+        | .accessList t => common t.nonce.toNat t.to t.data.size t.gas
+        | .feeMarket t => do
+          common t.nonce.toNat t.to t.data.size t.gas
+          compareFees t.maxPriorityFeePerGas t.maxFeePerGas
+        | .blob t => do
+          common t.nonce.toNat (some t.to) t.data.size t.gas
+          compareFees t.maxPriorityFeePerGas t.maxFeePerGas
+          checkBlobs t.blobVersionedHashes
+        | .setCode t => do
+          common t.nonce.toNat (some t.to) t.data.size t.gas
+          compareFees t.maxPriorityFeePerGas t.maxFeePerGas
+          if t.authorizations.size = 0 then throw .emptyAuthorizationList
+      let gas := match tx with
+        | .legacy t => t.gas
+        | .accessList t => t.gas
+        | .feeMarket t => t.gas
+        | .blob t => t.gas
+        | .setCode t => t.gas
+      do
+        checked
+        let cost := calculateIntrinsicCost cfg tx sender
+        if gas < cost.execution then .error (.insufficientTransactionGas 0)
+        else if gas < cost.calldataFloor then .error (.insufficientTransactionGas 1)
+        else if cfg.gas.txMaxGasLimit < cost.execution then .error (.insufficientTransactionGas 2)
+        else if cfg.gas.txMaxGasLimit < cost.calldataFloor then .error (.insufficientTransactionGas 3)
+        else .ok cost)
+```
+
+The success law gives the exact computed result and four local bounds under
+one successful call.
+
+```lean
+theorem validateTransaction_ok_bounds {m : Type → Type} [Monad m]
+    (cfg : BlockConfig m) (tx : Transaction) (sender : Address) (cost : IntrinsicGasCost) :
+    let gas := match tx with
+      | .legacy t => t.gas
+      | .accessList t => t.gas
+      | .feeMarket t => t.gas
+      | .blob t => t.gas
+      | .setCode t => t.gas
+    validateTransaction cfg tx sender = .ok cost →
+      calculateIntrinsicCost cfg tx sender = cost ∧
+        cost.execution ≤ gas ∧ cost.calldataFloor ≤ gas ∧
+        cost.execution ≤ cfg.gas.txMaxGasLimit ∧ cost.calldataFloor ≤ cfg.gas.txMaxGasLimit
+```
+
+Use the execution-versus-transaction and execution-versus-cap bounds
+for R-CT allocation (Q65). The existing settlement helper takes
+floor-versus-transaction (Q66). Floor-versus-cap records the fourth
+R-VT check and is available for later execution-dimension accounting.
+
 ### Informal correctness argument
 
 **Claim.** The ordered block pipeline reproduces validation, transaction/system execution, receipts, requests, BAL and final commitments, provided the runner/backend contracts and error adapters hold.
@@ -2078,6 +2207,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   Sections 2.3, 5 and 7 give its inputs and both results.
 
 ## 10. Gaps
+
+- **Static transaction admission (Q113).** Implement the ordered
+  R-VT operation, complete result law and conditional local success
+  law, and compare the pinned source controls (§§2.4, 4 and 7).
+  Transport of the bounds through R-CT allocation and settlement,
+  actual inclusion and guest integration remain open.
 
 - **Intrinsic gas (Q111).** The raw result carrier, standalone helper,
   sole complete public law and focused pinned comparisons are supplied
