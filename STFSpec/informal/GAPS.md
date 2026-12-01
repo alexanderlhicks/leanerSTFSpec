@@ -1277,6 +1277,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   supplied (§§3–5 and 7). Block codecs, header and ommer validation, body
   processing, Q53 root inputs and guest integration remain open.
 
+- **Raw chain context.** The three-field carrier and its private field
+  checks are supplied (§§3–5 and 7). The R-EB execution and VM environment
+  handoff and the EthStateless authenticated-history caller remain open.
+
 - **Block access list:** the six raw records, outer array alias, six forward
   RLP models, typed hash and standalone Q101 gas-limit validator are supplied
   with private proofs and facade controls (§§3–5 and 7). The outer route uses

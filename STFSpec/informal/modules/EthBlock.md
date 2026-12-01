@@ -5,11 +5,11 @@ Raw receipts and headers with their forward RLP models are supplied, along with 
 The nominal header and block error carriers, two Block error adapters and F14 alias are supplied.
 Withdrawal has a certified SSZ dictionary, forward RLP model and named trie byte dictionary.
 Block access list records have forward RLP models and a typed hash.
-The raw block output, transaction access entry, five decoded transaction records and two transaction sums are supplied.
+The raw block output, chain context, transaction access entry, five decoded transaction records and two transaction sums are supplied.
 The raw block configuration, runner environment projection and raw intrinsic gas cost carrier are supplied.
 Calldata token count, deposit extraction, requests hash, logs bloom, the standalone header gas-limit check and the maximum execution gas fee are supplied.
 The standalone receipt envelope encoder and nonce check are supplied. Block execution remains open.
-Date: 2026-11-30. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104.*
 
 Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** means read in the pinned source; **[I]** means an inference that has not been checked by running code. EELS `Uint` is `Nat`; `U64`, `U256`, `U32` are the `EthBase` fixed-width types. In `ethereum-types` 0.4.1, fixed-width constructors, `+` and `*` **raise `OverflowError`** when out of range, and every unsigned `-` raises when the result would be negative (`ethereum_types/numeric.py:44–47, 103–128`) [V]. Nothing wraps unless it calls `wrapping_*`. Where such a raise is reachable, this spec names it as an explicit constructor (§2.12). EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -215,7 +215,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 |---|---|---|---|
 | `forks/amsterdam/fork.py::EMPTY_OMMER_HASH` | 102 | `HashConsts.emptyOmmerHash` (`EthBase`) | `keccak256 (rlp [])`, supplied by the caller under F20 (D5, F2); the literal `1dcc4de8…9347` (computed at pin) is its `Id` value, checked by `#guard` |
 | `forks/amsterdam/fork.py::GWEI_TO_WEI` | 113 | `gweiToWei` | 10^9; withdrawal amounts |
-| `forks/amsterdam/fork.py::ChainContext` | 138 | `ChainContext` | `parentHeader : ParentHeader` |
+| `forks/amsterdam/fork.py::ChainContext` | 138–150 | `ChainContext` | Supplied raw chain ID, ordered block hashes and parent variant (§§3–7). |
 | `forks/amsterdam/fork.py::BlockChain` | 155 | `BlockChain σ` | generic over the state carrier (§6) |
 | `forks/amsterdam/fork.py::get_last_256_block_hashes` | 188 | `getLast256BlockHashes` | ≤256 hashes, oldest first; `[]` for an empty chain |
 | `forks/amsterdam/fork.py::state_transition` | 228 | `stateTransition` | full-state path only (blockchain_tests) |
@@ -538,6 +538,18 @@ actual typed source views under the stated premises. Arbitrary Python objects or
 coercions, overridden behaviour, backing/cache/host failures and source-runtime
 agreement remain outside this result. No raw-byte decoder, diagnostic, public
 image/rejection guarantee, root law, RLP conversion or execution validity follows.
+
+### Supplied raw chain context
+
+`STFSpec/Block/ChainContext.lean` supplies `ChainContext` through the Block
+facade. Each field retains its complete independently supplied value.
+
+| Exact pinned EELS source and domain | Lean declaration | Complete result and effects | Validation |
+|---|---|---|---|
+| `src/ethereum/forks/amsterdam/fork.py:138–150`. Every supplied `U64`, ordered hash array and parent variant. | `ChainContext`, constructor and three projections in §5 | Pure field storage, retaining the supplied array order, every occurrence and the complete parent. | Private ordinary facade clients give exact types, complete readback and reconstruction and each single-field replacement. Section 4 records typed source comparisons. |
+
+EthStateless owns witness authentication and the guest's bounded history
+(§2 R4 and §§7–8). R-EB owns the execution and VM environment handoff.
 
 ### Supplied raw headers
 
@@ -873,6 +885,15 @@ integration, F20 coherence, full block execution and guest/EEST readiness remain
 separate obligations.
 
 ## 4. Tests
+
+- **Raw chain context.** `ChainContextControls.lean` checks the three
+  fields through the Block facade and proves arbitrary independent
+  replacements. The interpreted cases cover both parent variants with
+  empty histories, duplicate hashes in an unlinked history, and 263 entries. The typed
+  differential controls call the pinned constructor in both Python modes
+  and compare the complete chain ID, every hash, parent variant and its
+  complete standard RLP bytes in six cases. EELS
+  `src/ethereum/forks/amsterdam/fork.py:138–150` at `59c1473d`.
 
 - **Maximum execution gas fee (R-CT).** `MaxGasFeeChecks.lean` uses the Block
   facade. Private clients prove the complete product on every raw record and
@@ -1438,7 +1459,10 @@ structure IntrinsicGasCost where
   execution : Nat
   calldataFloor : Nat
 
-structure ChainContext where chainId : U64; blockHashes : Array Hash32; parentHeader : ParentHeader
+structure ChainContext where
+  chainId : U64
+  blockHashes : Array Hash32
+  parentHeader : ParentHeader
 
 -- errors (§2.12); one constructor per EELS class / raise site
 inductive GasDim | execution | state
@@ -1658,6 +1682,7 @@ filtering, BlockOutput/header/BlockError and guest integration remain separate.
 | `SystemAddrs` | eight `Address` fields and two unrestricted `Nat` fields in §5 order | itself | none beyond field types | read-only, shared freely | O(1) projection/update |
 | `Withdrawal` | four required independent fields in §5 order | itself | none beyond provider types | read-only, shared freely | O(1) projection/update |
 | Header, transactions, receipts | structures of `EthBase` types | themselves | none beyond field types | read-only, shared freely | codec linear in size |
+| `ChainContext` | three raw fields in §5 order | itself | independent field values | immutable record | constant field storage and projection |
 | `BlockOutput` counters | three `Nat` fields and `blobGasUsed : U64` | themselves | `blockGasUsed ≤ gasLimit`, `blockStateGasUsed ≤ gasLimit`, `blobGasUsed ≤ MAX_BLOB_GAS` after every successful `processTransaction` [C] | linear (threaded once per block) | O(1) |
 | Transaction, receipt and withdrawal tries | an `Array ByteArray` of values in index order, built linearly; the root is computed once by `EthCommit` over `rlp i ↦ v` | finite map `Nat ⇀ Bytes` with domain `[0, n)` | α = `fun a i => a[i]?`; invariant: dense | linear-only (`Array`), never snapshotted | O(1) amortised append; root O(n log n) or better (EthCommit) |
 | `receiptKeys` | implicit (`0…n−1`) | list of `rlp i` | α = `(List.range n).map rlp` | — | — |
@@ -1702,6 +1727,16 @@ Each sum arm retains the entire value supplied to it. Each typed block
 entry retains all bytes, including the empty array. All nested sequences
 retain every occurrence in its supplied position. These storage properties
 require only the field types.
+
+**Raw chain context.** The constructor retains the supplied `chainId`,
+complete `blockHashes` and complete `parentHeader` independently. Projection
+returns each original field, reconstruction returns the record, and
+replacing one field preserves both others. The hash array keeps every
+occurrence in order and admits empty, repeated and oversized inputs.
+The parent keeps its Amsterdam or BPO5 variant and all fields. The
+private ordinary checks use the Block facade (§4). Authenticated history
+and its length bound belong to the guest's EthStateless contract.
+EELS `src/ethereum/forks/amsterdam/fork.py:138–150` at `59c1473d`.
 
 **Raw block (R-BLK).** Construction retains the four supplied fields
 independently. All four fields determine equality, and reconstruction from the
@@ -2020,6 +2055,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Raw block.** The four-field R-BLK carrier and private facade clients are
   supplied (§§3–5 and 7). Block codecs, header and ommer validation, body
   processing, Q53 root inputs and guest integration remain open.
+
+- **Raw chain context.** The three-field carrier and its private field
+  checks are supplied (§§3–5 and 7). The R-EB execution and VM environment
+  handoff and the EthStateless authenticated-history caller remain open.
 
 - **Block access list:** the six raw records, outer array alias, six forward
   RLP models, typed hash and standalone Q101 gas-limit validator are supplied
