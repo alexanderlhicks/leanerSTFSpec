@@ -5,11 +5,11 @@ Raw receipts and headers with their forward RLP models are supplied, along with 
 The nominal header and block error carriers, two Block error adapters and F14 alias are supplied.
 Withdrawal has a certified SSZ dictionary, forward RLP model and named trie byte dictionary.
 Block access list records have forward RLP models and a typed hash.
-The raw block output, transaction access entry, five decoded transaction records and two transaction sums are supplied.
+The raw block output, block chain and recent hash helper, transaction access entry, five decoded transaction records and two transaction sums are supplied.
 The raw block configuration, runner environment projection and raw intrinsic gas cost carrier are supplied.
 Calldata token count, deposit extraction, requests hash, logs bloom, the standalone header gas-limit check and the maximum execution gas fee are supplied.
 The standalone receipt envelope encoder and nonce check are supplied. Block execution remains open.
-Date: 2026-11-30. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104.*
 
 Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** means read in the pinned source; **[I]** means an inference that has not been checked by running code. EELS `Uint` is `Nat`; `U64`, `U256`, `U32` are the `EthBase` fixed-width types. In `ethereum-types` 0.4.1, fixed-width constructors, `+` and `*` **raise `OverflowError`** when out of range, and every unsigned `-` raises when the result would be negative (`ethereum_types/numeric.py:44–47, 103–128`) [V]. Nothing wraps unless it calls `wrapping_*`. Where such a raise is reachable, this spec names it as an explicit constructor (§2.12). EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -216,8 +216,8 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::EMPTY_OMMER_HASH` | 102 | `HashConsts.emptyOmmerHash` (`EthBase`) | `keccak256 (rlp [])`, supplied by the caller under F20 (D5, F2); the literal `1dcc4de8…9347` (computed at pin) is its `Id` value, checked by `#guard` |
 | `forks/amsterdam/fork.py::GWEI_TO_WEI` | 113 | `gweiToWei` | 10^9; withdrawal amounts |
 | `forks/amsterdam/fork.py::ChainContext` | 138 | `ChainContext` | `parentHeader : ParentHeader` |
-| `forks/amsterdam/fork.py::BlockChain` | 155 | `BlockChain σ` | generic over the state carrier (§6) |
-| `forks/amsterdam/fork.py::get_last_256_block_hashes` | 188 | `getLast256BlockHashes` | ≤256 hashes, oldest first; `[]` for an empty chain |
+| `forks/amsterdam/fork.py::BlockChain` | 155–163 | `BlockChain σ` | Supplied raw full-state driver data with a class-free state carrier (§§3–7). |
+| `forks/amsterdam/fork.py::get_last_256_block_hashes` | 188–225 | `getLast256BlockHashes` | Supplied ordered parent-hash suffix and one latest header hash. An empty history returns an empty array without a query (§§4 and 7). |
 | `forks/amsterdam/fork.py::state_transition` | 228 | `stateTransition` | full-state path only (blockchain_tests) |
 | `forks/amsterdam/fork.py::execute_block` | 267 | `executeBlock` | Unimplemented. Check order R-EB and caller acquisition F20 |
 | `forks/amsterdam/fork.py::calculate_base_fee_per_gas` | 361 | `calculateBaseFeePerGas` | computes the target before the limit check and raises `header .gasLimit` on its false result |
@@ -376,6 +376,16 @@ R-BLK fields in source order.
 | Exact pinned EELS source and domain | Lean declaration and types | Effects and failures | Local contract and validation |
 |---|---|---|---|
 | `src/ethereum/forks/amsterdam/blocks.py:276–324`. Every value of the four field types in §5. | `Block : Type`, `Block.mk : Header → Array BlockTx → Array Header → Array Withdrawal → Block` and the four projections | Pure field storage | Private facade clients check exact types, complete readback, reconstruction, equality from all four fields and independent replacements. Six interpreted cases observe complete fields and match the pinned source constructor (§4). |
+
+### Supplied block chain history
+
+`STFSpec/Block/BlockChain.lean` supplies both declarations through the
+Block facade. The chain stores the supplied block array, state and chain ID.
+
+| Exact pinned EELS source and domain | Lean declaration | Complete result and effects | Validation |
+|---|---|---|---|
+| `src/ethereum/forks/amsterdam/fork.py:155–163`. Every supplied history, state and `U64` chain ID. | `BlockChain σ`, its constructor and three projections in §5 | Pure field storage. | Private ordinary facade clients give complete readback and reconstruction. |
+| `src/ethereum/forks/amsterdam/fork.py:188–225`. Every raw supplied chain. Standard source wire agreement requires Q47 for the reached whole header, typed source observations and host operations, and concrete Keccak. | `getLast256BlockHashes` in §5 | Use the last at most 255 stored parent hashes and append one oracle answer for the latest header's direct RLP. An empty history uses no query. | Private ordinary facade clients give the complete action on arbitrary input and the suffix size (§7). Section 4 records typed source comparisons. |
 
 ### Supplied withdrawal trie byte dictionary (Q97)
 
@@ -868,6 +878,16 @@ separate obligations.
 
 ## 4. Tests
 
+- **Block chain history.** `BlockChainControls.lean` checks the complete
+  result and query through the Block facade for histories of length 0, 1,
+  255, 256, 257 and 512. The tests use deliberately non-linked headers,
+  repeated hashes, a nontrivial latest header, state and body changes and
+  an oracle that records and propagates a failure. The typed differential
+  controls call Amsterdam's actual helper under both Python modes and
+  compare every selected hash, every queried header byte and the error
+  observations in two suites of nine cases. EELS
+  `src/ethereum/forks/amsterdam/fork.py:188–225` at `59c1473d`.
+
 - **Maximum execution gas fee (R-CT).** `MaxGasFeeChecks.lean` uses the Block
   facade. Private clients prove the complete product on every raw record and
   zero for a zero supplied limit. Twenty interpreted cases match the pinned EELS
@@ -1125,7 +1145,7 @@ These are future consumer checks; the guidance clarification claims no new confo
   - Cancun: `eip4788_beacon_root`, `eip4844_blobs` (42), `eip7516_blobgasfee`, `eip6780_selfdestruct`;
   - Osaka: `eip7825_transaction_gas_limit_cap`, `eip7918_blob_reserve_price`, `eip7934_block_rlp_limit`, `eip7594_peerdas`;
   - Shanghai `eip4895_withdrawals`, `eip3860_initcode`; London `eip1559_fee_market_change`, `validation`; Frontier `validation`, `eip2681_limit_account_nonce`; Istanbul `eip1344_chainid`; Berlin `eip2930_access_list`; `ported_static/stTransactionTest`, `stEIP1559`, `stEIP3607`, `stEIP4844_blobtransactions`, `stRefundTest`, `stLogTests`.
-- **EELS unit tests** (pinned checkout, `tests/json_loader/`): `test_get_last_256_block_hashes.py`, `test_transaction_codec.py` (legacy transaction as bytes), `test_fork_blob_schedule.py`, and the G6-owned `test_execution_requests.py` / `test_withdrawal_codec.py` for the payload codecs that feed R-RQ and R-WD. The spec-level test sources (`tests/amsterdam/eip7928_…/test_block_access_lists_invalid.py`, `…/eip7778_…/test_gas_accounting.py`, `…/eip8282_…`) are the generators of the fixtures above, not Python unit tests of `fork.py`.
+- **EELS unit tests** (pinned checkout, `tests/json_loader/`): `test_get_last_256_block_hashes.py` (Frontier), `test_transaction_codec.py` (legacy transaction as bytes), `test_fork_blob_schedule.py`, and the G6-owned `test_execution_requests.py` / `test_withdrawal_codec.py` for the payload codecs that feed R-RQ and R-WD. The spec-level test sources (`tests/amsterdam/eip7928_…/test_block_access_lists_invalid.py`, `…/eip7778_…/test_gas_accounting.py`, `…/eip8282_…`) are the generators of the fixtures above, not Python unit tests of `fork.py`.
 - **`core` `#guard` cases to write.**
   - Intrinsic gas: one value for each branch of R-IG (creation with 33-byte init code, self-transfer with value, 2 addresses × 3 slots, 1 and 2 authorizations), plus the floor exceeding the execution cost for a 10 KiB zero calldata.
   - `calculateBaseFeePerGas` at, above and below target, with minimum increase
@@ -1582,8 +1602,12 @@ def executeBlockStandalone (cfg : BlockConfig m) (mkPre : HashConsts → m (PreS
   let preState ← mkPre consts
   executeBlock cfg consts block preState ctx
 -- full-state driver (instantiated by EthConformance, at m := Id)
-structure BlockChain (σ : Type) where blocks : Array Block; state : σ; chainId : U64
-def getLast256BlockHashes : BlockChain σ → m (Array Hash32)      -- hashes the most recent header
+structure BlockChain (σ : Type) where
+  blocks : Array Block
+  state : σ
+  chainId : U64
+def getLast256BlockHashes {m : Type → Type} [Monad m] [KeccakQuery m] {σ : Type}
+    (chain : BlockChain σ) : m (Array Hash32)
 def stateTransition (cfg) (toPre : σ → HashConsts → PreState m) (apply : σ → BlockDiff → σ)
     : BlockChain σ → Block → m (CheckedResult BlockError (BlockChain σ))
 ```
@@ -1650,6 +1674,7 @@ filtering, BlockOutput/header/BlockError and guest integration remain separate.
 | `SystemAddrs` | eight `Address` fields and two unrestricted `Nat` fields in §5 order | itself | none beyond field types | read-only, shared freely | O(1) projection/update |
 | `Withdrawal` | four required independent fields in §5 order | itself | none beyond provider types | read-only, shared freely | O(1) projection/update |
 | Header, transactions, receipts | structures of `EthBase` types | themselves | none beyond field types | read-only, shared freely | codec linear in size |
+| `BlockChain σ` | supplied block array, state and chain ID | itself | the three raw fields are independent | read-only when observing hashes | the hash helper slices and maps at most 255 blocks, then encodes and queries the latest header |
 | `BlockOutput` counters | three `Nat` fields and `blobGasUsed : U64` | themselves | `blockGasUsed ≤ gasLimit`, `blockStateGasUsed ≤ gasLimit`, `blobGasUsed ≤ MAX_BLOB_GAS` after every successful `processTransaction` [C] | linear (threaded once per block) | O(1) |
 | Transaction, receipt and withdrawal tries | an `Array ByteArray` of values in index order, built linearly; the root is computed once by `EthCommit` over `rlp i ↦ v` | finite map `Nat ⇀ Bytes` with domain `[0, n)` | α = `fun a i => a[i]?`; invariant: dense | linear-only (`Array`), never snapshotted | O(1) amortised append; root O(n log n) or better (EthCommit) |
 | `receiptKeys` | implicit (`0…n−1`) | list of `rlp i` | α = `(List.range n).map rlp` | — | — |
@@ -1694,6 +1719,21 @@ Each sum arm retains the entire value supplied to it. Each typed block
 entry retains all bytes, including the empty array. All nested sequences
 retain every occurrence in its supplied position. These storage properties
 require only the field types.
+
+**Block chain history (supplied).** Constructor projections return
+the supplied blocks, state and chain ID, and reconstruction returns the
+complete record. An empty history returns `pure #[]`. Otherwise take the
+last at most 255 supplied blocks and retain their stored parent hashes in
+array order. Query `KeccakQuery.keccak (Codec.Rlp.encodeOf newest.header)`
+once and append the returned hash. The action forwards oracle effects
+and failures. Every field of the latest header contributes to its direct
+RLP. The caller owns link and number checks. Body fields, state and
+chain ID play no part. The private
+ordinary action equation identifies the bounded slice with the corresponding
+list suffix under plain `Monad`. For a successful nonempty history the
+result has `min 255 blocks.size + 1` entries. Q47 retains the reached
+whole-header wire premise. EELS
+`src/ethereum/forks/amsterdam/fork.py:155–163,188–225` at `59c1473d`.
 
 **Raw block (R-BLK).** Construction retains the four supplied fields
 independently. All four fields determine equality, and reconstruction from the
@@ -2009,6 +2049,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Raw block.** The four-field R-BLK carrier and private facade clients are
   supplied (§§3–5 and 7). Block codecs, header and ommer validation, body
   processing, Q53 root inputs and guest integration remain open.
+
+- **Block chain history.** The raw carrier and recent hash action are
+  supplied (§§3–7). Full-state transition wiring, history maintenance
+  and ancestor authentication remain open.
 
 - **Block access list:** the six raw records, outer array alias, six forward
   RLP models and typed hash are supplied with private facade clients (§§3–5).

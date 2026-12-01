@@ -138,6 +138,7 @@ import STFSpec.Conformance.Block.MaxGasFeeChecks
 import STFSpec.Conformance.Block.NonceControls
 import STFSpec.Conformance.Block.WithdrawalTrieValueControls
 import STFSpec.Conformance.Block.BlockAccessListHashControls
+import STFSpec.Conformance.Block.BlockChainControls
 import STFSpec.Conformance.Block.BlockOutputControls
 import STFSpec.Conformance.Block.BlockParamsCallerProofs
 import STFSpec.Conformance.Block.BlockConfigChecks

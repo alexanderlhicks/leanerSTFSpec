@@ -1277,6 +1277,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   supplied (§§3–5 and 7). Block codecs, header and ommer validation, body
   processing, Q53 root inputs and guest integration remain open.
 
+- **Block chain history.** The raw carrier and recent hash action are
+  supplied (§§3–7). Full-state transition wiring, history maintenance
+  and ancestor authentication remain open.
+
 - **Block access list:** the six raw records, outer array alias, six forward
   RLP models and typed hash are supplied with private facade clients (§§3–5).
   The outer route uses the ordered List instance. General source correspondence

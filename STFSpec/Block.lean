@@ -30,6 +30,7 @@ import STFSpec.Block.BlockOutput
 import STFSpec.Block.Access
 import STFSpec.Block.Transaction
 import STFSpec.Block.Block
+import STFSpec.Block.BlockChain
 import STFSpec.Block.MaxGasFee
 import STFSpec.Block.Nonce
 
@@ -51,7 +52,7 @@ The standalone header gas-limit check uses the selected adjustment factor and mi
 The block access list carriers have six forward RLP models and a typed hash.
 The raw block output, transaction access entry, five decoded transaction records and two
 transaction sums are supplied.
-The raw Amsterdam block carrier is supplied.
+The raw Amsterdam block and block-chain carriers and the recent hash helper are supplied.
 The remaining pipeline is scaffolding.
 Spec guidance: `STFSpec/informal/modules/EthBlock.md`.
 -/
