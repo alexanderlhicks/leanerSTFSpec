@@ -1,6 +1,6 @@
 # Spec architecture
 
-*Status: current (v2.6, 2026-11-30). Decision statuses and question dispositions are owned by [DECISIONS](DECISIONS.md); the acceptance criteria are in [REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks). Project status is in the README.*
+*Status: current (v2.6, 2026-12-01). Decision statuses and question dispositions are owned by [DECISIONS](DECISIONS.md); the acceptance criteria are in [REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks). Project status is in the README.*
 
 This document is the intended breakdown of the spec: the libraries, what each may depend on, the data structures each starts with, the *boundary* each must preserve when its implementation changes, and the properties to be proved. It follows [`CONTRIBUTING.md`](../../CONTRIBUTING.md): EEST zkevm conformance is mandatory and decisive, legibility is first-class, and performance comes from asymptotically good data structures. Everything here is a design contract, not a proved result; for example, the source-checked gas accounting in §5.5 is evidence for a proof obligation, not a termination theorem.
 
@@ -655,6 +655,26 @@ patch and avoids imposing a producer convention on entries at other addresses.
 A consumer traversing the slot-order map itself needs a separate domain check.
 First-write order (B1), reachable extraction, read-before-write history and F7
 require separate proofs.
+
+**Base-fee calculation options (Q114).** EthBlock §§2.6, 5 and 7 own
+the ordered result. Both domain options compute the parent target before
+checking the child gas limit. They agree wherever the source reaches only
+positive divisors.
+
+| Domain option | Reached division |
+|---|---|
+| A. Branch-local proofs | Require positive elasticity and adjustment factor. Require positive target for accepted above-target use and positive fee-change denominator for accepted unequal usage. Below-target use already gives a positive target. |
+| B. Checked raw configuration | Represent a reached zero divisor as a typed result. Each diagnostic and its caller outcome need their own disposition. |
+
+| Argument option | Provider selection |
+|---|---|
+| GasCosts and BlockParams | Pass both provider records directly. The pure arithmetic signature has no monad parameter. |
+| BlockConfig m | Pass the single existing configuration and its Monad parameter, then project its two provider records. |
+
+Both argument options read the same four selected fields. The header
+caller already holds both provider records in its configuration. Read
+the disposition in DECISIONS Q114. EELS
+`src/ethereum/forks/amsterdam/fork.py:387–421,1147–1155`.
 
 **Pure lookup selected-access options (Q59).** DECISIONS Q59 owns the disposition;
 EthCommit C20/§§5/7 owns its supplied diagnostic and §7.0.5 constructor equations.

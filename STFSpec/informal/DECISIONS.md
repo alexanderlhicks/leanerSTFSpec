@@ -1,6 +1,6 @@
 # Decisions
 
-*Status: current. Date: 2026-11-30. This is the single register of design decisions and question dispositions: statuses are recorded only here. Other documents cite entries by ID (P1, D5, B8, F7, Q20) and never restate them.*
+*Status: current. Date: 2026-12-01. This is the single register of design decisions and question dispositions: statuses are recorded only here. Other documents cite entries by ID (P1, D5, B8, F7, Q20) and never restate them.*
 
 | Status | Meaning |
 |---|---|
@@ -179,6 +179,7 @@ Questions that do not affect interfaces, or that are resolved or tracked elsewhe
 | Q103 | Header gas-limit helper domain and carrier | **Accepted by the maintainer (2026-11-28).** Select local factor positivity and the existing class-free `GasCosts` carrier in ARCHITECTURE §11. EthBlock §§3–5 and 7 own the operation and its checks. Base-fee premises and caller rejection remain separate. Revisit for a caller that must interpret a raw zero factor. |
 | Q104 | Raw transaction payload and sequence types | **Accepted by the maintainer (2026-11-29).** Select Payload A and Sequences A in ARCHITECTURE §11. All five decoded records use `Base.Bytes` for `data`. Use `Array Access` for the four access lists and `Array VersionedHash` for the blob hash sequence. The outer `BlockTx.typed` arm retains its `ByteArray` type. EthBlock §5 owns the five raw layouts and two sum signatures. Codecs, envelope dispatch, admission and the enclosing block have separate contracts. |
 | Q105 | Slot-order domain of static block diff well-formedness | **Accepted by the maintainer (2026-11-30).** Select A in ARCHITECTURE §11. EthState §5/§7.4 specifies `BlockDiff.WF` and the single ordinary public law `BlockDiff.wf_iff`. Keep Q58 and require duplicate-free enumeration of raw account-change addresses and raw storage-patch addresses. At each present raw patch, apply the same requirement to the raw slot keys, reading an absent order as `[]`. Extra slot metadata is outside the predicate. EthState §3 records implementation status. Reachable extraction, first-write history (B1), R25 and F7 remain open. Revisit for a consumer that traverses the slot-order map itself. |
+| Q114 | Base-fee calculation inputs and local division domain | **Accepted by the maintainer (2026-12-01).** Select branch-local proofs and `GasCosts` with `BlockParams` in ARCHITECTURE §11. EthBlock §§2.6, 5 and 7 own the exact interface, four proof arguments and ordered result. It calculates the target, uses Q103 to check the child limit and returns `BlockError.header .gasLimit` for rejection. EthBlock §3 owns implementation status. Header caller proof transport, outcome classification and the choice of public theorem surface remain open. |
 
 ## 5. Adding or changing a decision
 

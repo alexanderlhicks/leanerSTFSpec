@@ -1253,10 +1253,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Intrinsic gas.** The raw result carrier is supplied (§§3–5 and 7).
   R-IG calculation, R-VT admission and use in gas settlement remain open.
-- **Header gas limit (Q103).** The Bool helper and its private checks are
-  supplied (§§3–5 and 7). The base-fee caller must establish factor positivity,
-  the reached division premises and rejection propagation. Whole-header
-  validation remains open.
+- **Header gas limit and base fee (Q103, Q114).** The Q103 Bool helper
+  and its private checks are supplied (§§3–5 and 7). Q114 specifies the
+  planned base-fee helper. Implement its ordered result and check the
+  reached local arithmetic. Header validation must transport the four
+  premises, propagate gas-limit rejection, then compare the complete
+  fee. Whole-header validation and outcome classification remain open.
 
 - **Maximum execution gas fee (R-CT).** The standalone product and its private
   checks are supplied (§§3–5 and 7). Inclusion caller integration, the effective

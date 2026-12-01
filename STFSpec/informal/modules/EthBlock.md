@@ -9,8 +9,8 @@ The raw block output, transaction access entry, five decoded transaction records
 The raw block configuration, runner environment projection and raw intrinsic gas cost carrier are supplied.
 Calldata token count, deposit extraction, requests hash, logs bloom, the standalone header gas-limit check and the maximum execution gas fee are supplied.
 The standalone receipt envelope encoder and nonce check are supplied. Block execution remains open.
-Date: 2026-11-30. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104.*
+Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q114.*
 
 Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** means read in the pinned source; **[I]** means an inference that has not been checked by running code. EELS `Uint` is `Nat`; `U64`, `U256`, `U32` are the `EthBase` fixed-width types. In `ethereum-types` 0.4.1, fixed-width constructors, `+` and `*` **raise `OverflowError`** when out of range, and every unsigned `-` raises when the result would be negative (`ethereum_types/numeric.py:44–47, 103–128`) [V]. Nothing wraps unless it calls `wrapping_*`. Where such a raise is reachable, this spec names it as an explicit constructor (§2.12). EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -94,20 +94,14 @@ It returns `IntrinsicGasCost`.
 1. `number < 1` raises `header .numberZero`.
 2. `excessBlobGas ≠ calculate_excess_blob_gas parent` (`gas.py:886`) raises `header .excessBlobGas`. The helper reads `excessBlobGas`, `blobGasUsed` and `baseFeePerGas` from **either** parent variant. Its U64 arithmetic (`excess + used`, `used · (MAX − TARGET)`) can raise `OverflowError` on an adversarial parent, which is `BlockError.arith .excessBlobGasOverflow`. Its `calculate_blob_gas_price` is a Taylor series whose cost grows with `excess` (see Gaps).
 3. `gasUsed > gasLimit` raises `header .gasUsedExceedsGasLimit`.
-4. `calculateBaseFeePerGas gasLimit parent.gasLimit parent.gasUsed parent.baseFee`
-   (`fork.py:361–421`) computes the parent target by dividing the parent gas
-   limit by the elasticity multiplier (`fork.py:387`). It calls
-   `checkGasLimit` with `cfg.gas`, the proposed child limit, the parent limit
-   and a proof that the selected adjustment factor is positive (Q103).
-   The helper computes `delta = parentGasLimit / costs.limitAdjustmentFactor`
-   and returns false if the child is at or above `parentGasLimit + delta`,
-   at or below `parentGasLimit − delta`, or below `costs.limitMinimum`, in
-   that order (`fork.py:1147–1155`). The caller raises `header .gasLimit`
-   on false (`fork.py:389`). Given a passing limit, equal usage leaves the fee
-   unchanged. Above target the source adds the larger of one and the fee
-   change. Below target it subtracts the fee change. The change divides
-   `baseFee · Δ` first by the target and then by the base-fee maximum change
-   denominator. A fee mismatch raises `header .baseFee`.
+4. Call `calculateBaseFeePerGas` with `cfg.gas`, `cfg.block`, the
+   child gas limit, parent gas limit, parent gas usage and parent fee.
+   The caller supplies the four Q114 proofs in §5. The helper computes
+   the parent target and then calls the Q103 limit check. A false check
+   gives `BlockError.header .gasLimit` before the usage branches.
+   Section 7 gives the complete calculation. On success, compare that
+   fee with the child's supplied base fee and raise `header .baseFee`
+   on a mismatch. EELS `fork.py:387–421,455–462`.
 5. `timestamp ≤ parent.timestamp` raises `header .timestamp`.
 6. `number ≠ parent.number + 1` raises `header .number`.
 7. `len extraData > 32` raises `header .extraData`.
@@ -220,7 +214,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::get_last_256_block_hashes` | 188 | `getLast256BlockHashes` | ≤256 hashes, oldest first; `[]` for an empty chain |
 | `forks/amsterdam/fork.py::state_transition` | 228 | `stateTransition` | full-state path only (blockchain_tests) |
 | `forks/amsterdam/fork.py::execute_block` | 267 | `executeBlock` | Unimplemented. Check order R-EB and caller acquisition F20 |
-| `forks/amsterdam/fork.py::calculate_base_fee_per_gas` | 361 | `calculateBaseFeePerGas` | computes the target before the limit check and raises `header .gasLimit` on its false result |
+| `forks/amsterdam/fork.py::calculate_base_fee_per_gas` | 361–421 | `calculateBaseFeePerGas` | Planned Q114 two-record helper with the four local proof arguments. Computes the target before the Q103 limit check and returns `BlockError.header .gasLimit` on its false result. |
 | `forks/amsterdam/fork.py::validate_header` | 424–478 | `validateHeader`, `HeaderError` | R-VH order, including the base-fee helper gas-limit rejection at `:389`. The nominal carrier is supplied below. |
 | `forks/amsterdam/fork.py::check_transaction` | 481 | `checkTransaction` | Unimplemented. Sender recovery starts R-CT |
 | `forks/amsterdam/fork.py::make_receipt` | 628 | `makeReceipt` |  |
@@ -668,6 +662,17 @@ obligations remain open.
 |---|---|---|---|
 | `src/ethereum/forks/amsterdam/fork.py:1118–1155` at `59c1473d`, with `ethereum-types` 0.4.1 `Uint` | `STFSpec.Block.checkGasLimit` (§5) in `STFSpec/Block/GasLimit.lean`, exported by `STFSpec.Block` | Discharged for a positive selected factor and arbitrary Nat child limit, parent limit and minimum. It returns a Bool with no state effects. After the parent quotient it rejects the upper endpoint and above, the lower endpoint and below, then a child below the minimum. EELS consumes false in the base-fee caller at `fork.py:388–389`. The future Lean caller must provide factor positivity and propagate rejection. EELS raises on a zero divisor at `fork.py:1147`, outside the helper domain. | The two private equations in §7 check the whole result and two-field congruence. Section 4 covers pinned endpoint equalities and adjacent accepted limits, the configured minimum, and synthetic schedules. |
 
+### Base-fee calculation (Q114)
+
+EELS `src/ethereum/forks/amsterdam/fork.py:387–421` at `59c1473d`
+computes the fee from four selected fields. The planned helper takes
+`GasCosts` for the adjustment factor and minimum used by Q103, and
+`BlockParams` for elasticity and the fee-change denominator. Sections
+5 and 7 give its exact signature and complete local result. Header
+validation supplies the arguments and proofs and compares the returned
+fee separately (`:455–462`). Implementation and caller transport
+remain open.
+
 ### Implemented calldata token count
 
 | EELS operation/domain | Lean definition | Ordinary law | Tests / limits |
@@ -909,6 +914,18 @@ separate obligations.
   parent above 2¹⁷⁰. The private equations in §7 apply to arbitrary admitted
   inputs. The base-fee call and its failure order need separate controls.
 
+- **Base-fee calculation (Q114).** Compare complete results with
+  pinned EELS in normal and optimized Python. Cover Q103 limit
+  rejection, equal usage, increases with the minimum of one,
+  decreases that round to zero, and exact wide Nat results. Check
+  a rejected limit with zero later divisors and accepted equal usage
+  with a zero target and denominator. For raw source-only controls,
+  distinguish zero elasticity (`fork.py:387`), zero adjustment factor
+  (`:1147`), accepted above-target use with zero target (`:397`),
+  and zero fee-change denominator above and below target
+  (`:400,414`). Keep actual header caller tests for the rejection
+  before fee mismatch and suppression of later checks.
+
 - **Block errors.** `BlockErrorChecks.lean` uses the Block facade to
   reconstruct every `BlockError` and to check exact routing for every
   State and VM error. Private proofs preserve arbitrary witness
@@ -1128,8 +1145,8 @@ These are future consumer checks; the guidance clarification claims no new confo
 - **EELS unit tests** (pinned checkout, `tests/json_loader/`): `test_get_last_256_block_hashes.py`, `test_transaction_codec.py` (legacy transaction as bytes), `test_fork_blob_schedule.py`, and the G6-owned `test_execution_requests.py` / `test_withdrawal_codec.py` for the payload codecs that feed R-RQ and R-WD. The spec-level test sources (`tests/amsterdam/eip7928_…/test_block_access_lists_invalid.py`, `…/eip7778_…/test_gas_accounting.py`, `…/eip8282_…`) are the generators of the fixtures above, not Python unit tests of `fork.py`.
 - **`core` `#guard` cases to write.**
   - Intrinsic gas: one value for each branch of R-IG (creation with 33-byte init code, self-transfer with value, 2 addresses × 3 slots, 1 and 2 authorizations), plus the floor exceeding the execution cost for a 10 KiB zero calldata.
-  - `calculateBaseFeePerGas` at, above and below target, with minimum increase
-    of one and an Amsterdam parent below its adjustment factor (EthFork).
+  - Base fee from an Amsterdam parent below its adjustment factor (EthFork).
+    Use the Q114 complete-result controls above for the three usage branches.
   - Bloom (supplied locally): the independently frozen complete single-log known answer
     `zero_address_zero_topic` in `logs_bloom_cases.json`: one all-zero 20-byte
     address, one all-zero 32-byte topic, empty data. The complete 256-byte expected
@@ -1494,7 +1511,19 @@ def calculateMaxGasFee (tx : Transaction) (gasLimit : Nat) : Nat
 def checkNonce (transaction : Transaction) (senderNonce : Nat) : Except TxError Unit
 def checkGasLimit (costs : GasCosts) (gasLimit parentGasLimit : Nat)
     (positive : 0 < costs.limitAdjustmentFactor) : Bool
-def calculateBaseFeePerGas (cfg) : Nat → Nat → Nat → Nat → Except BlockError Nat
+-- Planned Q114 base-fee helper (§7).
+def calculateBaseFeePerGas
+    (costs : GasCosts) (params : BlockParams) (gasLimit parentLimit parentUsage parentFee : Nat)
+    (elasticityPositive : 0 < params.elasticityMultiplier)
+    (factorPositive : 0 < costs.limitAdjustmentFactor)
+    (aboveTargetPositive :
+      checkGasLimit costs gasLimit parentLimit factorPositive = true →
+        parentLimit / params.elasticityMultiplier < parentUsage →
+        0 < parentLimit / params.elasticityMultiplier)
+    (unequalDenominatorPositive :
+      checkGasLimit costs gasLimit parentLimit factorPositive = true →
+        parentUsage ≠ parentLimit / params.elasticityMultiplier →
+        0 < params.baseFeeMaxChangeDenominator) : Except BlockError Nat
 def validateHeader (cfg) (consts : HashConsts) : ParentHeader → Header → BlockM m Unit   -- parent hash queried
 -- bloom, requests
 def logsBloom {m : Type → Type} [Monad m] [KeccakQuery m] : Array Vm.Core.Log → m Bloom
@@ -1890,8 +1919,7 @@ Per operation (model-based, D25):
 - **Arithmetic safety.** Each lemma discharges an EELS `-` that would raise:
   - `updateSenderState` never underflows after `checkTransaction` succeeds, since `maxGasFee ≥ gas·price + blobFee`;
   - `priorityFee = price − baseFee ≥ 0`;
-  - the base-fee decrease is at most `baseFee / denominator` for a positive fee-change
-    denominator, with denominator 8 in Amsterdam;
+  - the Q114 base-fee subtraction uses the decrease bound below;
   - the block-capacity subtractions never underflow, because the counters stay ≤ `gasLimit`. This is [I] and needs G4's bound `execUsed ≤ min(TX_MAX_GAS_LIMIT, gas)` and `stateUsed ≤ gas`.
   
   Each is [T]: it justifies computing with `Nat` truncated subtraction where EELS would raise.
@@ -1899,6 +1927,8 @@ Per operation (model-based, D25):
   and `delta = parentGasLimit / factor`. For `0 < factor`, the whole Bool
   is true exactly when `parentGasLimit − delta < gasLimit`,
   `gasLimit < parentGasLimit + delta` and `costs.limitMinimum ≤ gasLimit`.
+  The source tests the upper bound, lower bound and minimum in that order
+  (`fork.py:1147–1155`).
   The private `checkGasLimit_eq_decide` proves equality with the decision
   of this conjunction. The quotient is at most the parent limit
   (`Nat.div_le_self`), which justifies the source subtraction. A parent below
@@ -1919,6 +1949,41 @@ Per operation (model-based, D25):
 - **Constants lifetime (F20).** Prove the acquisition and effect order in §2.7 as implementation equations. The kernel preserves the supplied record in `BlockState.new`; context consumers read the stored fields, including under synthetic constants differing from the Id literals. These laws are unimplemented; generic oracle and backend coupling remains D5/X7. [R]
 - **Determinism and totality.** Every function here is total. The only recursion is structural over the transaction, withdrawal, log and BAL arrays, apart from the runner calls, whose totality is `EthVmRunner`'s obligation (O11). [T]
 - **Conservation** (generic, a hypothesis on `cfg`; discharged for Amsterdam in `EthFork`): the sum of balance changes over sender, coinbase and burn in one transaction is 0 when the frame's value transfers are counted. [C] The strategy is open (Gaps).
+
+### Base-fee calculation (Q114)
+
+Compute `target := parentLimit / params.elasticityMultiplier`, then
+call `checkGasLimit costs gasLimit parentLimit factorPositive` (Q103).
+If the check is false, return `.error (.header .gasLimit)`. Otherwise
+compare `parentUsage` to `target` in this order.
+
+1. For equal usage, return `.ok parentFee`.
+2. Above target, let `difference := parentUsage - target` and
+   `change := (parentFee * difference / target) / params.baseFeeMaxChangeDenominator`.
+   Return `.ok (parentFee + max change 1)`.
+3. Below target, let `difference := target - parentUsage` and use the
+   same left-associated divisions for `change`. Return
+   `.ok (parentFee - change)`.
+
+The two initially reached divisors require the elasticity and
+Q103 factor proofs. After a successful limit check, the above-target
+branch needs its local target-positivity proof. Strictly below target,
+`parentUsage < target` gives target positivity. The unequal-usage proof
+gives a positive fee-change denominator for both branches.
+A rejected limit or equal usage leaves the later divisions unused.
+
+In the decrease branch, `difference ≤ target`, so
+`parentFee * difference / target ≤ parentFee` by monotonic natural
+division and positive target. Dividing by the positive denominator
+gives `change ≤ parentFee / params.baseFeeMaxChangeDenominator ≤ parentFee`.
+This establishes that the final subtraction matches EELS `Uint`
+subtraction. The inputs and intermediate products are unbounded naturals.
+Only the four selected provider fields affect the result. For Amsterdam,
+the Q103 success implies a positive adjustment quotient. The selected
+elasticity 2 fits the adjustment factor 1024, which gives a positive
+target on the accepted above-target branch. Actual header caller
+transport remains open. EELS
+`src/ethereum/forks/amsterdam/fork.py:387–421,1147–1155`.
 
 ### Informal correctness argument
 
@@ -1981,15 +2046,19 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - Q103 owns the disposition on the local domain and carrier of `checkGasLimit`.
   Sections 5 and 7 give its interface and private checks.
 - Q104 owns the decoded transaction payload and sequence choices in §5.
+- Q114 selects local division proofs and the two provider records for
+  base-fee calculation. Sections 5 and 7 give the exact interface and result.
 
 ## 10. Gaps
 
 - **Intrinsic gas.** The raw result carrier is supplied (§§3–5 and 7).
   R-IG calculation, R-VT admission and use in gas settlement remain open.
-- **Header gas limit (Q103).** The Bool helper and its private checks are
-  supplied (§§3–5 and 7). The base-fee caller must establish factor positivity,
-  the reached division premises and rejection propagation. Whole-header
-  validation remains open.
+- **Header gas limit and base fee (Q103, Q114).** The Q103 Bool helper
+  and its private checks are supplied (§§3–5 and 7). Q114 specifies the
+  planned base-fee helper. Implement its ordered result and check the
+  reached local arithmetic. Header validation must transport the four
+  premises, propagate gas-limit rejection, then compare the complete
+  fee. Whole-header validation and outcome classification remain open.
 
 - **Maximum execution gas fee (R-CT).** The standalone product and its private
   checks are supplied (§§3–5 and 7). Inclusion caller integration, the effective
