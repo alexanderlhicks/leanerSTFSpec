@@ -671,6 +671,29 @@ directly under A. Both options retain the two first-use memo tables.
 EELS `src/ethereum/forks/amsterdam/block_access_lists.py:351–615,765–825`.
 Read the disposition in DECISIONS Q112.
 
+**BAL updater error and raw order options (Q118).** A changed post-nonce
+reaches a checked U64 conversion after balance and before code. The source
+visits the transaction's dictionaries in insertion order, so traversal can
+change which failure is reached first. EELS
+`src/ethereum/forks/amsterdam/block_access_lists.py:690–824`.
+
+| Error option | Standalone updater boundary |
+|---|---|
+| A. Updater-local error | Carry the complete `StateError` or the reached nonce conversion address and raw Nat. The actual Block caller owns its eventual diagnostic. |
+| B. Block error | Use `BlockError` at the standalone helper and name the arithmetic site there. |
+| C. Fitting proof | Keep the witness-only interface by restricting the reached changed nonce. A blanket width proof would exclude unchanged wide nonces. A proof for reached changes would depend on actual memo and provider answers. |
+
+| Order option | Raw recorded entries |
+|---|---|
+| R1. Replay recorded order | Select present entries by recorded occurrence, skipping missing keys and unrecorded writes. A missing slot index gives an empty list. |
+| R2. Replay and complete | Use each recorded present key once, then add omitted keys in ascending provider order. |
+| R3. Certified enumeration | Require local evidence of complete, duplicate-free enumeration at the participating maps and live patches. Equality with source insertion order belongs to refinement. |
+
+On complete duplicate-free source enumeration, all three traversal choices
+give the same order. Their raw behavior or proof arguments differ on
+inconsistent metadata. Read the disposition in DECISIONS Q118 and the
+ordered component contract in EthBlock §§2.11, 5 and 7.
+
 **Pure lookup selected-access options (Q59).** DECISIONS Q59 owns the disposition;
 EthCommit C20/§§5/7 owns its supplied diagnostic and §7.0.5 constructor equations.
 Candidate A retains the total bare `Ref → Nibbles → Except TrieError (Option ByteArray)`

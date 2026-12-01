@@ -10,7 +10,7 @@ The raw block configuration, runner environment projection and raw intrinsic gas
 Calldata token count, deposit extraction, requests hash, logs bloom, the standalone header gas-limit check and the maximum execution gas fee are supplied.
 The standalone receipt envelope encoder and nonce check are supplied. Block execution remains open.
 Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q112.*
+*Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q112, Q118.*
 
 Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** means read in the pinned source; **[I]** means an inference that has not been checked by running code. EELS `Uint` is `Nat`; `U64`, `U256`, `U32` are the `EthBase` fixed-width types. In `ethereum-types` 0.4.1, fixed-width constructors, `+` and `*` **raise `OverflowError`** when out of range, and every unsigned `-` raises when the result would be negative (`ethereum_types/numeric.py:44–47, 103–128`) [V]. Nothing wraps unless it calls `wrapping_*`. Where such a raise is reachable, this spec names it as an explicit constructor (§2.12). EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -185,12 +185,20 @@ It returns `IntrinsicGasCost`.
   update takes an address. Every mutation preserves the stored index
   and both memos.
   Section 7 specifies the selected map changes and untouched entries.
-- **Builder updates** (`update_builder_from_tx`, `:765`). They run once per incorporation, at the current index `idx`: index 0 for the system calls, `i + 1` for transaction `i`, and `n + 1` for withdrawals and request calls. Several incorporations can share an index. At each indexed mutation the caller passes this current index explicitly (Q112). The pre-value for an `(idx, address)` or `(idx, address, slot)` is memoised at its **first** use in that index (`:727–762`). It comes from the block state *before* merging: account writes, then pre-state; storage writes, then storage clears (giving 0), then pre-state (`:690–724`). For every account written in the transaction:
-  - balance, nonce and code hash are compared with that pre-value (an absent account has balance 0, nonce 0 and the empty code hash);
-  - if one differs, `add…Change` is called with the post-value. **Balance and code keep the last value in the index; nonce keeps the maximum** (`:463`). Code is fetched through `getCode` (observed read);
-  - if one is equal, `remove…Change` is called for that index.
-  
-  For every storage write, the slot is converted to `U256` from big-endian. If the value differs from the pre-value, `addStorageWrite` is called; otherwise `removeStorageWrite`, which deletes the slot's entry when it becomes empty (`:539`).
+- **Builder updates** (Q118, `update_builder_from_tx`, `:765–824`).
+  They run before incorporation, at the builder's current index `idx`:
+  index 0 for the system calls, `i + 1` for transaction `i`, and `n + 1`
+  for withdrawals and request calls. Several incorporations can share an
+  index. Pass `idx` explicitly to the Q112 indexed mutations. The first
+  use of an account or slot at that index captures the pre-value from
+  the unmerged block overlay and supplied State reads. Reuse that memo
+  on later visits, including a captured absent account or zero slot.
+  Process accounts in recorded order. For each account, handle balance,
+  then the changed nonce with checked U64 conversion, then code.
+  Code lookup on a change supplies both the bytes and the observed
+  transaction state. Process storage after the account visits, using the
+  recorded address and live slot orders. Section 7 gives the raw lookup
+  and first-failure contract and the source correspondence premises.
 - **Build** (`:827`). Add every block-level storage read (`addStorageRead`), then every account read as touched. Then `build` (`:625`). Each account has storage changes sorted by slot, each slot's changes sorted by index, **storage reads minus written slots** sorted ascending, and balance, nonce and code changes each sorted by index. Accounts are sorted by address, compared as bytes, lexicographically.
 - **Hash.** Query Keccak once on the complete typed RLP bytes (`:850–856`, §3).
 - **Gas limit.** Count each outer entry once. For each entry, also count each
@@ -324,9 +332,9 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/block_access_lists.py::_build_from_builder` | 625–686 | `BalBuilder.build` | Supplied ordered materialization, excluding each account’s written slots from its reads. |
 | `forks/amsterdam/block_access_lists.py::_get_pre_tx_account` | 690–705 | `preTxAccount` | Standalone read supplied by EthState §3. |
 | `forks/amsterdam/block_access_lists.py::_get_pre_tx_storage` | 708–724 | `preTxStorage` | Standalone read supplied by EthState §3. |
-| `forks/amsterdam/block_access_lists.py::_index_start_account` | 727 | `BalBuilder.indexStartAccount` | memo per (index, address) |
-| `forks/amsterdam/block_access_lists.py::_index_start_storage` | 747 | `BalBuilder.indexStartStorage` | memo per (index, address, slot) |
-| `forks/amsterdam/block_access_lists.py::update_builder_from_tx` | 765 | `updateBuilderFromTx` | called from `incorporate_tx_into_block` (seam, §8) |
+| `forks/amsterdam/block_access_lists.py::_index_start_account` | 727–744 | `BalBuilder.indexStartAccount` | Planned private first-use account memo, including captured absence (Q118, §7). |
+| `forks/amsterdam/block_access_lists.py::_index_start_storage` | 747–762 | `BalBuilder.indexStartStorage` | Planned private first-use storage memo, including captured zero (Q118, §7). |
+| `forks/amsterdam/block_access_lists.py::update_builder_from_tx` | 765–824 | `updateBuilderFromTx`, `BalUpdateError` | Q118 guides standalone replay and the exact local failures. Implementation and incorporation wiring remain open (§§4–5 and 7–8). |
 | `forks/amsterdam/block_access_lists.py::build_block_access_list` | 827–847 | `buildBlockAccessList` | Supplied pure storage-read and account-read folds, then materialization. |
 | `forks/amsterdam/block_access_lists.py::hash_block_access_list` | 850 | `hashBlockAccessList` | supplied typed hash, see below |
 | `forks/amsterdam/block_access_lists.py::validate_block_access_list_gas_limit` | 859–892 | `validateBlockAccessListGasLimit` | R-BAL counts per entry, then tests the integer allowance. Q101 takes the selected positive price. EELS uses the Amsterdam schedule value at `vm/gas.py:140`. |
@@ -464,6 +472,17 @@ and unrelated lookups, retain the stored index and both memos, and
 preserve the nonempty-inner-slot invariant. The focused observations
 in §4 compare the complete raw builder fields. Memo capture and
 incorporation remain open.
+
+### Guided BAL updater (Q118)
+
+The planned operation uses the raw Q112 mutations, the private
+index-start memos and the State providers owned by EthState §§3 and 7.2.
+The standalone signature and its ordered contract are in §§5 and 7.
+Implementation, actual caller error routing and G3 composition remain open.
+
+| Exact pinned EELS source and domain | Lean declaration | Complete local behavior | Required validation |
+|---|---|---|---|
+| `src/ethereum/forks/amsterdam/block_access_lists.py:690–824`, `src/ethereum/forks/amsterdam/state_tracker.py:228–259`. Raw supplied builder and transaction. | `updateBuilderFromTx`, `BalUpdateError` | Replay recorded account, storage-address and participating slot lists, with the live map lookups and memo policy in §7. Return the complete provider error or the reached nonce overflow payload, or the successful builder and observed transaction state. | Prove the literal ordered action under the §5 signature. Check first-use memo behavior, selected order and complete errors and successful results (§4). |
 
 ### Supplied BAL materialization
 
@@ -909,6 +928,21 @@ integration, F20 coherence, full block execution and guest/EEST readiness remain
 separate obligations.
 
 ## 4. Tests
+
+- **BAL updater (Q118, planned).** Compare complete successful builder
+  and returned transaction states, including code observations and reused
+  absent and zero memos at a shared index. Check block-account tombstones,
+  present zero slots and storage clears before provider fallback. Check
+  changed post-nonces of `2^64 - 1` and `2^64` and an unchanged wide
+  nonce, a competing code fault and exact provider error payloads.
+  Vary account, storage-address and slot order to distinguish the first
+  reached failure. Raw facade cases must cover missing, duplicate and
+  omitted order keys, a missing slot index, orphan slot metadata,
+  tombstones and zero writes. Compare source insertion order only under
+  the source enumeration premises in §7. Pinned source probes in both
+  modes establish the nonce boundary, memo reuse and account, storage and
+  code failure order. EELS
+  `src/ethereum/forks/amsterdam/block_access_lists.py:690–824`.
 
 - **Maximum execution gas fee (R-CT).** `MaxGasFeeChecks.lean` uses the Block
   facade. Private clients prove the complete product on every raw record and
@@ -1632,7 +1666,14 @@ def BalBuilder.removeCodeChange : BalBuilder → Address → U32 → BalBuilder
 def BalBuilder.addTouchedAccount : BalBuilder → Address → BalBuilder
 -- Supplied R-BAL materialization (§7).
 def BalBuilder.build : BalBuilder → BlockAccessList
-def updateBuilderFromTx : BalBuilder → TxState m → m (Except WitnessError (BalBuilder × TxState m))
+-- Guided standalone BAL updater (Q118).
+inductive BalUpdateError where
+  | state (error : StateError)
+  | nonceOverflow (address : Address) (nonce : Nat)
+
+def updateBuilderFromTx {m : Type → Type} [Monad m]
+    (builder : BalBuilder) (tx : TxState m) :
+    m (Except BalUpdateError (BalBuilder × TxState m))
 def buildBlockAccessList {m : Type → Type} : BalBuilder → BlockState m → BlockAccessList
 -- Supplied typed hash returns one query action on the complete outer encoding.
 def hashBlockAccessList : BlockAccessList → m Hash32
@@ -1987,6 +2028,60 @@ Per operation (model-based, D25):
   relation uses the existing well-shaped builder image with at most
   one change per index in each map. Memo capture, incorporation and
   the actual callers have separate contracts.
+- **BAL updater (Q118, planned).** Use `WriteOrder.toList` on
+  `tx.rev.accountOrder` and on `tx.rev.storageAddressOrder`. At each
+  recorded account key look up `tx.rev.accountWrites` and visit each
+  present occurrence, including a present tombstone. Skip absent keys
+  and unrecorded writes. After the account visits, look up each recorded
+  storage address in `tx.rev.storageWrites`. For each reached present
+  patch, read its `tx.rev.storageSlotOrder` entry through the same observer,
+  with an absent index giving `[]`. Look up every recorded slot in
+  that patch and visit each present occurrence, including a zero value.
+  Skip absent slots and unrecorded slots. Slot metadata outside a
+  reached present patch has no effect. The §5 signature admits
+  every raw metadata record.
+
+  For every visited account or slot, use the memo at the builder's
+  current index and the exact address or address and slot. At a miss,
+  bind the appropriate `preTxAccount` or `preTxStorage` (§8) once and
+  store its successful value before continuing. `preTxAccount` selects
+  the unmerged block account entry, including a tombstone, before a
+  provider lookup. `preTxStorage` selects a present unmerged block
+  slot, including zero, then a block clear, then the provider.
+  A captured absent account and captured zero storage are memo hits.
+  Later visits at that index reuse the captured values.
+
+  At a visited account, use zero balance, zero nonce and
+  `tx.block.consts.emptyCodeHash` for absence. Compare pre and post
+  balance first. Add the changed balance or remove that index's
+  balance change on equality. Then compare the raw Nat nonces.
+  On change, use the checked U64 conversion of the post-nonce before
+  adding the Q112 nonce change. A changed post-nonce at least `2^64`
+  returns `.nonceOverflow address postNonce` at that point. On nonce
+  equality remove the selected nonce change.
+  Then compare code hashes. On change, bind `getCode` for the
+  post-code hash and use the exact bytes and returned transaction
+  state for the next step. On equality remove the selected code change.
+  Keep the existing Q112 last balance and code and maximum nonce rules.
+  For each visited storage slot after all accounts, get the memoized
+  pre-word and convert the fixed `Bytes32` slot to `U256` losslessly in
+  big-endian order. Compare the pre-word with the raw post-word.
+  Add the changed word or erase the indexed change on equality.
+
+  A reached State read failure returns `.state error` with its whole
+  payload and stops later steps. A reached nonce conversion failure
+  stops before that account's code check and all later visits. Success returns
+  the whole updated builder and transaction state. The local error
+  carries its diagnostic. Model the literal ordered binds under
+  plain `Monad`. Trace and state framing claims must state their monad
+  and provider premises. Source agreement also needs complete,
+  duplicate-free enumeration at all participating maps in source
+  dictionary insertion order, the unmerged block view and coherent
+  supplied constants. Producer first-write and nonce reachability,
+  caller diagnostic mapping, CONTRACT O13 and R25/G3 remain open.
+  EELS `src/ethereum/forks/amsterdam/block_access_lists.py:690–824`
+  at `59c1473d`.
+
 - **BAL materialization (supplied).** A private ordinary equation
   gives the complete output in the account map’s order, with each
   nested sequence from its map. Private proofs give strict account,
@@ -2075,13 +2170,17 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   - `secp256k1Recover` through `EthVmRunner`'s transitive closure (`EthCurve`).
   - EthCommit's existing `root`/`mathRoot` over the safe typed/prepared dense maps (§5, Q53), with caller context empty root and lawful byte keys; EthBlock supplies its concrete validity/encoding bridges. RLP from `EthCodec`; keccak (`KeccakQuery`) and SHA-256 from `EthHash`.
 - **Dependency inversion (required).** EELS's `incorporate_tx_into_block` (`state_tracker.py:823–828`, G3) calls `update_builder_from_tx`, but `EthState` must not see the BAL. The spec therefore splits it:
-  1. `EthBlock` calls `updateBuilderFromTx` **first**, reading the un-merged block state;
-  2. it then calls `EthState.incorporateTxIntoBlock`.
+  1. `EthBlock` calls `updateBuilderFromTx` **first**, using the unmerged block view (Q118).
+  2. On success it passes the returned transaction state to `EthState.incorporateTxIntoBlock`.
+
+  The caller still owes the failure mapping, including the Block arithmetic
+  diagnostic and CONTRACT O13 classification.
   
   EthState §§3/7.2 supplies the read-only `preTxAccount` and `preTxStorage`
   actions, and its §3 supplies the block-level read-set observers for
   `buildBlockAccessList`. R-BAL specifies when the index-start memo layer
-  must capture each pre-value. The law that the paired
+  must capture each pre-value. R25 retains the separate State incorporation contract.
+  The law that the paired
   update and incorporation equal the EELS operation remains a requirement
   on G3.
 - **Precompile table.** The runner needs the table (`vm/interpreter.py:167, 432` also uses its key set to warm addresses), and `EthBlock` may not import `EthPrecompiles`. It is therefore a field of `BlockConfig`, filled by `EthFork`.
@@ -2113,6 +2212,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - Q104 owns the decoded transaction payload and sequence choices in §5.
 - Q112 selects explicit U32 index arguments for the raw BAL builder
   mutations in §§2.11, 5 and 7.
+- Q118 selects the updater-local error and raw recorded-order replay.
+  Sections 2.11, 5 and 7 own the standalone component contract.
 
 ## 10. Gaps
 
@@ -2150,9 +2251,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   empty initializer and standalone index update are supplied (§§3–5 and 7).
   The ten raw Q112 mutations and private finite-map equations are
   supplied (§§2.11 and 3–7). Both materialization operations supply
-  ordered output and account-local read/write disjointness. Memo capture,
-  incorporation, index accounting, executable slot-union counting and
-  block or guest integration remain open.
+  ordered output and account-local read/write disjointness. Q118 guides
+  the standalone updater and first-use memos (§§2.11 and 3–8). The
+  implementation, first-write and nonce reachability, caller error mapping,
+  CONTRACT O13 classification, R25 and G3 remain open. Index accounting,
+  executable slot-union counting and block or guest integration remain open.
   Q101 gives the gas-limit validator its positive price input and complete
   diagnostic (§§5 and 7). The error constructor is supplied. The validator
   and the body caller's positivity proof transport remain open.
