@@ -1121,11 +1121,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Byte-size handlers supplied (Q94).** §§2–5 and §7 cover the three
   standalone entries, local laws and controls. Actual caller field
   relations, dispatch and proof of the pinned source relation remain open.
-- **Planned standalone EXTCODESIZE (Q107).** Implement the ordered handler and
-  private equations in §§2.10/5/7. Check masking, underflow, denial on both
-  warmth paths, both reached State faults, raw designator size and complete
-  successful frame and world results. Source comparison, dispatch and composed
-  execution remain open.
+- **Standalone EXTCODESIZE supplied (Q107).** Sections 3–5 and 7 cover
+  the ordered handler, private equations and bounded source and facade
+  controls. Dispatch, trace correspondence and composed execution remain open.
 - **Standalone SELFBALANCE supplied.** §§3/4/5/7 own the handler,
   complete private run equations and bounded direct controls. Interpreter
   traces, dispatch, composed State, fuel and resource gates remain open.

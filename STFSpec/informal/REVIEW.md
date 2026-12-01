@@ -606,12 +606,12 @@ inheritance and the child's jump map. Connect the actual producer flag and
 admitted request at R-LOOP-2 in the runner work. Constructor, local controls
 and composition remain open.
 
-Q107 guides standalone EXTCODESIZE in EthVmInstructions §§2.10/5/7.
-Review the ordered private equations for underflow, charge denial, both
-State faults and the complete success. Check warm and cold paths with
-independent configured tariffs and a raw delegation designator. Use the
-local fitting-length premise when relating a successful result to the
-source. Handler, controls and dispatch remain open.
+EthVmInstructions §§3–5 and 7 supply standalone EXTCODESIZE (Q107).
+Private equations preserve payment and provider order and the full
+successful frame and world. `ExtCodeSizeControls.lean` checks both warmth
+paths, independent configured tariffs and raw designator size at stack
+capacity. Use the local byte-length premise for successful source
+correspondence. Dispatch and composed execution remain open.
 
 EthVmInstructions §§3–5 and §7 supply the immutable CREATE context at EELS
 `src/ethereum/forks/amsterdam/vm/instructions/system.py:133–150`. The constructor

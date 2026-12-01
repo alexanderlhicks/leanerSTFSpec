@@ -92,6 +92,7 @@ import STFSpec.Conformance.Vm.Instructions.BlockContextWordControls
 import STFSpec.Conformance.Vm.Instructions.DynamicSwapControls
 import STFSpec.Conformance.Vm.Instructions.BalanceControls
 import STFSpec.Conformance.Vm.Instructions.ExtCodeCopyControls
+import STFSpec.Conformance.Vm.Instructions.ExtCodeSizeControls
 import STFSpec.Conformance.Vm.Instructions.DelegationDesignatorControls
 import STFSpec.Conformance.Vm.Instructions.DelegationResolutionControls
 import STFSpec.Conformance.Vm.Instructions.SelfBalanceControls

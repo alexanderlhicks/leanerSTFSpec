@@ -376,11 +376,11 @@ EELS `src/ethereum/forks/amsterdam/vm/instructions/environment.py:330–361` at 
 | EELS source at `59c1473d` | Lean declaration | Domain and ordered effects | Laws and tests |
 |---|---|---|---|
 | `src/ethereum/forks/amsterdam/vm/instructions/environment.py:364–405` | `STFSpec.Vm.Instructions.extcodecopy` in `STFSpec/Vm/Instructions/ExtCodeCopy.lean`, exported by the Instructions facade | Every raw frame, context and world. Mask the address word, retain the reached pop prefix, quote the destination and insert cold warmth before payment. Payment expands memory, reads the defaulted account and then its raw code, writes the padded source slice and advances PC. The static flag has no effect. | Private ordered run, observation, byte and Id accounting laws (§7), and complete facade controls (§4). |
-### Planned standalone EXTCODESIZE (Q107)
+### Supplied standalone EXTCODESIZE (Q107)
 
-| EELS source at `59c1473d` | Lean target | Contract | Status |
+| EELS source at `59c1473d` | Lean declaration | Domain and ordered effects | Laws and tests |
 |---|---|---|---|
-| `src/ethereum/forks/amsterdam/vm/instructions/environment.py:330–361` | `STFSpec.Vm.Instructions.extcodesize` | Pop, mask, warm, pay, then lift the account and raw code reads in §2.10 order. Use the complete byte count. Section 7 gives the local proof obligations. | Implementation open. |
+| `src/ethereum/forks/amsterdam/vm/instructions/environment.py:330–361` | `STFSpec.Vm.Instructions.extcodesize` in `STFSpec/Vm/Instructions/ExtCodeCopy.lean`, exported by the Instructions facade | Every supplied context, frame and world. Pop, mask, warm and pay, then lift the account and raw code reads. Push the complete byte count under Q107. | Private stage and accounting equations in §7. Bounded facade and source controls in §4. |
 
 ### Supplied EIP-7702 designator functions
 
@@ -1023,6 +1023,15 @@ Memory laws supply expansion alignment and the local write proof.
 | `vm/instructions/log.py:28–86` | `logN (n : Fin 5)` in `LogOpcode.lean` | Pop the window and exactly `n` topics. Charge the full configured cost. Expand before checking static mode. A successful call appends the whole log in pop order and advances PC. |
 
 ## 4. Tests
+
+**Standalone EXTCODESIZE controls (Q107).** `ExtCodeSizeControls.lean`
+checks complete frames and ordered provider calls after masking a high-bit
+address word. It covers underflow, denial and payment on both warmth paths,
+both provider faults, the reserved empty-code hash and both code overlays.
+A returned delegation designator produces 23, including from a full entry
+stack. Raw controls vary the two prices and warm surcharge and use PCs above
+the word width. Bounded comparisons use the pinned opcode and tracker in
+isolated normal and optimized Python.
 
 **RETURN and REVERT controls (Q92).**
 
@@ -2176,7 +2185,7 @@ def returndatasize {m : Type → Type} [Monad m] : Handler m
 def create {m : Type → Type} [Monad m] [KeccakQuery m] : Handler m
 def create2 {m : Type → Type} [Monad m] [KeccakQuery m] : Handler m
 
--- Planned standalone EXTCODESIZE (Q107).
+-- Supplied standalone EXTCODESIZE (Q107).
 def extcodesize {m : Type → Type} [Monad m] : Handler m
 
 -- Remaining handlers (public): returndatacopy, number, gasLimit,
@@ -3732,10 +3741,11 @@ move, before deletion registration. Its source agreement separately instantiates
 the pinned address and topic. Local Step, gas-progress and inheritance laws
 require no new global address/source predicate.
 
-**Planned local EXTCODESIZE equations (Q107).** Keep the ordered equations
-and controls private. Underflow retains the complete entry frame and skips
-payment and State. Denial retains the pop and reached warmth and skips State.
-In the paid branch, an account fault skips the code read. A code fault occurs
+**Supplied local EXTCODESIZE equations (Q107).** The private underflow
+and denial equations retain the complete entry frame on underflow and the
+popped stack and reached warmth on denial. Both skip State.
+The paid action lifts the two State reads in order. In the paid Id equation,
+an account fault skips the code read. A code fault occurs
 after the account action, in its resulting world. Both are outer
 `VmFault.state` results. A fault carries only the typed error. On success
 retain both reads' returned world and the complete frame except for the stack
@@ -3743,11 +3753,10 @@ result, warm set, execution gas and PC.
 
 The local Stack bound gives room after the pop, including at entry capacity.
 The exact raw result is the actual returned byte count modulo `2^256`.
-Compare the successful source size
-under the local premise `bytes.size < 2^256`, which successful byte lengths
+Compare the successful source size under the local premise `bytes.size < 2^256`, which successful byte lengths
 on the pinned CPython host satisfy. A positive `ctx.config.costs.warmAccess`
-suffices for strict local potential loss on continuation at either selected
-raw account price. The handler type admits all raw prices and sizes.
+suffices for strict local Id potential loss on continuation at either
+selected raw account price. The handler type admits all raw prices and sizes.
 
 **Supplied local copy laws.** The first, second and third underflow
 equations retain the exact preceding pop prefixes. The quote is
@@ -4272,7 +4281,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Depends on:** `EthVmCore`, `EthHash`, `EthCodec`
 - **Used by:** `EthVmRunner` (calls `step`, `childCtxOf*`, `childFrame`, the resume operations and `resolveDelegatedCodeAddress`); `EthBlock` (uses `isValidDelegation`).
-- **Seams:** supplies `Handler`, `StepResult`, the request carriers, `create`, `create2`, `childFrame`, `childCtxOfCreate`, `resumeAfterCreate` and `resolveDelegatedCodeAddress`. The `step` and `resumeAfterCall` interfaces and the Q107 and Q108 operations are targets. Consumes EthVmCore's frame, meter and memory contracts, EthState's lookup/overlay laws (through `VmM m`), `KeccakQuery` (KECCAK; CREATE and CREATE2 addresses through EthCodec's `…Q` forms), RLP (CREATE address). Relies on: the frame it receives satisfies the EthVmCore invariants; the runner passes back a `ChildOutcome` built from a frame with `ChildSettled`. The supplied `.call/.create` types guarantee only `depth < STACK_DEPTH_LIMIT` and room in the parent stack for the result (`hs`). CREATE and CREATE2 additionally check balance and nonce and withhold the actual grant before suspension (§7). The corresponding CALL producer laws remain open.
+- **Seams:** supplies `Handler`, `StepResult`, the request carriers, `create`, `create2`, `childFrame`, `childCtxOfCreate`, `resumeAfterCreate` and `resolveDelegatedCodeAddress`. The standalone Q107 handler is supplied. The `step` and `resumeAfterCall` interfaces and the Q108 operation are targets. Consumes EthVmCore's frame, meter and memory contracts, EthState's lookup/overlay laws (through `VmM m`), `KeccakQuery` (KECCAK; CREATE and CREATE2 addresses through EthCodec's `…Q` forms), RLP (CREATE address). Relies on: the frame it receives satisfies the EthVmCore invariants; the runner passes back a `ChildOutcome` built from a frame with `ChildSettled`. The supplied `.call/.create` types guarantee only `depth < STACK_DEPTH_LIMIT` and room in the parent stack for the result (`hs`). CREATE and CREATE2 additionally check balance and nonce and withhold the actual grant before suspension (§7). The corresponding CALL producer laws remain open.
 
 ## 9. Open decisions
 
@@ -4444,11 +4453,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Byte-size handlers supplied (Q94).** §§2–5 and §7 cover the three
   standalone entries, local laws and controls. Actual caller field
   relations, dispatch and proof of the pinned source relation remain open.
-- **Planned standalone EXTCODESIZE (Q107).** Implement the ordered handler and
-  private equations in §§2.10/5/7. Check masking, underflow, denial on both
-  warmth paths, both reached State faults, raw designator size and complete
-  successful frame and world results. Source comparison, dispatch and composed
-  execution remain open.
+- **Standalone EXTCODESIZE supplied (Q107).** Sections 3–5 and 7 cover
+  the ordered handler, private equations and bounded source and facade
+  controls. Dispatch, trace correspondence and composed execution remain open.
 - **Standalone SELFBALANCE supplied.** §§3/4/5/7 own the handler,
   complete private run equations and bounded direct controls. Interpreter
   traces, dispatch, composed State, fuel and resource gates remain open.
