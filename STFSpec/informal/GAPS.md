@@ -1270,8 +1270,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Raw transactions.** Q104 supplies the five raw records, decoded sum and
   outer entry sum with private facade clients and complete finite source
   comparisons (§§3–5 and 7). The raw access entry and the transaction
-  collections are supplied. Codecs, envelope dispatch, validity, intrinsic
-  gas and conversion to state access sets remain open.
+  collections and the standalone R-TX-ENC encoder are supplied.
+  Decoder dispatch, standalone legacy byte modeling, signing, intrinsic
+  gas, state access conversion and Q53 trie placement remain open.
 
 - **Raw block.** The four-field R-BLK carrier and private facade clients are
   supplied (§§3–5 and 7). Block codecs, header and ommer validation, body

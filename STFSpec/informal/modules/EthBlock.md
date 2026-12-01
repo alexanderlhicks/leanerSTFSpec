@@ -8,7 +8,7 @@ Block access list records have forward RLP models and a typed hash.
 The raw block output, transaction access entry, five decoded transaction records and two transaction sums are supplied.
 The raw block configuration, runner environment projection and raw intrinsic gas cost carrier are supplied.
 Calldata token count, deposit extraction, requests hash, logs bloom, the standalone header gas-limit check and the maximum execution gas fee are supplied.
-The standalone receipt envelope encoder and nonce check are supplied. Block execution remains open.
+The standalone transaction and receipt envelope encoders and nonce check are supplied. Block execution remains open.
 Date: 2026-11-30. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104.*
 
@@ -255,7 +255,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/transactions.py::FeeMarketTransaction` | 245–314 | `STFSpec.Block.FeeMarketTransaction` | Raw twelve-field carrier supplied below |
 | `forks/amsterdam/transactions.py::BlobTransaction` | 323–403 | `STFSpec.Block.BlobTransaction` | Raw fourteen-field carrier supplied below |
 | `forks/amsterdam/transactions.py::SetCodeTransaction` | 412–487 | `STFSpec.Block.SetCodeTransaction` | Raw thirteen-field carrier supplied below |
-| `forks/amsterdam/transactions.py::encode_transaction` | 535 | `encodeTransaction` |  |
+| `forks/amsterdam/transactions.py::encode_transaction` | 535–554 | `encodeTransaction` | Supplied legacy identity and tags 1–4 with one complete typed RLP body. |
 | `forks/amsterdam/transactions.py::decode_transaction` | 557 | `decodeTransaction` | R-TX-DEC |
 | `forks/amsterdam/transactions.py::validate_transaction` | 587 | `validateTransaction` | order R-VT |
 | `forks/amsterdam/transactions.py::calculate_intrinsic_cost` | 687 | `calculateIntrinsicCost` | R-IG |
@@ -717,6 +717,19 @@ the Block `Access` provider. EELS `fork_types.py:32,87` gives the hash alias and
 authorization fields. The observations in §4 exercise storage. The source
 boundary with encode and decode is at EELS `transactions.py:535–585`.
 
+### Supplied transaction envelope encoding (R-TX-ENC)
+
+`STFSpec/Block/TransactionEnvelope.lean` exports `encodeTransaction`
+through the Block facade. The legacy arm returns the complete record.
+The access-list, fee-market, blob and set-code arms return tags 1–4
+followed by one RLP encoding of the source-ordered record.
+The typed models are private. They use the existing unsigned,
+fixed-byte and ordered List encodings, retain all packed data, and
+preserve every sequence occurrence. EELS
+`src/ethereum/forks/amsterdam/transactions.py:89–554` and
+`src/ethereum/forks/amsterdam/fork_types.py:32,87–97` give the
+types and order. The whole-item Q47 and source premises are in §7.
+
 ### Supplied raw transaction parameters
 
 `STFSpec.Block.TxParams` is exported through `STFSpec.Block`; its three independent
@@ -955,6 +968,18 @@ separate obligations.
   authorizations. The transaction gas limit and fee fields of source type
   `Uint` exceed the U256 bound. Separate guards check both `BlockTx` arms, including empty
   typed bytes and bytes with embedded zeros or unrecognized leading bytes.
+
+- **Transaction envelope (R-TX-ENC).** `TransactionEnvelopeControls.lean`
+  checks all five variant results through the Block facade, including
+  arbitrary legacy identity. The focused source comparisons use the
+  actual Amsterdam dataclasses. Normal and optimized Python agree on
+  two complete legacy records and all 2,221 bytes of eleven typed
+  envelopes. The cases cover absent recipients, a present zero address,
+  required addresses, packed data at 55 and 56 bytes, wide unsigned
+  fields, and ordered repeats in access lists, slots, blob hashes and
+  authorizations. EELS
+  `src/ethereum/forks/amsterdam/transactions.py:89–554` and
+  `src/ethereum/forks/amsterdam/fork_types.py:32,87–97`.
 
 - **Raw block.** `RawBlockChecks.lean` checks the four-field contract in §7
   through the Block facade. Six interpreted controls compare complete observations
@@ -1474,6 +1499,7 @@ abbrev BlockM (m : Type → Type) := CheckedT BlockError m -- class-free F14 ali
 variable {m : Type → Type} [Monad m] [KeccakQuery m]
 
 -- codecs and hashes
+-- Supplied R-TX-ENC envelope encoding (§7).
 def encodeTransaction : Transaction → BlockTx
 def decodeTransaction : BlockTx → Except TxDecodeError Transaction
 def getTransactionHash : BlockTx → m Hash32
@@ -1694,6 +1720,21 @@ Each sum arm retains the entire value supplied to it. Each typed block
 entry retains all bytes, including the empty array. All nested sequences
 retain every occurrence in its supplied position. These storage properties
 require only the field types.
+
+**Transaction envelope (R-TX-ENC).** The private complete equation
+returns `.legacy tx` for every legacy input. Each typed arm returns
+`.typed` with its tag followed by `Rlp.encode` of the complete
+record item. An absent optional recipient is the empty byte string.
+A present recipient contributes all 20 bytes, including a zero address.
+Slot keys and blob hashes retain their full 32 bytes. The field lists
+retain all supplied unsigned values and encode zero as an empty
+numeric payload. Access entries and authorizations use their nested
+record schemas in source order. The encoder is total on all raw typed
+inputs, using Q47 completion. Standard pinned wire correspondence
+requires Q47 `Rlp.Encodable` on the **whole assembled item**, including
+the joined payload, plus source type, conversion and host premises.
+The caller still owns legacy encoding where bytes are needed and
+Q53 trie value placement.
 
 **Raw block (R-BLK).** Construction retains the four supplied fields
 independently. All four fields determine equality, and reconstruction from the
@@ -2003,8 +2044,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Raw transactions.** Q104 supplies the five raw records, decoded sum and
   outer entry sum with private facade clients and complete finite source
   comparisons (§§3–5 and 7). The raw access entry and the transaction
-  collections are supplied. Codecs, envelope dispatch, validity, intrinsic
-  gas and conversion to state access sets remain open.
+  collections and the standalone R-TX-ENC encoder are supplied.
+  Decoder dispatch, standalone legacy byte modeling, signing, intrinsic
+  gas, state access conversion and Q53 trie placement remain open.
 
 - **Raw block.** The four-field R-BLK carrier and private facade clients are
   supplied (§§3–5 and 7). Block codecs, header and ommer validation, body
