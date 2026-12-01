@@ -10,10 +10,11 @@ import STFSpec.Vm.Core.StateLift
 import STFSpec.Vm.Instructions.Handler
 
 /-!
-# EXTCODECOPY
+# EXTCODECOPY and EXTCODESIZE
 
 Library `EthVmInstructions`. Charge and expand the destination window
-before reading the account and its raw code through State.
+before reading the account and its raw code through State. EXTCODESIZE
+charges before the same reads and pushes the complete raw code size.
 Spec guidance: `STFSpec/informal/modules/EthVmInstructions.md` §§3/5/7.
 -/
 
@@ -395,5 +396,225 @@ private theorem continuationProgress (ctx : FrameCtx) (frame next : Frame) (worl
   obtain ⟨operands, stack, parsed, spent⟩ := continuationPhi ctx frame next world world' ran
   have nonzero := positive operands stack parsed
   omega
+
+private theorem sizeRoomAfterPop (stack residual : Stack) (word : U256)
+    (popped : popWord stack = .ok (word, residual)) : residual.size < 1024 := by
+  rw [popWord_eq_reference] at popped
+  cases raw : stack.pop with
+  | error error => simp [popWordReference, raw] at popped
+  | ok pair =>
+    have same := Except.ok.inj (show Except.ok pair = .ok (word, residual) by
+      simpa only [popWordReference, raw] using popped)
+    subst pair
+    have bound := stack.size_le
+    rw [Stack.size_eq_length_toList, (Stack.pop_eq_ok_iff stack residual word).mp raw,
+      List.length_cons] at bound
+    rw [Stack.size_eq_length_toList]
+    omega
+
+private def pushSize (stack : Stack) (word : U256) (room : stack.size < 1024) : Stack :=
+  match pushed : stack.push word with
+  | .ok result => result
+  | .error error =>
+    False.elim (Nat.ne_of_lt room ((Stack.push_eq_error_iff stack word error).mp pushed).1)
+
+private theorem pushSize_actual (stack : Stack) (word : U256) (room : stack.size < 1024) :
+    stack.push word = .ok (pushSize stack word room) := by
+  unfold pushSize
+  split
+  · rename_i result pushed
+    exact pushed
+  · rename_i error failed
+    exact False.elim (Nat.ne_of_lt room ((Stack.push_eq_error_iff stack word error).mp failed).1)
+
+private def sizeResult (ctx : FrameCtx) (f : Frame) (room : f.stack.size < 1024)
+    (length : Nat) : StepResult ctx :=
+  match f with
+  | ⟨pc, stack, memory, meter, logs, deleted, returnData, addresses, slots⟩ =>
+    .continue ⟨pc + 1, pushSize stack (U256.ofNat length) room, memory, meter, logs,
+      deleted, returnData, addresses, slots⟩
+
+private theorem sizeResult_eq (ctx : FrameCtx) (f : Frame) (room : f.stack.size < 1024)
+    (length : Nat) :
+    sizeResult ctx f room length =
+      .continue { f with pc := f.pc + 1, stack := pushSize f.stack (U256.ofNat length) room } := by
+  cases f
+  rfl
+
+private def sizeAfterPop {m : Type → Type} [Monad m] (ctx : FrameCtx) (f : Frame)
+    (address : Address) (room : f.stack.size < 1024) : VmM m (StepResult ctx) :=
+  let (warm, accessPrice) := warmAndPrice ctx.config f.accessedAddresses address
+  let warmed := { f with accessedAddresses := warm }
+  match chargeGas warmed.gasMeter (accessPrice + ctx.config.costs.warmAccess) with
+  | .error error => pure (.halt warmed error)
+  | .ok meter => do
+    let code ← readCode address
+    pure (sizeResult ctx { warmed with gasMeter := meter } room code.size)
+
+/-- Pop and mask the address, warm it, and charge before the account and raw
+code reads. Push the complete raw byte count as a word. EELS
+`src/ethereum/forks/amsterdam/vm/instructions/environment.py:330–361` at the pin. -/
+def extcodesize {m : Type → Type} [Monad m] : Handler m := fun ctx f ↦
+  match f with
+  | ⟨pc, stack, memory, meter, logs, deleted, returnData, addresses, slots⟩ =>
+    match popped : popWord stack with
+    | .error original =>
+      pure (.halt ⟨pc, original, memory, meter, logs, deleted, returnData, addresses, slots⟩
+        .stackUnderflow)
+    | .ok (word, residual) =>
+      sizeAfterPop ctx ⟨pc, residual, memory, meter, logs, deleted, returnData, addresses, slots⟩
+        (Address.ofU256Masked word) (sizeRoomAfterPop stack residual word popped)
+
+private theorem size_of_error {m : Type → Type} [Monad m] (ctx : FrameCtx) (f : Frame)
+    (missing : f.stack.pop = .error .stackUnderflow) :
+    (extcodesize ctx f : VmM m (StepResult ctx)) = pure (.halt f .stackUnderflow) := by
+  rcases f with ⟨pc, stack, memory, meter, logs, deleted, returnData, addresses, slots⟩
+  simp only [extcodesize]
+  split
+  · rename_i original observed
+    have same : original = stack := Except.error.inj (observed.symm.trans (by
+      simp only [popWord_eq_reference, popWordReference, missing]))
+    subst original
+    rfl
+  · rename_i word residual observed
+    simp [popWord_eq_reference, popWordReference, missing] at observed
+
+private theorem size_of_pop {m : Type → Type} [Monad m] (ctx : FrameCtx) (f : Frame)
+    (word : U256) (residual : Stack) (popped : popWord f.stack = .ok (word, residual)) :
+    (extcodesize ctx f : VmM m (StepResult ctx)) =
+      sizeAfterPop ctx { f with stack := residual } (Address.ofU256Masked word)
+        (sizeRoomAfterPop f.stack residual word popped) := by
+  cases f
+  simp only [extcodesize]
+  split
+  · rename_i original observed
+    rw [popped] at observed
+    contradiction
+  · rename_i actual tail observed
+    have same := Except.ok.inj (popped.symm.trans observed)
+    cases same
+    rfl
+
+private abbrev sizePrice (ctx : FrameCtx) (f : Frame) (address : Address) : Nat :=
+  (warmAndPrice ctx.config f.accessedAddresses address).2 + ctx.config.costs.warmAccess
+
+private theorem size_denied {m : Type → Type} [Monad m] (ctx : FrameCtx) (f : Frame)
+    (world : VmWorld m) (word : U256) (residual : Stack)
+    (popped : popWord f.stack = .ok (word, residual))
+    (short : f.gasMeter.gasLeft < sizePrice ctx f (Address.ofU256Masked word)) :
+    ((extcodesize ctx f).run world).run =
+      pure (.ok (.halt { f with stack := residual, accessedAddresses :=
+        (warmAndPrice ctx.config f.accessedAddresses (Address.ofU256Masked word)).1 } .outOfGas,
+        world)) := by
+  rw [size_of_pop ctx f word residual popped]
+  have denied := (chargeGas_eq_error_iff _ _ .outOfGas).mpr ⟨short, rfl⟩
+  unfold sizeAfterPop sizePrice at *
+  dsimp only
+  generalize warmAndPrice ctx.config f.accessedAddresses (Address.ofU256Masked word) = rates at denied ⊢
+  obtain ⟨warm, price⟩ := rates
+  rw [denied]
+  rfl
+
+private theorem size_paid {m : Type → Type} [Monad m] (ctx : FrameCtx) (f : Frame)
+    (word : U256) (residual : Stack) (meter : GasMeter)
+    (popped : popWord f.stack = .ok (word, residual))
+    (paid : chargeGas f.gasMeter (sizePrice ctx f (Address.ofU256Masked word)) = .ok meter) :
+    (extcodesize ctx f : VmM m (StepResult ctx)) = (do
+      let code ← readCode (Address.ofU256Masked word)
+      pure (sizeResult ctx
+        { f with stack := residual, gasMeter := meter, accessedAddresses :=
+          (warmAndPrice ctx.config f.accessedAddresses (Address.ofU256Masked word)).1 }
+        (sizeRoomAfterPop f.stack residual word popped) code.size)) := by
+  rw [size_of_pop ctx f word residual popped]
+  unfold sizeAfterPop sizePrice at *
+  dsimp only
+  generalize warmAndPrice ctx.config f.accessedAddresses (Address.ofU256Masked word) = rates at paid ⊢
+  obtain ⟨warm, price⟩ := rates
+  rw [paid]
+
+private theorem size_paid_id (ctx : FrameCtx) (f : Frame) (world : VmWorld Id)
+    (word : U256) (residual : Stack) (meter : GasMeter)
+    (popped : popWord f.stack = .ok (word, residual))
+    (paid : chargeGas f.gasMeter (sizePrice ctx f (Address.ofU256Masked word)) = .ok meter) :
+    let address := Address.ofU256Masked word
+    let warm := (warmAndPrice ctx.config f.accessedAddresses address).1
+    ((extcodesize ctx f).run world).run =
+      match ((getAccount address).run world.tx).run with
+      | .error error => .error (.state error)
+      | .ok (account, afterAccount) =>
+        match ((getCode account.codeHash).run afterAccount).run with
+        | .error error => .error (.state error)
+        | .ok (code, afterCode) =>
+          .ok (.continue { f with
+            pc := f.pc + 1
+            stack := pushSize residual (U256.ofNat code.size) (sizeRoomAfterPop f.stack residual word popped)
+            gasMeter := meter
+            accessedAddresses := warm }, { world with tx := afterCode }) := by
+  rw [size_paid ctx f word residual meter popped paid]
+  simp only [readCode, StateT.run_bind, ExceptT.run_bind, liftState_run]
+  cases accountResult : ((getAccount (Address.ofU256Masked word)).run world.tx).run with
+  | error _ => rfl
+  | ok result =>
+    obtain ⟨account, afterAccount⟩ := result
+    cases fetched : ((getCode account.codeHash).run afterAccount).run <;>
+      simp [Bind.bind, Pure.pure, fetched, sizeResult_eq] <;> rfl
+
+private theorem size_stack (stack : Stack) (room : stack.size < 1024) (code : ByteArray) :
+    (pushSize stack (U256.ofNat code.size) room).toList =
+      U256.ofNat code.size :: stack.toList :=
+  ((Stack.push_eq_ok_iff _ _ _).mp (pushSize_actual _ _ room)).2
+
+private theorem size_word (bytes : ByteArray) :
+    (U256.ofNat bytes.size).toNat = bytes.size % 2 ^ 256 :=
+  U256.toNat_ofNat _
+
+private theorem size_word_fits (bytes : ByteArray) (fits : bytes.size < 2 ^ 256) :
+    (U256.ofNat bytes.size).toNat = bytes.size := by
+  rw [size_word, Nat.mod_eq_of_lt fits]
+
+private theorem size_progress (ctx : FrameCtx) (f next : Frame) (world after : VmWorld Id)
+    (ran : ((extcodesize ctx f).run world).run = .ok (.continue next, after))
+    (surcharge : 0 < ctx.config.costs.warmAccess) :
+    next.gasMeter.phi + 1 ≤ f.gasMeter.phi := by
+  cases parsed : popWord f.stack with
+  | error original =>
+    have missing : f.stack.pop = .error .stackUnderflow := by
+      rw [popWord_eq_reference] at parsed
+      cases raw : f.stack.pop with
+      | error error =>
+        rw [((Stack.pop_eq_error_iff _ _).mp raw).2]
+      | ok pair => simp [popWordReference, raw] at parsed
+    rw [size_of_error ctx f missing] at ran
+    cases (Prod.mk.inj (Except.ok.inj ran)).1
+  | ok pair =>
+    obtain ⟨word, residual⟩ := pair
+    let address := Address.ofU256Masked word
+    cases charged : chargeGas f.gasMeter (sizePrice ctx f address) with
+    | error error =>
+      have short := ((chargeGas_eq_error_iff _ _ _).mp charged).1
+      rw [size_denied ctx f world word residual parsed short] at ran
+      cases (Prod.mk.inj (Except.ok.inj ran)).1
+    | ok meter =>
+      rw [size_paid_id ctx f world word residual meter parsed charged] at ran
+      cases accountRead : ((getAccount address).run world.tx).run with
+      | error error =>
+        simp only [address, accountRead] at ran
+        contradiction
+      | ok accountStep =>
+        obtain ⟨account, afterAccount⟩ := accountStep
+        simp only [address, accountRead] at ran
+        cases codeRead : ((getCode account.codeHash).run afterAccount).run with
+        | error error =>
+          rw [codeRead] at ran
+          contradiction
+        | ok codeStep =>
+          obtain ⟨code, afterCode⟩ := codeStep
+          rw [codeRead] at ran
+          have same := StepResult.continue.inj (Prod.mk.inj (Except.ok.inj ran)).1
+          subst next
+          have spent := chargeGas_phi _ _ meter charged
+          unfold sizePrice at spent
+          dsimp only
+          omega
 
 end STFSpec.Vm.Instructions

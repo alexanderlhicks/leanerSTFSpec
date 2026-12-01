@@ -151,6 +151,13 @@ private theorem transaction_ne_of_tag_ne (tx other : Transaction)
     (h : transactionTag tx ≠ transactionTag other) : tx ≠ other :=
   fun eq ↦ h (congrArg transactionTag eq)
 
+private theorem hasAccessList_cases (l : LegacyTransaction) (a : AccessListTransaction)
+    (f : FeeMarketTransaction) (b : BlobTransaction) (s : SetCodeTransaction) :
+    hasAccessList (.legacy l) = false ∧
+      hasAccessList (.accessList a) = true ∧ hasAccessList (.feeMarket f) = true ∧
+      hasAccessList (.blob b) = true ∧ hasAccessList (.setCode s) = true :=
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
+
 private def byteValues (bytes : List UInt8) : Json :=
   toJson (bytes.map UInt8.toNat)
 
@@ -255,21 +262,23 @@ private def maxBlobFee : U256 := U256.ofNat (2 ^ 250 + 12)
 private def legacySample (to : Option Address) : LegacyTransaction :=
   LegacyTransaction.mk nonce gasPrice gas to value data recoveryId r s
 
-private def accessListSample (to : Option Address) : Transaction :=
-  .accessList (AccessListTransaction.mk U64.max nonce gasPrice gas to value data accessList
+private def accessListSample (to : Option Address) (entries : Array Access := accessList) :
+    Transaction :=
+  .accessList (AccessListTransaction.mk U64.max nonce gasPrice gas to value data entries
     parity r s)
 
-private def feeMarketSample (to : Option Address) : Transaction :=
+private def feeMarketSample (to : Option Address) (entries : Array Access := accessList) :
+    Transaction :=
   .feeMarket (FeeMarketTransaction.mk U64.max nonce priorityFee maxFee gas to value data
-    accessList parity r s)
+    entries parity r s)
 
-private def blobSample (to : Address) : Transaction :=
-  .blob (BlobTransaction.mk U64.max nonce priorityFee maxFee gas to value data accessList
+private def blobSample (to : Address) (entries : Array Access := accessList) : Transaction :=
+  .blob (BlobTransaction.mk U64.max nonce priorityFee maxFee gas to value data entries
     maxBlobFee blobHashes parity r s)
 
-private def setCodeSample (to : Address) : Transaction :=
+private def setCodeSample (to : Address) (entries : Array Access := accessList) : Transaction :=
   .setCode (SetCodeTransaction.mk U64.max U64.max priorityFee maxFee gas to value data
-    accessList authorizations parity r s)
+    entries authorizations parity r s)
 
 /-! ### Complete expected observations -/
 
@@ -334,6 +343,19 @@ private def expectedSetCode (to : Json) : String × List Json :=
 #guard observeTransaction (blobSample sampleAddress) == expectedBlob expectedAddress
 #guard observeTransaction (setCodeSample zeroAddress) == expectedSetCode expectedZeroAddress
 #guard observeTransaction (setCodeSample sampleAddress) == expectedSetCode expectedAddress
+
+#guard !(hasAccessList (.legacy (legacySample none)))
+#guard !(hasAccessList (.legacy (legacySample (some zeroAddress))))
+#guard [#[], accessList, #[⟨zeroAddress, #[]⟩, ⟨sampleAddress, #[secondSlot, firstSlot, firstSlot]⟩]] |>.all
+  (fun entries =>
+    hasAccessList (accessListSample none entries) &&
+      hasAccessList (accessListSample (some zeroAddress) entries) &&
+      hasAccessList (feeMarketSample none entries) &&
+      hasAccessList (feeMarketSample (some zeroAddress) entries) &&
+      hasAccessList (blobSample zeroAddress entries) &&
+      hasAccessList (blobSample sampleAddress entries) &&
+      hasAccessList (setCodeSample zeroAddress entries) &&
+      hasAccessList (setCodeSample sampleAddress entries))
 
 #guard observeBlockTx (.legacy (legacySample none)) == expectedLegacy Json.null
 #guard observeBlockTx (.legacy (legacySample (some zeroAddress))) ==

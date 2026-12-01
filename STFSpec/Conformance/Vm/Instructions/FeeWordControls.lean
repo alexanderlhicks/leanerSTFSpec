@@ -6,10 +6,10 @@ import STFSpec.Vm.Instructions
 import STFSpec.Fork.Amsterdam
 
 /-!
-# GASPRICE and BASEFEE controls
+# Checked context word controls
 
 Library `EthConformance`. The guards observe complete frames, nominal faults and
-sampled world values through both public handlers. See
+sampled world values through four public handlers. See
 `STFSpec/informal/modules/EthVmInstructions.md` §4.
 -/
 
@@ -30,18 +30,36 @@ private def txEnv : TransactionEnvironment :=
 private inductive Instruction where
   | gasprice
   | baseFee
+  | number
+  | gasLimit
 
-private def context (op : Instruction) (price fee : Nat) : FrameCtx :=
-  let otherFee := 2 ^ 279 + 37
+private def context (op : Instruction) (price value : Nat) : FrameCtx :=
+  let otherValue := 2 ^ 279 + 37
   let otherPrice := 313
   let initialCosts := STFSpec.Fork.Amsterdam.gasCosts
   let (block, tx, costs) := match op with
     | .gasprice =>
-      ({ blockEnv with baseFeePerGas := otherFee }, { txEnv with effectiveGasPrice := fee },
+      ({ blockEnv with baseFeePerGas := otherValue }, { txEnv with effectiveGasPrice := value },
         { initialCosts with opcodeGasPrice := price, opcodeBaseFee := otherPrice })
     | .baseFee =>
-      ({ blockEnv with baseFeePerGas := fee }, { txEnv with effectiveGasPrice := otherFee },
+      ({ blockEnv with baseFeePerGas := value }, { txEnv with effectiveGasPrice := otherValue },
         { initialCosts with opcodeGasPrice := otherPrice, opcodeBaseFee := price })
+    | .number =>
+      ({ blockEnv with number := value, blockGasLimit := otherValue, baseFeePerGas := otherValue },
+        { txEnv with effectiveGasPrice := otherValue + 1 },
+        { initialCosts with
+          opcodeNumber := price
+          opcodeGasLimit := otherPrice
+          opcodeBaseFee := otherPrice + 1
+          opcodeGasPrice := otherPrice + 2 })
+    | .gasLimit =>
+      ({ blockEnv with number := otherValue, blockGasLimit := value, baseFeePerGas := otherValue },
+        { txEnv with effectiveGasPrice := otherValue + 1 },
+        { initialCosts with
+          opcodeGasLimit := price
+          opcodeNumber := otherPrice
+          opcodeBaseFee := otherPrice + 1
+          opcodeGasPrice := otherPrice + 2 })
   ⟨⟨costs, ⟨0, 7, 2 ^ 300 + 11, 13⟩, ⟨7, 0, 2 ^ 301 + 17⟩⟩,
     block, tx, addr 101, addr 103, U256.max, Bytes.ofList [255, 0, 128],
     some (addr 0), Bytes.ofList [96, 91, 255],
@@ -112,14 +130,16 @@ private inductive Outcome where
   | full
   | conversionFault
 
-private def runCase (op : Instruction) (price gas pc fee : Nat) (input : List Nat)
+private def runCase (op : Instruction) (price gas pc value : Nat) (input : List Nat)
     (expected : Outcome) : Bool := Id.run do
   let some inputStack := stackOf input | return false
   let incoming := frame pc gas inputStack
-  let ctx := context op price fee
+  let ctx := context op price value
   let handler : Handler Id := match op with
     | .gasprice => gasprice
     | .baseFee => baseFee
+    | .number => number
+    | .gasLimit => gasLimit
   let result := ((handler ctx incoming).run world).run
   let sameFrameAndWorld (actual desired : Frame) (retained : VmWorld Id) : Bool :=
     frameModel actual == frameModel desired && worldModel retained == worldModel world
@@ -128,12 +148,13 @@ private def runCase (op : Instruction) (price gas pc fee : Nat) (input : List Na
   | .ok (.halt after .stackOverflow, retained), .full =>
     return sameFrameAndWorld after (frame pc (gas - price) inputStack) retained
   | .ok (.continue after, retained), .success =>
-    let some desiredStack := stackOf (fee :: input) | return false
+    let some desiredStack := stackOf (value :: input) | return false
     return sameFrameAndWorld after (frame (pc + 1) (gas - price) desiredStack) retained
-  | .error (.u256Overflow .gasPrice), .conversionFault =>
-    return match op with | .gasprice => true | .baseFee => false
-  | .error (.u256Overflow .baseFee), .conversionFault =>
-    return match op with | .gasprice => false | .baseFee => true
+  | .error (.u256Overflow site), .conversionFault =>
+    return match op, site with
+      | .gasprice, .gasPrice | .baseFee, .baseFee
+      | .number, .blockNumber | .gasLimit, .blockGasLimit => true
+      | _, _ => false
   | _, _ => return false
 
 private def both (price gas fee : Nat) (input : List Nat) (expected : Outcome) : Bool :=
@@ -154,6 +175,27 @@ private def heavy := 2 ^ 275 + 29
 #guard both 0 0 0x8100 [0, 255] .success
 #guard both heavy heavy 0x8100 [1, 3] .success
 #guard both heavy (heavy - 1) 0 [5, 7] .denied
+
+private def blockWords (price gas value : Nat) (input : List Nat) (expected : Outcome) : Bool :=
+  let pc := 2 ^ 272 + 41
+  runCase .number price gas pc value input expected &&
+    runCase .gasLimit price gas pc value input expected
+
+#guard blockWords 2 2 0 [] .success
+#guard blockWords 13 29 (2 ^ 64 - 1) [0, 123, 255] .success
+#guard blockWords 11 19 (2 ^ 256 - 1) (fullWords.take 1023) .success
+#guard blockWords 3 19 (2 ^ 256 - 1) fullWords .full
+#guard blockWords 17 17 (2 ^ 256) fullWords .conversionFault
+#guard blockWords 7 11 (2 ^ 256 + 79) [] .conversionFault
+#guard blockWords 15 14 (2 ^ 256 - 1) fullWords .denied
+#guard blockWords 23 22 (2 ^ 256 + 79) fullWords .denied
+#guard blockWords 0 0 (2 ^ 256) [0, 255] .conversionFault
+#guard blockWords 0 0 0x8100 [0, 255] .success
+#guard blockWords heavy heavy 0x8100 [1, 3] .success
+#guard blockWords heavy (heavy - 1) 0 [5, 7] .denied
+
+private def numberType {m : Type → Type} [Monad m] : Handler m := number
+private def gasLimitType {m : Type → Type} [Monad m] : Handler m := gasLimit
 
 private def gaspriceType {m : Type → Type} [Monad m] : Handler m := gasprice
 private def baseFeeType {m : Type → Type} [Monad m] : Handler m := baseFee
