@@ -1225,6 +1225,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthVmRunner`](modules/EthVmRunner.md)
 
+- **Authorization meter transport (F12):** implement the raw authorization
+  action and its conditional success certificate. `createEvm` consumes the
+  branch-local bound at commit. Prove the separate creation admission,
+  reached State observations and the actual partial-meter conditions
+  for R-TOP-2 rollback.
+
 - **Core settlement assertion boundary:** EthVmCore §3/§5/§7 supplies the raw
   ChildSettled predicate and constructive Decidable instance. EthVmInstructions §7
   supplies the committed-spill clause at child entry. Preservation through execution,

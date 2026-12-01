@@ -1402,6 +1402,22 @@ A paid full stack with a selected value of `2^256` reaches the
 conversion fault under either option. The stack check occurs only
 after a fitting conversion.
 
+**Authorization meter options (F12).** DECISIONS F12 owns the selected
+form. EthVmRunner §§2.2, 2.3, 5 and 7 give its ordered action and proof
+boundary. The existing top-level rollback law applies in all three.
+
+| Form | Direct producer and commit proof |
+|---|---|
+| A. Bound the producer input | Require the reservoir bound for every authorization call. The successful result carries its unconditional bound. |
+| B. Return the conditional proof | Admit raw input meters. The successful result proves that a bounded input gives a bounded output. The wrapper supplies the entry proof at commit. |
+| C. Raw result and observation law | Return the raw meter. Use a private certified action on bounded inputs and compare the complete Lean base actions under `LawfulMonad`. |
+
+The shared wrapper domain uses an entry bound only on nonempty
+authorization input. Normal EELS asserts the final bound at commit,
+so this entry domain excludes some raw inputs that EELS repairs or
+halts on before the assertion. R-TOP-1 constructs the bound required
+by the wrapper. The creation assertion has its own local domain.
+
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).
