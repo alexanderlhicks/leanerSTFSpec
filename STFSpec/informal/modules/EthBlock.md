@@ -9,8 +9,8 @@ The raw block output, transaction access entry, five decoded transaction records
 The raw block configuration, runner environment projection and raw intrinsic gas cost carrier are supplied.
 Calldata token count, deposit extraction, requests hash, logs bloom, the standalone header gas-limit check and the maximum execution gas fee are supplied.
 The standalone receipt envelope encoder and nonce check are supplied. Block execution remains open.
-Date: 2026-11-30. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104.*
+Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q112.*
 
 Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** means read in the pinned source; **[I]** means an inference that has not been checked by running code. EELS `Uint` is `Nat`; `U64`, `U256`, `U32` are the `EthBase` fixed-width types. In `ethereum-types` 0.4.1, fixed-width constructors, `+` and `*` **raise `OverflowError`** when out of range, and every unsigned `-` raises when the result would be negative (`ethereum_types/numeric.py:44–47, 103–128`) [V]. Nothing wraps unless it calls `wrapping_*`. Where such a raise is reachable, this spec names it as an explicit constructor (§2.12). EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -178,7 +178,14 @@ It returns `IntrinsicGasCost`.
 
 ### 2.11 Block access list (R-BAL, EIP-7928, `block_access_lists.py`)
 
-- **Builder updates** (`update_builder_from_tx`, `:765`). They run once per incorporation, at the current index `idx`: index 0 for the system calls, `i + 1` for transaction `i`, and `n + 1` for withdrawals and request calls. Several incorporations can share an index. The pre-value for an `(idx, address)` or `(idx, address, slot)` is memoised at its **first** use in that index (`:727–762`). It comes from the block state *before* merging: account writes, then pre-state; storage writes, then storage clears (giving 0), then pre-state (`:690–724`). For every account written in the transaction:
+- **Raw builder mutations** (Q112, `:351–615`). Each storage write,
+  balance, nonce or code change and each corresponding removal takes its
+  own `U32` index. It can differ from the current index stored in the
+  builder. A storage read takes an address and slot. A touched-account
+  update takes an address. Every mutation preserves the stored index
+  and both memos.
+  Section 7 specifies the selected map changes and untouched entries.
+- **Builder updates** (`update_builder_from_tx`, `:765`). They run once per incorporation, at the current index `idx`: index 0 for the system calls, `i + 1` for transaction `i`, and `n + 1` for withdrawals and request calls. Several incorporations can share an index. At each indexed mutation the caller passes this current index explicitly (Q112). The pre-value for an `(idx, address)` or `(idx, address, slot)` is memoised at its **first** use in that index (`:727–762`). It comes from the block state *before* merging: account writes, then pre-state; storage writes, then storage clears (giving 0), then pre-state (`:690–724`). For every account written in the transaction:
   - balance, nonce and code hash are compared with that pre-value (an absent account has balance 0, nonce 0 and the empty code hash);
   - if one differs, `add…Change` is called with the post-value. **Balance and code keep the last value in the index; nonce keeps the maximum** (`:463`). Code is fetched through `getCode` (observed read);
   - if one is equal, `remove…Change` is called for that index.
@@ -303,17 +310,17 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/block_access_lists.py::AccountChanges` | 167 | `AccountChanges` | raw carrier supplied below |
 | `forks/amsterdam/block_access_lists.py::AccountData` | 244 | `AccountData` | builder payload (§6) |
 | `forks/amsterdam/block_access_lists.py::BlockAccessListBuilder` | 285 | `BalBuilder`, `BalBuilder.empty` | Private ExtTreeMap fields and index (§§3, 5–7) |
-| `forks/amsterdam/block_access_lists.py::ensure_account` | 337 | `BalBuilder.ensureAccount` |  |
-| `forks/amsterdam/block_access_lists.py::add_storage_write` | 351 | `BalBuilder.addStorageWrite` | last write per index wins |
-| `forks/amsterdam/block_access_lists.py::add_storage_read` | 388 | `BalBuilder.addStorageRead` |  |
-| `forks/amsterdam/block_access_lists.py::add_balance_change` | 402 | `BalBuilder.addBalanceChange` | last wins |
-| `forks/amsterdam/block_access_lists.py::add_nonce_change` | 439 | `BalBuilder.addNonceChange` | **max** wins |
-| `forks/amsterdam/block_access_lists.py::add_code_change` | 476 | `BalBuilder.addCodeChange` | last wins |
-| `forks/amsterdam/block_access_lists.py::remove_storage_write` | 516 | `BalBuilder.removeStorageWrite` | deletes empty slot entry |
-| `forks/amsterdam/block_access_lists.py::remove_balance_change` | 543 | `BalBuilder.removeBalanceChange` |  |
-| `forks/amsterdam/block_access_lists.py::remove_nonce_change` | 564 | `BalBuilder.removeNonceChange` |  |
-| `forks/amsterdam/block_access_lists.py::remove_code_change` | 585 | `BalBuilder.removeCodeChange` |  |
-| `forks/amsterdam/block_access_lists.py::add_touched_account` | 606 | `BalBuilder.addTouchedAccount` |  |
+| `forks/amsterdam/block_access_lists.py::ensure_account` | 337 | `BalBuilder.ensureAccount` | Private account preparation for the planned Q112 additions. |
+| `forks/amsterdam/block_access_lists.py::add_storage_write` | 351 | `BalBuilder.addStorageWrite` | Planned Q112 write at the selected slot and index. Last value wins. |
+| `forks/amsterdam/block_access_lists.py::add_storage_read` | 388 | `BalBuilder.addStorageRead` | Planned Q112 read-set insertion, preserving an overlapping pending write. |
+| `forks/amsterdam/block_access_lists.py::add_balance_change` | 402 | `BalBuilder.addBalanceChange` | Planned Q112 balance upsert at the selected index. |
+| `forks/amsterdam/block_access_lists.py::add_nonce_change` | 439 | `BalBuilder.addNonceChange` | Planned Q112 maximum at the selected index. |
+| `forks/amsterdam/block_access_lists.py::add_code_change` | 476 | `BalBuilder.addCodeChange` | Planned Q112 code upsert at the selected index. |
+| `forks/amsterdam/block_access_lists.py::remove_storage_write` | 516 | `BalBuilder.removeStorageWrite` | Planned Q112 erasure at the selected slot and index. Erase an emptied slot. |
+| `forks/amsterdam/block_access_lists.py::remove_balance_change` | 543 | `BalBuilder.removeBalanceChange` | Planned Q112 balance erasure at the selected index. |
+| `forks/amsterdam/block_access_lists.py::remove_nonce_change` | 564 | `BalBuilder.removeNonceChange` | Planned Q112 nonce erasure at the selected index. |
+| `forks/amsterdam/block_access_lists.py::remove_code_change` | 585 | `BalBuilder.removeCodeChange` | Planned Q112 code erasure at the selected index. |
+| `forks/amsterdam/block_access_lists.py::add_touched_account` | 606 | `BalBuilder.addTouchedAccount` | Planned Q112 account-domain insertion, preserving existing contents. |
 | `forks/amsterdam/block_access_lists.py::_build_from_builder` | 625 | `BalBuilder.build` | sorted output |
 | `forks/amsterdam/block_access_lists.py::_get_pre_tx_account` | 690–705 | `preTxAccount` | Standalone read supplied by EthState §3. |
 | `forks/amsterdam/block_access_lists.py::_get_pre_tx_storage` | 708–724 | `preTxStorage` | Standalone read supplied by EthState §3. |
@@ -956,6 +963,19 @@ separate obligations.
   source controls exercise initialization and these index replacements in both
   Python modes.
 
+- **Raw BAL builder mutations (Q112).** Compare complete builder
+  observations with pinned EELS in normal and optimized Python.
+  Exercise each indexed operation with a selected index that differs
+  from the stored one. Use zero and maximal U32 indices, multiple
+  addresses and slots, same-index overwrite, nonces smaller than, equal
+  to and larger than the previous full unsigned value, and erasure at
+  present and absent indices. Check final storage-write erasure,
+  preservation of an overlapping read, and a touched account with empty
+  maps. Check the stored index, both memos, unrelated lookups and all
+  other fields. Rendering and actual memo capture and incorporation
+  have separate controls. EELS
+  `src/ethereum/forks/amsterdam/block_access_lists.py:351–615`.
+
 - **Raw transaction access entry.** `AccessControls.lean` imports the Block
   facade. Private clients check the exact constructor and projection types,
   both projections together on arbitrary inputs, complete reconstruction and
@@ -1561,9 +1581,20 @@ structure BlockOutput where
 -- Dense array position i denotes the reference trie key RLP(i); receiptKeys = range size.
 def BalBuilder.empty : BalBuilder
 def BalBuilder.setIndex (builder : BalBuilder) (index : U32) : BalBuilder
-def BalBuilder.{addStorageWrite, addStorageRead, addBalanceChange,
-  addNonceChange, addCodeChange, removeStorageWrite, removeBalanceChange, removeNonceChange,
-  removeCodeChange, addTouchedAccount, build}
+-- Planned Q112 raw mutations (§7).
+def BalBuilder.addStorageWrite :
+    BalBuilder → Address → U256 → U32 → U256 → BalBuilder
+def BalBuilder.addStorageRead : BalBuilder → Address → U256 → BalBuilder
+def BalBuilder.addBalanceChange : BalBuilder → Address → U32 → U256 → BalBuilder
+def BalBuilder.addNonceChange : BalBuilder → Address → U32 → U64 → BalBuilder
+def BalBuilder.addCodeChange : BalBuilder → Address → U32 → ByteArray → BalBuilder
+def BalBuilder.removeStorageWrite :
+    BalBuilder → Address → U256 → U32 → BalBuilder
+def BalBuilder.removeBalanceChange : BalBuilder → Address → U32 → BalBuilder
+def BalBuilder.removeNonceChange : BalBuilder → Address → U32 → BalBuilder
+def BalBuilder.removeCodeChange : BalBuilder → Address → U32 → BalBuilder
+def BalBuilder.addTouchedAccount : BalBuilder → Address → BalBuilder
+def BalBuilder.build
 def updateBuilderFromTx : BalBuilder → TxState m → m (Except WitnessError (BalBuilder × TxState m))
 def buildBlockAccessList : BalBuilder → BlockState m → BlockAccessList
 -- Supplied typed hash returns one query action on the complete outer encoding.
@@ -1892,6 +1923,33 @@ Per operation (model-based, D25):
   the account table and both memo tables on every builder. The account memo
   stores `Option Account` values, so lookup distinguishes `some none` for
   captured absence from `none` for a missing key.
+- **Raw BAL builder mutation contract (Q112).** The domain is the
+  existing builder with the raw, typed arguments in §5. For each
+  operation, retain the stored index and both memos and preserve every
+  other account entry. Inside the selected account, the operations have
+  these finite-map results.
+
+  - Every addition ensures the selected account is present. Storage
+    writes insert or replace the value at the selected slot and index.
+    Balance and code changes insert or replace the complete selected
+    index value.
+  - Nonce changes insert at an absent index. When the index already has
+    a nonce, retain the maximum of the two full unsigned `U64` values.
+  - Removals erase only the selected entry when present. Erasing a
+    storage index keeps the slot entry exactly when its resulting map
+    is nonempty. The account remains present, and its read set stays
+    intact. A removal at a missing account or storage slot leaves the
+    builder as supplied.
+  - Storage reads insert the selected slot in the account's read set,
+    including a slot with a pending write. Build computes the disjoint
+    read output separately. A touched-account update ensures the
+    address is present and preserves any existing contents.
+
+  Prove the selected changes, unchanged lookups and the nonempty
+  inner-slot invariant with ordinary private equations. The source
+  relation uses the existing well-shaped builder image with at most
+  one change per index in each map. Keep memo capture, incorporation,
+  rendering and actual caller proofs under their own contracts.
 - **BAL builder.** Every `BalBuilder` operation preserves the invariant and commutes with α, where the model operations are finite-map update/erase with "last wins" (storage, balance, code) and "max wins" (nonce). [C]
   - `build_sorted`: the output of `build` satisfies the `BlockAccessList` invariant. [C]
   - `build_eq_eels`: `build b = sortBy… (eelsBuild (αList b))`. That is, it equals EELS's list-and-sort result for any trace of EELS operations, by uniqueness of sorted lists over a strict order (Nipkow et al. Thm 2.9). [C]
@@ -2007,6 +2065,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - Q103 owns the disposition on the local domain and carrier of `checkGasLimit`.
   Sections 5 and 7 give its interface and private checks.
 - Q104 owns the decoded transaction payload and sequence choices in §5.
+- Q112 selects explicit U32 index arguments for the raw BAL builder
+  mutations in §§2.11, 5 and 7.
 
 ## 10. Gaps
 
@@ -2042,9 +2102,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   retains assembled Q47, the source typed-dispatch, conversion and host premises,
   and the concrete Keccak interpretation for the hash. The BAL builder,
   empty initializer and standalone index update are supplied (§§3–5 and 7).
-  Typed decoding, builder updates and rendering, ordering, index accounting,
-  read/write disjointness, executable slot-union counting and block or guest
-  integration remain open.
+  Q112 gives the ten raw mutation signatures and their finite-map
+  contract (§§2.11, 5 and 7). The mutations and private map proofs remain
+  open. Memo capture, incorporation, rendering, ordering, index accounting,
+  read/write disjointness, executable slot-union counting and block or
+  guest integration remain open.
   Q101 gives the gas-limit validator its positive price input and complete
   diagnostic (§§5 and 7). The error constructor is supplied. The validator
   and the body caller's positivity proof transport remain open.

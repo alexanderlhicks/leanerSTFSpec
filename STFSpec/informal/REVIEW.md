@@ -1,6 +1,6 @@
 # Informal specification review and implementation gates
 
-*Status: live implementation gates. Dated findings retained. Date: 2026-11-30.*
+*Status: live implementation gates. Dated findings retained. Date: 2026-12-01.*
 
 **Structure.** §1–§2 are a dated record of the review of 2026-09-28; do not update them except to mark supersession. §3–§5 are **live**: the per-module gates and the implementation contract, kept current. §6 is a dated readiness assessment (2026-11-04); replace it, rather than patching it, when readiness changes. §7 (acceptance criteria) is **live**.
 
@@ -831,8 +831,11 @@ proof transport and execution remain open (EthBlock §§6 and 10).
 EthBlock §§3–7 supply the BAL builder carrier, empty initializer and
 standalone index update. Private equations and controls check every field,
 the `U32` boundary and the account memo's distinction between captured
-absence and a missing key. Memo capture, other builder updates, rendering
-and the actual body and transaction callers remain open.
+absence and a missing key. Q112 specifies ten planned raw mutations
+in EthBlock §§2.11, 5 and 7. Review their explicit index selection and
+complete table changes against the focused cases in EthBlock §4. The
+mutations, memo capture, rendering and actual body and transaction
+callers remain open.
 
 EthBlock §§3–5 supply the raw `BlockOutput` record under D27. Private Block
 facade clients check construction, complete readback and reconstruction, and

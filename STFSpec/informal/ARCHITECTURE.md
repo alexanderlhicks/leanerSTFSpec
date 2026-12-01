@@ -1,6 +1,6 @@
 # Spec architecture
 
-*Status: current (v2.6, 2026-11-30). Decision statuses and question dispositions are owned by [DECISIONS](DECISIONS.md); the acceptance criteria are in [REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks). Project status is in the README.*
+*Status: current (v2.6, 2026-12-01). Decision statuses and question dispositions are owned by [DECISIONS](DECISIONS.md); the acceptance criteria are in [REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks). Project status is in the README.*
 
 This document is the intended breakdown of the spec: the libraries, what each may depend on, the data structures each starts with, the *boundary* each must preserve when its implementation changes, and the properties to be proved. It follows [`CONTRIBUTING.md`](../../CONTRIBUTING.md): EEST zkevm conformance is mandatory and decisive, legibility is first-class, and performance comes from asymptotically good data structures. Everything here is a design contract, not a proved result; for example, the source-checked gas accounting in §5.5 is evidence for a proof obligation, not a termination theorem.
 
@@ -655,6 +655,21 @@ patch and avoids imposing a producer convention on entries at other addresses.
 A consumer traversing the slot-order map itself needs a separate domain check.
 First-write order (B1), reachable extraction, read-before-write history and F7
 require separate proofs.
+
+**Raw BAL mutation index options (Q112).** Both options retain the
+existing BalBuilder carrier, its private fields, and the same finite-map
+updates. EthBlock §§2.11, 5 and 7 own the operation contract.
+
+| Option | Selection on a write or removal |
+|---|---|
+| A. Explicit U32 | Pass an index to each indexed operation. The stored index can differ and is preserved. |
+| B. Stored U32 | Select the builder's current index. Applying an edit at another index with the same final stored index takes a change of index, the edit and restoration. |
+
+Storage reads and touched accounts carry no index under either option.
+Normal incorporation already obtains the stored index and can pass it
+directly under A. Both options retain the two first-use memo tables.
+EELS `src/ethereum/forks/amsterdam/block_access_lists.py:351–615,765–825`.
+Read the disposition in DECISIONS Q112.
 
 **Pure lookup selected-access options (Q59).** DECISIONS Q59 owns the disposition;
 EthCommit C20/§§5/7 owns its supplied diagnostic and §7.0.5 constructor equations.

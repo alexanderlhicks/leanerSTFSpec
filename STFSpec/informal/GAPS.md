@@ -1283,9 +1283,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   retains assembled Q47, the source typed-dispatch, conversion and host premises,
   and the concrete Keccak interpretation for the hash. The BAL builder,
   empty initializer and standalone index update are supplied (§§3–5 and 7).
-  Typed decoding, builder updates and rendering, ordering, index accounting,
-  read/write disjointness, executable slot-union counting and block or guest
-  integration remain open.
+  Q112 gives the ten raw mutation signatures and their finite-map
+  contract (§§2.11, 5 and 7). The mutations and private map proofs remain
+  open. Memo capture, incorporation, rendering, ordering, index accounting,
+  read/write disjointness, executable slot-union counting and block or
+  guest integration remain open.
   Q101 gives the gas-limit validator its positive price input and complete
   diagnostic (§§5 and 7). The error constructor is supplied. The validator
   and the body caller's positivity proof transport remain open.
