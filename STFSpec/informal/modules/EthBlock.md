@@ -8,7 +8,7 @@ Block access list records have forward RLP models and a typed hash.
 The raw block output, transaction access entry, five decoded transaction records and two transaction sums are supplied.
 The raw block configuration, runner environment projection and raw intrinsic gas cost carrier are supplied.
 Calldata token count, deposit extraction, requests hash, logs bloom, the standalone header gas-limit check and the maximum execution gas fee are supplied.
-The standalone receipt envelope encoder, nonce check and intrinsic pricing are supplied. Block execution remains open.
+The standalone receipt envelope encoder, nonce check, intrinsic pricing and static admission are supplied. Block execution remains open.
 Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q111, Q113.*
 
@@ -307,7 +307,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/transactions.py::SetCodeTransaction` | 412–487 | `STFSpec.Block.SetCodeTransaction` | Raw thirteen-field carrier supplied below |
 | `forks/amsterdam/transactions.py::encode_transaction` | 535 | `encodeTransaction` |  |
 | `forks/amsterdam/transactions.py::decode_transaction` | 557 | `decodeTransaction` | R-TX-DEC |
-| `forks/amsterdam/transactions.py::validate_transaction` | 587–684 | `validateTransaction` | Planned Q113 operation with the ordered complete result and local success bounds (§7). |
+| `forks/amsterdam/transactions.py::validate_transaction` | 587–684 | `validateTransaction` | Supplied Q113 operation with the ordered complete result and local success bounds (§7). |
 | `forks/amsterdam/transactions.py::calculate_intrinsic_cost` | 687–796 | `calculateIntrinsicCost` | The pure Q111 helper and its single complete result law are supplied. Actual callers remain open. |
 | `forks/amsterdam/transactions.py::count_tokens_in_data` | 799–809 | `countTokensInData : ByteArray → Nat` | Supplied on every finite input; whole result law and validation below |
 | `forks/amsterdam/transactions.py::calculate_effective_gas_price` | 811 | `calculateEffectiveGasPrice` | legacy/2930 below base fee ⇒ `BlockError`, not `TxError` |
@@ -728,7 +728,7 @@ obligations remain open.
 
 | Pinned EELS layout | Lean declaration | Domain and validation |
 |---|---|---|
-| `src/ethereum/forks/amsterdam/transactions.py:43–55` declares `execution` followed by `calldata_floor`, both `ExecutionGas`. `src/ethereum/forks/amsterdam/fork_types.py:37` gives `ExecutionGas = NewType("ExecutionGas", Uint)`. | `STFSpec/Block/IntrinsicGasCost.lean` supplies `STFSpec.Block.IntrinsicGasCost` through the public Block facade. Its two `Nat` fields preserve the source order. | Raw storage accepts every pair of natural numbers. Section 4 checks both values through public construction and projections. The local calculation is supplied below. Admission and settlement remain open. |
+| `src/ethereum/forks/amsterdam/transactions.py:43–55` declares `execution` followed by `calldata_floor`, both `ExecutionGas`. `src/ethereum/forks/amsterdam/fork_types.py:37` gives `ExecutionGas = NewType("ExecutionGas", Uint)`. | `STFSpec/Block/IntrinsicGasCost.lean` supplies `STFSpec.Block.IntrinsicGasCost` through the public Block facade. Its two `Nat` fields preserve the source order. | Raw storage accepts every pair of natural numbers. Section 4 checks both values through public construction and projections. The local calculation and static admission are supplied below. Inclusion and settlement remain open. |
 
 ### Supplied intrinsic gas calculation (Q111)
 
@@ -742,18 +742,20 @@ array fold to collect the access execution charge and floor-token count.
 The private ordinary fold equality identifies both occurrence sums (§7).
 The source reads Amsterdam selectors. A repriced comparison must bind
 the live gas prices and access-list floor-token counts to the supplied
-values. Section 4 records the compared inputs. Admission and settlement
+values. Section 4 records the compared inputs. Inclusion and settlement
 remain open.
 
-### Static transaction admission (Q113)
+### Supplied static transaction admission (Q113)
 
-EELS `src/ethereum/forks/amsterdam/transactions.py:587–684` at `59c1473d`
+`STFSpec/Block/StaticAdmission.lean` supplies the R-VT operation and its
+two ordinary laws through the Block facade. EELS
+`src/ethereum/forks/amsterdam/transactions.py:587–684` at `59c1473d`
 checks the raw decoded transaction, calls pricing once and returns its
 complete result on success. Sections 2.4 and 7 give the ordered
-diagnostics and the two public laws. The typed recipient domain comes
-from the five carriers in §5. Source comparisons use matching selected
-init-code, gas and blob limits and the Q111 pricing selectors.
-Implementation and its proof remain open.
+diagnostics and the successful cost and bounds. The typed recipient
+domain comes from the five carriers in §5. The packed blob byte test
+agrees with the head predicate in the complete law. Source comparisons
+use matching selected limits and Q111 pricing selectors (§4).
 
 ### Supplied raw block parameters
 
@@ -980,17 +982,17 @@ separate obligations.
   Actual inclusion, failure order, state effects and settlement are
   separate.
 
-- **Static transaction admission (Q113).** Check all five raw carriers at
-  the nonce threshold and immediately below it. Use high `U256` nonces
-  and the maximum set-code `U64` nonce. Check creation length, both gas
-  limits, the fee relation, empty and excessive blob arrays, the first
-  byte of each hash and empty authorization arrays. Pair competing
-  failures to check §2.4 order and verify that each preliminary failure
-  suppresses pricing. Compare each `Fin 4` reason, equality at the
-  selected gas bounds and both fields of the original successful
-  pricing result. Use the same selected limits and pricing in pinned
-  normal and optimized Python. The source-only malformed blob and
-  set-code recipient cases establish the guard's source position.
+- **Static transaction admission (Q113).** `StaticAdmissionControls.lean`
+  checks 27 complete results through the Block facade. The focused
+  source matrices compare 27 and 40 typed results with pinned EELS
+  in normal and optimized Python. The cases cover all five carriers,
+  full nonce widths, creation size, both gas limits, fees, blob count
+  and first-byte order, and authorization presence. Competing failures
+  check the four `Fin 4` reasons and the preliminary order. The source
+  traces check whether pricing ran and confirm return of the original
+  successful cost. Both typed matrices compare the complete result.
+  The source-only malformed blob and set-code inputs locate the
+  recipient guard outside the typed domain.
 
 - **Block configuration.** `BlockConfigChecks.lean` checks every raw field,
   complete reconstruction and the exact runner environment through the
@@ -2068,8 +2070,8 @@ top-frame charges have their own contracts.
 ### Static transaction admission (Q113)
 
 The complete result equation specifies the preliminary guards, the single
-Q111 pricing result and the four final comparisons. The packed blob
-version test must agree with the head predicate below on every
+Q111 pricing result and the four final comparisons. The proof equates
+the packed blob version test with the head predicate below on every
 `VersionedHash`. The two laws use the existing `Monad m` binder for
 `BlockConfig m`.
 
@@ -2208,15 +2210,15 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 ## 10. Gaps
 
-- **Static transaction admission (Q113).** Implement the ordered
-  R-VT operation, complete result law and conditional local success
-  law, and compare the pinned source controls (§§2.4, 4 and 7).
-  Transport of the bounds through R-CT allocation and settlement,
-  actual inclusion and guest integration remain open.
+- **Static transaction admission (Q113).** The ordered R-VT operation,
+  complete result law, conditional local success law and pinned controls
+  are supplied (§§2.4, 3, 4 and 7). Transport of the bounds to R-CT
+  allocation and settlement, actual inclusion and guest integration
+  remain open.
 
 - **Intrinsic gas (Q111).** The raw result carrier, standalone helper,
   sole complete public law and focused pinned comparisons are supplied
-  (§§3–5 and 7). Sender recovery, R-VT admission, capacity checks,
+  (§§3–5 and 7). Sender recovery, actual inclusion, capacity checks,
   runner inputs, source-host resource correspondence, settlement and
   guest composition remain open.
 - **Header gas limit (Q103).** The Bool helper and its private checks are
@@ -2236,8 +2238,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Raw transactions.** Q104 supplies the five raw records, decoded sum and
   outer entry sum with private facade clients and complete finite source
   comparisons (§§3–5 and 7). The raw access entry and the transaction
-  collections are supplied. Codecs, envelope dispatch, validity and
-  conversion to state access sets remain open.
+  collections are supplied. Codecs, envelope dispatch, inclusion checks
+  and conversion to state access sets remain open.
 
 - **Raw block.** The four-field R-BLK carrier and private facade clients are
   supplied (§§3–5 and 7). Block codecs, header and ommer validation, body

@@ -20,6 +20,7 @@ import STFSpec.Block.DepositData
 import STFSpec.Block.CalldataTokens
 import STFSpec.Block.IntrinsicGasCost
 import STFSpec.Block.IntrinsicPricing
+import STFSpec.Block.StaticAdmission
 import STFSpec.Block.BlockParams
 import STFSpec.Block.TxParams
 import STFSpec.Block.SystemAddrs
@@ -52,7 +53,7 @@ The standalone header gas-limit check uses the selected adjustment factor and mi
 The block access list carriers have six forward RLP models and a typed hash.
 The raw block output, transaction access entry, five decoded transaction records and two
 transaction sums are supplied.
-The raw Amsterdam block carrier and standalone intrinsic pricing are supplied.
+The raw Amsterdam block carrier, standalone intrinsic pricing and static admission are supplied.
 The remaining pipeline is scaffolding.
 Spec guidance: `STFSpec/informal/modules/EthBlock.md`.
 -/

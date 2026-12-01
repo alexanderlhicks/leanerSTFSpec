@@ -811,14 +811,14 @@ reconstruction. EthBlock §§5 and 7 supply the Q111
 `calculateIntrinsicCost` operation and sole complete result law.
 EthBlock §4 records full-result checks with both selected calldata
 prices and repeated access-list and authorization occurrences. Actual
-admission and settlement remain open in EthBlock §10.
+inclusion and settlement remain open in EthBlock §10.
 
-EthBlock §§2.4, 5 and 7 specify the Q113 static admission operation and
-its two public laws. Section 4 requires comparisons of both caps, the
-preliminary guard order, the four exact reason values and the complete
-successful pricing result. Check the separate success theorem with
-the actual allocation and settlement premises. Implementation and
-caller proof transport remain open in EthBlock §10.
+EthBlock §§2.4, 3, 5 and 7 supply the Q113 static admission operation
+and its two ordinary laws. Section 4 records pinned comparisons of
+both caps, the guard order, the four exact reason values and the
+complete successful cost. The success theorem gives both execution
+bounds for allocation and floor-versus-transaction for settlement.
+Actual inclusion and caller proof transport remain open in EthBlock §10.
 
 EthBlock §§3–5 and 7 supply the four-field raw R-BLK carrier. The private
 facade clients and six complete interpreted and pinned constructor observations

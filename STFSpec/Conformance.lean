@@ -469,6 +469,7 @@ import STFSpec.Conformance.Block.CalldataTokensCallerProofs
 import STFSpec.Conformance.Block.CalldataTokensGuards
 import STFSpec.Conformance.Block.IntrinsicGasCostChecks
 import STFSpec.Conformance.Block.IntrinsicPricingControls
+import STFSpec.Conformance.Block.StaticAdmissionControls
 
 import STFSpec.Conformance.Fork.AmsterdamVmGuards
 import STFSpec.Conformance.Fork.AmsterdamVmCallerProofs

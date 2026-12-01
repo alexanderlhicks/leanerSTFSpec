@@ -1251,15 +1251,15 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthBlock`](modules/EthBlock.md)
 
-- **Static transaction admission (Q113).** Implement the ordered
-  R-VT operation, complete result law and conditional local success
-  law, and compare the pinned source controls (§§2.4, 4 and 7).
-  Transport of the bounds through R-CT allocation and settlement,
-  actual inclusion and guest integration remain open.
+- **Static transaction admission (Q113).** The ordered R-VT operation,
+  complete result law, conditional local success law and pinned controls
+  are supplied (§§2.4, 3, 4 and 7). Transport of the bounds to R-CT
+  allocation and settlement, actual inclusion and guest integration
+  remain open.
 
 - **Intrinsic gas (Q111).** The raw result carrier, standalone helper,
   sole complete public law and focused pinned comparisons are supplied
-  (§§3–5 and 7). Sender recovery, R-VT admission, capacity checks,
+  (§§3–5 and 7). Sender recovery, actual inclusion, capacity checks,
   runner inputs, source-host resource correspondence, settlement and
   guest composition remain open.
 - **Header gas limit (Q103).** The Bool helper and its private checks are
@@ -1279,8 +1279,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Raw transactions.** Q104 supplies the five raw records, decoded sum and
   outer entry sum with private facade clients and complete finite source
   comparisons (§§3–5 and 7). The raw access entry and the transaction
-  collections are supplied. Codecs, envelope dispatch, validity and
-  conversion to state access sets remain open.
+  collections are supplied. Codecs, envelope dispatch, inclusion checks
+  and conversion to state access sets remain open.
 
 - **Raw block.** The four-field R-BLK carrier and private facade clients are
   supplied (§§3–5 and 7). Block codecs, header and ommer validation, body
