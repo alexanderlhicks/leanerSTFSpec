@@ -7,6 +7,7 @@ import STFSpec.Vm.Instructions.ChildFrame
 import STFSpec.Vm.Instructions.ChildOutcome
 import STFSpec.Vm.Instructions.Create
 import STFSpec.Vm.Instructions.CreateChildContext
+import STFSpec.Vm.Instructions.CallChildContext
 import STFSpec.Vm.Instructions.CreateRequest
 import STFSpec.Vm.Instructions.CreateResume
 import STFSpec.Vm.Instructions.Handler

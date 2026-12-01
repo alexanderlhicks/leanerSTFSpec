@@ -587,9 +587,9 @@ determination and every independent update; complete asymmetric and negative
 controls retain huge independent grants, nominal full-width values/addresses and
 windows, all four independent flags and complete ordered input/code bytes.
 These controls cover raw storage. The Q108 producer and constructor contracts
-belong to EthVmInstructions §§2.6 and 7. Actual handlers, child context
-construction, source/admission, gas, the F11 producer proof, rollback, lifetime,
-fuel/resource/guest and readiness obligations remain open.
+belong to EthVmInstructions §§2.6 and 7. Actual handlers, source/admission,
+gas, the F11 producer proof, rollback, lifetime, fuel/resource/guest and
+readiness obligations remain open.
 
 EthVmInstructions §3/§4/§5/§7 supplies exactly the four-field `ChildOutcome`:
 complete frame/output/optional frame error and the supplied local Core settlement
@@ -599,12 +599,12 @@ proof diagnostics. The raw carrier adds only generated structure support.
 Reachability, rollback, source-Evm refinement, runner settlement and proof
 production (F11) remain open.
 
-Q108 guides the immutable CALL context in EthVmInstructions §§2.6/5/7.
-Review the complete ordinary equation over raw requests with the existing
-strict depth proof. Check the four flag pairs, full environment and F8
-inheritance and the child's jump map. Connect the actual producer flag and
-admitted request at R-LOOP-2 in the runner work. Constructor, local controls
-and composition remain open.
+EthVmInstructions §§3–5 and 7 supply the immutable CALL constructor and sole
+complete law over raw requests with the existing strict depth proof (Q108).
+Private controls cover the four flag pairs, whole inherited environments and
+F8 policy, full request fields and the child's jump map. Connect the actual
+producer flag and admitted request at R-LOOP-2 in the runner work. Actual
+producers and composition remain open.
 
 Q107 guides standalone EXTCODESIZE in EthVmInstructions §§2.10/5/7.
 Review the ordered private equations for underflow, charge denial, both

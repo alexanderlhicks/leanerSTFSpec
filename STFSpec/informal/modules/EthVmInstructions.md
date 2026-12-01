@@ -884,7 +884,7 @@ where they are consumed. The context and resume consumers are supplied below.
 
 | EELS split origin at `59c1473d` | Lean declaration | Domain | Effects / ordered failures | Laws and clients | Status |
 |---|---|---|---|---|---|
-| `src/ethereum/forks/amsterdam/vm/instructions/system.py:340–462` (`GenericCall`; `generic_call` dispatch `:395–439`, outcome `:443–462`) | `STFSpec.Vm.Instructions.CallRequest` in `STFSpec/Vm/Instructions/CallRequest.lean`, exported by `STFSpec.Vm.Instructions` | Exactly fourteen independent fields in §5 order: two unrestricted `Nat` grants, nominal `U256` value, three nominal `Address` values, four `Bool` flags, complete `Bytes` input/code and two nominal `U256` output-window words; no class/monad, WF, coherence or admission premise | Pure raw construction/projection; no preflight, state access, copying from memory, gas calculation, child execution or failure | Generated record infrastructure only; private `CallRequestCallerProofs` facade clients prove complete constructor preservation, reconstruction, all-field determination and all fourteen independent updates. Public Base observations/laws retain all nominal values and ordered bytes; complete asymmetric and negative controls below | Supplied raw carrier and private clients/controls; producers, consumers and whole `generic_call` correspondence unimplemented |
+| `src/ethereum/forks/amsterdam/vm/instructions/system.py:340–462` (`GenericCall`; `generic_call` dispatch `:395–441`, outcome `:443–462`) | `STFSpec.Vm.Instructions.CallRequest` in `STFSpec/Vm/Instructions/CallRequest.lean`, exported by `STFSpec.Vm.Instructions` | Exactly fourteen independent fields in §5 order: two unrestricted `Nat` grants, nominal `U256` value, three nominal `Address` values, four `Bool` flags, complete `Bytes` input/code and two nominal `U256` output-window words; no class/monad, WF, coherence or admission premise | Pure raw construction/projection; no preflight, state access, copying from memory, gas calculation, child execution or failure | Generated record infrastructure only; private `CallRequestCallerProofs` facade clients prove complete constructor preservation, reconstruction, all-field determination and all fourteen independent updates. Public Base observations/laws retain all nominal values and ordered bytes; complete asymmetric and negative controls below | Supplied raw carrier and private clients. The immutable context is supplied below. Producers, resume and whole `generic_call` correspondence remain open. |
 
 This is the Lean-side suspension carrier of §5. EELS has `GenericCall`, rather
 than a Python `CallRequest` class. Source contexts identify grants at `:422–424`,
@@ -907,17 +907,17 @@ frames; their only local proofs are `ctx.depth < STACK_DEPTH_LIMIT` and
 `ctx.config.limits.stackDepthLimit`. Construction establishes no preflight,
 withholding, staticness, gas-progress, child settlement or F11 policy.
 
-### Planned immutable CALL context (Q108)
+### Supplied immutable CALL context (Q108)
 
 | EELS source at `59c1473d` | Lean target | Contract | Status |
 |---|---|---|---|
-| `src/ethereum/forks/amsterdam/vm/instructions/system.py:395–429` | `STFSpec.Vm.Instructions.childCtxOfCall` | Use the admitted request and supplied strict depth proof. Build the immutable context given in §7. EthVmRunner R-LOOP-2 uses it with the mutable `childFrame`. | Constructor and sole whole-context law open. |
+| `src/ethereum/forks/amsterdam/vm/instructions/system.py:395–441` | `childCtxOfCall` in `STFSpec/Vm/Instructions/CallChildContext.lean`, exported by the Instructions facade | Use the raw request and supplied strict depth proof to build the complete immutable context (§7). EthVmRunner R-LOOP-2 pairs it with the mutable `childFrame`. | Constructor and sole whole-context law supplied. Producer and runner integration remain open. |
 
 The producer flag mapping is in §2.6. Source initialization passes the
-resulting Evm to the internal call. The immutable context also inherits the
-Lean VM configuration and, under F8, the system address.
-EELS `src/ethereum/forks/amsterdam/vm/instructions/system.py:430–439`,
-`src/ethereum/forks/amsterdam/vm/interpreter.py:79,199–211` and
+resulting Evm to `process_call` at line 441. The immutable context also
+inherits the Lean VM configuration and, under F8, the system address.
+EELS `src/ethereum/forks/amsterdam/vm/instructions/system.py:402–441`,
+`src/ethereum/forks/amsterdam/vm/interpreter.py:79` and
 `src/ethereum/forks/amsterdam/vm/__init__.py:35–38` at the pin.
 
 ### Supplied immutable CREATE context
@@ -1739,9 +1739,16 @@ grants and the account-charge flag. The bounded source comparison observes
 the pinned `generic_create` dispatch in normal and optimized Python and compares
 the complete child parameters and jump positions with interpreted and native Lean.
 
-**Remaining F8 inheritance/producer controls.** Check the CALL child-context
-systemAddress equation with a nonliteral parent address. Vary that address and
-the F20 topic independently for SELFDESTRUCT. Compare complete logs for zero/nonzero balances
+**CALL child context controls.** `CallChildContextControls.lean` checks
+complete inherited and request fields for arbitrary parent contexts and
+requests. Private clients cover the four flag pairs, a present zero code
+address, a stale parent jump map and child depth 1024 under the literal
+limit. Changing either grant, the account-charge marker or either output
+word leaves the whole context unchanged. Pinned checks observe the immutable
+child at the internal call boundary. Producer and execution checks remain open.
+
+**Remaining F8 inheritance and SELFDESTRUCT controls.** Vary the inherited
+system address and the F20 topic independently for SELFDESTRUCT. Compare complete logs for zero/nonzero balances
 and equal/unequal beneficiaries, including all existing static/gas/state-fault
 precedence and runner-owned revert/halt discard.
 
@@ -2016,8 +2023,8 @@ Call/create carry exactly the two displayed strict proofs against the existing
 literal limit. The other four cases impose no such proofs. Handler returns only
 mutable frame/control data at the original ctx index; its alias forms without a
 Monad instance. Section 3 records the supplied standalone handlers and their
-local laws. The mutable child frame, immutable CREATE context and CREATE resume
-are supplied separately. The CALL child context, CALL resume, remaining handlers,
+local laws. The mutable child frame, immutable CALL and CREATE contexts, and
+CREATE resume are supplied separately. CALL resume, remaining handlers,
 dispatch and step remain open.
 
 The exact four-field `ChildOutcome` is also supplied, retaining its complete frame,
@@ -2073,7 +2080,7 @@ def resumeAfterCall   (cfg : VmConfig) (parent : Frame) (req : CallRequest)   (c
 def resumeAfterCreate (cfg : VmConfig) (parent : Frame) (req : CreateRequest) (c : ChildOutcome) (hs : parent.stack.size < STACK_DEPTH_LIMIT) : Frame
 def childCtxOfCreate (ctx : FrameCtx) (req : CreateRequest) (h : ctx.depth < STACK_DEPTH_LIMIT) : FrameCtx
 
--- Planned immutable CALL context (Q108).
+-- Supplied immutable CALL context (Q108).
 def childCtxOfCall (ctx : FrameCtx) (req : CallRequest)
     (h : ctx.depth < STACK_DEPTH_LIMIT) : FrameCtx
 
@@ -3694,8 +3701,8 @@ from `h`. The request's grants and account-charge flag are consumed by other
 operations. `childCtxOfCreate_config` and `childCtxOfCreate_systemAddress` are
 the two supplied whole-field inheritance equations under F8.
 
-**Planned CALL context law (Q108).** For every parent context, raw call
-request and existing strict depth proof, provide this one ordinary public law.
+**Supplied CALL context law (Q108).** This one ordinary public law covers
+every parent context, raw call request and existing strict depth proof.
 
 ```lean
 theorem childCtxOfCall_eq (ctx : FrameCtx) (req : CallRequest)
@@ -3721,10 +3728,10 @@ theorem childCtxOfCall_eq (ctx : FrameCtx) (req : CallRequest)
 
 This uses Core's literal depth limit of 1024 independently of the raw VM
 configuration. F8 and the environment projections follow from the complete
-equation. Private
-controls should cover all four flag pairs, a present zero code address, a
-parent jump map differing from the child's, maximum admitted depth and
-independent variations of the grants and output windows.
+equation. The constructor uses complete input and code from the request.
+The grants go to `childFrame`. The account-charge flag and output window go
+to the resume operation on the admitted path. Section 4 records the private
+controls.
 
 **Remaining SELFDESTRUCT policy** [C] (F8). SELFDESTRUCT uses the inherited
 context address and the stored F20 topic after the ordered gas charges and balance
@@ -4272,7 +4279,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Depends on:** `EthVmCore`, `EthHash`, `EthCodec`
 - **Used by:** `EthVmRunner` (calls `step`, `childCtxOf*`, `childFrame`, the resume operations and `resolveDelegatedCodeAddress`); `EthBlock` (uses `isValidDelegation`).
-- **Seams:** supplies `Handler`, `StepResult`, the request carriers, `create`, `create2`, `childFrame`, `childCtxOfCreate`, `resumeAfterCreate` and `resolveDelegatedCodeAddress`. The `step` and `resumeAfterCall` interfaces and the Q107 and Q108 operations are targets. Consumes EthVmCore's frame, meter and memory contracts, EthState's lookup/overlay laws (through `VmM m`), `KeccakQuery` (KECCAK; CREATE and CREATE2 addresses through EthCodec's `…Q` forms), RLP (CREATE address). Relies on: the frame it receives satisfies the EthVmCore invariants; the runner passes back a `ChildOutcome` built from a frame with `ChildSettled`. The supplied `.call/.create` types guarantee only `depth < STACK_DEPTH_LIMIT` and room in the parent stack for the result (`hs`). CREATE and CREATE2 additionally check balance and nonce and withhold the actual grant before suspension (§7). The corresponding CALL producer laws remain open.
+- **Seams:** supplies `Handler`, `StepResult`, the request carriers, `create`, `create2`, `childFrame`, `childCtxOfCall`, `childCtxOfCreate`, `resumeAfterCreate` and `resolveDelegatedCodeAddress`. The `step` and `resumeAfterCall` interfaces and the Q107 operation are targets. Consumes EthVmCore's frame, meter and memory contracts, EthState's lookup/overlay laws (through `VmM m`), `KeccakQuery` (KECCAK; CREATE and CREATE2 addresses through EthCodec's `…Q` forms), RLP (CREATE address). Relies on: the frame it receives satisfies the EthVmCore invariants; the runner passes back a `ChildOutcome` built from a frame with `ChildSettled`. The supplied `.call/.create` types guarantee only `depth < STACK_DEPTH_LIMIT` and room in the parent stack for the result (`hs`). CREATE and CREATE2 additionally check balance and nonce and withhold the actual grant before suspension (§7). The corresponding CALL producer laws remain open.
 
 ## 9. Open decisions
 
@@ -4331,9 +4338,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Raw request carriers supplied.** Section 3 owns the exact `CreateRequest`
   and `CallRequest` types and their facade controls. CALL request producers,
   CALL resume and child-outcome producers remain open.
-- **Planned CALL child context (Q108).** Implement the constructor and single
-  law in §§5 and 7. Source producer agreement, runner integration and
-  nested execution remain open.
+- **Supplied CALL child context (Q108).** The constructor, sole complete law
+  and private controls are in §§3–5 and 7. Source producer agreement, runner
+  integration and nested execution remain open.
 - **CREATE and CREATE2 handlers supplied.** Sections 3, 4 and 7 own their
   ordered effects, local laws and bounded pinned controls. Dispatch to these
   handlers, whole source and admission refinement, child execution and
@@ -4364,7 +4371,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   EthVmRunner §7 owns the adopted proof-carrying route. The settled executor
   and generic Q83 effect bridge remain open.
 
-- **F8 address inheritance and SELFDESTRUCT:** Q108 guides the local CALL context. Composed inheritance through nested execution and actual SELFDESTRUCT emission remain unimplemented. Require complete logs under independently varied nonliteral address and topic, zero balance, unequal/equal beneficiary and existing gas/static/state-fault ordering. Preserve revert/halt log discard through the runner.
+- **F8 address inheritance and SELFDESTRUCT:** The Q108 local CALL context is supplied. Composed inheritance through nested execution and actual SELFDESTRUCT emission remain unimplemented. Require complete logs under independently varied nonliteral address and topic, zero balance, unequal/equal beneficiary and existing gas/static/state-fault ordering. Preserve revert/halt log discard through the runner.
 
 - **SSTORE (Q102).** §§3–5 and 7 supply the charge calculation, its
   whole-result law, and the standalone handler with private ordered

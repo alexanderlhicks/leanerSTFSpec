@@ -1008,9 +1008,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Raw request carriers supplied.** Section 3 owns the exact `CreateRequest`
   and `CallRequest` types and their facade controls. CALL request producers,
   CALL resume and child-outcome producers remain open.
-- **Planned CALL child context (Q108).** Implement the constructor and single
-  law in §§5 and 7. Source producer agreement, runner integration and
-  nested execution remain open.
+- **Supplied CALL child context (Q108).** The constructor, sole complete law
+  and private controls are in §§3–5 and 7. Source producer agreement, runner
+  integration and nested execution remain open.
 - **CREATE and CREATE2 handlers supplied.** Sections 3, 4 and 7 own their
   ordered effects, local laws and bounded pinned controls. Dispatch to these
   handlers, whole source and admission refinement, child execution and
@@ -1041,7 +1041,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   EthVmRunner §7 owns the adopted proof-carrying route. The settled executor
   and generic Q83 effect bridge remain open.
 
-- **F8 address inheritance and SELFDESTRUCT:** Q108 guides the local CALL context. Composed inheritance through nested execution and actual SELFDESTRUCT emission remain unimplemented. Require complete logs under independently varied nonliteral address and topic, zero balance, unequal/equal beneficiary and existing gas/static/state-fault ordering. Preserve revert/halt log discard through the runner.
+- **F8 address inheritance and SELFDESTRUCT:** The Q108 local CALL context is supplied. Composed inheritance through nested execution and actual SELFDESTRUCT emission remain unimplemented. Require complete logs under independently varied nonliteral address and topic, zero balance, unequal/equal beneficiary and existing gas/static/state-fault ordering. Preserve revert/halt log discard through the runner.
 
 - **SSTORE (Q102).** §§3–5 and 7 supply the charge calculation, its
   whole-result law, and the standalone handler with private ordered

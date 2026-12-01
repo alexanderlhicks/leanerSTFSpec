@@ -53,7 +53,7 @@ In this order:
   related code-length bound to discharge Q91's fitting-start premise
   (EthVmInstructions §7).
 - **R-LOOP-2** On `.call parent req h hs`, build the child context with
-  the planned `childCtxOfCall ctx req h` and the child frame with
+  the supplied `childCtxOfCall ctx req h` and the child frame with
   `childFrame parent req.gas req.stateGasReservoir`. The frame inherits the
   parent's warm sets. Use the strict depth proof from the request result
   and the complete context equation in EthVmInstructions §7 (F8, Q108).
