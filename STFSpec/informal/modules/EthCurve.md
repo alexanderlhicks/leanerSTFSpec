@@ -1,7 +1,7 @@
 # `EthCurve`: elliptic-curve groups, ECDSA, hash-to-curve maps and point codecs
 
 *Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates and raw negation are supplied. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: Montgomery backend results in `EthField` §6 and D6 · interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D25, D26 · questions: B13/Q41, Q44, Q45.*
+*Navigation: Montgomery backend results in `EthField` §6 and D6 · interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D25, D26 · questions: B13/Q41, Q44, Q45, Q122.*
 
 Tags: **[V]** verified by reading pinned source or running the pinned dependency (`esvenv`,
 versions per `reference.toml`); **[I]** inference, not yet checked. Line numbers without a
@@ -56,10 +56,12 @@ rely on this.
 
 **R4. Group law.** `add`, `double`, `neg` must, on points satisfying R3, agree with the elliptic
 curve group law under `toAffine` (R2's infinity convention). `py_ecc`'s `add` handles `P = Q`
-(delegates to `double`) and `P = −Q` (returns infinity) explicitly (`:107–110`) [V]. P-256 has
-`a ≠ 0`; `py_ecc`'s formulas assume `a = 0`, so P-256 needs separate (general-`a` or complete)
-formulas; the EELS reference for P-256 arithmetic is OpenSSL inside `cryptography` [V: imports
-`:5–9`].
+(delegates to `double`) and `P = −Q` (returns infinity) explicitly (`:107–110`) [V].
+Q122 fixes the raw doubling polynomial for every coefficient `a`.
+The pinned `py_ecc` doubling formulas use `a = 0`. Section 7 states
+the local source comparison and the independent P-256 proof boundary.
+The EELS reference for P-256 arithmetic is OpenSSL inside
+`cryptography` [V: imports `:5–9`].
 
 **R5. Scalar multiplication.** `mulNat P n` must equal `n • P` in the group for every `n : Nat`,
 without reducing `n` modulo the order: `py_ecc multiply` is recursive double-and-add on the
@@ -297,7 +299,9 @@ def ofAffine {F : Type} [OfNat F 0] [OfNat F 1] : Affine F → Proj F -- supplie
 def toAffine : Proj F → Affine F                         -- R2 model map
 def toXY : Proj F → F × F                                -- py_ecc normalize, inv0: ∞ ↦ (0,0)
 def neg {F : Type} [Neg F] : Proj F → Proj F               -- supplied
-def double (W) : Proj F → Proj F
+def double {F : Type} [OfNat F 2] [OfNat F 3] [OfNat F 4] [OfNat F 8]
+    [Add F] [Sub F] [Mul F] (curve : Weierstrass F) (point : Proj F) : Proj F
+-- Q122, planned. See §7 for the complete result equation.
 def add (W) : Proj F → Proj F → Proj F
 def mulNat (W) : Proj F → Nat → Proj F                   -- R5, structural on bits
 def inSubgroup (W) (order : Nat) (P : Proj F) : Bool     -- R6
@@ -356,7 +360,7 @@ def P256.verify (r s x y : U256) (msgHash : Hash32) : Except SignatureError Unit
 
 | Type | Representation | Model | Abstraction | Invariant | Persistence | Complexity |
 |---|---|---|---|---|---|---|
-| `Proj F` | three field elements, homogeneous (`py_ecc`) | `Affine F` restricted to curve points; Mathlib `W.Point` | `toAffine` (`z = 0 ↦ infinity`, else `(x/z, y/z)`) | `z = 0 ∨ isOnCurve` | immutable value | `add` ≈ 12M + 2S, `double` ≈ 7M + 5S (py_ecc formulas) [I]; one `inv0` per `toAffine` |
+| `Proj F` | three field elements, homogeneous (`py_ecc`) | `Affine F` restricted to curve points; Mathlib `W.Point` | `toAffine` (`z = 0 ↦ infinity`, else `(x/z, y/z)`) | `z = 0 ∨ isOnCurve` | immutable value | `add` ≈ 12M + 2S (py_ecc formula) [I]; §7 counts the written Q122 operations; one `inv0` per `toAffine` |
 | `Affine F` | inductive | itself | identity | on curve | immutable | — |
 | scalar mult. | recursion on bits of `n` | `n • P` | — | — | — | `O(log n)` group ops; subgroup check ≈ 255 doublings |
 | MSM | **executable:** dispatch on `k`. Below a small threshold (to be measured; the EIP-2537 discount table starts at no discount for `k = 1`), sum independent double-and-add scalar multiplications. Otherwise **Pippenger's bucket method**: split each 256-bit scalar (EIP-2537 scalars are *not* reduced mod `r`) into windows of `c` bits, `c ≈ ⌊log₂ k⌋` (tuned by measurement), accumulate points into `2^c − 1` buckets per window, combine each window by a running sum, then combine windows by `c` doublings. *Reference:* the list fold `Σ mᵢ • Pᵢ` | `Σ mᵢ • Pᵢ` | executable = reference (refinement obligation [F]: for **every admissible window width `c ≥ 1`** and every list of 256-bit scalars, `msm c hc xs = msmReference (xs.map (·.toNat))`; this covers the final partial window of `256 − c·(⌈256/c⌉ − 1)` bits and the small-input path) | `k ≥ 1` | — | Pippenger `O(k · 256 / c + 2^c · 256 / c)` group ops; naive `O(k · 256)`. EIP-2537's gas schedule states MSMs "must be performed by Pippenger's algorithm to have a speedup that results in a discount over naive implementation" ([EIP-2537](https://eips.ethereum.org/EIPS/eip-2537#gas-schedule)) |
@@ -391,6 +395,49 @@ gives one complete equation. It returns true at zero; otherwise it
 decides `y * y * z = x * x * x + a * x * (z * z) + b * (z * z * z)`,
 over the supplied operations. This is the raw homogeneous condition.
 The affine-model equivalence remains a separate requirement.
+
+**Raw doubling (Q122, planned).** `Proj.double` accepts every supplied
+curve and projective triple. It uses the supplied operator instances
+and reads the coefficient `curve.a`. It evaluates the formula even at
+zero `z`, so the raw result is the formula's complete triple. The
+local `b` below is the product of point terms. The curve's coefficient
+`curve.b` is independent of it and unused. This is the sole public
+equation.
+
+```lean
+theorem Proj.double_eq {F : Type} [OfNat F 2] [OfNat F 3] [OfNat F 4] [OfNat F 8]
+    [Add F] [Sub F] [Mul F] (curve : Weierstrass F) (point : Proj F) :
+    Proj.double curve point =
+      let w := 3 * point.x * point.x + curve.a * (point.z * point.z)
+      let s := point.y * point.z
+      let b := point.x * point.y * s
+      let h := w * w - 8 * b
+      let ss := s * s
+      ⟨2 * h * s, w * (4 * b - h) - 8 * point.y * point.y * ss, 8 * s * ss⟩
+```
+
+With `curve.a = 0`, the local identities
+`0 * (point.z * point.z) = 0` and
+`(3 * point.x * point.x) + 0 = 3 * point.x * point.x` reduce the
+equation to the complete pinned `py_ecc` triple. The comparison
+includes raw zero-`z` and off-curve inputs over the BN254 and BLS12-381
+base and quadratic extension fields. See py-ecc 8.0.0
+`optimized_bn128/optimized_curve.py:79–91` and
+`optimized_bls12_381/optimized_curve.py:87–99`.
+The callable operation and its equation require only the instances
+shown above. The source comparison uses the local zero identities.
+
+The equation specifies 19 multiplication, three subtraction and one
+addition applications, with the shown grouping. It reuses `ss`.
+These counts describe the written operations. A fixed-curve
+specialization and its cost on the actual providers remain open.
+
+The separate P-256 comparison observes affine doubles from pinned
+`cryptography` on valid scalar-derived points. It compares normalized
+results from the Q122 polynomial, whose raw triples come from the
+polynomial itself. This finite evidence leaves normalization, valid
+point preservation, the R4 group-law proof and P-256 verification
+open.
 
 Per operation (commuting equations, under the invariant; stated for every curve instance):
 - [C] `isOnCurve P ↔ toAffine P ∈ W` (with `∞` always on the curve).
@@ -480,7 +527,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **libsecp256k1 and OpenSSL not read.** R10's "infinity result → error" and "e reduced mod n",
   and all of R11's verification steps, are inferred from standards and a handful of empirical
   probes, not from the pinned binaries' sources. `spec256k1` ships only a compiled `.so`.
-- **P-256 group law** needs `a ≠ 0` formulas that `py_ecc` does not provide; nothing is chosen.
+- **Raw projective doubling (Q122).** Supply the §5 operation and the
+  single ordinary §7 equation. Check the complete pinned zero-coefficient
+  triples using the local §7 identities. Fixed-curve specialization,
+  normalization, the R4 group-law proof and measured costs remain open.
+  The polynomial admits the P-256 coefficient. P-256 addition, group
+  interpretation and verification remain open.
 - **Group orders unproved.** Cofactor-1 for BN254 G1 and secp256k1/P-256, `#E(Fq) = h₁·r` and
   the G2 twist orders for BLS12-381 are standard facts with no Lean proof and **no known proof
   strategy** in Mathlib (no point-counting or CM machinery). `r • G = ∞` for generators is

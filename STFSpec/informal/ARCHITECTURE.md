@@ -1402,6 +1402,20 @@ A paid full stack with a selected value of `2^256` reaches the
 conversion fault under either option. The stack check occurs only
 after a fitting conversion.
 
+**Raw projective doubling options (Q122).** DECISIONS Q122 owns the
+selection. Both options retain the homogeneous coordinates and evaluate
+the polynomial on each admitted triple, including zero `z`.
+
+| Form | Callable domain and polynomial |
+|---|---|
+| A. General coefficient | Accept any `Weierstrass F` and compute `w = 3 * x * x + a * (z * z)`. The formula covers every coefficient with the same operation. |
+| B. Zero coefficient | Require a proof `a = 0` and compute `w = 3 * x * x`. A separate operation would cover nonzero coefficients. |
+
+A uses two more written products and one more addition on the
+zero-coefficient curves. A future specialization would need a field
+agreement proof and measurements. EthCurve §§5 and 7 give the selected
+raw equation and the local facts for the pinned specialization.
+
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).

@@ -242,7 +242,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **libsecp256k1 and OpenSSL not read.** R10's "infinity result → error" and "e reduced mod n",
   and all of R11's verification steps, are inferred from standards and a handful of empirical
   probes, not from the pinned binaries' sources. `spec256k1` ships only a compiled `.so`.
-- **P-256 group law** needs `a ≠ 0` formulas that `py_ecc` does not provide; nothing is chosen.
+- **Raw projective doubling (Q122).** Supply the §5 operation and the
+  single ordinary §7 equation. Check the complete pinned zero-coefficient
+  triples using the local §7 identities. Fixed-curve specialization,
+  normalization, the R4 group-law proof and measured costs remain open.
+  The polynomial admits the P-256 coefficient. P-256 addition, group
+  interpretation and verification remain open.
 - **Group orders unproved.** Cofactor-1 for BN254 G1 and secp256k1/P-256, `#E(Fq) = h₁·r` and
   the G2 twist orders for BLS12-381 are standard facts with no Lean proof and **no known proof
   strategy** in Mathlib (no point-counting or CM machinery). `r • G = ∞` for generators is
