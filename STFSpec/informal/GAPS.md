@@ -231,10 +231,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 ### [`EthCurve`](modules/EthCurve.md)
 
 - **Raw curve data and operations.** `Weierstrass`, `Affine`, `Proj`,
-  projective construction and raw negation are supplied in §§3–5 and 7.
-  Named curve parameter values and instances, normalization, predicates
-  and the remaining group operations are open. Negation's affine
-  group equation still needs its refinement proof.
+  projective construction, raw negation and both projective predicates
+  are supplied in §§3–5 and 7. Named curve parameter values and instances,
+  normalization, subgroup checks and the remaining group operations are
+  open. Negation and on-curve checking still need their affine proofs.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 

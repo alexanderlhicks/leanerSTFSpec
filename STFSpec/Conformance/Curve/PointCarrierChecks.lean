@@ -115,4 +115,37 @@ private theorem neg_eq {F : Type} [Neg F] (point : Proj F) :
 #guard coordinates (Proj.mk (7 : Int) 9 0).neg == (7, -9, 0)
 #guard coordinates (Proj.mk (0 : Int) 0 0).neg == (0, 0, 0)
 
+private def isInfinitySignature : ∀ F : Type, OfNat F 0 → DecidableEq F → Proj F → Bool :=
+  @Proj.isInfinity
+
+private def isOnCurveSignature : ∀ F : Type, OfNat F 0 → DecidableEq F → Add F → Mul F →
+    Weierstrass F → Proj F → Bool := @Proj.isOnCurve
+
+private theorem infinity_observes_z {F : Type} [OfNat F 0] [DecidableEq F] (point : Proj F) :
+    point.isInfinity = true ↔ point.z = 0 := point.isInfinity_iff
+
+private theorem zero_z_is_on_curve {F : Type} [OfNat F 0] [DecidableEq F] [Add F] [Mul F]
+    (curve : Weierstrass F) (point : Proj F) (zero : point.z = 0) :
+    Proj.isOnCurve curve point = true := by
+  rw [Proj.isOnCurve_eq, ite_eq_left zero]
+
+private theorem nonzero_z_is_on_curve {F : Type} [OfNat F 0] [DecidableEq F] [Add F] [Mul F]
+    (curve : Weierstrass F) (point : Proj F) (nonzero : point.z ≠ 0) :
+    Proj.isOnCurve curve point = decide (point.y * point.y * point.z =
+      point.x * point.x * point.x + curve.a * point.x * (point.z * point.z) +
+        curve.b * (point.z * point.z * point.z)) := by
+  rw [Proj.isOnCurve_eq, ite_eq_right nonzero]
+
+private def curve : Weierstrass Int := ⟨1, 2⟩
+private def scaled : Proj Int := ⟨2, 4, 2⟩
+
+#guard (Proj.mk (17 : Int) 134 0).isInfinity
+#guard !(Proj.mk (0 : Int) 0 1).isInfinity
+#guard Proj.isOnCurve curve ⟨17, 134, 0⟩
+#guard !(Proj.isOnCurve curve ⟨0, 0, 1⟩)
+#guard Proj.isOnCurve curve scaled
+#guard Proj.isOnCurve curve scaled.neg
+#guard !(Proj.isOnCurve { curve with a := 0 } scaled)
+#guard !(Proj.isOnCurve { curve with b := 0 } scaled)
+
 end STFSpec.Conformance.Curve

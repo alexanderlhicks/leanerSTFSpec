@@ -3,7 +3,7 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 -/
 
 /-!
-# Curve data and point construction
+# Raw curve data and projective operations
 
 Library `EthCurve`. The curve coefficients and point coordinates retain their
 supplied values. Spec guidance `STFSpec/informal/modules/EthCurve.md` §§3, 5 and 7.
@@ -44,6 +44,37 @@ See py_ecc `optimized_bn128/optimized_curve.py:158–160` and
 `optimized_bls12_381/optimized_curve.py:166–168`. -/
 def neg {F : Type} [Neg F] (point : Proj F) : Proj F :=
   { point with y := -point.y }
+
+/-- Every homogeneous triple with zero `z` represents infinity.
+See py_ecc `optimized_bn128/optimized_curve.py:60–61` and
+`optimized_bls12_381/optimized_curve.py:68–69`. -/
+def isInfinity {F : Type} [OfNat F 0] [DecidableEq F] (point : Proj F) : Bool :=
+  decide (point.z = 0)
+
+/-- The infinity test observes just the supplied third coordinate. -/
+theorem isInfinity_iff {F : Type} [OfNat F 0] [DecidableEq F] (point : Proj F) :
+    point.isInfinity = true ↔ point.z = 0 := by
+  simp [isInfinity]
+
+/-- Accept infinity first, then test the general homogeneous curve equation.
+The `a = 0` cases correspond to py_ecc `optimized_bn128/optimized_curve.py:65–69`
+and `optimized_bls12_381/optimized_curve.py:73–77`. -/
+def isOnCurve {F : Type} [OfNat F 0] [DecidableEq F] [Add F] [Mul F]
+    (curve : Weierstrass F) (point : Proj F) : Bool :=
+  if point.isInfinity then true else
+    let x := point.x
+    let y := point.y
+    let z := point.z
+    let zSquared := z * z
+    decide (y * y * z = x * x * x + curve.a * x * zSquared + curve.b * (zSquared * z))
+
+/-- Both predicate branches follow the exact equation over the supplied operations. -/
+theorem isOnCurve_eq {F : Type} [OfNat F 0] [DecidableEq F] [Add F] [Mul F]
+    (curve : Weierstrass F) (point : Proj F) :
+    isOnCurve curve point = if point.z = 0 then true else
+      decide (point.y * point.y * point.z = point.x * point.x * point.x +
+        curve.a * point.x * (point.z * point.z) + curve.b * (point.z * point.z * point.z)) := by
+  by_cases zero : point.z = 0 <;> simp [isOnCurve, isInfinity, zero]
 
 end Proj
 
