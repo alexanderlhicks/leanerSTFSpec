@@ -8,8 +8,8 @@ Block access list records have forward RLP models and a typed hash.
 The raw block output, transaction access entry, five decoded transaction records and two transaction sums are supplied.
 The raw block configuration, runner environment projection and raw intrinsic gas cost carrier are supplied.
 Calldata token count, deposit extraction, requests hash, logs bloom, the standalone header gas-limit check and the maximum execution gas fee are supplied.
-The standalone transaction and receipt envelope encoders and nonce check are supplied. Block execution remains open.
-Date: 2026-11-30. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+The standalone transaction envelope codecs, receipt envelope encoder and nonce check are supplied. Block execution remains open.
+Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104.*
 
 Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** means read in the pinned source; **[I]** means an inference that has not been checked by running code. EELS `Uint` is `Nat`; `U64`, `U256`, `U32` are the `EthBase` fixed-width types. In `ethereum-types` 0.4.1, fixed-width constructors, `+` and `*` **raise `OverflowError`** when out of range, and every unsigned `-` raises when the result would be negative (`ethereum_types/numeric.py:44–47, 103–128`) [V]. Nothing wraps unless it calls `wrapping_*`. Where such a raise is reachable, this spec names it as an explicit constructor (§2.12). EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -28,7 +28,7 @@ Each requirement has an identifier (R-…) so that tests and proofs can cite it.
 - **R-BLK.** `Block = {header, transactions : Array BlockTx, ommers : Array Header, withdrawals : Array Withdrawal}` (`blocks.py:276`). `BlockTx := legacy LegacyTransaction | typed ByteArray` gives one entry of `Tuple[Bytes | LegacyTransaction, …]` (`blocks.py:308`). `Withdrawal = {index : U64, validatorIndex : U64, address, amount : U64}` (Gwei) (`blocks.py:38`).
 - **R-TX.** The five transaction structures have exactly the EELS fields in source order (`transactions.py:89–490`). Q104 fixes the decoded payload and sequence types in §5. Legacy stores `v : U256` and each typed record stores `yParity : U256`. Blob and SetCode require an `Address` recipient. The other three use `Option Address` for `Bytes0 | Address`. SetCode uses `nonce : U64` and the other four use `nonce : U256`. SetCode stores `Array Authorization` with the `EthBase` field types, including its own `yParity : U8` (`fork_types.py:87`, G1).
 - **R-TX-ENC.** `encodeTransaction` (`transactions.py:535`): legacy is returned as the structure (RLP-encoded where bytes are needed); type *k* ∈ {1,2,3,4} is `[k] ++ rlp tx`.
-- **R-TX-DEC.** `decodeTransaction` (`:557`) on `typed b`: `b[0] ∈ {1,2,3,4}` decodes `b[1:]` as that type; `0xC0 ≤ b[0] ≤ 0xFE` decodes the whole of `b` as legacy; any other first byte in `0x00…0xBF` raises `TransactionTypeError b[0]`. Two branches are not EthereumExceptions: `b[0] = 0xFF` fails an `assert` (`:579`), and `b = []` fails with `IndexError` (`tx[0]`). The spec gives both explicit constructors (`BlockError.txDecode`) [V]. An RLP failure inside a typed payload (`rlp.DecodingError`, not an EthereumException) is also `txDecode`. **Scope of these errors.** On the complete guest path, an empty transaction is rejected first at `execution_engine/new_payload.py:104` (O6), and every other deterministic payload-transaction decode failure is consumed by `is_valid_versioned_hashes` (`new_payload.py:55–63`), which returns `False` and so gives O6 before `execute_block` runs; legacy payload bytes are also pre-decoded when the block is built (`validation_helpers.py:88–97`, G6). A **standalone** `executeBlock` (for example `blockchain_tests` through `stateTransition`) still raises its own decode errors (`TransactionTypeError` was reproduced), so the `txDecode` constructors are live and must not be removed. A host-resource failure (`RecursionError`, `MemoryError`) during `execute_block`'s repeated decode (`fork.py:827`) is not excluded by the first decode's success; it belongs to O12/DISC-001, not here.
+- **R-TX-DEC.** `decodeTransaction` (`:557`) on `typed b`: `b[0] ∈ {1,2,3,4}` decodes `b[1:]` as that type; `0xC0 ≤ b[0] ≤ 0xFE` decodes the whole of `b` as legacy; any other first byte in `0x00…0xBF` raises `TransactionTypeError b[0]`. Two branches are not EthereumExceptions: `b[0] = 0xFF` fails an `assert` (`:579`), and `b = []` fails with `IndexError` (`tx[0]`). The decoder gives both explicit `TxDecodeError` constructors [V]. A failed raw RLP parse or schema (`rlp.DecodingError` in the source) retains its Codec error locally. The Block caller attaches the index through `BlockError.txDecode`. **Scope of these errors.** On the complete guest path, an empty transaction is rejected first at `execution_engine/new_payload.py:104` (O6), and every other deterministic payload-transaction decode failure is consumed by `is_valid_versioned_hashes` (`new_payload.py:55–63`), which returns `False` and so gives O6 before `execute_block` runs; legacy payload bytes are also pre-decoded when the block is built (`validation_helpers.py:88–97`, G6). A **standalone** `executeBlock` (for example `blockchain_tests` through `stateTransition`) still raises its own decode errors (`TransactionTypeError` was reproduced), so the `txDecode` constructors are live and must not be removed. A host-resource failure (`RecursionError`, `MemoryError`) during `execute_block`'s repeated decode (`fork.py:827`) is not excluded by the first decode's success; it belongs to O12/DISC-001, not here.
 - **R-RCPT.** `Receipt` stores an independent `Bool`, `Nat`, `Base.Bloom` and ordered `Array Vm.Core.Log` in §5 field order (`blocks.py:363–391`, D27). Q99 fixes the forward Receipt RLP model (§7). `EncodedReceipt` retains a complete legacy receipt or arbitrary typed bytes. `encodeReceipt tx r` (`blocks.py:394–414`) must return `[k] ++ rlp r` for a typed transaction of type *k* and the bare receipt for legacy. The only required caller of `decodeReceipt` (`blocks.py:417–436`) is `parseDepositRequests`. It decodes receipts this module produced.
 - **R-HASH.** `getTransactionHash` is `keccak (rlp tx)` for legacy and `keccak bytes` for typed (`:1102`). The six signing hashes (`:942–1099`) must hash exactly these tuples:
   - pre-155: `(nonce, gasPrice, gas, to, value, data)`;
@@ -256,7 +256,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/transactions.py::BlobTransaction` | 323–403 | `STFSpec.Block.BlobTransaction` | Raw fourteen-field carrier supplied below |
 | `forks/amsterdam/transactions.py::SetCodeTransaction` | 412–487 | `STFSpec.Block.SetCodeTransaction` | Raw thirteen-field carrier supplied below |
 | `forks/amsterdam/transactions.py::encode_transaction` | 535–554 | `encodeTransaction` | Supplied legacy identity and tags 1–4 with one complete typed RLP body. |
-| `forks/amsterdam/transactions.py::decode_transaction` | 557 | `decodeTransaction` | R-TX-DEC |
+| `forks/amsterdam/transactions.py::decode_transaction` | 557–584 | `decodeTransaction` in `STFSpec/Block/TransactionEnvelope.lean`, exported by Block | Supplied legacy identity, raw dispatch and private typed schemas. See §7 for error order and §4 for controls. |
 | `forks/amsterdam/transactions.py::validate_transaction` | 587 | `validateTransaction` | order R-VT |
 | `forks/amsterdam/transactions.py::calculate_intrinsic_cost` | 687 | `calculateIntrinsicCost` | R-IG |
 | `forks/amsterdam/transactions.py::count_tokens_in_data` | 799–809 | `countTokensInData : ByteArray → Nat` | Supplied on every finite input; whole result law and validation below |
@@ -730,6 +730,15 @@ preserve every sequence occurrence. EELS
 `src/ethereum/forks/amsterdam/fork_types.py:32,87–97` give the
 types and order. The whole-item Q47 and source premises are in §7.
 
+### Supplied transaction envelope decoding (R-TX-DEC)
+
+`STFSpec/Block/TransactionEnvelope.lean` exports `decodeTransaction` through
+the Block facade. The input may be a structured legacy record or raw bytes.
+Tags 1–4 select their source schemas over the suffix, and tags 192–254
+select the legacy schema over the whole input. The private schemas use
+EthCodec's raw-first decoder, exact field counts and ordered child decoders.
+Section 7 specifies the complete local result, and §2.12 owns its caller routing.
+
 ### Supplied raw transaction parameters
 
 `STFSpec.Block.TxParams` is exported through `STFSpec.Block`; its three independent
@@ -980,6 +989,17 @@ separate obligations.
   authorizations. EELS
   `src/ethereum/forks/amsterdam/transactions.py:89–554` and
   `src/ethereum/forks/amsterdam/fork_types.py:32,87–97`.
+
+- **Transaction envelope decoding (R-TX-DEC).** `TransactionDecodeControls.lean`
+  checks the Block facade's arbitrary structured legacy identity, dispatch and
+  complete Codec diagnostics. The pinned source comparisons cover 30 cases
+  in each mode, with every field of ten accepted inputs checked in Lean.
+  The remaining 20 cases exercise rejected dispatch, raw and typed shapes.
+  Thirteen additional malformed cases check the first source field failure
+  and the corresponding full Codec result, including arity, leading zeros,
+  numeric bounds, recipient shape and ordered nested fields. The optimized
+  source drops the assertion at 255. The local decoder follows the guided
+  reserved-byte result. EELS `src/ethereum/forks/amsterdam/transactions.py:557–584`.
 
 - **Raw block.** `RawBlockChecks.lean` checks the four-field contract in §7
   through the Block facade. Six interpreted controls compare complete observations
@@ -1501,6 +1521,7 @@ variable {m : Type → Type} [Monad m] [KeccakQuery m]
 -- codecs and hashes
 -- Supplied R-TX-ENC envelope encoding (§7).
 def encodeTransaction : Transaction → BlockTx
+-- Supplied R-TX-DEC envelope decoding (§7).
 def decodeTransaction : BlockTx → Except TxDecodeError Transaction
 def getTransactionHash : BlockTx → m Hash32
 def signingHashPre155 signingHash155 signingHash2930 signingHash1559 signingHash4844 signingHash7702  -- each … → m Hash32
@@ -1643,7 +1664,7 @@ Serialize envelopes/withdrawals once; no additional root API or validity runtime
 is implied. Equality to a separately sequenced preparation reference needs
 `LawfulMonad`, as specified by EthCommit §7.0.3.
 
-Execution threads `BlockState`, transaction observations and `BalBuilder` explicitly. Pure admission/codec checks return `Except BlockError`; functions that hash return in `m`; functions enclosing a runner call run in `BlockM m`, retaining the outer `InternalError` through system calls, body execution and stateful drivers. `runVmChecked` returns `m (CheckedResult …)` (F14); its `VmFault` is mapped through `BlockError.ofVmFault` into the inner channel, and an internal error passes through unchanged (see COMPOSITION.md). No global `IO` or mutable reference is used. Decoding (`decodeTransaction`, `decodeReceipt`, `extractDepositData`) stays pure.
+Execution threads `BlockState`, transaction observations and `BalBuilder` explicitly. Pure admission and codec checks use their stated result types. Functions that hash return in `m`. Functions enclosing a runner call run in `BlockM m`, retaining the outer `InternalError` through system calls, body execution and stateful drivers. `runVmChecked` returns `m (CheckedResult …)` (F14); its `VmFault` is mapped through `BlockError.ofVmFault` into the inner channel, and an internal error passes through unchanged (see COMPOSITION.md). No global `IO` or mutable reference is used. Decoding (`decodeTransaction`, `decodeReceipt`, `extractDepositData`) stays pure.
 
 **Supplied calldata-token law.** `countTokensInData_eq data` states the whole result
 `zeros + 4 * (data.size - zeros)`, where `zeros` is the length of
@@ -1735,6 +1756,26 @@ requires Q47 `Rlp.Encodable` on the **whole assembled item**, including
 the joined payload, plus source type, conversion and host premises.
 The caller still owns legacy encoding where bytes are needed and
 Q53 trie value placement.
+
+**Transaction envelope decoding (R-TX-DEC).** A structured legacy record
+returns `.ok (.legacy tx)` with its original payload. A raw empty input
+returns `.error .empty`. The first byte 255 returns `.error .reservedFF`.
+Tags 1–4 decode their corresponding schema over the suffix, and first
+bytes 192–254 decode legacy over the whole input. Every other first byte
+returns `.error (.unsupported byte)` with the original byte.
+
+The selected schema runs after the complete raw RLP parse succeeds
+(EthCodec Q68). It checks list shape and field count before decoding fields
+in source order, including nested dataclass fields and ordered list
+occurrences. A failed parse or schema returns the exact Codec diagnostic
+inside `.error (.rlp error)`. On success the record retains every field.
+Legacy, access-list and fee-market recipients allow either the empty byte
+string or an exact address. Blob and set-code recipients require exact
+addresses. The numeric instances preserve the source unbounded or fixed
+width domain, including the U64 set-code nonce and U8 authorization parity.
+All packed bytes and ordered occurrences remain in the returned record.
+The Block and guest callers still own index attachment and outcome routing
+(§2.12).
 
 **Raw block (R-BLK).** Construction retains the four supplied fields
 independently. All four fields determine equality, and reconstruction from the
@@ -2044,9 +2085,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Raw transactions.** Q104 supplies the five raw records, decoded sum and
   outer entry sum with private facade clients and complete finite source
   comparisons (§§3–5 and 7). The raw access entry and the transaction
-  collections and the standalone R-TX-ENC encoder are supplied.
-  Decoder dispatch, standalone legacy byte modeling, signing, intrinsic
-  gas, state access conversion and Q53 trie placement remain open.
+  collections, standalone encoder and standalone decoder are supplied.
+  Decoder caller routing, standalone legacy byte modeling, signing,
+  intrinsic gas, state access conversion and Q53 trie placement remain open.
 
 - **Raw block.** The four-field R-BLK carrier and private facade clients are
   supplied (§§3–5 and 7). Block codecs, header and ommer validation, body
@@ -2110,7 +2151,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Checked control handoff.** §§3–5 and 7 supply the nominal block
   errors, the two explicit adapters and the F14 `BlockM` alias.
-  Transaction decoders, actual use of the adapters with `runVmChecked`,
+  Transaction decoder caller routing, actual use of the adapters with `runVmChecked`,
   internal-error propagation through system calls and block execution,
   and guest outcome classification remain open. The F11 producer proof
   and G2–G7 remain open.

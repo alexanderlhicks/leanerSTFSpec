@@ -53,6 +53,7 @@ The block access list carriers have six forward RLP models and a typed hash.
 The raw block output, transaction access entry, five decoded transaction records and two
 transaction sums are supplied.
 `encodeTransaction` builds envelopes for the five decoded variants.
+`decodeTransaction` selects the wire schema and preserves the complete Codec error.
 The raw Amsterdam block carrier is supplied.
 The remaining pipeline is scaffolding.
 Spec guidance: `STFSpec/informal/modules/EthBlock.md`.
