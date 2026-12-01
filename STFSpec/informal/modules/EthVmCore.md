@@ -1,7 +1,7 @@
 # `EthVmCore`: EVM frame, environments, stack, memory, 2-D gas meter, jumpdest analysis
 
 *Status: informal specification, draft; §3 lists the supplied declarations and §10 the remaining work. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F3, F8, F9, F11, F12, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D11, D13, D14, D17, D22, D23, D24, D25, D27 · questions: B7/Q24, B8/Q1/Q26/Q43, B14/Q23, F11, Q61, Q62, Q63, Q64, Q65, Q66, Q82, Q83, Q93, Q95, Q109, Q110.*
+*Navigation: interface findings F1, F2, F3, F8, F9, F11, F12, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D11, D13, D14, D17, D22, D23, D24, D25, D27 · questions: B7/Q24, B8/Q1/Q26/Q43, B14/Q23, F11, Q61, Q62, Q63, Q64, Q65, Q66, Q82, Q83, Q93, Q95, Q109, Q110, Q121.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless they start with another directory. "[V]" marks a claim checked against the pinned source by reading; "[I]" marks an inference not yet checked by execution or proof. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -113,6 +113,11 @@ EELS `src/ethereum/forks/amsterdam/vm/gas.py:131–137,253–255,1073–1088`.
 
 - **R-EXC-1** `ExceptionalHalt` (`exceptions.py:17`) has the subclasses `StackUnderflowError`, `StackOverflowError`, `OutOfGasError`, `InvalidOpcode(code)`, `InvalidJumpDestError`, `StackDepthLimitError`, `WriteInStaticContext`, `OutOfBoundsRead`, `InvalidParameter`, `InvalidContractPrefix`, `AddressCollision`, `KZGProofError`; precompiles also raise bare `ExceptionalHalt` (`precompiled_contracts/modexp.py:34, 38, 42`). `Revert` (`:24`) is **not** an exceptional halt. The Lean type must keep one constructor per class (for traces and receipts' diagnostics) although every exceptional halt has the same effect (O8): spill restored, remaining execution gas forfeited, output empty.
 - **R-EXC-2** Non-EVM failures that EELS raises from inside the VM as ordinary Python exceptions must be kept **separate** from `ExceptionalHalt` in a `VmFault` type, because the guest maps them to a failure output rather than to a halted frame (`stateless.py:294` catches `Exception`): `state` (a complete `StateError`; missing trie/code data arrives as `state (.witness e)` and maps to O4 through the adapters), `ancestorHashUnavailable` (BLOCKHASH beyond the witness headers, a Python `IndexError`, see EthVmInstructions), `u256Overflow` (Python `OverflowError` from `ethereum_types`: an out-of-range top-level refund in `U256(refund_counter)` (`interpreter.py:279,312`; §3 preserves both checked casts and their order, with the preparation-zero argument owned by EthVmRunner R-TOP-2), or `U256(calculate_blob_gas_price(…))` in BLOBBASEFEE (`instructions/environment.py:607`)). A recipient balance exceeding 2^256−1 in `move_ether` is also an `OverflowError`; it is raised inside `EthState` and arrives as `state`. The NUMBER and GASLIMIT caller bounds belong to Q109 below. CONTRACT **O13** and D14 govern the listed non-witness guest failures: the existing invalid output, one named constructor each, never a catch-all; witness failures map to O4. BLOCKHASH's `IndexError` (`instructions/block.py:58`) is witnessed by the fixture `test_validation_headers_invalid_ancestor_chain[…-missing_oldest_blockhash_ancestor]` (`eip8025_optional_proofs/witness_validation_headers/validation_headers_invalid_ancestor_chain.json`; `validation_headers_missing_oldest_blockhash_ancestor` at v21.0.0); the reachability of the others is argued in the failure ledger (maintained outside this repository). `InternalError` (O11) is a different type again (EthVmRunner).
+
+  Q121 adds the planned payload-free `VmFault.authorizationInCreation`
+  for a reached `setDelegation` entry with its creation flag set
+  (`eoa_delegation.py:281`). EthVmRunner §§2.3 and 7 own the action order
+  and source-mode boundary. Guest classification remains open under O13.
 
   Q93 supplies `OverflowSite.gasPrice` and `OverflowSite.baseFee`
   for the corresponding paid raw fee conversions
@@ -1892,7 +1897,8 @@ Reproduce with `lake build STFSpec.Conformance.Vm.Core.PrecompileCallerProofs --
 ## 5. Interface
 
 The eight supplied `OverflowSite` constructors and the supplied `VmFault`
-constructors are shown below in declaration-before-use order. `VmFault.state` consumes the
+constructors are shown below in declaration-before-use order, along with
+the planned Q121 fault. `VmFault.state` consumes the
 existing `STFSpec.State.StateError`. Every raw Nat offset, including zero and
 arbitrarily large values, is admitted by the carrier; this says nothing about
 BLOCKHASH reachability. The exact one-field VmWorld and VmM alias below are
@@ -1961,6 +1967,7 @@ inductive OverflowSite | blobBaseFee | refundCounter | gasPrice | baseFee | pc |
                        | blockNumber | blockGasLimit   -- R-EXC-2, Q93, Q95, Q109
 inductive VmFault | state (e : STFSpec.State.StateError) | ancestorHashUnavailable (offset : Nat)
                   | u256Overflow (site : OverflowSite)   -- supplied nominal carrier (R-EXC-2)
+                  | authorizationInCreation             -- planned (Q121)
 abbrev VmM (m : Type → Type) := StateT (VmWorld m) (ExceptT VmFault m) -- supplied raw alias
 def liftState [Monad m] : StateM m α → VmM m α  -- supplied; complete routing equation in §7
 
@@ -3551,6 +3558,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   EthVmInstructions §§2 and 7 specify the handlers.
 
 ## 10. Gaps
+
+- **Authorization in a raw creation environment (Q121):** supply
+  `VmFault.authorizationInCreation` and extend the exhaustive nominal
+  fault clients. EthVmRunner and EthBlock own the producer and caller
+  proofs. Guest classification remains open under O13.
 
 - **Raw VmWorld/VmM wiring is supplied:** §3/§4/§5/§7 own exactly the complete
   single-TxState carrier and StateT-over-ExceptT alias, with private complete

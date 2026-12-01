@@ -10,7 +10,7 @@ The raw block configuration, runner environment projection and raw intrinsic gas
 Calldata token count, deposit extraction, requests hash, logs bloom, both execution gas-fee calculations and the standalone header gas-limit and base-fee helpers are supplied.
 Standalone intrinsic pricing, static admission, receipt production and encoding, the nonce check, access-list classification, and transaction envelope codecs and hashes are supplied. Block execution remains open.
 Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q106, Q110, Q111, Q112, Q113, Q114, Q118.*
+*Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q106, Q110, Q111, Q112, Q113, Q114, Q118, Q121.*
 
 Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** means read in the pinned source; **[I]** means an inference that has not been checked by running code. EELS `Uint` is `Nat`; `U64`, `U256`, `U32` are the `EthBase` fixed-width types. In `ethereum-types` 0.4.1, fixed-width constructors, `+` and `*` **raise `OverflowError`** when out of range, and every unsigned `-` raises when the result would be negative (`ethereum_types/numeric.py:44–47, 103–128`) [V]. Nothing wraps unless it calls `wrapping_*`. Where such a raise is reachable, this spec names it as an explicit constructor (§2.12). EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -147,6 +147,11 @@ Section 7 specifies the complete result and the successful bounds.
 9. `balance < maxGasFee + value` raises `insufficientBalance`.
 10. `getCode` of the sender (observed code read; may fail with O4). If `codeHash ≠ EMPTY_CODE_HASH` and the code is not a valid EIP-7702 delegation (`vm/eoa_delegation.py:42`), it raises `invalidSender` (EIP-3607).
 11. `allocate_evm_gas` (`gas.py:1105`); the access-list address and slot sets; `authorizations`. For a creation, `recipient = compute_contract_address sender account.nonce`. `accountsWithPaidWrites = {sender} ∪ ({recipient} if creation or value > 0)`. `txHash = keccak(encode tx)`. The result is `TransactionEnvironment` (G4 type).
+
+Only a decoded set-code transaction contributes authorizations. Its
+recipient is an `Address`, so environment assembly sets `isCreate` to
+false on that branch. A creation with no authorizations remains admitted
+at this boundary (Q121). EELS `transactions.py:448` and `fork.py:589–623`.
 
 ### 2.6 Header validation (R-VH, `validate_header`, `fork.py:424–478`), in order
 
@@ -2165,6 +2170,14 @@ to `.state e`. The VM adapter sends `.state e` through that same State
 adapter and retains any other VM fault `f` as `.vmFault f`. Reached State
 balance overflow thus carries `.state .balanceOverflow`.
 
+The Q121 outer fault follows the existing checked VM adapter and
+`BlockError.ofVmFault` retains it as `.vmFault .authorizationInCreation`.
+The actual decoded caller must prove
+`te.authorizations.isEmpty = false → te.isCreate = false` from the exact
+fields copied in §2.5. This proves that the decoded caller cannot reach
+the fault. The raw runner's outer fault and the `InternalError` channel
+retain their F14 routes. CONTRACT O13 owns guest classification.
+
 For every base type constructor `m`, `BlockM m α` is
 `CheckedT BlockError m α`. Its two runs expose
 `m (Except InternalError (Except BlockError α))` and retain the complete
@@ -2908,6 +2921,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   Sections 2.11, 5 and 7 own the standalone component contract.
 
 ## 10. Gaps
+
+- **Authorization creation caller (Q121).** Prove the existing recipient
+  and authorization projections give call mode on the reached branch.
+  Verify the generic fault route when wiring the raw runner (§7).
 
 - **Effective gas price (Q106).** The local error, helper and complete law
   are supplied (§§3–5 and 7). The indexed caller mapping and inclusion-order

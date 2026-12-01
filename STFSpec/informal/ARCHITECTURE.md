@@ -1416,7 +1416,21 @@ The shared wrapper domain uses an entry bound only on nonempty
 authorization input. Normal EELS asserts the final bound at commit,
 so this entry domain excludes some raw inputs that EELS repairs or
 halts on before the assertion. R-TOP-1 constructs the bound required
-by the wrapper. The creation assertion has its own local domain.
+by the wrapper. Q121 owns the separate creation assertion boundary.
+
+**Authorization creation options (Q121).** DECISIONS Q121 owns the
+selection. Both options retain the F12 meter contract. An empty list
+bypasses authorization in `createEvm`, including for creation.
+
+| Form | Reached entry with the creation flag set |
+|---|---|
+| A. Local proof arguments | Require a call-mode proof on every direct `setDelegation` entry. Require it on `createEvm` and `processTopLevelChecked` only when the list is nonempty. |
+| B. Ordered outer fault | Keep the three signatures. `setDelegation` checks the flag first and raises `VmFault.authorizationInCreation`, including on a direct entry with an empty list. |
+
+A asks each caller to establish its domain. B adds a flag check and a
+case for exhaustive fault clients. EthVmRunner §§2.3 and 7 define the
+reached action and source correspondence. EthBlock §7 owns the actual
+decoded caller and the generic checked routing.
 
 ## 12. Not yet decided
 

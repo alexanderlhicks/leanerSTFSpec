@@ -784,6 +784,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthVmCore`](modules/EthVmCore.md)
 
+- **Authorization in a raw creation environment (Q121):** supply
+  `VmFault.authorizationInCreation` and extend the exhaustive nominal
+  fault clients. EthVmRunner and EthBlock own the producer and caller
+  proofs. Guest classification remains open under O13.
+
 - **Raw VmWorld/VmM wiring is supplied:** §3/§4/§5/§7 own exactly the complete
   single-TxState carrier and StateT-over-ExceptT alias, with private complete
   facade clients. The separate functional liftState and its sole public literal
@@ -1227,9 +1232,14 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Authorization meter transport (F12):** implement the raw authorization
   action and its conditional success certificate. `createEvm` consumes the
-  branch-local bound at commit. Prove the separate creation admission,
-  reached State observations and the actual partial-meter conditions
-  for R-TOP-2 rollback.
+  branch-local bound at commit. Prove the reached State observations
+  and the actual partial-meter conditions for R-TOP-2 rollback.
+
+- **Authorization creation fault (Q121):** implement and prove the first
+  flag check of `setDelegation`, the empty-list bypass of `createEvm`
+  and outer fault forwarding by `processTopLevelChecked`. Prove normal
+  source correspondence for the reached assertion. EthBlock §7 owns
+  the decoded caller projection.
 
 - **Core settlement assertion boundary:** EthVmCore §3/§5/§7 supplies the raw
   ChildSettled predicate and constructive Decidable instance. EthVmInstructions §7
@@ -1281,6 +1291,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Pre-dispatch vs dispatch rollback** (delegations kept after a dispatched failure, reverted after a preparation failure) is specified from comments and code (`gas.py:459–490`, `interpreter.py:270–276`); no targeted `#guard` exists yet.
 
 ### [`EthBlock`](modules/EthBlock.md)
+
+- **Authorization creation caller (Q121).** Prove the existing recipient
+  and authorization projections give call mode on the reached branch.
+  Verify the generic fault route when wiring the raw runner (§7).
 
 - **Effective gas price (Q106).** The local error, helper and complete law
   are supplied (§§3–5 and 7). The indexed caller mapping and inclusion-order

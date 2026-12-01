@@ -1226,6 +1226,11 @@ action w = .ok (.ok a, w')              => .ok (.ok (a, w'))
 
 The supplied Block adapters follow the constructor routes in EthBlock §7. Their use in the block and guest callers remains open. The standalone transaction decoder returns the complete local error. The block/payload caller attaches the transaction index. On the guest path, the earlier payload guard rejects empty transactions as O6. The later `is_valid_versioned_hashes` check consumes other deterministic payload-transaction decode failures and also gives O6 (EthBlock R-TX-DEC). They stay live for a standalone `executeBlock`. On the block path, the indexed admission error adapter and separate checked chain-ID overflow follow EthBlock §2.12. EVM exceptional halt/revert are FrameError data inside a completed run; they use settlement, not these global-error adapters. An unchecked system call ignores a settled FrameError, not a provider fault or InternalError.
 
+A reached Q121 fault follows the outer `VmM` route above. The generic
+Block adapter retains its `authorizationInCreation` tag
+(EthBlock §7). The actual decoded environment projection still needs
+its caller proof.
+
 Guest classification preserves the outer/inner Python handler boundary: decode/schema failure gives O1; root computation failure gives O2 (to be proved unreachable on decoded values: DECISIONS §3, O2); after a root exists, inner validation faults, including the enumerated O13 faults, produce `(root,false,chainId,0x1501)`. An InternalError remains checked; only the public total projection uses the documented sentinel fallback. Proving that fallback unreachable requires the fuel theorem **and** a proof that arbitrary accepted input constructs valid contexts. X1 still needs an exhaustive classification of the reachable exception sites before this projection is complete.
 
 ### Configuration and crypto adapters

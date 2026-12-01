@@ -1,7 +1,7 @@
 # `EthVmRunner`: message-call and create execution, child frames, precompile dispatch, termination
 
 *Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, local precompile adapter and top-level value-transfer charge supplied. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F3, F8, F10, F11, F12, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D13, D14, D17, D22, D23, D24, D26 · questions: B11/Q28, B12/Q4, B14, F11, Q6/Q20, Q83, Q91, Q108.*
+*Navigation: interface findings F1, F3, F8, F10, F11, F12, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D13, D14, D17, D22, D23, D24, D26 · questions: B11/Q28, B12/Q4, B14, F11, Q6/Q20, Q83, Q91, Q108, Q121.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference not yet checked by proof or execution. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -26,9 +26,12 @@ In this order:
    authorities and commit state gas (`:160–163`). Use its returned
    conditional certificate and the entry bound to obtain the proof for
    `commitStateGas` (F12). R-TOP-1 constructs equal entry reservoir and
-   baseline. A typed halt or outer fault during `setDelegation` stops
-   before commit. Later call preparation can halt or report an outer
-   fault after commit. R-TOP-2 handles a typed preparation halt.
+   baseline. An empty list skips authorization, including for creation.
+   A nonempty creation entry reaches the Q121 check in `setDelegation`
+   within this same F12 entry-meter domain. A typed halt or outer fault
+   during `setDelegation` stops before commit. Later call preparation
+   can halt or report an outer fault after commit. R-TOP-2 handles a
+   typed preparation halt.
    Failure of dispatched code retains the committed authorization charge.
 3. Warm `coinbase`, **every precompile address of the table**, `origin`, the access-list addresses, and the target (`:166–170`).
 4. Creation: if `¬account_deployable(target)` raise `AddressCollision`; if the **pre-state** account of the target (`get_pre_state_account`, not the current account) equals `EMPTY_ACCOUNT`, charge `NEW_ACCOUNT` state gas; code := `tx_env.data` (`:173–183`). This differs from the CREATE opcode, which tests `is_account_alive` of the current state.
@@ -39,8 +42,16 @@ In this order:
 
 - **R-AUTH-1** `recoverAuthority` (`:112–152`) rejects `y_parity ∉ {0,1}`, `r ∉ (0, N)`, `s ∉ (0, N/2]` (`N = SECP256K1N`), then recovers from `keccak256(0x05 ‖ rlp([chain_id, address, nonce]))` and returns `keccak256(pubkey)[12:32]`. Both hashes are `KeccakQuery` calls (D5), so `recoverAuthority` returns in `m`. `SET_CODE_TX_MAGIC = 0x05`. Signature recovery is reached through the direct `EthCurve` dependency (D26, accepted). The runner calls it directly; opcode handlers do not import it.
 - **R-AUTH-2** `validateAuthorization` (`:191–228`) returns `none` if `chain_id ∉ {block chain id, 0}`, `nonce ≥ 2^64 − 1`, or recovery fails; **otherwise it warms the authority first** (`:216`), then returns `none` if the authority's code is non-empty and not a designator, or its nonce differs from `auth.nonce`.
-- **R-AUTH-3** `setDelegation` (`:231–321`) visits authorizations in order.
-  For a valid authority, charge `NEW_ACCOUNT` state gas when the account
+- **R-AUTH-3** `setDelegation` (`:231–321`) first checks `te.isCreate`
+  (Q121). If true, raise the payload-free outer fault
+  `VmFault.authorizationInCreation` before any State access, signature
+  recovery, hashing, warm-pool, paid-write-set or meter work. This check
+  also applies on a direct entry with an empty authorization list. Normal
+  Python raises `AssertionError` at `:281`; optimized Python removes the
+  assertion. Source agreement for reached creation assertions uses the
+  normal mode.
+
+  In call mode, visit authorizations in order. For a valid authority, charge `NEW_ACCOUNT` state gas when the account
   leaf is absent. Charge `ACCOUNT_WRITE` (9000) execution gas when the
   authority is absent from `accounts_with_paid_writes`, then add it to
   that set. Read the authority's pre-transaction account and its code.
@@ -52,15 +63,13 @@ In this order:
   nonce. A reached charge failure yields `OutOfGasError` for R-TOP-2.
   The pre-transaction reads precede the destination check.
 
-  On every admitted raw meter, apply this same action and failure
-  order. Return the recovered warmth, updated paid-write set and the
+  In call mode, apply this action and failure order on every raw meter.
+  Return the recovered warmth, updated paid-write set and the
   full resulting meter on success. Its F12 proof says that an input
   reservoir bounded by its baseline gives a result with the same bound.
   An empty list or a list rejected entirely by the chain check retains
   the supplied meter and paid-write set. Other rejected authorizations can
-  retain recovered warmth and reached State observations. The independent source precondition is
-  `te.isCreate = false` (assertion at `:281`). The proof interface for
-  that assertion and its decoded producer remain separate.
+  retain recovered warmth and reached State observations.
 
 ### 2.4 Message call (`process_call`, `interpreter.py:395–469`)
 
@@ -576,6 +585,17 @@ call preparation after a successful authorization commit. The claim
 that `AUTH_BASE` is charged at most once per authority and never credited
 back still needs its production proof (`eoa_delegation.py:253–258`).
 
+**Authorization creation fault (Q121).** A reached creation entry to
+`setDelegation` fails through `VmM` on any raw meter. For `createEvm`,
+reachability requires a nonempty list and the F12 entry bound still
+applies. Empty-list creation proceeds with ordinary frame preparation.
+`processTopLevelChecked` constructs the F12 bound and forwards the
+reached fault through `VmM`. The outer result carries no returned
+world or frame. R-TOP-2 handles only a typed preparation halt and the
+checked runner retains its separate `InternalError` channel. The
+Block adapter and the proof for the actual decoded caller belong to
+EthBlock §7.
+
 **Relational view for consumers** [R]: `Exec` is deterministic; per-transaction refinement targets are `processTopLevelChecked` under `phiBudget` together with guarantee 4.
 
 ### Informal correctness argument
@@ -612,7 +632,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **D13** (call-frame structure): recursion, EELS-shaped, is specified; an explicit continuation stack would need a measure over the whole stack. The fuel-adequacy investigation ([REVIEW §7](../REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks) G2–G7) decides.
 - **D5** (broad scope, monad-parametric): the runner, `recoverAuthority` and `runPrecompile` are in `m`; `CheckedT` and `runVmChecked` return in `m` (F14).
-- **D14** (accepted): O8/O9/O11 as used here; the VM-internal Python faults are CONTRACT O13 members with named `VmFault` constructors (EthVmCore R-EXC-2).
+- **D14** (accepted): O8/O9/O11 as used here. EthVmCore R-EXC-2 owns the
+  named VM diagnostics. CONTRACT O13 owns classification of guest faults.
 - **D17**: accepted; this module is the only recursive one.
 - **D22/D23**: snapshots are persistent `TxRevertible` values; `created_accounts` and read observations survive restore.
 - **D24**: child logs merge as a rope append.
@@ -625,9 +646,14 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Authorization meter transport (F12):** implement the raw authorization
   action and its conditional success certificate. `createEvm` consumes the
-  branch-local bound at commit. Prove the separate creation admission,
-  reached State observations and the actual partial-meter conditions
-  for R-TOP-2 rollback.
+  branch-local bound at commit. Prove the reached State observations
+  and the actual partial-meter conditions for R-TOP-2 rollback.
+
+- **Authorization creation fault (Q121):** implement and prove the first
+  flag check of `setDelegation`, the empty-list bypass of `createEvm`
+  and outer fault forwarding by `processTopLevelChecked`. Prove normal
+  source correspondence for the reached assertion. EthBlock §7 owns
+  the decoded caller projection.
 
 - **Core settlement assertion boundary:** EthVmCore §3/§5/§7 supplies the raw
   ChildSettled predicate and constructive Decidable instance. EthVmInstructions §7

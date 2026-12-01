@@ -302,6 +302,13 @@ EELS function corresponds to this project adapter. Actual caller
 propagation, execution and G2–G7 remain open. F11 carries the child settlement
 proof at the internal return (EthVmRunner §7).
 
+Q121 guidance requires controls for direct raw creation entries with
+empty and nonempty lists, for the empty-list wrapper bypass and for
+the reached outer fault within the F12 entry-meter domain. Check the
+normal and optimized assertion behavior at the pinned source. The
+actual decoded caller projection and checked fault forwarding remain
+open (EthVmRunner §§2.3 and 7, EthBlock §7).
+
 EthVmRunner §3/§5/§7 owns the supplied source-free raw RunnerEnv carrier:
 exactly complete Core PrecompileTable, complete VmConfig and Base Address, in
 that order under Monad alone. Private facade clients check exact signatures,
