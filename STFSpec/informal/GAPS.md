@@ -1277,9 +1277,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 ### [`EthBlock`](modules/EthBlock.md)
 
 - **BAL incorporation error routing (Q119).** The direct diagnostic and
-  pure adapter are specified in §§2.12, 5 and 7. Implement and check the
-  adapter, then wire it into the system, transaction and withdrawal
-  callers. Producer nonce reachability, CONTRACT O13 classification,
+  pure adapter are supplied (§§2.12, 3–5 and 7). The system, transaction
+  and withdrawal callers still need to propagate the mapped error.
+  Producer nonce reachability, CONTRACT O13 classification,
   R25 and G3 remain open.
 
 - **Effective gas price (Q106).** The local error, helper and complete law

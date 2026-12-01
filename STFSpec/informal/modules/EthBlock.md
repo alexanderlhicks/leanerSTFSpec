@@ -288,7 +288,7 @@ Classification follows the first reference handler that consumes the failure (D1
 - **Transaction decoding** (`BlockError.txDecode`, R-TX-DEC): on the guest path every deterministic decode failure is consumed earlier and is O6; on a standalone `executeBlock` the constructors are live (scope in R-TX-DEC).
 - **Frames.** Reverts and halts are data (O8/O9), never errors.
 - **Witness.** `WitnessError` from `PreState` lookups or the root is `BlockError.witness` (O4, D8).
-- **BAL incorporation (Q119).** The planned pure adapter maps a reached
+- **BAL incorporation (Q119).** The pure adapter maps a reached
   Q118 nonce failure to `BlockError.balNonceOverflow address nonce` and
   passes a local State error through `BlockError.ofStateError`. The
   checked nonce conversion follows balance and precedes code. An error
@@ -792,7 +792,10 @@ The cited requirements identify EELS rejection sites. The Lean adapters
 and checked channels follow the project contracts. Section 10 records
 the remaining decoder and rejection routing in callers.
 
-| Exact pinned EELS source | Planned Lean adapter | Local contract |
+`STFSpec/Block/BalErrorAdapter.lean` exports the pure Q119 handoff
+through the Block facade. The raw constructor is in `BlockError.lean`.
+
+| Exact pinned EELS source | Supplied Lean adapter | Local contract |
 |---|---|---|
 | `src/ethereum/forks/amsterdam/block_access_lists.py:765–824`, `src/ethereum/forks/amsterdam/state_tracker.py:823–858` | `BlockError.ofBalUpdateError`, `BlockError.balNonceOverflow` (Q119) | Convert the complete Q118 error as in §7. The caller supplies and routes the reached error. |
 
@@ -1290,10 +1293,10 @@ separate obligations.
   failure, typed failure and success with complete fuel depth and BAL
   quantities.
 
-- **BAL Block error adapter (Q119, planned).** Extend the exhaustive
-  reconstruction with the new case. Check both complete adapter branches
-  through the Block facade for arbitrary inputs. Check the preserved
-  witness payload, each other State error tag and a nonce above the
+- **BAL Block error adapter (Q119).** `BlockErrorChecks.lean` extends
+  exhaustive reconstruction with the new case and proves both complete
+  adapter branches through the Block facade. It checks every State error
+  case, including an arbitrary witness payload, and a nonce above the
   U64 range. Source correspondence at the reached conversion uses the
   Q118 controls above. The caller proof owns the full incorporation order.
 
@@ -1920,7 +1923,7 @@ inductive BlockError
   | gasPriceBelowBaseFee (index : Nat)    -- InvalidBlock raised inside tx admission
   | missingParentHash | systemContractNoCode (a : Address) | systemContractFailed (a : Address)
   | deposit (e : DepositError) | balGasLimitExceeded (items limit : Nat)
-  | balNonceOverflow (address : Address) (nonce : Nat) -- planned raw incorporation diagnostic (Q119)
+  | balNonceOverflow (address : Address) (nonce : Nat) -- raw incorporation diagnostic (Q119)
   | gasUsedMismatch | transactionsRootMismatch | stateRootMismatch | receiptRootMismatch
   | bloomMismatch | withdrawalsRootMismatch | blobGasUsedMismatch | requestsHashMismatch
   | blockAccessListHashMismatch
@@ -1930,7 +1933,7 @@ inductive BlockError
 
 def BlockError.ofStateError : StateError → BlockError
 def BlockError.ofVmFault : VmFault → BlockError
--- Planned pure Q119 handoff (§7).
+-- Supplied pure Q119 handoff (§7).
 def BlockError.ofBalUpdateError : BalUpdateError → BlockError
 abbrev BlockM (m : Type → Type) := CheckedT BlockError m -- class-free F14 alias
 
@@ -2187,7 +2190,7 @@ to `.state e`. The VM adapter sends `.state e` through that same State
 adapter and retains any other VM fault `f` as `.vmFault f`. Reached State
 balance overflow thus carries `.state .balanceOverflow`.
 
-The planned Q119 adapter takes every raw `BalUpdateError`. For
+The Q119 adapter takes every raw `BalUpdateError`. For
 `.state error` it returns `BlockError.ofStateError error`. For
 `.nonceOverflow address nonce` it returns `.balNonceOverflow address nonce`.
 Both clauses retain the complete supplied payload. It has no transaction
@@ -2886,7 +2889,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   1. `EthBlock` calls `updateBuilderFromTx` **first**, using the unmerged block view (Q118).
   2. On success it passes the returned transaction state to `EthState.incorporateTxIntoBlock`.
 
-  On failure the caller uses the planned pure Q119 `ofBalUpdateError`
+  On failure the caller uses the pure Q119 `ofBalUpdateError`
   adapter before propagating the result. Actual caller wiring and
   CONTRACT O13 classification remain open.
   
@@ -2942,9 +2945,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 ## 10. Gaps
 
 - **BAL incorporation error routing (Q119).** The direct diagnostic and
-  pure adapter are specified in §§2.12, 5 and 7. Implement and check the
-  adapter, then wire it into the system, transaction and withdrawal
-  callers. Producer nonce reachability, CONTRACT O13 classification,
+  pure adapter are supplied (§§2.12, 3–5 and 7). The system, transaction
+  and withdrawal callers still need to propagate the mapped error.
+  Producer nonce reachability, CONTRACT O13 classification,
   R25 and G3 remain open.
 
 - **Effective gas price (Q106).** The local error, helper and complete law

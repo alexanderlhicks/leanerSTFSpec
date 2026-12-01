@@ -78,6 +78,8 @@ inductive BlockError where
   | systemContractFailed (a : Address)
   | deposit (e : DepositError)
   | balGasLimitExceeded (items limit : Nat)
+  /-- Raw diagnostic for a reached BAL nonce conversion. -/
+  | balNonceOverflow (address : Address) (nonce : Nat)
   | gasUsedMismatch
   | transactionsRootMismatch
   | stateRootMismatch

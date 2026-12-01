@@ -28,6 +28,7 @@ private def reconstruct : BlockError → BlockError
   | .systemContractFailed addr => .systemContractFailed addr
   | .deposit e => .deposit e
   | .balGasLimitExceeded items limit => .balGasLimitExceeded items limit
+  | .balNonceOverflow address nonce => .balNonceOverflow address nonce
   | .gasUsedMismatch => .gasUsedMismatch
   | .transactionsRootMismatch => .transactionsRootMismatch
   | .stateRootMismatch => .stateRootMismatch
@@ -76,6 +77,26 @@ private theorem routeVm (fault : VmFault) :
       | .ancestorHashUnavailable offset => .vmFault (.ancestorHashUnavailable offset)
       | .u256Overflow site => .vmFault (.u256Overflow site) := by
   cases fault <;> rfl
+
+private theorem routeBalUpdate (error : BalUpdateError) :
+    BlockError.ofBalUpdateError error =
+      match error with
+      | .state stateError => BlockError.ofStateError stateError
+      | .nonceOverflow address nonce => .balNonceOverflow address nonce := by
+  cases error <;> rfl
+
+private theorem routeBalState (error : StateError) :
+    BlockError.ofBalUpdateError (.state error) =
+      match error with
+      | .witness payload => .witness payload
+      | .balanceUnderflow => .state .balanceUnderflow
+      | .balanceOverflow => .state .balanceOverflow
+      | .storageOnMissingAccount => .state .storageOnMissingAccount :=
+  routeState error
+
+private theorem retainsWideBalNonce (address : Address) :
+    BlockError.ofBalUpdateError (.nonceOverflow address (2^90 + 5)) =
+      .balNonceOverflow address (2^90 + 5) := rfl
 
 private theorem retainsWitness (payload : WitnessError) :
     (BlockError.ofStateError (.witness payload), BlockError.ofVmFault (.state (.witness payload))) =

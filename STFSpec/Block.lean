@@ -30,6 +30,7 @@ import STFSpec.Block.SystemAddrs
 import STFSpec.Block.BlockConfig
 import STFSpec.Block.BlockAccessList
 import STFSpec.Block.BalBuilder
+import STFSpec.Block.BalErrorAdapter
 import STFSpec.Block.BlockAccessListRlp
 import STFSpec.Block.BlockAccessListHash
 import STFSpec.Block.BlockAccessListGasLimit
