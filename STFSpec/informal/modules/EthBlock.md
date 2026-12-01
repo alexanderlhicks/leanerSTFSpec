@@ -8,8 +8,8 @@ Block access list records have forward RLP models and a typed hash.
 The raw block output, transaction access entry, five decoded transaction records and two transaction sums are supplied.
 The raw block configuration, runner environment projection and raw intrinsic gas cost carrier are supplied.
 Calldata token count, deposit extraction, requests hash, logs bloom, the standalone header gas-limit check and the maximum execution gas fee are supplied.
-The standalone receipt envelope encoder and nonce check are supplied. Block execution remains open.
-Date: 2026-11-30. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+The standalone receipt envelope encoder, nonce check and access-list classification are supplied. Block execution remains open.
+Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104.*
 
 Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** means read in the pinned source; **[I]** means an inference that has not been checked by running code. EELS `Uint` is `Nat`; `U64`, `U256`, `U32` are the `EthBase` fixed-width types. In `ethereum-types` 0.4.1, fixed-width constructors, `+` and `*` **raise `OverflowError`** when out of range, and every unsigned `-` raises when the result would be negative (`ethereum_types/numeric.py:44–47, 103–128`) [V]. Nothing wraps unless it calls `wrapping_*`. Where such a raise is reachable, this spec names it as an explicit constructor (§2.12). EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -272,7 +272,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/transactions.py::signing_hash_4844` | 1045 | `signingHash4844` |  |
 | `forks/amsterdam/transactions.py::signing_hash_7702` | 1074 | `signingHash7702` |  |
 | `forks/amsterdam/transactions.py::get_transaction_hash` | 1102 | `getTransactionHash` |  |
-| `forks/amsterdam/transactions.py::has_access_list` | 1118 | `hasAccessList` |  |
+| `forks/amsterdam/transactions.py::has_access_list` | 1118–1130 | `hasAccessList` | Supplied. Classify the raw decoded variant by whether its format carries an access-list field. The source union is at `:505–510`. |
 | `forks/amsterdam/bloom.py::add_to_bloom` | 29 | private `addToBloom` in `LogsBloom.lean` | packed 256-byte builder; full ordinary refinement below |
 | `forks/amsterdam/bloom.py::logs_bloom` | 62 | `logsBloom` | complete generic action, empty and sequential-append laws supplied below |
 | `forks/amsterdam/requests.py::DEPOSIT_EVENT_SIGNATURE_HASH` | 60 | `depositEventSignatureHash` |  |
@@ -717,6 +717,14 @@ the Block `Access` provider. EELS `fork_types.py:32,87` gives the hash alias and
 authorization fields. The observations in §4 exercise storage. The source
 boundary with encode and decode is at EELS `transactions.py:535–585`.
 
+### Supplied access-list classification
+
+`STFSpec/Block/Transaction.lean` supplies `hasAccessList` through the Block
+facade. EELS `src/ethereum/forks/amsterdam/transactions.py:505–510,1118–1130`
+at `59c1473d` tests membership in the four access-list-capable formats.
+The classification depends only on the decoded variant. It includes
+typed records with empty access lists.
+
 ### Supplied raw transaction parameters
 
 `STFSpec.Block.TxParams` is exported through `STFSpec.Block`; its three independent
@@ -955,6 +963,15 @@ separate obligations.
   authorizations. The transaction gas limit and fee fields of source type
   `Uint` exceed the U256 bound. Separate guards check both `BlockTx` arms, including empty
   typed bytes and bytes with embedded zeros or unrecognized leading bytes.
+
+- **Access-list classification.** `TransactionCarrierChecks.lean`
+  checks all five results on arbitrary raw payloads through the Block
+  facade. Its 26 concrete comparisons cover both legacy destination
+  cases and all four typed formats with empty, repeated and reordered
+  access-list entries. Distinct slots and repeated keys remain in the
+  inputs. The pinned source comparisons use normal and optimized Python.
+  EELS `src/ethereum/forks/amsterdam/transactions.py:505–510,1118–1130`
+  at `59c1473d`.
 
 - **Raw block.** `RawBlockChecks.lean` checks the four-field contract in §7
   through the Block facade. Six interpreted controls compare complete observations
@@ -1481,6 +1498,7 @@ def signingHashPre155 signingHash155 signingHash2930 signingHash1559 signingHash
 -- Supplied R-RCPT envelope encoder (§7).
 def encodeReceipt : Transaction → Receipt → EncodedReceipt
 def decodeReceipt : EncodedReceipt → Option Receipt
+-- Supplied raw format classification (§7).
 def hasAccessList : Transaction → Bool
 -- senders
 def chainId : Transaction → Except BlockError (Option U64)
@@ -1694,6 +1712,12 @@ Each sum arm retains the entire value supplied to it. Each typed block
 entry retains all bytes, including the empty array. All nested sequences
 retain every occurrence in its supplied position. These storage properties
 require only the field types.
+
+**Access-list classification.** `hasAccessList` returns false for every
+legacy record and true for every access-list, fee-market, blob and
+set-code record. All fields are irrelevant to this result, including
+the access list's length, ordering and duplicates. Private equations
+check the five complete outcomes through the Block facade.
 
 **Raw block (R-BLK).** Construction retains the four supplied fields
 independently. All four fields determine equality, and reconstruction from the
@@ -2002,8 +2026,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Raw transactions.** Q104 supplies the five raw records, decoded sum and
   outer entry sum with private facade clients and complete finite source
-  comparisons (§§3–5 and 7). The raw access entry and the transaction
-  collections are supplied. Codecs, envelope dispatch, validity, intrinsic
+  comparisons (§§3–5 and 7). The raw access entry, the transaction
+  collections and the standalone access-list classifier are supplied.
+  Codecs, envelope dispatch, validity, intrinsic
   gas and conversion to state access sets remain open.
 
 - **Raw block.** The four-field R-BLK carrier and private facade clients are

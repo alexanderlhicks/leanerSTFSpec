@@ -1,6 +1,6 @@
 # Informal specification review and implementation gates
 
-*Status: live implementation gates. Dated findings retained. Date: 2026-11-30.*
+*Status: live implementation gates. Dated findings retained. Date: 2026-12-01.*
 
 **Structure.** §1–§2 are a dated record of the review of 2026-09-28; do not update them except to mark supersession. §3–§5 are **live**: the per-module gates and the implementation contract, kept current. §6 is a dated readiness assessment (2026-11-04); replace it, rather than patching it, when readiness changes. §7 (acceptance criteria) is **live**.
 
@@ -673,6 +673,7 @@ readiness result follows.
 | Static block diff well-formedness | Q105 and EthState §3 map the raw write domains to `BlockDiff.WF` and `BlockDiff.wf_iff` in `State/Structural.lean`. | `BlockDiffWfControls.lean` checks admitted and rejected enumerations, both empty-patch tags, extra metadata and the Q58 preservation consequence. |
 | RETURNDATACOPY | EELS `vm/instructions/environment.py:434–473` and `vm/memory.py:20–36` at `59c1473d`. `returndatacopy` in `LocalCopy.lean`. | `LocalCopyControls.lean` and the fourteen source projections in EthVmInstructions §4. The private laws give the complete residual frames and the exact unpadded write. |
 | Receipt envelope | EELS `blocks.py:394–414` at `59c1473d`. `encodeReceipt` in `ReceiptEnvelope.lean`. | `ReceiptEnvelopeControls.lean` and EthBlock §4 compare all five variants, including full legacy record equality, exact typed bytes and independence from transaction payloads. |
+| Transaction access-list classification | EELS `src/ethereum/forks/amsterdam/transactions.py:505–510,1118–1130` at `59c1473d`. `hasAccessList` in `STFSpec/Block/Transaction.lean`. | `TransactionCarrierChecks.lean` and EthBlock §4 compare all five formats, empty and duplicate access lists, reordered entries and both legacy destination cases. |
 | Transaction nonce | EELS `src/ethereum/forks/amsterdam/transactions.py:850–857` at `59c1473d`. `checkNonce` in `STFSpec/Block/Nonce.lean`. | `NonceControls.lean` and EthBlock §4 cover the complete results, all five carriers and sender values beyond their maxima. Inclusion caller checks remain open. |
 | MCOPY | EELS `vm/instructions/memory.py:142–175` at `59c1473d`. `mcopy` in `LocalCopy.lean`. | `MemoryCopyControls.lean` and complete source comparisons cover both overlap directions, new zero bytes, unchanged empty windows, and failure before allocation. The private byte law uses the expanded source snapshot. |
 | LOG0 through LOG4 | EELS `vm/instructions/log.py:28–86` at `59c1473d`. `logN` in `LogOpcode.lean`. | `LogOpcodeControls.lean` and complete pinned comparisons cover every topic count and underflow prefix. Native checks observe charge, expansion, static failure, and ordered complete topics and data. |

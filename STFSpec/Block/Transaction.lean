@@ -103,6 +103,14 @@ inductive Transaction where
   | blob (tx : BlobTransaction)
   | setCode (tx : SetCodeTransaction)
 
+/-- Identify formats with an EIP-2930 access-list field, including an empty field.
+EELS `src/ethereum/forks/amsterdam/transactions.py:505–510,1118–1130`. -/
+def hasAccessList : Transaction → Bool :=
+  fun tx =>
+    match tx with
+    | .legacy _ => false
+    | .accessList _ | .feeMarket _ | .blob _ | .setCode _ => true
+
 /-- One entry in the EELS block's transaction sequence.
 EELS `src/ethereum/forks/amsterdam/blocks.py:308`. -/
 inductive BlockTx where
