@@ -7,6 +7,7 @@ import STFSpec.Block.HeaderError
 import STFSpec.Block.BlockError
 import STFSpec.Block.HeaderRlp
 import STFSpec.Block.GasLimit
+import STFSpec.Block.BaseFee
 import STFSpec.Block.Receipt
 import STFSpec.Block.ReceiptRlp
 import STFSpec.Block.ReceiptEnvelope
@@ -47,7 +48,7 @@ The raw withdrawal carrier has a forward RLP model, certified SSZ dictionary and
 named trie byte dictionary.
 `Receipt`, `Header`, `PrevHeader` and `ParentHeader` have forward RLP models.
 `encodeReceipt` builds the envelope for each decoded transaction variant.
-The standalone header gas-limit check uses the selected adjustment factor and minimum.
+The standalone header gas-limit check and base-fee calculation use the selected policy.
 The block access list carriers have six forward RLP models and a typed hash.
 The raw block output, transaction access entry, five decoded transaction records and two
 transaction sums are supplied.

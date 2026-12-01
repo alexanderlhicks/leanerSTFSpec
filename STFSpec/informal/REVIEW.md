@@ -673,7 +673,7 @@ readiness result follows.
 | Static block diff well-formedness | Q105 and EthState §3 map the raw write domains to `BlockDiff.WF` and `BlockDiff.wf_iff` in `State/Structural.lean`. | `BlockDiffWfControls.lean` checks admitted and rejected enumerations, both empty-patch tags, extra metadata and the Q58 preservation consequence. |
 | RETURNDATACOPY | EELS `vm/instructions/environment.py:434–473` and `vm/memory.py:20–36` at `59c1473d`. `returndatacopy` in `LocalCopy.lean`. | `LocalCopyControls.lean` and the fourteen source projections in EthVmInstructions §4. The private laws give the complete residual frames and the exact unpadded write. |
 | Receipt envelope | EELS `blocks.py:394–414` at `59c1473d`. `encodeReceipt` in `ReceiptEnvelope.lean`. | `ReceiptEnvelopeControls.lean` and EthBlock §4 compare all five variants, including full legacy record equality, exact typed bytes and independence from transaction payloads. |
-| Header base-fee calculation (planned) | EELS `src/ethereum/forks/amsterdam/fork.py:387–421,455–462` at `59c1473d`. Q114 and EthBlock §§3, 5 and 7 specify `calculateBaseFeePerGas`. | EthBlock §4 gives complete success and rejection controls, unused-divisor cases and source-only failures. Review actual header proof transport separately. |
+| Header base-fee calculation | EELS `src/ethereum/forks/amsterdam/fork.py:387–421,455–462` at `59c1473d`. Q114 supplies `calculateBaseFeePerGas` in `STFSpec/Block/BaseFee.lean`. | `BaseFeeControls.lean` and EthBlock §4 give complete results, unused-divisor cases and source-only failures. Actual header proof transport remains open. |
 | Transaction nonce | EELS `src/ethereum/forks/amsterdam/transactions.py:850–857` at `59c1473d`. `checkNonce` in `STFSpec/Block/Nonce.lean`. | `NonceControls.lean` and EthBlock §4 cover the complete results, all five carriers and sender values beyond their maxima. Inclusion caller checks remain open. |
 | MCOPY | EELS `vm/instructions/memory.py:142–175` at `59c1473d`. `mcopy` in `LocalCopy.lean`. | `MemoryCopyControls.lean` and complete source comparisons cover both overlap directions, new zero bytes, unchanged empty windows, and failure before allocation. The private byte law uses the expanded source snapshot. |
 | LOG0 through LOG4 | EELS `vm/instructions/log.py:28–86` at `59c1473d`. `logN` in `LogOpcode.lean`. | `LogOpcodeControls.lean` and complete pinned comparisons cover every topic count and underflow prefix. Native checks observe charge, expansion, static failure, and ordered complete topics and data. |
@@ -867,9 +867,10 @@ Source-runtime/native encoder comparison, typed header decoding/fallback,
 hashing, validation, authentication and guest/resource gates remain separate.
 
 EthBlock §§3–5 and 7 supply the standalone Q103 header gas-limit Bool, private
-whole-result and two-field equations, and facade controls. The base-fee
-caller's reached division and rejection obligations and complete header
-validation remain open.
+whole-result and two-field equations, and facade controls. Q114 supplies
+the standalone base-fee calculation with private result and decrease laws.
+Actual header argument transport, rejection propagation and whole validation
+remain open.
 
 The eight exact natural moduli are supplied by EthField §3, in a separate leaf
 reexported by the public Field facade. Private clients check complete `Nat` literal

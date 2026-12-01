@@ -120,6 +120,7 @@ import STFSpec.Conformance.Block.HeaderCallerProofs
 import STFSpec.Conformance.Block.HeaderErrorChecks
 import STFSpec.Conformance.Block.BlockErrorChecks
 import STFSpec.Conformance.Block.GasLimitControls
+import STFSpec.Conformance.Block.BaseFeeControls
 import STFSpec.Conformance.Block.ReceiptCallerProofs
 import STFSpec.Conformance.Block.ReceiptGuards
 import STFSpec.Conformance.Block.ReceiptRlpControls

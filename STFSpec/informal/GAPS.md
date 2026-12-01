@@ -1253,10 +1253,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Intrinsic gas.** The raw result carrier is supplied (§§3–5 and 7).
   R-IG calculation, R-VT admission and use in gas settlement remain open.
-- **Header gas limit and base fee (Q103, Q114).** The Q103 Bool helper
-  and its private checks are supplied (§§3–5 and 7). Q114 specifies the
-  planned base-fee helper. Implement its ordered result and check the
-  reached local arithmetic. Header validation must transport the four
+- **Header gas limit and base fee (Q103, Q114).** The standalone Bool
+  check, base-fee helper, private equations and focused controls are
+  supplied (§§3–5 and 7). Header validation must transport the four
   premises, propagate gas-limit rejection, then compare the complete
   fee. Whole-header validation and outcome classification remain open.
 
@@ -1350,7 +1349,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
-- **Block parameters:** the raw three-field `BlockParams` is supplied (§3), with all five R-F1 source quantities owned by EthFork. Actual size/base-fee consumers, division safety, selected Fork configuration and coherence and index adequacy remain open.
+- **Block parameters:** the raw three-field `BlockParams` is supplied (§3), with all five R-F1 source quantities owned by EthFork. Actual block-size and header consumers, selected Fork configuration, coherence and index adequacy remain open.
 - **System addresses and budgets:** the raw ten-field `SystemAddrs` is supplied (§3); actual system-call/request consumers, use of the supplied F8 projection at both runner entries and construction/source coherence remain open. Controls must vary the supplied address independently of the F20 topic, through user and unchecked/checked system paths; unchanged checked-system guard/error ordering and request processing remain separate.
 - **Transaction parameters:** the raw three-field `TxParams` is supplied (§3); actual admission/intrinsic-cost consumers, selected Fork configuration and coherence and blob-budget premises remain open.
 - **F20 implementation/refinement:** acquire and thread the F20 record, prove constructor/context preservation and wrapper effect order, and establish backend coherence. DECISIONS §6 records the design; these production obligations remain open.
