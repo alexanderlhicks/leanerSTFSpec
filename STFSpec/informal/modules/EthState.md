@@ -131,7 +131,7 @@ refinement. The action and laws are supplied in §3 and §7.1.
 | `forks/amsterdam/state_tracker.py::set_code` | 715–738 | `setCode` | **Supplied standalone action:** stages code under the supplied nonempty hash before modifying the complete account (§7.5). |
 | `forks/amsterdam/state_tracker.py::copy_tx_state` | 744–777 | `copyTxState (t : TxState m) : TxRevertible` | Supplied for arbitrary m without a class premise. Selects the entire revertible record, including B1 metadata, without traversal or provider calls. |
 | `forks/amsterdam/state_tracker.py::restore_tx_state` | 780–798 | `restoreTxState (snap : TxRevertible) : StateM m Unit` | Supplied under Monad m. One underlying pure returns unit with the saved revertible record and the current block and observations. No typed failure or provider call. |
-| `forks/amsterdam/state_tracker.py::incorporate_tx_into_block` | 804 | `incorporateTxIntoBlock`, `BlockDiff.merge` | Planned State stage and model under Q120. The BAL hook is in `EthBlock`. |
+| `forks/amsterdam/state_tracker.py::incorporate_tx_into_block` | 823–858 | `incorporateTxIntoBlock`, `BlockDiff.merge` | Supplied State stage and model under Q120. The BAL hook is in `EthBlock`. |
 | `forks/amsterdam/state_tracker.py::extract_block_diff` | 861–881 | `extractBlockDiff` | **Discharged raw extraction slice:** complete effects and Q85 metadata equations below; no reachable/history/WF claim. |
 | `forks/amsterdam/state_tracker.py` `get_witness_ancestors` | 903 at `e1a316a0` | — | Historical mapping. The tracker helper was removed in execution-specs PR #3653. Host witness construction is covered by `EXCLUDED.md` and Q7. |
 | `forks/amsterdam/state_tracker.py::track_ancestor_access` | 884–905 | `STFSpec.State.trackAncestorAccess` in `STFSpec/State/AncestorAccess.lean`, exported by State | **Supplied:** private complete Monad-only action, maximum cursor and retained-field equations. The action returns unit through one underlying `pure`. Five whole-offset histories and retained-state/provider controls in §4. |
@@ -155,6 +155,17 @@ equation and the public block, application and lookup laws.
 | Source at the pin | Lean declaration | Effects | Laws and tests |
 |---|---|---|---|
 | `src/ethereum/forks/amsterdam/state_tracker.py:78–104`, used at `fork.py:540,697,748,1104` | `TxState.new (b : BlockState m) : TxState m` in `STFSpec/State/TransactionInitialization.lean`, exported by State | Class-free construction over the complete supplied block. Empty transaction maps, clear set, observations and created accounts. Both global order indexes are `WriteOrder.empty` and per-address slot order is absent. | A private complete equation verifies every default and retention of the entire supplied block. The private facade controls and direct source comparison cover the defaults (§4). |
+
+### Implemented State incorporation and raw diff merge
+
+`State/Incorporation.lean` supplies both operations through the State facade.
+The State operation accepts the successful post-BAL transaction as an
+ordinary raw `TxState m`, without a class or validity premise.
+
+| Source or model requirement | Lean declaration | Complete local behavior | Laws and controls |
+|---|---|---|---|
+| `src/ethereum/forks/amsterdam/state_tracker.py:823–858` at the pin, successful post-BAL State stage | `incorporateTxIntoBlock {m : Type → Type} (tx : TxState m) : BlockState m × TxState m` | Merge every raw effect and the three read sets. Retain the block context and replay recorded live order with the §7.5 clear and optional-index rules. Return the block and its fresh transaction. This pure action makes no provider call and has no failure result. | Complete view, context, read and reset laws. Full extraction uses only the local index premises in §7.5. Facade and pinned history controls in §4. |
+| Q120 list model of the four cumulative writes and B1 metadata | `BlockDiff.merge (old incoming : BlockDiff) : BlockDiff` | Merge every effect under incoming overwrite and clearing. Replay the recorded list model, retaining optional slot metadata at untouched addresses. Total on all finite raw diffs. | `MathState.apply_merge` proves the complete raw value equation. `IncorporationControls.lean` compares every field, including tombstones, zero slots and omitted order. |
 
 ### Implemented original storage read and model observer
 
@@ -722,6 +733,14 @@ production provider, progress, root/authentication, resource or release result.
   - snapshot/revert nested three deep, with observations monotone;
   - R25 incorporation after an incoming clear drops the old patch, retains the new patch and restarts its slot order. Rewriting an earlier account retains its first position. Raw controls cover missing order, repeated live visits, old orphan metadata, explicit zeros, tombstones and the distinction between absent and present empty patches. Check the complete value and order results under the distinct §7.5 domains.
   - an always-error provider: every fall-through read fails and no read defaults (R30).
+- **Implemented R25 controls.** `IncorporationControls.lean` checks all
+  seven diff fields, untouched orphan positions, missing and present empty
+  slot indexes, repeated live visits, reverse-only erasure, read unions and
+  fresh transaction contents. Three pinned EELS histories exercise clear and
+  present-empty reintroduction, clear without a patch, then recreation.
+  The Lean controls start at the successful post-BAL transaction and check
+  complete raw effects and recorded order at each step. Source comparisons
+  include normal and optimized Python.
 - **Implemented R21 controls:** `SetCodeControls.lean` checks both supplied
   hash branches through the State facade. The cases preserve a prior raw entry
   at the empty hash, replace an existing code entry at a distinct hash, install
@@ -1419,7 +1438,7 @@ def setCode {m : Type → Type} [Monad m]
 def copyTxState (t : TxState m) : TxRevertible                         -- snapshot
 def restoreTxState (snap : TxRevertible) : StateM m Unit               -- revert
 def incorporateTxIntoBlock {m : Type → Type} (t : TxState m) : BlockState m × TxState m
-  -- R25/Q120, pure State stage on the successful post-BAL transaction
+  -- supplied R25/Q120, pure State stage on the successful post-BAL transaction
 def extractBlockDiff {m : Type → Type} (b : BlockState m) : BlockDiff -- Q85, no class premise
 def trackAncestorAccess {m : Type → Type} [Monad m] (offset : Nat) : StateM m Unit
 
@@ -1438,7 +1457,7 @@ theorem TxState.view_account?_eq {m : Type → Type}
 def TxState.originalAt {m : Type → Type} (σ₀ : MathState) (t : TxState m)
     (a : Address) (k : Bytes32) : U256  -- supplied, without class premises
 private def TxRevertible.asDiff (r : TxRevertible) : BlockDiff       -- owning view module
-def BlockDiff.merge (d₁ d₂ : BlockDiff) : BlockDiff                  -- total list model, R25/Q120
+def BlockDiff.merge (d₁ d₂ : BlockDiff) : BlockDiff                  -- supplied total list model, R25/Q120
 -- Read-only BAL views; they expose source semantics, never container layout.
 def preTxAccount {m : Type → Type} [Monad m] (t : TxState m) (a : Address) :
     m (Except StateError (Option Account))  -- supplied
@@ -1502,8 +1521,8 @@ account-read/created-account separation. Public Base reconstruction/equality and
 Std insert/member/union/duplicate laws are used for all three key domains; no
 membership-to-raw-equality principle, dictionary parameter or public helper law is
 added. R24 leaves the whole supplied observation record outside the snapshot.
-Incorporation, default-empty construction, linear threading and monotonicity
-remain future implementation/proof work.
+`TxState.new` supplies the empty observation defaults and R25 supplies
+the three read unions. Linear threading and composed monotonicity remain open.
 
 **Account creation marker (R22).** The private run equation gives one base
 `pure` whose payload is exactly typed success with `Unit` and the input state
@@ -1701,8 +1720,8 @@ Raw `WriteOrder.WF` and `Agrees` are not carrier premises; malformed or disagree
 indexes remain stored unchanged. Transient writes and clear membership are independent
 of account/storage/code writes and order metadata. The mathematical view owns the
 Lean-private conversion specified in §3/§7.1. R24 supplies snapshot and restore,
-with the private equations in §7.2. Runner rollback integration and the
-transaction lifecycle contracts remain open.
+with the private equations in §7.2. R25 supplies complete transaction
+reset at incorporation (§7.5). Runner rollback and caller integration remain open.
 
 ### 7.1 Model and commuting equations
 
@@ -2170,16 +2189,26 @@ key is already in it and appends the key otherwise. Untouched lists and
 optional metadata retain their exact values. Both operations are total,
 including when recorded lists omit bindings in the effect maps.
 
-**Proof domains.** The equation
+**Proof domains.** `MathState.apply_merge` gives the equation
 `(σ.apply d₁).apply d₂ = σ.apply (d₁.merge d₂)` holds for all finite raw
 states and diffs. The lifecycle view equation in §7.2 follows from the
-four effect fields. Complete extraction compares
-`extractBlockDiff (incorporateTxIntoBlock t).1` with
-`(extractBlockDiff t.block).merge t.rev.asDiff`. It uses `WriteOrder.WF`
-only on the reused old indexes that receive `record` or `erase`. Newly
-seeded indexes start empty, and untouched indexes use exact retention.
-This compares all seven diff fields, including every absent, present
-empty or orphan slot-order entry.
+four effect fields. `incorporateTxIntoBlock_view`,
+`incorporateTxIntoBlock_context`, `incorporateTxIntoBlock_reads` and
+`incorporateTxIntoBlock_next` prove the complete view, retained context,
+three raw read unions and fresh transaction on arbitrary inputs.
+
+`extractBlockDiff_incorporateTxIntoBlock` compares
+`extractBlockDiff (incorporateTxIntoBlock t).1` with the merge of the
+old extraction and the explicit seven-field diff of `t.rev`. The latter
+uses the recorded observer on each order index and retains all optional
+slot entries. Account order needs `WriteOrder.WF` when it receives a live
+account record. Storage-address order needs it when it receives an
+erase or a live address record. A reused slot index needs it only at a
+live address whose old patch survives, whose old index exists and whose
+incoming slot replay receives at least one live key. Newly seeded
+indexes start empty, and untouched indexes use exact retention. This
+compares all seven diff fields, including every absent, present empty or
+orphan slot-order entry.
 
 Complete enumeration means that the list contains exactly the actual
 keys of the map, each once.
@@ -2290,11 +2319,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 ## 10. Gaps
 
-- **R25 incorporation (Q120):** implement `BlockDiff.merge` and the State
-  stage `incorporateTxIntoBlock`. Discharge the premise-free value and
-  lifecycle equations and complete extraction under the local §7.5
-  premises. Prove coverage and reachable B1 source history. The BAL
-  caller, F7 and CONTRACT O13 retain their own obligations.
+- **R25 incorporation (Q120):** prove complete domain coverage and
+  reachable B1 source history for the supplied operations. Q105's
+  reachable structural premises, the EthBlock caller, F7 and CONTRACT
+  O13 retain their own obligations. The §7.5 local extraction proof
+  compares existing raw metadata.
 
 - **Bounded component support:** §3 records the supplied standalone account reads
   and predicates, code read and installation, storage reads and write, account write,

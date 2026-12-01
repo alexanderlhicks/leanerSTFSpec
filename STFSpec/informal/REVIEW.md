@@ -693,6 +693,7 @@ The guest caller needs the field transport proofs in EthVmCore R-EXC-2.
 | SSTORE | EELS `vm/instructions/storage.py:68–161`, `vm/gas.py:362–456,594–616` and `state_tracker.py:262–324,457–481` at `59c1473d`. `sstore : Handler m` in `Sstore.lean`. | EthVmInstructions §§3 and 7 record the exact local action equations. `SstoreControls.lean` checks the 54 pinned meter cases and the boundary cases in §4. Ordinary source execution supplies the guarded R15 read. |
 | Certified full-state diff application | EELS `src/ethereum/state_mpt.py:89–120,133–161` at `59c1473d`. `FullState.applyChanges` in `STFSpec/StateFull.lean`. | `ApplyChangesChecks.lean` and EthStateFull §4 compare complete map states, exact roots and the provider action on certified inputs. |
 | Static block diff well-formedness | Q105 and EthState §3 map the raw write domains to `BlockDiff.WF` and `BlockDiff.wf_iff` in `State/Structural.lean`. | `BlockDiffWfControls.lean` checks admitted and rejected enumerations, both empty-patch tags, extra metadata and the Q58 preservation consequence. |
+| State incorporation and raw merge | EELS `src/ethereum/forks/amsterdam/state_tracker.py:823–858` at `59c1473d` and Q120. `incorporateTxIntoBlock` and `BlockDiff.merge` in `State/Incorporation.lean`. | `IncorporationControls.lean` checks all seven fields, local proof use, retained raw indexes, read unions, reset and the three pinned post-BAL histories. EthState §§3/4/7.5 records the source comparison and open history and caller proofs. |
 | RETURNDATACOPY | EELS `vm/instructions/environment.py:434–473` and `vm/memory.py:20–36` at `59c1473d`. `returndatacopy` in `LocalCopy.lean`. | `LocalCopyControls.lean` and the fourteen source projections in EthVmInstructions §4. The private laws give the complete residual frames and the exact unpadded write. |
 | BAL materialization | EELS `src/ethereum/forks/amsterdam/block_access_lists.py:625–687,827–847` at `59c1473d`. `BalBuilder.build` and `buildBlockAccessList` in `STFSpec/Block/BalBuilder.lean`. | `BalBuilderOutputControls.lean` and EthBlock §4 check complete output, source wire bytes, and a retained read after the last write is removed. |
 | Standalone BAL updater | EELS `src/ethereum/forks/amsterdam/block_access_lists.py:690–824` at `59c1473d`. `updateBuilderFromTx` and `BalUpdateError` in `BalBuilder.lean` (Q118). | `BalUpdaterControls.lean` and EthBlock §4 check complete results, memo reuse, raw metadata and failure order. The private equations characterize the literal action and its local branches. |
@@ -903,8 +904,9 @@ materialization operations are supplied. Private equations check address,
 slot and index order, exact read membership and the block read folds.
 `BalBuilderOutputControls.lean` and EthBlock §4 cover complete results
 and wire comparisons. The Q118 updater captures first-use memos for both
-account and storage values (EthBlock §§3–4 and 7). Incorporation and the
-actual body and transaction callers remain open.
+account and storage values (EthBlock §§3–4 and 7). EthState §7.5 supplies
+the post-BAL State stage. Composing the updater and that stage in the
+actual body and transaction callers remains open.
 
 EthBlock §§3–5 supply the raw `BlockOutput` record under D27. Private Block
 facade clients check construction, complete readback and reconstruction, and
@@ -1444,8 +1446,8 @@ storage reads. Private equations identify their effects under Monad and
 successful Id block-view values under respective local provider agreement.
 The facade and pinned-source controls exercise exact provider traces,
 branch precedence and transaction independence. EthBlock §7 supplies
-first-use memo capture in Q118. Incorporation and the G3 composition law
-remain open.
+first-use memo capture in Q118. The State incorporation step is supplied
+in EthState §7.5. The G3 composition law remains open.
 
 EthState §3/§4/§7.1 supplies `getStorageOriginal` with a `Monad` premise.
 Four private equations cover every branch and the exact retained provider action.
@@ -1473,8 +1475,8 @@ facade. Private equations and controls cover admission, exact failure,
 observation and overlay retention, local write order and the visible word
 after a successful account read at Id. The owner records the pinned-source
 normal and optimized behavior. EthVmInstructions §7 records its
-local SSTORE use. Reachable-fault classification and R25 incorporation
-remain open.
+local SSTORE use. Reachable-fault classification remains open. EthState
+§7.5 records the supplied R25 stage and its remaining history boundary.
 
 EthState §3/§4/§7.5 supplies the standalone R16 storage clear through the State
 facade. The private equations cover the literal Monad-only action, slot-key
@@ -1557,6 +1559,10 @@ C1–C4 remain separate.
 
 Internal first-write order support is specified in
 [EthState §3/§7.5](modules/EthState.md#3-eels-source-map).
+Its Q120 stage has complete raw mathematical value and lifecycle laws.
+The seven-field extraction law applies local `WriteOrder.WF` only at
+reused indexes receiving replay or erasure. B1 source chronology,
+complete enumeration, Q105 reachability and caller integration remain open.
 
 Q57's [EthState §3/§5](modules/EthState.md#3-eels-source-map) supplies the success-only
 Id lookup predicate. Private whole-predicate positive/error-only and wrong-success
