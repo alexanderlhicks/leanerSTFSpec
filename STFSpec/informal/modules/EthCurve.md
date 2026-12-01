@@ -1,6 +1,6 @@
 # `EthCurve`: elliptic-curve groups, ECDSA, hash-to-curve maps and point codecs
 
-*Status: informal specification, draft. Raw coefficient and point carriers are supplied. Curve operations remain open. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Raw coefficient and point carriers, projective construction and raw negation are supplied. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: Montgomery backend results in `EthField` §6 and D6 · interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D25, D26 · questions: B13/Q41, Q44, Q45.*
 
 Tags: **[V]** verified by reading pinned source or running the pinned dependency (`esvenv`,
@@ -174,11 +174,23 @@ payload used by the mathematical interface.
 The types accept every `F : Type` without a field instance. The §7 storage
 contracts precede the point interpretation and arithmetic.
 
+### Supplied projective construction and negation
+
+`STFSpec/Curve/Point.lean` supplies these three operations through the
+Curve facade. Construction uses the supplied `0` and `1` literals.
+Negation uses the supplied coordinate negation.
+
+| Source or model requirement | Lean declaration | Complete local behavior |
+|---|---|---|
+| R2, py_ecc `optimized_bn128/optimized_curve.py:54–56`, `optimized_bls12_381/optimized_curve.py:62–64` | `Proj.infinity` | Construct `(1, 1, 0)`. Other zero-`z` triples remain distinct raw representatives. |
+| R2's affine model and the unit-`z` embedding, with examples in py_ecc `optimized_bn128/optimized_curve.py:36–52`, `optimized_bls12_381/optimized_curve.py:36–60` | `Proj.ofAffine` | Map the affine infinity variant to `Proj.infinity`. Retain both supplied coordinates of a finite affine payload and set `z` to `1`. |
+| R4, py_ecc `optimized_bn128/optimized_curve.py:158–160`, `optimized_bls12_381/optimized_curve.py:166–168` | `Proj.neg` | Negate `y`, retaining the exact `x` and `z`, including at `z = 0`. |
+
 **External semantics** to specify as total Lean definitions:
 - `py_ecc.optimized_bn128.optimized_curve.{add, multiply, normalize, is_inf, is_on_curve, b, b2,
   curve_order}` and `py_ecc.typing.Optimized_Point3D` (R2–R6);
 - `py_ecc.optimized_bls12_381.optimized_curve.{add, multiply, normalize, is_inf, is_on_curve,
-  b, b2, curve_order, G1, G2}`, `py_ecc.optimized_bls12_381.{add, multiply, neg, is_inf,
+  b, b2, curve_order, G1, G2}`, `py_ecc.optimized_bls12_381.{add, multiply, is_inf,
   curve_order}` (R2–R7);
 - `py_ecc.bls.hash_to_curve.{map_to_curve_G1, map_to_curve_G2, clear_cofactor_G1,
   clear_cofactor_G2}` (R8);
@@ -201,6 +213,14 @@ contracts precede the point interpretation and arithmetic.
   base and extension field payloads. These comparisons concern storage.
   Curve predicates, normalization and projective equivalence have their
   own R2 and R3 requirements.
+
+- **Projective constructors and raw negation.** `PointCarrierChecks.lean`
+  proves the complete results for arbitrary coordinate types through
+  the Curve facade. Its interpreted controls cover both affine variants,
+  canonical infinity, and asymmetric finite and zero-`z` triples.
+  Locked py-ecc source controls in normal and optimized Python cover
+  canonical infinity and all three negated coordinates for BN254 and
+  BLS12-381 in G1 and G2. The comparison concerns the raw operations.
 
 - **EEST fixture areas:** `byzantium/eip196_ec_add_mul` (6 files), `byzantium/eip197_ec_pairing`
   (11, including `ecpairing_fuzzed/invalid_g2_subgroup.json`), `prague/eip2537_bls_12_381_precompiles`
@@ -233,7 +253,7 @@ contracts precede the point interpretation and arithmetic.
 Public unless marked internal. Namespaces `STFSpec.Curve.*`.
 
 ```lean
--- Supplied raw short-Weierstrass data. The operations below remain open.
+-- Supplied raw short-Weierstrass data.
 structure Weierstrass (F : Type) where
   a : F
   b : F
@@ -246,13 +266,13 @@ structure Proj (F : Type) where                          -- homogeneous projecti
   y : F
   z : F
 namespace Proj
-def infinity : Proj F                                    -- (1, 1, 0) as py_ecc
+def infinity {F : Type} [OfNat F 0] [OfNat F 1] : Proj F   -- supplied, (1, 1, 0) as py_ecc
 def isInfinity : Proj F → Bool                           -- z = 0
 def isOnCurve (W : Weierstrass F) : Proj F → Bool        -- R3
-def ofAffine : Affine F → Proj F
+def ofAffine {F : Type} [OfNat F 0] [OfNat F 1] : Affine F → Proj F -- supplied
 def toAffine : Proj F → Affine F                         -- R2 model map
 def toXY : Proj F → F × F                                -- py_ecc normalize, inv0: ∞ ↦ (0,0)
-def neg : Proj F → Proj F
+def neg {F : Type} [Neg F] : Proj F → Proj F               -- supplied
 def double (W) : Proj F → Proj F
 def add (W) : Proj F → Proj F → Proj F
 def mulNat (W) : Proj F → Nat → Proj F                   -- R5, structural on bits
@@ -336,6 +356,11 @@ projective storage, equality of triples entails equality of each
 coordinate. R2 owns the later projective interpretation of a zero third
 coordinate.
 
+**Raw point operation laws (supplied).** Private clients prove the complete
+`(1, 1, 0)` result and both `Proj.ofAffine` branches. Negation of any raw
+triple returns `(P.x, -P.y, P.z)` with no validity premise. The affine
+group interpretation remains a separate requirement.
+
 Per operation (commuting equations, under the invariant; stated for every curve instance):
 - [C] `isOnCurve P ↔ toAffine P ∈ W` (with `∞` always on the curve).
 - [C] `toAffine (neg P) = −toAffine P`; `toAffine (double P) = 2 • toAffine P`;
@@ -412,10 +437,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 ## 10. Gaps
 
-- **Raw curve data:** `Weierstrass`, `Affine` and `Proj` are supplied
-  in §§3–5 and 7. Named curve parameter values and instances, projective
-  infinity construction, normalization, predicates and group operations
-  remain open.
+- **Raw curve data and operations.** `Weierstrass`, `Affine`, `Proj`,
+  projective construction and raw negation are supplied in §§3–5 and 7.
+  Named curve parameter values and instances, normalization, predicates
+  and the remaining group operations are open. Negation's affine
+  group equation still needs its refinement proof.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 

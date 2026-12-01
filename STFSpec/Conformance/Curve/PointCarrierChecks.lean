@@ -86,4 +86,33 @@ private def coordinates {F : Type} (point : Proj F) : F × F × F :=
 #guard coordinates (Proj.mk (23 : Nat) 29 0) == (23, 29, 0)
 #guard coordinates (Proj.mk (2, 3) (5, 7) (0, 0)) == ((2, 3), (5, 7), (0, 0))
 
+private def infinitySignature : ∀ F : Type, OfNat F 0 → OfNat F 1 → Proj F :=
+  @Proj.infinity
+
+private def ofAffineSignature : ∀ F : Type, OfNat F 0 → OfNat F 1 → Affine F → Proj F :=
+  @Proj.ofAffine
+
+private def negSignature : ∀ F : Type, Neg F → Proj F → Proj F :=
+  @Proj.neg
+
+private theorem infinity_eq {F : Type} [OfNat F 0] [OfNat F 1] :
+    (Proj.infinity : Proj F) = ⟨1, 1, 0⟩ := rfl
+
+private theorem ofAffine_infinity {F : Type} [OfNat F 0] [OfNat F 1] :
+    Proj.ofAffine (Affine.infinity : Affine F) = Proj.infinity := rfl
+
+private theorem ofAffine_point {F : Type} [OfNat F 0] [OfNat F 1] (x y : F) :
+    Proj.ofAffine (.point x y) = ⟨x, y, 1⟩ := rfl
+
+private theorem neg_eq {F : Type} [Neg F] (point : Proj F) :
+    point.neg = ⟨point.x, -point.y, point.z⟩ := rfl
+
+#guard coordinates (Proj.infinity : Proj Int) == (1, 1, 0)
+#guard coordinates (Proj.ofAffine (Affine.infinity : Affine Int)) == (1, 1, 0)
+#guard coordinates (Proj.ofAffine (Affine.point (7 : Int) (-9))) == (7, -9, 1)
+#guard coordinates (Proj.mk (7 : Int) (-9) 4).neg == (7, 9, 4)
+#guard coordinates (Proj.infinity : Proj Int).neg == (1, -1, 0)
+#guard coordinates (Proj.mk (7 : Int) 9 0).neg == (7, -9, 0)
+#guard coordinates (Proj.mk (0 : Int) 0 0).neg == (0, 0, 0)
+
 end STFSpec.Conformance.Curve
