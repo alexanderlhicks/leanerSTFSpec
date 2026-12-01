@@ -910,9 +910,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   consumers remain unimplemented here. The pure allocation and settlement
   helpers are supplied separately above. This raw data supplies no resource,
   G1–G7, whole VM/guest/EEST or readiness result.
-- **Planned block gas capacity (Q110).** Implement the helper, local
-  error and sole complete law (§§3–5 and 7). The actual counter bounds,
-  B8 maximum transport and R-CT composition remain open in EthBlock.
+- **Block gas capacity (Q110).** The helper, local error and sole complete
+  law are supplied (§§3–5 and 7). The actual counter bounds, B8 maximum
+  transport and R-CT composition remain open in EthBlock.
 
 - **Chronological Log/LogRope is supplied locally:** §3/§5/§7 own the complete raw
   Log, existing public rope constructors, two operations and six discharged ordinary
@@ -1258,7 +1258,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Block gas capacity (Q110).** Prove the three actual counter bounds
   and transport the selected U64 blob maximum (B8). Implement the
   ordered R-CT call and indexed rejection after blob-gas calculation and
-  before the sender read (§§2.5 and 2.12). The Core helper remains open.
+  before the sender read (§§2.5 and 2.12). EthVmCore supplies the helper.
 - **Intrinsic gas.** The raw result carrier is supplied (§§3–5 and 7).
   R-IG calculation, R-VT admission and use in gas settlement remain open.
 - **Header gas limit (Q103).** The Bool helper and its private checks are

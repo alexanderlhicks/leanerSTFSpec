@@ -236,7 +236,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::execute_block` | 267 | `executeBlock` | Unimplemented. Check order R-EB and caller acquisition F20 |
 | `forks/amsterdam/fork.py::calculate_base_fee_per_gas` | 361 | `calculateBaseFeePerGas` | computes the target before the limit check and raises `header .gasLimit` on its false result |
 | `forks/amsterdam/fork.py::validate_header` | 424–478 | `validateHeader`, `HeaderError` | R-VH order, including the base-fee helper gas-limit rejection at `:389`. The nominal carrier is supplied below. |
-| `forks/amsterdam/fork.py::check_transaction` | 481–625 | `checkTransaction` | Unimplemented. Sender recovery starts R-CT. At `:542–546`, the caller supplies the counters, selected policy and local bounds to the planned EthVmCore capacity helper (Q110). Sections 2.5 and 2.12 specify the call and indexed result. |
+| `forks/amsterdam/fork.py::check_transaction` | 481–625 | `checkTransaction` | Unimplemented. Sender recovery starts R-CT. At `:542–546`, the caller supplies the counters, selected policy and local bounds to the supplied EthVmCore capacity helper (Q110). Sections 2.5 and 2.12 specify the call and indexed result. |
 | `forks/amsterdam/fork.py::make_receipt` | 628 | `makeReceipt` |  |
 | `forks/amsterdam/fork.py::process_checked_system_transaction` | 665 | `processCheckedSystemTransaction` | no-code / failure ⇒ `BlockError` |
 | `forks/amsterdam/fork.py::process_unchecked_system_transaction` | 724 | `processUncheckedSystemTransaction` | errors ignored |
@@ -2015,7 +2015,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Block gas capacity (Q110).** Prove the three actual counter bounds
   and transport the selected U64 blob maximum (B8). Implement the
   ordered R-CT call and indexed rejection after blob-gas calculation and
-  before the sender read (§§2.5 and 2.12). The Core helper remains open.
+  before the sender read (§§2.5 and 2.12). EthVmCore supplies the helper.
 - **Intrinsic gas.** The raw result carrier is supplied (§§3–5 and 7).
   R-IG calculation, R-VT admission and use in gas settlement remain open.
 - **Header gas limit (Q103).** The Bool helper and its private checks are

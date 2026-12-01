@@ -590,11 +590,11 @@ constructor, mutable-object or capacity-operation refinement. Q110 uses the
 exact raw projection carrier for the capacity helper and leaves actual block
 integration open (§10).
 
-### Planned block gas-capacity helper (Q110)
+### Supplied block gas-capacity helper (Q110)
 
 | EELS source at `59c1473d` | Lean target | Domain and result |
 |---|---|---|
-| `src/ethereum/forks/amsterdam/vm/gas.py:1038–1088` | `STFSpec.Vm.Core.checkBlockGasCapacity` | Three local subtraction proofs. Check capped execution, full state and full blob capacity in source order. The three local errors and sole complete law are specified in §§5 and 7. Implementation and actual Block caller remain open. |
+| `src/ethereum/forks/amsterdam/vm/gas.py:1038–1088` | `checkBlockGasCapacity` in `STFSpec/Vm/Core/BlockGasCapacity.lean`, exported by the Core facade | Three local subtraction proofs. Check capped execution, full state and full blob capacity in source order. The three local errors and sole complete law are supplied (§§5 and 7). The actual Block caller remains open. |
 
 ### Supplied chronological logs and ropes
 
@@ -1550,15 +1550,15 @@ uv run --no-project --python 3.12 python -B -O scripts/test_transaction_gas_allo
 
 ## 4. Tests
 
-- **Block gas capacity (Q110).** Check the whole result on all three
-  subtraction bounds. Cover exact fit, each comparison failing alone and
-  simultaneous failures. Use `txGas` above its cap to distinguish the
-  capped execution request from the full state request. Exercise the full
-  blob request at the selected maximum, including independent U64 budget
-  and counter endpoints. Vary unrelated `GasCosts` fields at the same
-  execution cap and blob maximum. Pinned source controls verify that all
-  three subtractions precede the comparisons. Inputs outside the local
-  bounds exercise only the source subtraction order.
+- **Block gas capacity (Q110).** `BlockGasCapacityControls.lean` checks
+  the complete result through the Core facade on all three subtraction
+  bounds. Its twelve cases cover exact fits, separate and simultaneous
+  failures, execution caps below the full state request and independent
+  U64 blob budgets and counter endpoints. The controls vary unused
+  `GasCosts` fields at a fixed cap and maximum. A private arbitrary-input
+  client derives whole-result equality at a common execution cap. Pinned
+  source controls exercise subtraction priority on inputs outside the
+  local bounds, and compare complete results within the bounds.
 
 - **Supplied functional state lift clients:** `StateLiftCallerProofs.lean` imports
   only Core and uses `liftState_run` for the complete plain-Monad expression.
@@ -2191,7 +2191,7 @@ def calculateTotalBlobGas (numBlobs : Nat) : Except BlobGasArithmeticError U64
 def calculateBlobGasPrice : U64 → Nat
 def calculateDataFee (excessBlobGas : U64) (numBlobs : Nat) : Nat
 def checkMaxFeePerBlobGas (numBlobs : Nat) (maxFee : U256) (excess : U64) : Except BlobFeeError Unit
--- Planned block gas capacity (Q110).
+-- Supplied block gas capacity (Q110).
 inductive CapacityError where
   | executionLimit
   | stateLimit
@@ -2543,7 +2543,7 @@ theorem BlockGasCounters.eta (c : BlockGasCounters) :
     BlockGasCounters.mk c.blockGasUsed c.blockStateGasUsed c.blobGasUsed = c
 ```
 
-**Planned block gas-capacity law (Q110).** The three local proofs certify
+**Supplied block gas-capacity law (Q110).** The three local proofs certify
 successful source subtractions. The sole complete ordinary law is
 
 ```lean
@@ -3649,9 +3649,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   consumers remain unimplemented here. The pure allocation and settlement
   helpers are supplied separately above. This raw data supplies no resource,
   G1–G7, whole VM/guest/EEST or readiness result.
-- **Planned block gas capacity (Q110).** Implement the helper, local
-  error and sole complete law (§§3–5 and 7). The actual counter bounds,
-  B8 maximum transport and R-CT composition remain open in EthBlock.
+- **Block gas capacity (Q110).** The helper, local error and sole complete
+  law are supplied (§§3–5 and 7). The actual counter bounds, B8 maximum
+  transport and R-CT composition remain open in EthBlock.
 
 - **Chronological Log/LogRope is supplied locally:** §3/§5/§7 own the complete raw
   Log, existing public rope constructors, two operations and six discharged ordinary

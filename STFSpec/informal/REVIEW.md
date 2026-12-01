@@ -804,13 +804,14 @@ interpreted cases compare the pinned results, including limits that differ
 from the stored gas and products wider than 256 bits. The inclusion call
 and its ordered checks remain open (EthBlock §10).
 
-Q110 specifies the three-bound gas-capacity helper and complete law in
-EthVmCore §§5 and 7. Check the capped execution request, full state and
-blob requests, comparison priority, exact fits and independent unused
-policy fields (EthVmCore §4). Source evidence checks the three earlier subtractions.
-The R-CT caller needs the actual counter-transition proofs, B8 maximum
-transport, ordered sender read and indexed failure mapping (EthBlock
-§§2.5/2.12). Helper and caller implementation remain open.
+EthVmCore §§3–5 and 7 supply the Q110 gas-capacity helper and complete
+law on the three subtraction bounds. Private controls check the capped
+execution request, full state and blob requests, comparison priority,
+exact fits and unused policy fields. Source evidence checks the three
+earlier subtractions (EthVmCore §4). The R-CT caller needs the actual
+counter-transition proofs, B8 maximum transport, ordered sender read
+and indexed failure mapping (EthBlock §§2.5/2.12). Caller composition
+remains open.
 
 EthBlock §§3–5 and 7 supply the raw `IntrinsicGasCost` carrier through the
 Block facade. Private clients check exact construction, both projections and

@@ -15,6 +15,7 @@ import STFSpec.Vm.Core.GasMeter
 import STFSpec.Vm.Core.GasCosts
 import STFSpec.Vm.Core.Config
 import STFSpec.Vm.Core.BlockGas
+import STFSpec.Vm.Core.BlockGasCapacity
 import STFSpec.Vm.Core.Logs
 import STFSpec.Vm.Core.Sets
 import STFSpec.Vm.Core.Frame
