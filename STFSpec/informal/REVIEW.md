@@ -831,11 +831,11 @@ proof transport and execution remain open (EthBlock §§6 and 10).
 EthBlock §§3–7 supply the BAL builder carrier, empty initializer and
 standalone index update. Private equations and controls check every field,
 the `U32` boundary and the account memo's distinction between captured
-absence and a missing key. Q112 specifies ten planned raw mutations
-in EthBlock §§2.11, 5 and 7. Review their explicit index selection and
-complete table changes against the focused cases in EthBlock §4. The
-mutations, memo capture, rendering and actual body and transaction
-callers remain open.
+absence and a missing key. EthBlock also supplies the ten Q112 raw
+mutations. Private equations check explicit index selection, complete
+table changes and the nonempty-inner-slot invariant. EthBlock §4
+compares 46 raw snapshots with both pinned source modes. Memo capture,
+rendering and actual body and transaction callers remain open.
 
 EthBlock §§3–5 supply the raw `BlockOutput` record under D27. Private Block
 facade clients check construction, complete readback and reconstruction, and
