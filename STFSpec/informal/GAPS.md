@@ -1278,15 +1278,15 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   processing, Q53 root inputs and guest integration remain open.
 
 - **Block access list:** the six raw records, outer array alias, six forward
-  RLP models and typed hash are supplied with private facade clients (§§3–5).
-  The outer route uses the ordered List instance. General source correspondence
-  retains assembled Q47, the source typed-dispatch, conversion and host premises,
-  and the concrete Keccak interpretation for the hash. Typed decoding, builder
-  construction, ordering, index accounting, read/write disjointness,
-  executable slot-union counting and block or guest integration remain open.
-  Q101 gives the gas-limit validator its positive price input and complete
-  diagnostic (§§5 and 7). The error constructor is supplied. The validator
-  and the body caller's positivity proof transport remain open.
+  RLP models, typed hash and standalone Q101 gas-limit validator are supplied
+  with private proofs and facade controls (§§3–5 and 7). The outer route uses
+  the ordered List instance. General source correspondence retains assembled
+  Q47, the source typed-dispatch, conversion and host premises, and the concrete
+  Keccak interpretation for the hash. Typed decoding, builder construction,
+  ordering, index accounting and read/write disjointness remain open. R-AB
+  still needs to supply the selected positive price, prove its positivity and
+  connect validation to the actual body sequence (§2.8). Block and guest
+  composition remain open.
 
 - **Withdrawal trie bytes:** the Q97 dictionary and its two local laws are
   supplied (§§3–5). Dense ordinal-map construction and its `PrepareSafe` proof,
