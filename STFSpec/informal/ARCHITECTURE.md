@@ -743,6 +743,21 @@ give the same order. Their raw behavior or proof arguments differ on
 inconsistent metadata. Read the disposition in DECISIONS Q118 and the
 ordered component contract in EthBlock §§2.11, 5 and 7.
 
+**BAL incorporation error adapter options (Q119).** Both options reuse
+the existing State adapter and carry the complete address and Nat nonce
+from the Q118 updater. The checked source conversion follows balance
+and precedes code. EELS
+`src/ethereum/forks/amsterdam/block_access_lists.py:765–824`.
+
+| Option | Target of a reached nonce conversion failure |
+|---|---|
+| A. Arithmetic channel | Add a site to `ArithFault` and extend the Block arithmetic channel to include this raw diagnostic. |
+| B. Direct Block diagnostic | Add a case to `BlockError`. Exhaustive consumers handle it alongside the other Block cases. |
+
+The disposition is in DECISIONS Q119. EthBlock §§2.12, 5 and 7 own
+the selected pure adapter and its result. Caller composition and
+authenticated guest reachability remain open.
+
 **Pure lookup selected-access options (Q59).** DECISIONS Q59 owns the disposition;
 EthCommit C20/§§5/7 owns its supplied diagnostic and §7.0.5 constructor equations.
 Candidate A retains the total bare `Ref → Nibbles → Except TrieError (Option ByteArray)`

@@ -10,7 +10,7 @@ The raw block configuration, runner environment projection and raw intrinsic gas
 Calldata token count, deposit extraction, requests hash, logs bloom, both execution gas-fee calculations and the standalone header gas-limit and base-fee helpers are supplied.
 Standalone intrinsic pricing, static admission, receipt production and encoding, the nonce check, access-list classification, and transaction envelope codecs and hashes are supplied. Block execution remains open.
 Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q106, Q110, Q111, Q112, Q113, Q114, Q118.*
+*Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q106, Q110, Q111, Q112, Q113, Q114, Q118, Q119.*
 
 Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** means read in the pinned source; **[I]** means an inference that has not been checked by running code. EELS `Uint` is `Nat`; `U64`, `U256`, `U32` are the `EthBase` fixed-width types. In `ethereum-types` 0.4.1, fixed-width constructors, `+` and `*` **raise `OverflowError`** when out of range, and every unsigned `-` raises when the result would be negative (`ethereum_types/numeric.py:44–47, 103–128`) [V]. Nothing wraps unless it calls `wrapping_*`. Where such a raise is reachable, this spec names it as an explicit constructor (§2.12). EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -288,6 +288,14 @@ Classification follows the first reference handler that consumes the failure (D1
 - **Transaction decoding** (`BlockError.txDecode`, R-TX-DEC): on the guest path every deterministic decode failure is consumed earlier and is O6; on a standalone `executeBlock` the constructors are live (scope in R-TX-DEC).
 - **Frames.** Reverts and halts are data (O8/O9), never errors.
 - **Witness.** `WitnessError` from `PreState` lookups or the root is `BlockError.witness` (O4, D8).
+- **BAL incorporation (Q119).** The planned pure adapter maps a reached
+  Q118 nonce failure to `BlockError.balNonceOverflow address nonce` and
+  passes a local State error through `BlockError.ofStateError`. The
+  checked nonce conversion follows balance and precedes code. An error
+  stops incorporation before the State merge and reset. The caller
+  still owes the adapter use, nonce reachability and CONTRACT O13
+  classification. EELS `src/ethereum/forks/amsterdam/block_access_lists.py:765–824`
+  and `src/ethereum/forks/amsterdam/state_tracker.py:823–858`.
 - **Deterministic Python runtime faults** raised during block execution and consumed by the inner catch-all (`OverflowError`, `IndexError`, `AssertionError`) are **CONTRACT O13** members: the output is the existing `(root, false, chain_id, 0x1501)`, and each reachable site has its own named constructor: `arith .chainIdOverflow` (`transactions.py:873`, probe-witnessed), `arith .excessBlobGasOverflow` (`vm/gas.py:916, 930`, argued reachable), `state .balanceOverflow` (`state_tracker.py:644, 668`, argued reachable), and, through `vmFault`, `ancestorHashUnavailable` (`vm/instructions/block.py:58`, fixture-witnessed) and `u256Overflow .blobBaseFee` (`vm/instructions/environment.py:607`, argued reachable). `missingParentHash` is unreachable on the guest path (O3a precedes it) but live for a standalone `executeBlock`. There is no catch-all constructor; an unlisted site is a gap (B14).
 - **Host resources** (`RecursionError`, `MemoryError`) are O12, not O13, and remain unresolved (DISC-001).
 
@@ -784,6 +792,10 @@ The cited requirements identify EELS rejection sites. The Lean adapters
 and checked channels follow the project contracts. Section 10 records
 the remaining decoder and rejection routing in callers.
 
+| Exact pinned EELS source | Planned Lean adapter | Local contract |
+|---|---|---|
+| `src/ethereum/forks/amsterdam/block_access_lists.py:765–824`, `src/ethereum/forks/amsterdam/state_tracker.py:823–858` | `BlockError.ofBalUpdateError`, `BlockError.balNonceOverflow` (Q119) | Convert the complete Q118 error as in §7. The caller supplies and routes the reached error. |
+
 ### Supplied header forward RLP models
 
 `STFSpec/Block/HeaderRlp.lean`, exported by `STFSpec.Block`, supplies exactly
@@ -1277,6 +1289,13 @@ separate obligations.
   transformer runs, and interpreted guards distinguish internal
   failure, typed failure and success with complete fuel depth and BAL
   quantities.
+
+- **BAL Block error adapter (Q119, planned).** Extend the exhaustive
+  reconstruction with the new case. Check both complete adapter branches
+  through the Block facade for arbitrary inputs. Check the preserved
+  witness payload, each other State error tag and a nonce above the
+  U64 range. Source correspondence at the reached conversion uses the
+  Q118 controls above. The caller proof owns the full incorporation order.
 
 - **Header errors.** `HeaderErrorChecks.lean` uses the public Block
   facade to check exhaustive elimination, all twelve constructor
@@ -1901,6 +1920,7 @@ inductive BlockError
   | gasPriceBelowBaseFee (index : Nat)    -- InvalidBlock raised inside tx admission
   | missingParentHash | systemContractNoCode (a : Address) | systemContractFailed (a : Address)
   | deposit (e : DepositError) | balGasLimitExceeded (items limit : Nat)
+  | balNonceOverflow (address : Address) (nonce : Nat) -- planned raw incorporation diagnostic (Q119)
   | gasUsedMismatch | transactionsRootMismatch | stateRootMismatch | receiptRootMismatch
   | bloomMismatch | withdrawalsRootMismatch | blobGasUsedMismatch | requestsHashMismatch
   | blockAccessListHashMismatch
@@ -1910,6 +1930,8 @@ inductive BlockError
 
 def BlockError.ofStateError : StateError → BlockError
 def BlockError.ofVmFault : VmFault → BlockError
+-- Planned pure Q119 handoff (§7).
+def BlockError.ofBalUpdateError : BalUpdateError → BlockError
 abbrev BlockM (m : Type → Type) := CheckedT BlockError m -- class-free F14 alias
 
 -- Everything that hashes or reads the pre-state is generic in the oracle monad (D5):
@@ -2164,6 +2186,13 @@ adapter maps `.witness e` to `.witness e` and every other State error `e`
 to `.state e`. The VM adapter sends `.state e` through that same State
 adapter and retains any other VM fault `f` as `.vmFault f`. Reached State
 balance overflow thus carries `.state .balanceOverflow`.
+
+The planned Q119 adapter takes every raw `BalUpdateError`. For
+`.state error` it returns `BlockError.ofStateError error`. For
+`.nonceOverflow address nonce` it returns `.balNonceOverflow address nonce`.
+Both clauses retain the complete supplied payload. It has no transaction
+index and performs no State action. Actual use and outcome routing belong
+to the enclosing Block caller.
 
 For every base type constructor `m`, `BlockM m α` is
 `CheckedT BlockError m α`. Its two runs expose
@@ -2857,8 +2886,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   1. `EthBlock` calls `updateBuilderFromTx` **first**, using the unmerged block view (Q118).
   2. On success it passes the returned transaction state to `EthState.incorporateTxIntoBlock`.
 
-  The caller still owes the failure mapping, including the Block arithmetic
-  diagnostic and CONTRACT O13 classification.
+  On failure the caller uses the planned pure Q119 `ofBalUpdateError`
+  adapter before propagating the result. Actual caller wiring and
+  CONTRACT O13 classification remain open.
   
   EthState §§3/7.2 supplies the read-only `preTxAccount` and `preTxStorage`
   actions, and its §3 supplies the block-level read-set observers for
@@ -2906,8 +2936,16 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   base-fee calculation. Sections 5 and 7 give the exact interface and result.
 - Q118 selects the updater-local error and raw recorded-order replay.
   Sections 2.11, 5 and 7 own the standalone component contract.
+- Q119 selects the direct Block diagnostic and the pure adapter in
+  §§2.12, 5 and 7.
 
 ## 10. Gaps
+
+- **BAL incorporation error routing (Q119).** The direct diagnostic and
+  pure adapter are specified in §§2.12, 5 and 7. Implement and check the
+  adapter, then wire it into the system, transaction and withdrawal
+  callers. Producer nonce reachability, CONTRACT O13 classification,
+  R25 and G3 remain open.
 
 - **Effective gas price (Q106).** The local error, helper and complete law
   are supplied (§§3–5 and 7). The indexed caller mapping and inclusion-order
