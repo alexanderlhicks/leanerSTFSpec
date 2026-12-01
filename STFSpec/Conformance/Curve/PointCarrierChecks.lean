@@ -148,4 +148,29 @@ private def scaled : Proj Int := ⟨2, 4, 2⟩
 #guard !(Proj.isOnCurve { curve with a := 0 } scaled)
 #guard !(Proj.isOnCurve { curve with b := 0 } scaled)
 
+private def doubleSignature : ∀ F : Type, OfNat F 2 → OfNat F 3 → OfNat F 4 → OfNat F 8 →
+    Add F → Sub F → Mul F → Weierstrass F → Proj F → Proj F := @Proj.double
+
+private theorem double_zero_coefficient {F : Type}
+    [OfNat F 0] [OfNat F 2] [OfNat F 3] [OfNat F 4] [OfNat F 8]
+    [Add F] [Sub F] [Mul F] (curve : Weierstrass F) (point : Proj F)
+    (coefficient : curve.a = 0) (zeroTerm : (0 : F) * (point.z * point.z) = 0)
+    (addZero : 3 * point.x * point.x + (0 : F) = 3 * point.x * point.x) :
+    Proj.double curve point =
+      let w := 3 * point.x * point.x
+      let s := point.y * point.z
+      let b := point.x * point.y * s
+      let h := w * w - 8 * b
+      let ss := s * s
+      ⟨2 * h * s, w * (4 * b - h) - 8 * point.y * point.y * ss, 8 * s * ss⟩ := by
+  rw [Proj.double_eq, coefficient, zeroTerm, addZero]
+
+#guard coordinates (Proj.double (⟨3, 5⟩ : Weierstrass Int) ⟨2, 1, 1⟩) == (418, -3023, 8)
+#guard coordinates (Proj.double (⟨3, 17⟩ : Weierstrass Int) ⟨2, 1, 1⟩) == (418, -3023, 8)
+#guard coordinates (Proj.double (⟨0, 5⟩ : Weierstrass Int) ⟨2, 1, 1⟩) == (256, -1448, 8)
+#guard coordinates (Proj.double (⟨3, 5⟩ : Weierstrass Int) ⟨1, 0, 1⟩) == (0, -216, 0)
+#guard coordinates (Proj.double (⟨3, 5⟩ : Weierstrass Int) Proj.infinity) == (0, -27, 0)
+#guard coordinates (Proj.double (⟨3, 5⟩ : Weierstrass Int) ⟨2, 1, 0⟩) == (0, -1728, 0)
+#guard coordinates (Proj.double (⟨3, 5⟩ : Weierstrass Int) ⟨0, 0, 0⟩) == (0, 0, 0)
+
 end STFSpec.Conformance.Curve

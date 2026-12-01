@@ -1,6 +1,6 @@
 # `EthCurve`: elliptic-curve groups, ECDSA, hash-to-curve maps and point codecs
 
-*Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates and raw negation are supplied. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates, raw negation and raw doubling are supplied. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: Montgomery backend results in `EthField` §6 and D6 · interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D25, D26 · questions: B13/Q41, Q44, Q45, Q122.*
 
 Tags: **[V]** verified by reading pinned source or running the pinned dependency (`esvenv`,
@@ -203,6 +203,12 @@ The general `a` term follows R3. The pinned source comparisons use
 `a = 0` for BN254 and BLS12-381. The separate P-256 affine predicate
 and its source refinement remain open.
 
+### Supplied raw projective doubling
+
+| Source or model requirement | Lean declaration | Complete local behavior |
+|---|---|---|
+| Q122 and the `a = 0` cases of py_ecc `optimized_bn128/optimized_curve.py:79–91`, `optimized_bls12_381/optimized_curve.py:87–99` | `Proj.double` and `Proj.double_eq` in `Curve/Point.lean` | Apply the §7 polynomial with the supplied coefficient `a` and return its complete raw triple. The formula also determines every zero-`z` result. |
+
 **External semantics** to specify as total Lean definitions:
 - `py_ecc.optimized_bn128.optimized_curve.{add, multiply, normalize, b, b2,
   curve_order}` and `py_ecc.typing.Optimized_Point3D` (R2–R6);
@@ -246,6 +252,18 @@ and its source refinement remain open.
   results for canonical and other zero coordinates, scaled or negated
   generators, and off-curve inputs over BN254 and BLS12-381 in G1 and G2.
   The source runs use normal and optimized Python.
+
+- **Raw projective doubling (Q122).** `PointCarrierChecks.lean` checks
+  the exact signature through the Curve facade and uses `Proj.double_eq`
+  with the three local zero-coefficient facts in §7. The interpreted
+  integer controls check all three result coordinates for changed
+  coefficients, a finite zero-`y` point and three zero-`z` inputs.
+  The pinned comparison applies the facade operation to 40 raw triples
+  in modular coordinate models for BN254 and BLS12-381 in G1 and G2.
+  Source observations match in normal and optimized Python. The
+  separate P-256 comparison checks 15 formula-derived triples and
+  their normalized coordinates against pinned cryptography's affine
+  observations, as scoped in §7.
 
 - **EEST fixture areas:** `byzantium/eip196_ec_add_mul` (6 files), `byzantium/eip197_ec_pairing`
   (11, including `ecpairing_fuzzed/invalid_g2_subgroup.json`), `prague/eip2537_bls_12_381_precompiles`
@@ -301,7 +319,7 @@ def toXY : Proj F → F × F                                -- py_ecc normalize,
 def neg {F : Type} [Neg F] : Proj F → Proj F               -- supplied
 def double {F : Type} [OfNat F 2] [OfNat F 3] [OfNat F 4] [OfNat F 8]
     [Add F] [Sub F] [Mul F] (curve : Weierstrass F) (point : Proj F) : Proj F
--- Q122, planned. See §7 for the complete result equation.
+-- Q122, supplied. See §7 for the complete result equation.
 def add (W) : Proj F → Proj F → Proj F
 def mulNat (W) : Proj F → Nat → Proj F                   -- R5, structural on bits
 def inSubgroup (W) (order : Nat) (P : Proj F) : Bool     -- R6
@@ -396,7 +414,7 @@ decides `y * y * z = x * x * x + a * x * (z * z) + b * (z * z * z)`,
 over the supplied operations. This is the raw homogeneous condition.
 The affine-model equivalence remains a separate requirement.
 
-**Raw doubling (Q122, planned).** `Proj.double` accepts every supplied
+**Raw doubling (Q122, supplied).** `Proj.double` accepts every supplied
 curve and projective triple. It uses the supplied operator instances
 and reads the coefficient `curve.a`. It evaluates the formula even at
 zero `z`, so the raw result is the formula's complete triple. The
@@ -516,8 +534,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 ## 10. Gaps
 
 - **Raw curve data and operations.** `Weierstrass`, `Affine`, `Proj`,
-  projective construction, raw negation and both projective predicates
-  are supplied in §§3–5 and 7. Named curve parameter values and instances,
+  projective construction, raw negation, raw doubling and both projective
+  predicates are supplied in §§3–5 and 7. Named curve parameter values and instances,
   normalization, subgroup checks and the remaining group operations are
   open. Negation and on-curve checking still need their affine proofs.
 
@@ -527,12 +545,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **libsecp256k1 and OpenSSL not read.** R10's "infinity result → error" and "e reduced mod n",
   and all of R11's verification steps, are inferred from standards and a handful of empirical
   probes, not from the pinned binaries' sources. `spec256k1` ships only a compiled `.so`.
-- **Raw projective doubling (Q122).** Supply the §5 operation and the
-  single ordinary §7 equation. Check the complete pinned zero-coefficient
-  triples using the local §7 identities. Fixed-curve specialization,
-  normalization, the R4 group-law proof and measured costs remain open.
-  The polynomial admits the P-256 coefficient. P-256 addition, group
-  interpretation and verification remain open.
+- **Raw projective doubling (Q122).** The §5 operation and sole ordinary
+  §7 equation are supplied. Section 4 checks the complete pinned
+  zero-coefficient triples. Actual field integration, fixed-curve
+  specialization, normalization, the R4 group-law proof and measured
+  costs remain open. The polynomial admits the P-256 coefficient.
+  P-256 addition, group interpretation and verification remain open.
 - **Group orders unproved.** Cofactor-1 for BN254 G1 and secp256k1/P-256, `#E(Fq) = h₁·r` and
   the G2 twist orders for BLS12-381 are standard facts with no Lean proof and **no known proof
   strategy** in Mathlib (no point-counting or CM machinery). `r • G = ∞` for generators is

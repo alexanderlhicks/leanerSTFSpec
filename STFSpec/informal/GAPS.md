@@ -231,8 +231,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 ### [`EthCurve`](modules/EthCurve.md)
 
 - **Raw curve data and operations.** `Weierstrass`, `Affine`, `Proj`,
-  projective construction, raw negation and both projective predicates
-  are supplied in §§3–5 and 7. Named curve parameter values and instances,
+  projective construction, raw negation, raw doubling and both projective
+  predicates are supplied in §§3–5 and 7. Named curve parameter values and instances,
   normalization, subgroup checks and the remaining group operations are
   open. Negation and on-curve checking still need their affine proofs.
 
@@ -242,12 +242,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **libsecp256k1 and OpenSSL not read.** R10's "infinity result → error" and "e reduced mod n",
   and all of R11's verification steps, are inferred from standards and a handful of empirical
   probes, not from the pinned binaries' sources. `spec256k1` ships only a compiled `.so`.
-- **Raw projective doubling (Q122).** Supply the §5 operation and the
-  single ordinary §7 equation. Check the complete pinned zero-coefficient
-  triples using the local §7 identities. Fixed-curve specialization,
-  normalization, the R4 group-law proof and measured costs remain open.
-  The polynomial admits the P-256 coefficient. P-256 addition, group
-  interpretation and verification remain open.
+- **Raw projective doubling (Q122).** The §5 operation and sole ordinary
+  §7 equation are supplied. Section 4 checks the complete pinned
+  zero-coefficient triples. Actual field integration, fixed-curve
+  specialization, normalization, the R4 group-law proof and measured
+  costs remain open. The polynomial admits the P-256 coefficient.
+  P-256 addition, group interpretation and verification remain open.
 - **Group orders unproved.** Cofactor-1 for BN254 G1 and secp256k1/P-256, `#E(Fq) = h₁·r` and
   the G2 twist orders for BLS12-381 are standard facts with no Lean proof and **no known proof
   strategy** in Mathlib (no point-counting or CM machinery). `r • G = ∞` for generators is

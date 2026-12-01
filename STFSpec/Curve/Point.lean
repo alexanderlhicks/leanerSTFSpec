@@ -76,6 +76,30 @@ theorem isOnCurve_eq {F : Type} [OfNat F 0] [DecidableEq F] [Add F] [Mul F]
         curve.a * point.x * (point.z * point.z) + curve.b * (point.z * point.z * point.z)) := by
   by_cases zero : point.z = 0 <;> simp [isOnCurve, isInfinity, zero]
 
+/-- Double a raw homogeneous triple with the supplied coefficient `a` (Q122).
+At `a = 0` on the intended fields, this gives the full py_ecc result from
+`optimized_bn128/optimized_curve.py:79–91` and
+`optimized_bls12_381/optimized_curve.py:87–99`. -/
+def double {F : Type} [OfNat F 2] [OfNat F 3] [OfNat F 4] [OfNat F 8]
+    [Add F] [Sub F] [Mul F] (curve : Weierstrass F) (point : Proj F) : Proj F :=
+  let w := 3 * point.x * point.x + curve.a * (point.z * point.z)
+  let s := point.y * point.z
+  let b := point.x * point.y * s
+  let h := w * w - 8 * b
+  let ss := s * s
+  ⟨2 * h * s, w * (4 * b - h) - 8 * point.y * point.y * ss, 8 * s * ss⟩
+
+/-- The result retains the formula's complete coordinates, including when `z` is zero. -/
+theorem double_eq {F : Type} [OfNat F 2] [OfNat F 3] [OfNat F 4] [OfNat F 8]
+    [Add F] [Sub F] [Mul F] (curve : Weierstrass F) (point : Proj F) :
+    Proj.double curve point =
+      let w := 3 * point.x * point.x + curve.a * (point.z * point.z)
+      let s := point.y * point.z
+      let b := point.x * point.y * s
+      let h := w * w - 8 * b
+      let ss := s * s
+      ⟨2 * h * s, w * (4 * b - h) - 8 * point.y * point.y * ss, 8 * s * ss⟩ := rfl
+
 end Proj
 
 end STFSpec.Curve
