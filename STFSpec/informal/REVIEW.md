@@ -673,6 +673,7 @@ readiness result follows.
 | Static block diff well-formedness | Q105 and EthState §3 map the raw write domains to `BlockDiff.WF` and `BlockDiff.wf_iff` in `State/Structural.lean`. | `BlockDiffWfControls.lean` checks admitted and rejected enumerations, both empty-patch tags, extra metadata and the Q58 preservation consequence. |
 | RETURNDATACOPY | EELS `vm/instructions/environment.py:434–473` and `vm/memory.py:20–36` at `59c1473d`. `returndatacopy` in `LocalCopy.lean`. | `LocalCopyControls.lean` and the fourteen source projections in EthVmInstructions §4. The private laws give the complete residual frames and the exact unpadded write. |
 | Receipt envelope | EELS `blocks.py:394–414` at `59c1473d`. `encodeReceipt` in `ReceiptEnvelope.lean`. | `ReceiptEnvelopeControls.lean` and EthBlock §4 compare all five variants, including full legacy record equality, exact typed bytes and independence from transaction payloads. |
+| Intrinsic transaction pricing | EELS `src/ethereum/forks/amsterdam/transactions.py:687–796` at `59c1473d`. `calculateIntrinsicCost` in `STFSpec/Block/IntrinsicPricing.lean`. | EthBlock §§4 and 7 give complete facade controls and the sole result law. The pinned comparison covers both outputs and raw occurrence sums. Actual admission and settlement remain open. |
 | Transaction nonce | EELS `src/ethereum/forks/amsterdam/transactions.py:850–857` at `59c1473d`. `checkNonce` in `STFSpec/Block/Nonce.lean`. | `NonceControls.lean` and EthBlock §4 cover the complete results, all five carriers and sender values beyond their maxima. Inclusion caller checks remain open. |
 | MCOPY | EELS `vm/instructions/memory.py:142–175` at `59c1473d`. `mcopy` in `LocalCopy.lean`. | `MemoryCopyControls.lean` and complete source comparisons cover both overlap directions, new zero bytes, unchanged empty windows, and failure before allocation. The private byte law uses the expanded source snapshot. |
 | LOG0 through LOG4 | EELS `vm/instructions/log.py:28–86` at `59c1473d`. `logN` in `LogOpcode.lean`. | `LogOpcodeControls.lean` and complete pinned comparisons cover every topic count and underflow prefix. Native checks observe charge, expansion, static failure, and ordered complete topics and data. |
@@ -806,10 +807,10 @@ and its ordered checks remain open (EthBlock §10).
 
 EthBlock §§3–5 and 7 supply the raw `IntrinsicGasCost` carrier through the
 Block facade. Private clients check exact construction, both projections and
-reconstruction. Q111 specifies the planned `calculateIntrinsicCost` operation
-and sole complete result law in EthBlock §§5 and 7. EthBlock §4 requires
-full-result checks with both selected calldata prices and repeated
-access-list and authorization occurrences. The helper and law, actual
+reconstruction. EthBlock §§5 and 7 supply the Q111
+`calculateIntrinsicCost` operation and sole complete result law.
+EthBlock §4 records full-result checks with both selected calldata
+prices and repeated access-list and authorization occurrences. Actual
 admission and settlement remain open in EthBlock §10.
 
 EthBlock §§3–5 and 7 supply the four-field raw R-BLK carrier. The private

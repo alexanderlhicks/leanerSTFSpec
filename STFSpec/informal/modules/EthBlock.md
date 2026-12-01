@@ -8,7 +8,7 @@ Block access list records have forward RLP models and a typed hash.
 The raw block output, transaction access entry, five decoded transaction records and two transaction sums are supplied.
 The raw block configuration, runner environment projection and raw intrinsic gas cost carrier are supplied.
 Calldata token count, deposit extraction, requests hash, logs bloom, the standalone header gas-limit check and the maximum execution gas fee are supplied.
-The standalone receipt envelope encoder and nonce check are supplied. Block execution remains open.
+The standalone receipt envelope encoder, nonce check and intrinsic pricing are supplied. Block execution remains open.
 Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q111.*
 
@@ -279,7 +279,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/transactions.py::encode_transaction` | 535 | `encodeTransaction` |  |
 | `forks/amsterdam/transactions.py::decode_transaction` | 557 | `decodeTransaction` | R-TX-DEC |
 | `forks/amsterdam/transactions.py::validate_transaction` | 587 | `validateTransaction` | order R-VT |
-| `forks/amsterdam/transactions.py::calculate_intrinsic_cost` | 687–796 | `calculateIntrinsicCost` | Q111 specifies the pure R-IG helper and the single complete result law. Implementation and actual callers remain open. |
+| `forks/amsterdam/transactions.py::calculate_intrinsic_cost` | 687–796 | `calculateIntrinsicCost` | The pure Q111 helper and its single complete result law are supplied. Actual callers remain open. |
 | `forks/amsterdam/transactions.py::count_tokens_in_data` | 799–809 | `countTokensInData : ByteArray → Nat` | Supplied on every finite input; whole result law and validation below |
 | `forks/amsterdam/transactions.py::calculate_effective_gas_price` | 811 | `calculateEffectiveGasPrice` | legacy/2930 below base fee ⇒ `BlockError`, not `TxError` |
 | `forks/amsterdam/transactions.py::calculate_max_gas_fee` | 840–847 | `calculateMaxGasFee : Transaction → Nat → Nat` | **Discharged.** Accept every raw decoded variant and supplied natural execution gas limit. Return the exact limit times the selected cap, with no state effects or failure. Private whole-result equations and complete pinned comparisons are in §§4 and 7. R-CT passes the stored gas as the limit at `fork.py:551`. |
@@ -693,23 +693,28 @@ obligations remain open.
 
 | EELS operation/domain | Lean definition | Ordinary law | Tests / limits |
 |---|---|---|---|
-| `src/ethereum/forks/amsterdam/transactions.py:799–808` at `59c1473d`, every finite bytes value with an unbounded `Uint` result | `STFSpec/Block/CalldataTokens.lean`, `countTokensInData : ByteArray → Nat` | `countTokensInData_eq` gives zeros + 4·(size − zeros). A private equality relates the packed fold to the reference definition. | `STFSpec/Conformance/Block/CalldataTokensCallerProofs.lean` uses the public law for empty input, concatenation and size bounds. `CalldataTokensGuards.lean` checks small complete results. `scripts/CalldataTokensNativeTests.lean` emits 266 complete input/result rows from the preimplementation catalogue, including all 256 singletons and 10 KiB cases. The optional source mode of `count_tokens_differential.py` matched all 266 Lean rows against EELS at `59c1473d` in normal and optimized Python. `scripts/test_count_tokens_output_parser.py` checks both modes for malformed, duplicate, missing or extra rows and keys, malformed hex, wrong results, booleans and floats in integer fields, the old pin and the old function line. The source comparison covers the recorded inputs, interpreter and imported modules. Universal runtime authentication, host-resource limits, cost, composed intrinsic gas (R-IG) and guest agreement remain open. |
+| `src/ethereum/forks/amsterdam/transactions.py:799–808` at `59c1473d`, every finite bytes value with an unbounded `Uint` result | `STFSpec/Block/CalldataTokens.lean`, `countTokensInData : ByteArray → Nat` | `countTokensInData_eq` gives zeros + 4·(size − zeros). A private equality relates the packed fold to the reference definition. | `STFSpec/Conformance/Block/CalldataTokensCallerProofs.lean` uses the public law for empty input, concatenation and size bounds. `CalldataTokensGuards.lean` checks small complete results. `scripts/CalldataTokensNativeTests.lean` emits 266 complete input/result rows from the preimplementation catalogue, including all 256 singletons and 10 KiB cases. The optional source mode of `count_tokens_differential.py` matched all 266 Lean rows against EELS at `59c1473d` in normal and optimized Python. `scripts/test_count_tokens_output_parser.py` checks both modes for malformed, duplicate, missing or extra rows and keys, malformed hex, wrong results, booleans and floats in integer fields, the old pin and the old function line. The source comparison covers the recorded inputs, interpreter and imported modules. Universal runtime authentication, host-resource limits, cost, use of R-IG in admission and guest agreement remain open. |
 
 ### Supplied raw intrinsic gas cost
 
 | Pinned EELS layout | Lean declaration | Domain and validation |
 |---|---|---|
-| `src/ethereum/forks/amsterdam/transactions.py:43–55` declares `execution` followed by `calldata_floor`, both `ExecutionGas`. `src/ethereum/forks/amsterdam/fork_types.py:37` gives `ExecutionGas = NewType("ExecutionGas", Uint)`. | `STFSpec/Block/IntrinsicGasCost.lean` supplies `STFSpec.Block.IntrinsicGasCost` through the public Block facade. Its two `Nat` fields preserve the source order. | Raw storage accepts every pair of natural numbers. Section 4 checks both values through public construction and projections. Calculation, admission and settlement remain open. |
+| `src/ethereum/forks/amsterdam/transactions.py:43–55` declares `execution` followed by `calldata_floor`, both `ExecutionGas`. `src/ethereum/forks/amsterdam/fork_types.py:37` gives `ExecutionGas = NewType("ExecutionGas", Uint)`. | `STFSpec/Block/IntrinsicGasCost.lean` supplies `STFSpec.Block.IntrinsicGasCost` through the public Block facade. Its two `Nat` fields preserve the source order. | Raw storage accepts every pair of natural numbers. Section 4 checks both values through public construction and projections. The local calculation is supplied below. Admission and settlement remain open. |
 
-### Intrinsic gas calculation (Q111)
+### Supplied intrinsic gas calculation (Q111)
 
 EELS `src/ethereum/forks/amsterdam/transactions.py:687–796` at `59c1473d`
 computes both intrinsic gas costs and calls `init_code_cost` for creation
 (`vm/gas.py:864–882`). The Q111 interface admits all raw transaction and
 configuration records of the types in §5. Section 7 gives the sole
-public result law. The source reads Amsterdam selectors. A repriced
-comparison must bind the live gas prices and access-list floor-token
-counts to the supplied values. Implementation and its proof remain open.
+public result law. `STFSpec/Block/IntrinsicPricing.lean` supplies both
+declarations through the Block facade. The implementation uses one
+array fold to collect the access execution charge and floor-token count.
+The private ordinary fold equality identifies both occurrence sums (§7).
+The source reads Amsterdam selectors. A repriced comparison must bind
+the live gas prices and access-list floor-token counts to the supplied
+values. Section 4 records the compared inputs. Admission and settlement
+remain open.
 
 ### Supplied raw block parameters
 
@@ -923,18 +928,18 @@ separate obligations.
   Four interpreted guards compare both fields for unequal positive values, two
   zeros and a value above `2^256` in either field with zero in the other.
 
-- **Intrinsic gas calculation (Q111).** Compare both fields through the
-  Block facade with pinned EELS `transactions.py:687–796` at `59c1473d`.
-  Cover all five raw variants, eligible creation destinations with
-  33-byte init code, self-transfer with nonzero value, and another
-  recipient with zero and high unsigned value. Vary the selected
-  standard and floor prices independently, including zero and a
-  repriced standard value distinct from four. Use mixed and empty
-  calldata, repeated accesses and slots, and repeated authorizations.
-  Check literal zero branches with a distinct configured zero field,
-  and complete Nat results above 256 bits. Compare normal and
-  optimized source modes with the same selected schedule. Actual
-  inclusion, failure order, state effects and settlement are separate.
+- **Intrinsic gas calculation (Q111).** `IntrinsicPricingControls.lean`
+  checks 20 complete results through the Block facade. The controls
+  cover all five variants, 33-byte creation, self-transfer with value,
+  another recipient with zero and high unsigned value, and repeated
+  accesses, slots and authorizations. They vary both calldata prices,
+  including zero and a standard price distinct from four, and cover
+  a distinct configured zero field and results above 256 bits. The
+  focused comparison checked both returned fields in 207 cases
+  against pinned EELS `transactions.py:687–796` at `59c1473d`
+  in normal and optimized Python with matching selected schedules.
+  Actual inclusion, failure order, state effects and settlement are
+  separate.
 
 - **Block configuration.** `BlockConfigChecks.lean` checks every raw field,
   complete reconstruction and the exact runner environment through the
@@ -1531,6 +1536,7 @@ def chainId : Transaction → Except BlockError (Option U64)
 def recoverSender : Transaction → m (Except BlockError Address)
 -- gas and validity
 def countTokensInData : ByteArray → Nat
+-- Supplied Q111 operation (§7).
 def calculateIntrinsicCost {m : Type → Type} [Monad m]
     (cfg : BlockConfig m) : Transaction → Address → IntrinsicGasCost
 def validateTransaction (cfg) : Transaction → Address → Except TxError IntrinsicGasCost
@@ -1967,10 +1973,10 @@ Per operation (model-based, D25):
 
 ### Intrinsic gas calculation (Q111)
 
-The helper returns both Nat costs under the existing `Monad m` binder
-for `BlockConfig m`. It returns an ordinary value. Use the following
-single public equation. Any fused access fold proves the two occurrence
-sums by a private ordinary equality.
+The helper returns both Nat costs as an ordinary value under the
+existing `Monad m` binder for `BlockConfig m`. The private ordinary
+access-fold equality proves both occurrence sums. The following
+equation is the sole public law.
 
 ```lean
 theorem calculateIntrinsicCost_eq {m : Type → Type} [Monad m]
@@ -2073,11 +2079,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 ## 10. Gaps
 
-- **Intrinsic gas (Q111).** The raw result carrier is supplied
-  (§§3–5 and 7). The R-IG helper, its complete public law and pinned
-  comparisons remain open. Sender recovery, R-VT admission, capacity
-  checks, runner inputs, settlement and guest composition remain
-  separate obligations.
+- **Intrinsic gas (Q111).** The raw result carrier, standalone helper,
+  sole complete public law and focused pinned comparisons are supplied
+  (§§3–5 and 7). Sender recovery, R-VT admission, capacity checks,
+  runner inputs, source-host resource correspondence, settlement and
+  guest composition remain open.
 - **Header gas limit (Q103).** The Bool helper and its private checks are
   supplied (§§3–5 and 7). The base-fee caller must establish factor positivity,
   the reached division premises and rejection propagation. Whole-header
@@ -2095,8 +2101,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Raw transactions.** Q104 supplies the five raw records, decoded sum and
   outer entry sum with private facade clients and complete finite source
   comparisons (§§3–5 and 7). The raw access entry and the transaction
-  collections are supplied. Codecs, envelope dispatch, validity, intrinsic
-  gas and conversion to state access sets remain open.
+  collections are supplied. Codecs, envelope dispatch, validity and
+  conversion to state access sets remain open.
 
 - **Raw block.** The four-field R-BLK carrier and private facade clients are
   supplied (§§3–5 and 7). Block codecs, header and ommer validation, body
@@ -2175,7 +2181,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Block parameters:** the raw three-field `BlockParams` is supplied (§3), with all five R-F1 source quantities owned by EthFork. Actual size/base-fee consumers, division safety, selected Fork configuration and coherence and index adequacy remain open.
 - **System addresses and budgets:** the raw ten-field `SystemAddrs` is supplied (§3); actual system-call/request consumers, use of the supplied F8 projection at both runner entries and construction/source coherence remain open. Controls must vary the supplied address independently of the F20 topic, through user and unchecked/checked system paths; unchanged checked-system guard/error ordering and request processing remain separate.
-- **Transaction parameters:** the raw three-field `TxParams` is supplied (§3); actual admission/intrinsic-cost consumers, selected Fork configuration and coherence and blob-budget premises remain open.
+- **Transaction parameters:** the raw three-field `TxParams` is supplied (§3); the Q111 helper reads the two access floor-token fields. Admission callers, selected Fork configuration and coherence and blob-budget premises remain open.
 - **F20 implementation/refinement:** acquire and thread the F20 record, prove constructor/context preservation and wrapper effect order, and establish backend coherence. DECISIONS §6 records the design; these production obligations remain open.
 - **Typed root consumers (Q53):** Q97 supplies the already-RLP withdrawal
   dictionary (§§3–5). The Bytes-identity, legacy-RLP and typed-envelope
