@@ -518,8 +518,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   These component contracts do not change whole-State readiness.
 - **BAL pre-transaction read handoff:** §§3/4/7.2/8 supply the standalone
   account and storage values, including the exact typed provider errors.
-  Incorporation, index-start memoisation, ordered write observers and
-  the G3 composition law remain open.
+  EthBlock §7 supplies index-start memoisation in the Q118 updater.
+  Incorporation, ordered write observers and the G3 composition law remain open.
 - **Raw TxState/StateM boundary:** §3/§4/§5/§7 supplies nominal assembly of the
   complete providers and the exact state/error transformer order, with
   private ordinary wiring clients only. Hash-only codeReads matches the pin;
@@ -750,8 +750,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 ### [`EthStateFull`](modules/EthStateFull.md)
 
 - **Backend integration:** §3 supplies the carrier, `ofMath`, provider,
-  standalone root, account setter and storage setter. Caller construction, full diff
-  application, account-update caller integration and operational equality remain open.
+  standalone root, account and storage setters and certified diff application.
+  Actual diff certificate transport, full-state `stateTransition` wiring, account
+  update caller integration and operational equality remain open.
   Source root correspondence, generic coupling, full `Models` and
   `ModelsRoot`, and reachable progress remain open (§7).
 
@@ -1321,6 +1322,14 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   supplied (§§3–5 and 7). Block codecs, header and ommer validation, body
   processing, Q53 root inputs and guest integration remain open.
 
+- **Block chain history.** The raw carrier and recent hash action are
+  supplied (§§3–7). Full-state transition wiring, history maintenance
+  and ancestor authentication remain open.
+
+- **Raw chain context.** The three-field carrier and its private field
+  checks are supplied (§§3–5 and 7). The R-EB execution and VM environment
+  handoff and the EthStateless authenticated-history caller remain open.
+
 - **Block access list:** the six raw records, outer array alias, six forward
   RLP models, typed hash and standalone Q101 gas-limit validator are supplied
   with private proofs and facade controls (§§3–5 and 7). The outer route uses
@@ -1330,9 +1339,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   standalone index update are supplied (§§3–5 and 7). The ten raw Q112 mutations
   and private finite-map equations are supplied (§§2.11 and 3–7). Both
   materialization operations supply ordered output and account-local read/write
-  disjointness. Typed BAL decoding, memo capture, incorporation and index
-  accounting remain open. R-AB still needs to supply the selected positive price
-  and its proof and connect validation to the actual body sequence (§2.8).
+  disjointness. Q118 supplies the standalone updater and first-use memos
+  (§§2.11 and 3–8). First-write and nonce reachability, caller error mapping,
+  CONTRACT O13 classification, R25 and G3 remain open.
+  Typed BAL decoding, incorporation and access-index accounting remain
+  open. R-AB still needs to supply the selected positive price and its
+  proof and connect validation to the actual body sequence (§2.8).
   Block and guest composition remain open.
 
 - **Withdrawal trie bytes:** the Q97 dictionary and its two local laws are
@@ -1373,10 +1385,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   with private complete arbitrary clients and finite native/interpreted/source
   observations (§3–§5/§7). The three forward RLP models, private complete
   wire/size/domain clients and 133 interpreted mathematical controls are supplied
-  there. Header typed decoding/schema adapters, ordered previous-fork fallback,
-  hashing, validation, parent authentication and actual block/guest consumers
-  remain unimplemented. No Header-specific source-runtime/native encoder
-  comparison, execution, resource or readiness result is claimed.
+  there. The history observer supplies the latest-history-header hash. Typed
+  header decoding, ordered previous-fork fallback, header validation, parent
+  authentication and the block and guest callers remain open. Header-specific
+  source-runtime and native encoder comparison, execution, resource and
+  readiness obligations also remain open.
 
 - **Implemented bounded scope:** `countTokensInData`, `extractDepositData`, `computeRequestsHash` and `logsBloom`, with their complete all-finite result/action laws, extraction success-size law and lawful Bloom empty/sequential-append laws, are supplied (§3/§5/§7). Their 266-case, 142-case, 298-case and 20-case complete native/source observations supply finite coupling only. Bloom observations retain all 85 ordered query occurrences of its 20-case catalogue; the operation requires no oracle law or `LawfulMonad`, while the action laws use lawful sequencing. Its independent single-log test attribution repair is owned by §4. Actual receipt/block integration, generic oracle coupling, compiled ownership and all C1–C4 claims remain open. The request commitment retains each inner and outer Q46 bound for source/FIPS agreement, host/API/native premises, separate streaming/materialized-storage limits and no cryptographic binding claim. Original fixture literal provenance adds no fixture/EVM execution claim. Source/runtime authentication, intermediate allocation and host-resource guarantees, BlockError/request collection integration, composed intrinsic gas/floor and the remaining block pipeline remain open. No readiness or resource gate closes.
 

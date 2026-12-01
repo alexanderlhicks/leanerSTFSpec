@@ -5,6 +5,8 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 import STFSpec.Base.U32
 import STFSpec.Block.BlockAccessList
 import STFSpec.State.BlockState
+import STFSpec.State.Code
+import STFSpec.State.PreTxReads
 import Std.Data.ExtTreeMap
 import Std.Data.ExtTreeSet
 
@@ -36,6 +38,11 @@ structure BalBuilder where
   private accounts : Std.ExtTreeMap Address AccountData
   private indexStartAccounts : Std.ExtTreeMap (U32 × Address) (Option State.Account)
   private indexStartStorage : Std.ExtTreeMap (U32 × Address × Bytes32) U256
+
+/-- Local result diagnostics of replaying one transaction into the BAL builder (Q118). -/
+inductive BalUpdateError where
+  | state (error : State.StateError)
+  | nonceOverflow (address : Address) (nonce : Nat)
 
 namespace BalBuilder
 
@@ -590,7 +597,110 @@ private theorem observed_storage_reads {m : Type → Type} (block : State.BlockS
     foldStorage_reads, List.any_eq_true]
   simp only [Std.HashSet.mem_toList, decide_eq_true_eq]
 
+section
+
+open STFSpec.State
+
+private def stateResult {m : Type → Type} [Monad m] {α : Type}
+    (read : m (Except StateError α)) : ExceptT BalUpdateError m α :=
+  ExceptT.mk do
+    let result ← read
+    pure (result.mapError BalUpdateError.state)
+
+private def memoizedAccount {m : Type → Type} [Monad m] (builder : BalBuilder)
+    (tx : TxState m) (address : Address) :
+    ExceptT BalUpdateError m (Option Account × BalBuilder) := do
+  let key := (builder.index, address)
+  match builder.indexStartAccounts[key]? with
+  | some value => pure (value, builder)
+  | none =>
+    let value ← stateResult (preTxAccount tx address)
+    pure (value, { builder with
+      indexStartAccounts := builder.indexStartAccounts.insert key value })
+
+private def memoizedStorage {m : Type → Type} [Monad m] (builder : BalBuilder)
+    (tx : TxState m) (address : Address) (slot : Bytes32) :
+    ExceptT BalUpdateError m (U256 × BalBuilder) := do
+  let key := (builder.index, address, slot)
+  match builder.indexStartStorage[key]? with
+  | some value => pure (value, builder)
+  | none =>
+    let value ← stateResult (preTxStorage tx address slot)
+    pure (value, { builder with
+      indexStartStorage := builder.indexStartStorage.insert key value })
+
+private def updateNonce {m : Type → Type} [Monad m] (builder : BalBuilder)
+    (address : Address) (pre post : Account) : ExceptT BalUpdateError m BalBuilder := do
+  if pre.nonce = post.nonce then
+    pure (builder.removeNonceChange address builder.index)
+  else
+    match U64.ofNat? post.nonce with
+    | none => throw (.nonceOverflow address post.nonce)
+    | some nonce => pure (builder.addNonceChange address builder.index nonce)
+
+private def accountWrite {m : Type → Type} [Monad m] (builder : BalBuilder)
+    (tx : TxState m) (address : Address) (postValue : Option Account) :
+    ExceptT BalUpdateError m (BalBuilder × TxState m) := do
+  let (preValue, builder) ← memoizedAccount builder tx address
+  let fallback := emptyAccount tx.block.consts
+  let pre := preValue.getD fallback
+  let post := postValue.getD fallback
+  let builder :=
+    if pre.balance = post.balance then builder.removeBalanceChange address builder.index
+    else builder.addBalanceChange address builder.index post.balance
+  let builder ← updateNonce builder address pre post
+  if pre.codeHash = post.codeHash then
+    pure (builder.removeCodeChange address builder.index, tx)
+  else
+    let (code, observed) ← stateResult ((getCode post.codeHash).run tx).run
+    pure (builder.addCodeChange address builder.index code, observed)
+
+private def visitAccount {m : Type → Type} [Monad m]
+    (running : BalBuilder × TxState m) (address : Address) :
+    ExceptT BalUpdateError m (BalBuilder × TxState m) :=
+  match running.2.rev.accountWrites[address]? with
+  | none => pure running
+  | some post => accountWrite running.1 running.2 address post
+
+private def visitSlot {m : Type → Type} [Monad m] (tx : TxState m)
+    (address : Address) (values : Std.ExtTreeMap Bytes32 U256)
+    (builder : BalBuilder) (slot : Bytes32) : ExceptT BalUpdateError m BalBuilder := do
+  match values[slot]? with
+  | none => pure builder
+  | some post =>
+    let (pre, builder) ← memoizedStorage builder tx address slot
+    let word := U256.ofNat slot.toNat
+    if pre = post then pure (builder.removeStorageWrite address word builder.index)
+    else pure (builder.addStorageWrite address word builder.index post)
+
+private def visitStorage {m : Type → Type} [Monad m] (tx : TxState m)
+    (builder : BalBuilder) (address : Address) : ExceptT BalUpdateError m BalBuilder :=
+  match tx.rev.storageWrites[address]? with
+  | none => pure builder
+  | some slots =>
+    let order := (tx.rev.storageSlotOrder[address]?).getD WriteOrder.empty
+    order.toList.foldlM (visitSlot tx address slots) builder
+
+end
+
 end BalBuilder
+
+/-- Replay the recorded account and storage writes at the builder's current index.
+The successful result retains the transaction state from the ordered code reads.
+EELS `src/ethereum/forks/amsterdam/block_access_lists.py:765–824` at the pin. -/
+def updateBuilderFromTx {m : Type → Type} [Monad m] (builder : BalBuilder) (tx : State.TxState m) :
+    m (Except BalUpdateError (BalBuilder × State.TxState m)) :=
+  do
+    let accounts ← (tx.rev.accountOrder.toList.foldlM BalBuilder.visitAccount (builder, tx)).run
+    match accounts with
+    | .error error => pure (.error error)
+    | .ok (builder, observed) =>
+      let storage ← (observed.rev.storageAddressOrder.toList.foldlM
+        (BalBuilder.visitStorage observed) builder).run
+      match storage with
+      | .error error => pure (.error error)
+      | .ok builder => pure (.ok (builder, observed))
+
 
 /-- Add block storage and account reads, then materialize the resulting list.
 EELS `src/ethereum/forks/amsterdam/block_access_lists.py:827–847`. -/
@@ -604,5 +714,73 @@ private theorem buildBlockAccessList_reads {m n : Type → Type} (builder : BalB
     (storageReads : first.storageReads = second.storageReads) :
     buildBlockAccessList builder first = buildBlockAccessList builder second := by
   simp only [buildBlockAccessList, BalBuilder.collectBlockReads, accountReads, storageReads]
+
+namespace UpdaterChecks
+
+open STFSpec.State BalBuilder
+
+private theorem skippedAccount {m : Type → Type} [Monad m] (builder : BalBuilder)
+    (tx : TxState m) (address : Address) (missing : tx.rev.accountWrites[address]? = none) :
+    (visitAccount (builder, tx) address).run = pure (.ok (builder, tx)) := by
+  rw [visitAccount, missing]
+  rfl
+
+private theorem cachedAbsence {m : Type → Type} [Monad m] (builder : BalBuilder)
+    (tx : TxState m) (address : Address)
+    (hit : builder.indexStartAccounts[(builder.index, address)]? = some none) :
+    (memoizedAccount builder tx address).run = pure (.ok (none, builder)) := by
+  simp only [memoizedAccount, hit]
+  rfl
+
+private theorem cachedZero {m : Type → Type} [Monad m] (builder : BalBuilder)
+    (tx : TxState m) (address : Address) (slot : Bytes32)
+    (hit : builder.indexStartStorage[(builder.index, address, slot)]? = some U256.zero) :
+    (memoizedStorage builder tx address slot).run = pure (.ok (U256.zero, builder)) := by
+  simp only [memoizedStorage, hit]
+  rfl
+
+private theorem unchangedNonce {m : Type → Type} [Monad m] (builder : BalBuilder)
+    (address : Address) (pre post : Account) (same : pre.nonce = post.nonce) :
+    (updateNonce builder address pre post : ExceptT BalUpdateError m BalBuilder).run =
+      pure (.ok (builder.removeNonceChange address builder.index)) := by
+  rw [updateNonce, ite_eq_left same]
+  rfl
+
+private theorem reachedNonceOverflow {m : Type → Type} [Monad m] (builder : BalBuilder)
+    (address : Address) (pre post : Account) (different : pre.nonce ≠ post.nonce)
+    (tooLarge : 2 ^ 64 ≤ post.nonce) :
+    (updateNonce builder address pre post : ExceptT BalUpdateError m BalBuilder).run =
+      pure (.error (.nonceOverflow address post.nonce)) := by
+  rw [updateNonce, ite_eq_right different, (U64.ofNat?_eq_none_iff _).mpr tooLarge]
+  rfl
+
+private theorem missingSlots {m : Type → Type} [Monad m] (builder : BalBuilder)
+    (tx : TxState m) (address : Address) (present : Std.ExtTreeMap Bytes32 U256)
+    (found : tx.rev.storageWrites[address]? = some present)
+    (noIndex : tx.rev.storageSlotOrder[address]? = none) :
+    (visitStorage tx builder address).run = pure (.ok builder) := by
+  simp only [visitStorage, found, noIndex, Option.getD_none, WriteOrder.toList_empty, List.foldlM_nil]
+  rfl
+
+private theorem stateResult_action {m : Type → Type} [Monad m] {α : Type}
+    (read : m (Except StateError α)) :
+    (stateResult read).run = (do
+      let result ← read
+      pure (result.mapError BalUpdateError.state)) := rfl
+
+private theorem updateBuilderFromTx_action {m : Type → Type} [Monad m]
+    (builder : BalBuilder) (tx : TxState m) :
+    updateBuilderFromTx builder tx = (do
+      let accounts ← (tx.rev.accountOrder.toList.foldlM visitAccount (builder, tx)).run
+      match accounts with
+      | .error error => pure (.error error)
+      | .ok (builder, observed) =>
+        let storage ← (observed.rev.storageAddressOrder.toList.foldlM
+          (visitStorage observed) builder).run
+        match storage with
+        | .error error => pure (.error error)
+        | .ok builder => pure (.ok (builder, observed))) := rfl
+
+end UpdaterChecks
 
 end STFSpec.Block

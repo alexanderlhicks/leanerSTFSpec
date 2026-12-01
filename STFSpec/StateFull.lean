@@ -61,6 +61,28 @@ def FullState.stateRoot {m : Type → Type} [Monad m] [KeccakQuery m]
     (s : FullState) (consts : HashConsts) : m Hash32 :=
   mathStateRoot consts s.σ
 
+private theorem apply_code_authentic (s : FullState) (d : BlockDiff)
+    (authentic : CodeChangesAuthentic d) : CodeAuthentic (s.σ.apply d) := by
+  intro hash code found
+  rw [MathState.apply_code_lookup] at found
+  cases entry : d.codeChanges[hash]? with
+  | none =>
+    rw [entry] at found
+    exact s.codeAuthentic hash code found
+  | some changed =>
+    rw [entry] at found
+    have same := Option.some.inj found
+    subst code
+    exact authentic hash changed entry
+
+/-- Apply the supplied diff and preserve structural well-formedness and code authenticity.
+EELS `src/ethereum/state_mpt.py:133–161` at the pin. -/
+def FullState.applyChanges (s : FullState) (d : BlockDiff) (h : BlockDiff.WF s.σ d)
+    (hc : CodeChangesAuthentic d) : FullState :=
+  FullState.ofMath (s.σ.apply d)
+    (MathState.wf_apply_of_structuralPremises _ _ s.wf ((BlockDiff.wf_iff _ _).mp h).1)
+    (apply_code_authentic s d hc)
+
 /-- Set the selected account and package the supplied structural proof (FS6).
 Storage and the authentic code table retain their complete contents.
 EELS `src/ethereum/state_mpt.py:174–184` at the pin. -/
