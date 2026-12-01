@@ -694,6 +694,7 @@ The guest caller needs the field transport proofs in EthVmCore R-EXC-2.
 | Static block diff well-formedness | Q105 and EthState §3 map the raw write domains to `BlockDiff.WF` and `BlockDiff.wf_iff` in `State/Structural.lean`. | `BlockDiffWfControls.lean` checks admitted and rejected enumerations, both empty-patch tags, extra metadata and the Q58 preservation consequence. |
 | RETURNDATACOPY | EELS `vm/instructions/environment.py:434–473` and `vm/memory.py:20–36` at `59c1473d`. `returndatacopy` in `LocalCopy.lean`. | `LocalCopyControls.lean` and the fourteen source projections in EthVmInstructions §4. The private laws give the complete residual frames and the exact unpadded write. |
 | BAL materialization | EELS `src/ethereum/forks/amsterdam/block_access_lists.py:625–687,827–847` at `59c1473d`. `BalBuilder.build` and `buildBlockAccessList` in `STFSpec/Block/BalBuilder.lean`. | `BalBuilderOutputControls.lean` and EthBlock §4 check complete output, source wire bytes, and a retained read after the last write is removed. |
+| Raw block accumulator | EELS `src/ethereum/forks/amsterdam/fork.py:301–321,813–852` at `59c1473d`. `BlockAcc` in `STFSpec/Block/BlockAcc.lean` carries the three body values explicitly. | `BlockAccControls.lean` checks the entire product through the Block facade for an arbitrary type constructor. |
 | Transaction envelope | EELS `src/ethereum/forks/amsterdam/transactions.py:535–554` at `59c1473d`. `encodeTransaction` in `STFSpec/Block/TransactionEnvelope.lean`. | `TransactionEnvelopeControls.lean` and EthBlock §4 check complete legacy payloads and every typed envelope byte. Section 7 retains whole-item Q47 for source wire agreement. |
 | Receipt envelope | EELS `blocks.py:394–414` at `59c1473d`. `encodeReceipt` in `ReceiptEnvelope.lean`. | `ReceiptEnvelopeControls.lean` and EthBlock §4 compare all five variants, including full legacy record equality, exact typed bytes and independence from transaction payloads. |
 | Transaction access-list classification | EELS `src/ethereum/forks/amsterdam/transactions.py:505–510,1118–1129` at `59c1473d`. `hasAccessList` in `STFSpec/Block/Transaction.lean`. | `TransactionCarrierChecks.lean` and EthBlock §4 compare all five formats, empty and duplicate access lists, reordered entries and both legacy destination cases. |
@@ -902,7 +903,10 @@ and transaction callers remain open.
 
 EthBlock §§3–5 supply the raw `BlockOutput` record under D27. Private Block
 facade clients check construction, complete readback and reconstruction, and
-each independent field update. The remaining obligations are in EthBlock §10.
+each independent field update. EthBlock §§3–5 and 7 supply the raw
+`BlockAcc` product. Its private clients cover all three components
+and complete reconstruction without a monad instance. Initialization
+and block execution remain open (EthBlock §10).
 
 EthBlock §§3–5 and 7 supply the raw R-TX records, `Transaction` and
 `BlockTx` under Q104. The private Block facade clients prove whole-field

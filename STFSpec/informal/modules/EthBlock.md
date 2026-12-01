@@ -5,7 +5,7 @@ Raw receipts and headers with their forward RLP models are supplied, along with 
 The nominal header and block error carriers, two Block error adapters and F14 alias are supplied.
 Withdrawal has a certified SSZ dictionary, forward RLP model and named trie byte dictionary.
 Block access list records have forward RLP models and a typed hash. The BAL builder initializer, index update, raw table mutations and materialization are supplied.
-The raw block output, transaction access entry, five decoded transaction records and two transaction sums are supplied.
+The raw block output, accumulator, transaction access entry, five decoded transaction records and two transaction sums are supplied.
 The raw block configuration, runner environment projection and raw intrinsic gas cost carrier are supplied.
 Calldata token count, deposit extraction, requests hash, logs bloom, both execution gas-fee calculations and the standalone header gas-limit and base-fee helpers are supplied.
 Standalone intrinsic pricing, static admission, receipt production and encoding, the nonce check, access-list classification, and transaction envelope codecs and hashes are supplied. Block execution remains open.
@@ -304,7 +304,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::make_receipt` | 628–662 | `makeReceipt` | Supplied standalone receipt production from the frame error, cumulative gas and logs (§§4 and 7). The R-PT call at `:1072–1075` remains to be wired. |
 | `forks/amsterdam/fork.py::process_checked_system_transaction` | 665 | `processCheckedSystemTransaction` | no-code / failure ⇒ `BlockError` |
 | `forks/amsterdam/fork.py::process_unchecked_system_transaction` | 724 | `processUncheckedSystemTransaction` | errors ignored |
-| `forks/amsterdam/fork.py::apply_body` | 783 | `applyBody` | order R-AB |
+| `forks/amsterdam/fork.py::apply_body` | 783–852 | `BlockAcc`, `applyBody` | The Lean product carries the three complete values used by the body. The R-AB execution sequence remains open. |
 | `forks/amsterdam/fork.py::process_general_purpose_requests` | 855 | `processGeneralPurposeRequests` | EIP-7685 + EIP-8282 |
 | `forks/amsterdam/fork.py::update_sender_state` | 924 | `updateSenderState` |  |
 | `forks/amsterdam/fork.py::disburse_gas_fees` | 965 | `disburseGasFees` |  |
@@ -574,6 +574,19 @@ ten-field record in §5.
 | Exact pinned EELS source / domain | Lean declaration | Effects / failures | Local contract and validation |
 |---|---|---|---|
 | `src/ethereum/forks/amsterdam/vm/__init__.py:66–114`; independently supplied fields of the §5 representation | `BlockOutput`, its constructor and its ten projections | Pure field storage | The three source tries correspond to separate arrays of encoded values in ordinal order (§6), with receipt keys implicit in that representation. The log tuple has the chronological `LogRope` model. The request list uses an ordered array of byte buffers. The raw BAL uses the §5 carrier. Private facade clients check complete construction, readback, reconstruction and single-field updates (§4). |
+
+### Supplied raw block accumulator
+
+`STFSpec/Block/BlockAcc.lean` supplies the product in §5 through the
+Block facade. EELS creates the state and builder for the block
+environment, then uses both alongside the block output during body
+execution. The Lean product carries those three values explicitly.
+EELS `src/ethereum/forks/amsterdam/fork.py:301–321,813–852`.
+The source carriers are defined in
+`src/ethereum/forks/amsterdam/vm/__init__.py:66–114`,
+`src/ethereum/forks/amsterdam/state_tracker.py:44–73` and
+`src/ethereum/forks/amsterdam/block_access_lists.py:285–334`.
+The local contract covers any supplied values (§7).
 
 ### Supplied receipt forward RLP model
 
@@ -1366,6 +1379,11 @@ separate obligations.
   entries, complete logs and repeated BAL accounts with nested changes. A third
   guard checks the supplied rope shape and all its log values.
 
+- **Raw block accumulator.** `BlockAccControls.lean` imports the Block
+  facade and checks construction, all three complete projections and
+  reconstruction for an arbitrary type constructor. The client needs
+  no monad instance and checks that instance search cannot infer one.
+
 - **Receipt RLP.** `ReceiptRlpControls.lean` imports only the Block facade.
   Its private clients identify the named instance, prove the §7 whole-model
   and wire-model equations and check that `logItem` is private and that instance
@@ -1946,8 +1964,9 @@ def hashBlockAccessList : BlockAccessList → m Hash32
 -- Supplied Q101 validator (§7).
 def validateBlockAccessListGasLimit (bal : BlockAccessList) (blockGasLimit : Nat)
     (itemPrice : Nat) (positive : 0 < itemPrice) : Except BlockError Unit
+-- Supplied raw product for the body pipeline.
+abbrev BlockAcc (m : Type → Type) := BlockOutput × BlockState m × BalBuilder
 -- pipeline (the seam)
-abbrev BlockAcc (m) := BlockOutput × BlockState m × BalBuilder      -- threaded linearly
 def checkTransaction (cfg) : BlockEnvironment → BlockAcc m → Transaction → Nat
     → m (Except BlockError (TransactionEnvironment × TxState m))
 def processTransaction (cfg) : BlockEnvironment → BlockAcc m → Transaction → Nat
@@ -2059,6 +2078,12 @@ filtering, BlockOutput/header/BlockError and guest integration remain separate.
 EELS keeps change *lists* and sorts at the end (`:649–685`). A map keyed by index gives the same result, because EELS itself keeps at most one entry per index: replace-in-place, or maximum for nonces. It is also sorted by construction. The equivalence is a [C] lemma (§7). The builder is not reachable from a call snapshot (it is touched only at incorporation), so ARCHITECTURE §5.0 permits a `HashMap`. The ordered tree is chosen so that `build` needs no sort and its output order follows from `ordered_keys_toList` (ARCHITECTURE §5.6). `ofList`/`union` are not used on the hot path (ARCHITECTURE §5.0 caveat); per-transaction updates are single inserts.
 
 ## 7. Contract and laws
+
+For an arbitrary type constructor `m`, the `BlockAcc m` product
+retains the complete `BlockOutput`, `BlockState m` and `BalBuilder`
+values in that order. Its projections read those values, and
+reconstructing a product from the three projections gives the original
+accumulator. These operations need no monad instance or validity premise.
 
 The block error constructors retain their complete payloads. The State
 adapter maps `.witness e` to `.witness e` and every other State error `e`
@@ -2790,10 +2815,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   it decodes the body
   (`src/ethereum/forks/amsterdam/blocks.py:432–434`).
 
-- **Raw block output:** the ten-field record and private facade clients are
-  supplied (§§3–5). Source initialization, receipt integration, ordinal keys and
-  dense root-input composition (Q53), accumulation and runner integration
-  remain open.
+- **Raw block output and accumulator:** the ten-field output record and
+  three-component product are supplied with private facade clients
+  (§§3–5 and 7). Source initialization, receipt integration, ordinal keys
+  and dense root-input composition (Q53), accumulation and runner
+  integration remain open.
 
 - **Raw withdrawal:** the R-BLK four-field carrier and private complete facade
   proofs/interpreted controls, the forward RLP reference instance and the actual

@@ -1350,10 +1350,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   it decodes the body
   (`src/ethereum/forks/amsterdam/blocks.py:432–434`).
 
-- **Raw block output:** the ten-field record and private facade clients are
-  supplied (§§3–5). Source initialization, receipt integration, ordinal keys and
-  dense root-input composition (Q53), accumulation and runner integration
-  remain open.
+- **Raw block output and accumulator:** the ten-field output record and
+  three-component product are supplied with private facade clients
+  (§§3–5 and 7). Source initialization, receipt integration, ordinal keys
+  and dense root-input composition (Q53), accumulation and runner
+  integration remain open.
 
 - **Raw withdrawal:** the R-BLK four-field carrier and private complete facade
   proofs/interpreted controls, the forward RLP reference instance and the actual

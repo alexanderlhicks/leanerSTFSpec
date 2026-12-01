@@ -33,6 +33,7 @@ import STFSpec.Block.BlockAccessListRlp
 import STFSpec.Block.BlockAccessListHash
 import STFSpec.Block.BlockAccessListGasLimit
 import STFSpec.Block.BlockOutput
+import STFSpec.Block.BlockAcc
 import STFSpec.Block.Access
 import STFSpec.Block.Transaction
 import STFSpec.Block.TransactionEnvelope
@@ -59,7 +60,8 @@ named trie byte dictionary.
 The standalone header gas-limit check and base-fee calculation use the selected policy.
 The block access list carriers have six forward RLP models and a typed hash.
 The BAL builder supplies index and table updates and ordered materialization.
-The raw block output, transaction access entry, five decoded transaction records and two
+The raw block output and accumulator are supplied.
+The transaction access entry, five decoded transaction records and two
 transaction sums are supplied.
 `encodeTransaction` builds envelopes for the five decoded variants.
 `decodeTransaction` selects the wire schema and preserves the complete Codec error.
