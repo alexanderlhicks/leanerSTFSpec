@@ -1417,6 +1417,21 @@ A paid full stack with a selected value of `2^256` reaches the
 conversion fault under either option. The stack check occurs only
 after a fitting conversion.
 
+**R25 raw incorporation order options (Q120).** DECISIONS Q120 owns the
+selection. EthState §7.5 gives the precise replay rule. Both options merge
+every actual effect key and target the same mathematical value law.
+
+| Option | Raw order and proof boundary |
+|---|---|
+| A. Replay recorded order | Reuse eligible old indexes and record live incoming occurrences. Retain untouched slot metadata. Complete extraction uses local validity of reused indexes that receive an edit. Complete enumeration needs coverage of the actual keys. |
+| B. Complete and rebuild | Append each side's missing actual keys in ascending key order, merge the completed lists and build dense indexes. Complete enumeration holds for every raw effect map. Rebuilding can visit retained indexes and change their original metadata. |
+
+For an old patch with keys `{2,5}` and recorded order `[5]`, adding
+recorded key `7` gives `[5,7]` under A and `[5,2,7]` under B. The
+three resulting slot values agree. Source first-write chronology needs
+the appropriate history under either option. Q105's structural clauses
+and F7 have their own proof obligations.
+
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).
