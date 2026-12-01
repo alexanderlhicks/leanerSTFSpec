@@ -322,7 +322,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/block_access_lists.py::update_builder_from_tx` | 765 | `updateBuilderFromTx` | called from `incorporate_tx_into_block` (seam, §8) |
 | `forks/amsterdam/block_access_lists.py::build_block_access_list` | 827 | `buildBlockAccessList` |  |
 | `forks/amsterdam/block_access_lists.py::hash_block_access_list` | 850 | `hashBlockAccessList` | supplied typed hash, see below |
-| `forks/amsterdam/block_access_lists.py::validate_block_access_list_gas_limit` | 859–892 | `validateBlockAccessListGasLimit` | R-BAL counts per entry, then tests the integer allowance. Q101 takes the selected positive price. EELS uses the Amsterdam schedule value at `vm/gas.py:140`. |
+| `forks/amsterdam/block_access_lists.py::validate_block_access_list_gas_limit` | 859–892 | `validateBlockAccessListGasLimit` | Supplied Q101 validator with a fresh slot union per raw entry and the complete quotient result. R-AB supplies the selected positive price. |
 | `forks/amsterdam/exceptions.py::WrongChainIdError` | 15 | `TxError.wrongChainId` |  |
 | `forks/amsterdam/exceptions.py::WrongChainIdError.__init__` | 23 | (constructor fields) | fields carried as constructor arguments |
 | `forks/amsterdam/exceptions.py::TransactionTypeError` | 29 | `TxDecodeError.unsupported` (via `BlockError.txDecode`) | an `InvalidTransaction` subclass, but raised only by `decode_transaction`; one constructor for the one site |
@@ -437,6 +437,12 @@ the typed hash in §5.
 | Pinned EELS source and domain | Lean declaration | Complete action and failures | Evidence |
 |---|---|---|---|
 | `src/ethereum/forks/amsterdam/block_access_lists.py:850–856`, `src/ethereum/crypto/hash.py:62–76`, locked `ethereum_rlp/rlp.py:66–135` (0.1.6). Every finite raw Lean `BlockAccessList`. Source agreement uses the assembled Q47 and source premises above and the concrete Keccak interpretation. | `hashBlockAccessList {m} [Monad m] [KeccakQuery m] : BlockAccessList → m Hash32` | Return exactly `KeccakQuery.keccak (Rlp.encodeOf bal.toList)`. Retain every occurrence in array order and pass through the complete supplied action, including any underlying effects or failures. There is no local failure or handler. | Private facade clients prove the complete action, its concrete `Id` equation and the recording instance's complete result and trace on arbitrary inputs. These local equations are discharged without `LawfulMonad`. §4 records complete finite source controls. |
+
+### Supplied block access list gas-limit validator (Q101)
+
+| Pinned EELS source | Lean declaration | Domain and result | Laws and controls |
+|---|---|---|---|
+| `src/ethereum/forks/amsterdam/block_access_lists.py:859–892` | `validateBlockAccessListGasLimit` in `STFSpec/Block/BlockAccessListGasLimit.lean`, exported by Block | Any raw BAL and Nat gas limit at the supplied positive Nat price. Return unit or the exact item count and quotient in `BlockError.balGasLimitExceeded`. | Private slot-union, count and complete result equations (§7), with complete facade and pinned source controls (§4). |
 
 ### Supplied raw receipt and envelope
 
@@ -928,15 +934,16 @@ separate obligations.
   and an ommers failure that suppresses the parent query. The
   reached queries retain the complete encoded parent.
 
-- **Block access list gas limit (Q101).** Compare complete results at one
-  gas unit below, at and above the threshold. Cover an empty BAL at zero
-  gas, zero allowance for a nonempty BAL, repeated outer addresses and
-  duplicates across storage-change and read keys within an entry. Use the
-  Amsterdam price and other positive Nat prices, including one larger
-  than a fixed-width word. Each rejected result carries the exact item
-  count and quotient. For body composition, check that validation receives
-  the built BAL and the environment's gas limit after requests. An earlier
-  failure suppresses the validator.
+- **Block access list gas limit (Q101).** `BlockAccessListGasLimitControls.lean`
+  checks 44 complete results through the Block facade. The source cases cover
+  both threshold sides, exact fit, empty input, repeated addresses, duplicate
+  high-bit keys and read/write overlap at selected positive prices, including
+  a price above the word width. Other cases check zero allowance and changes
+  to unrelated payloads. Pinned checks in both Python modes compare both
+  rejected numbers. Separate source cases observe that item counting precedes
+  zero-price division. Body composition still needs to check that the validator
+  receives the built BAL and the environment's gas limit after requests and
+  that an earlier failure suppresses the call.
 
 - **Raw transaction access entry.** `AccessControls.lean` imports the Block
   facade. Private clients check the exact constructor and projection types,
@@ -1548,6 +1555,7 @@ def updateBuilderFromTx : BalBuilder → TxState m → m (Except WitnessError (B
 def buildBlockAccessList : BalBuilder → BlockState m → BlockAccessList
 -- Supplied typed hash returns one query action on the complete outer encoding.
 def hashBlockAccessList : BlockAccessList → m Hash32
+-- Supplied Q101 validator (§7).
 def validateBlockAccessListGasLimit (bal : BlockAccessList) (blockGasLimit : Nat)
     (itemPrice : Nat) (positive : 0 < itemPrice) : Except BlockError Unit
 -- pipeline (the seam)
@@ -1855,17 +1863,20 @@ Per operation (model-based, D25):
 - **Deposit extraction (supplied).** `extractDepositData_eq` preserves the first reached constructor among the eleven source guards and every successful output byte, without a domain premise. Full unbounded BE reads reject high-bit corruptions. All offsets are admitted before size checks, so fixed size/data windows equal the source's reached dynamic offsets. `size_extractDepositData` derives exact 192-byte output from success and the admitted 576-byte length using public slice/append/export laws. No ignored-padding or field-content check is added. Source intermediate slice allocation/failure and O12 host resources remain separate. [R][T]
 
 - **Execution-request commitment (supplied).** `computeRequestsHash_eq` identifies the complete ordered SHA-of-SHA result through the existing pure SHA provider and exact `Hash32.ofBytes32` bridge. A private ordinary packed/List equality proves that reservation and per-digest byte emission preserve the entire outer preimage. Empty requests and duplicates are retained; no request typing, order normalization or content validation occurs. Private facade clients derive complete output-byte, empty/singleton/pair and exact model-preimage-size consequences using public contracts only. Source/FIPS agreement retains each inner and outer Q46 bound and host/API/native premises; source streaming storage and crypto binding are separate. [R][T]
-- **BAL gas limit (Q101).** Let `items` be the R-BAL count and `limit`
-  be the Nat quotient `blockGasLimit / itemPrice`. If `items ≤ limit`,
-  return `.ok ()`. Otherwise return
-  `.error (.balGasLimitExceeded items limit)`. The count depends on the
-  outer entries and their storage keys. Balance, nonce, code and the
+- **BAL gas limit (Q101, supplied).** Let `items` be the sum of one
+  plus the storage-key union size over all raw outer entries. A private
+  membership equation identifies each union with the storage-change keys
+  and storage-read keys of that entry. A private count equation equates
+  the array fold with the sum of those cardinalities and entry charges.
+  Let `limit` be the Nat quotient `blockGasLimit / itemPrice`. The complete
+  private result equation returns `.ok ()` when `items ≤ limit` and
+  `.error (.balGasLimitExceeded items limit)` otherwise. The count depends
+  on the outer entries and their storage keys. Balance, nonce, code and the
   payloads of storage changes leave it unchanged. The result applies to
-  raw BALs, including duplicates and read/write overlap, at every
-  positive Nat price. EthFork §7 owns the positivity of the supplied
-  Amsterdam value. The generic body caller must establish or carry the
-  selected-price proof at the R-AB step. Caller admission and proof
-  transport remain open.
+  raw BALs, including duplicates and read/write overlap, at every positive
+  Nat price. EthFork §7 owns the positivity of the supplied Amsterdam
+  value. The generic body caller must establish or carry the selected-price
+  proof at the R-AB step. Caller admission and proof transport remain open.
 - **BAL builder.** Every `BalBuilder` operation preserves the invariant and commutes with α, where the model operations are finite-map update/erase with "last wins" (storage, balance, code) and "max wins" (nonce). [C]
   - `build_sorted`: the output of `build` satisfies the `BlockAccessList` invariant. [C]
   - `build_eq_eels`: `build b = sortBy… (eelsBuild (αList b))`. That is, it equals EELS's list-and-sort result for any trace of EELS operations, by uniqueness of sorted lists over a strict order (Nipkow et al. Thm 2.9). [C]
@@ -2011,15 +2022,15 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   processing, Q53 root inputs and guest integration remain open.
 
 - **Block access list:** the six raw records, outer array alias, six forward
-  RLP models and typed hash are supplied with private facade clients (§§3–5).
-  The outer route uses the ordered List instance. General source correspondence
-  retains assembled Q47, the source typed-dispatch, conversion and host premises,
-  and the concrete Keccak interpretation for the hash. Typed decoding, builder
-  construction, ordering, index accounting, read/write disjointness,
-  executable slot-union counting and block or guest integration remain open.
-  Q101 gives the gas-limit validator its positive price input and complete
-  diagnostic (§§5 and 7). The error constructor is supplied. The validator
-  and the body caller's positivity proof transport remain open.
+  RLP models, typed hash and standalone Q101 gas-limit validator are supplied
+  with private proofs and facade controls (§§3–5 and 7). The outer route uses
+  the ordered List instance. General source correspondence retains assembled
+  Q47, the source typed-dispatch, conversion and host premises, and the concrete
+  Keccak interpretation for the hash. Typed decoding, builder construction,
+  ordering, index accounting and read/write disjointness remain open. R-AB
+  still needs to supply the selected positive price, prove its positivity and
+  connect validation to the actual body sequence (§2.8). Block and guest
+  composition remain open.
 
 - **Withdrawal trie bytes:** the Q97 dictionary and its two local laws are
   supplied (§§3–5). Dense ordinal-map construction and its `PrepareSafe` proof,

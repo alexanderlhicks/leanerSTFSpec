@@ -26,6 +26,7 @@ import STFSpec.Block.BlockConfig
 import STFSpec.Block.BlockAccessList
 import STFSpec.Block.BlockAccessListRlp
 import STFSpec.Block.BlockAccessListHash
+import STFSpec.Block.BlockAccessListGasLimit
 import STFSpec.Block.BlockOutput
 import STFSpec.Block.Access
 import STFSpec.Block.Transaction
