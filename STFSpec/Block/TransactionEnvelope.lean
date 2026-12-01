@@ -10,19 +10,21 @@ import STFSpec.Codec.RlpHash32
 import STFSpec.Codec.RlpList
 import STFSpec.Codec.RlpNarrowUnsigned
 import STFSpec.Codec.RlpU256
+import STFSpec.Hash.KeccakQuery
 
 /-!
-# Transaction envelope codecs
+# Transaction envelope codecs and hashes
 
 Library `EthBlock`. Legacy transactions retain their typed record.
 Each typed envelope contains its tag and the RLP of its complete source record.
 Decoding selects the record schema from the tag and preserves Codec errors.
-Spec guidance: `STFSpec/informal/modules/EthBlock.md` §§2.1, 3–5 and 7 (R-TX-ENC, R-TX-DEC).
+Signing and full hashes query Keccak on their complete preimages.
+Spec guidance: `STFSpec/informal/modules/EthBlock.md` §§2.1, 3–5 and 7 (R-TX-ENC, R-TX-DEC, R-HASH).
 -/
 
 namespace STFSpec.Block
 
-open STFSpec.Base STFSpec.Codec
+open STFSpec.Base STFSpec.Codec STFSpec.Hash
 
 private def recipientItem : Option Address → RlpItem
   | none => .bytes ByteArray.empty
@@ -41,70 +43,80 @@ private def authorizationItem (auth : Authorization) : RlpItem :=
     RlpEncode.toRlp auth.r,
     RlpEncode.toRlp auth.s]
 
+private def legacyFields (tx : LegacyTransaction) (tail : List RlpItem) : List RlpItem :=
+  RlpEncode.toRlp tx.nonce ::
+  RlpEncode.toRlp tx.gasPrice ::
+  RlpEncode.toRlp tx.gas ::
+  recipientItem tx.to ::
+  RlpEncode.toRlp tx.value ::
+  .bytes tx.data.toByteArray :: tail
+
+private def signatureFields (parity r s : U256) : List RlpItem :=
+  [RlpEncode.toRlp parity, RlpEncode.toRlp r, RlpEncode.toRlp s]
+
+private def accessListFields (tx : AccessListTransaction) (tail : List RlpItem) : List RlpItem :=
+  RlpEncode.toRlp tx.chainId ::
+  RlpEncode.toRlp tx.nonce ::
+  RlpEncode.toRlp tx.gasPrice ::
+  RlpEncode.toRlp tx.gas ::
+  recipientItem tx.to ::
+  RlpEncode.toRlp tx.value ::
+  .bytes tx.data.toByteArray ::
+  accessListItem tx.accessList :: tail
+
 private def accessListTransactionItem (tx : AccessListTransaction) : RlpItem :=
-  .list [
-    RlpEncode.toRlp tx.chainId,
-    RlpEncode.toRlp tx.nonce,
-    RlpEncode.toRlp tx.gasPrice,
-    RlpEncode.toRlp tx.gas,
-    recipientItem tx.to,
-    RlpEncode.toRlp tx.value,
-    .bytes tx.data.toByteArray,
-    accessListItem tx.accessList,
-    RlpEncode.toRlp tx.yParity,
-    RlpEncode.toRlp tx.r,
-    RlpEncode.toRlp tx.s]
+  .list (accessListFields tx (signatureFields tx.yParity tx.r tx.s))
+
+private def feeMarketFields (tx : FeeMarketTransaction) (tail : List RlpItem) : List RlpItem :=
+  RlpEncode.toRlp tx.chainId ::
+  RlpEncode.toRlp tx.nonce ::
+  RlpEncode.toRlp tx.maxPriorityFeePerGas ::
+  RlpEncode.toRlp tx.maxFeePerGas ::
+  RlpEncode.toRlp tx.gas ::
+  recipientItem tx.to ::
+  RlpEncode.toRlp tx.value ::
+  .bytes tx.data.toByteArray ::
+  accessListItem tx.accessList :: tail
 
 private def feeMarketTransactionItem (tx : FeeMarketTransaction) : RlpItem :=
-  .list [
-    RlpEncode.toRlp tx.chainId,
-    RlpEncode.toRlp tx.nonce,
-    RlpEncode.toRlp tx.maxPriorityFeePerGas,
-    RlpEncode.toRlp tx.maxFeePerGas,
-    RlpEncode.toRlp tx.gas,
-    recipientItem tx.to,
-    RlpEncode.toRlp tx.value,
-    .bytes tx.data.toByteArray,
-    accessListItem tx.accessList,
-    RlpEncode.toRlp tx.yParity,
-    RlpEncode.toRlp tx.r,
-    RlpEncode.toRlp tx.s]
+  .list (feeMarketFields tx (signatureFields tx.yParity tx.r tx.s))
+
+private def blobFields (tx : BlobTransaction) (tail : List RlpItem) : List RlpItem :=
+  RlpEncode.toRlp tx.chainId ::
+  RlpEncode.toRlp tx.nonce ::
+  RlpEncode.toRlp tx.maxPriorityFeePerGas ::
+  RlpEncode.toRlp tx.maxFeePerGas ::
+  RlpEncode.toRlp tx.gas ::
+  RlpEncode.toRlp tx.to ::
+  RlpEncode.toRlp tx.value ::
+  .bytes tx.data.toByteArray ::
+  accessListItem tx.accessList ::
+  RlpEncode.toRlp tx.maxFeePerBlobGas ::
+  RlpEncode.toRlp tx.blobVersionedHashes.toList :: tail
 
 private def blobTransactionItem (tx : BlobTransaction) : RlpItem :=
-  .list [
-    RlpEncode.toRlp tx.chainId,
-    RlpEncode.toRlp tx.nonce,
-    RlpEncode.toRlp tx.maxPriorityFeePerGas,
-    RlpEncode.toRlp tx.maxFeePerGas,
-    RlpEncode.toRlp tx.gas,
-    RlpEncode.toRlp tx.to,
-    RlpEncode.toRlp tx.value,
-    .bytes tx.data.toByteArray,
-    accessListItem tx.accessList,
-    RlpEncode.toRlp tx.maxFeePerBlobGas,
-    RlpEncode.toRlp tx.blobVersionedHashes.toList,
-    RlpEncode.toRlp tx.yParity,
-    RlpEncode.toRlp tx.r,
-    RlpEncode.toRlp tx.s]
+  .list (blobFields tx (signatureFields tx.yParity tx.r tx.s))
+
+private def setCodeFields (tx : SetCodeTransaction) (tail : List RlpItem) : List RlpItem :=
+  RlpEncode.toRlp tx.chainId ::
+  RlpEncode.toRlp tx.nonce ::
+  RlpEncode.toRlp tx.maxPriorityFeePerGas ::
+  RlpEncode.toRlp tx.maxFeePerGas ::
+  RlpEncode.toRlp tx.gas ::
+  RlpEncode.toRlp tx.to ::
+  RlpEncode.toRlp tx.value ::
+  .bytes tx.data.toByteArray ::
+  accessListItem tx.accessList ::
+  .list (tx.authorizations.toList.map authorizationItem) :: tail
 
 private def setCodeTransactionItem (tx : SetCodeTransaction) : RlpItem :=
-  .list [
-    RlpEncode.toRlp tx.chainId,
-    RlpEncode.toRlp tx.nonce,
-    RlpEncode.toRlp tx.maxPriorityFeePerGas,
-    RlpEncode.toRlp tx.maxFeePerGas,
-    RlpEncode.toRlp tx.gas,
-    RlpEncode.toRlp tx.to,
-    RlpEncode.toRlp tx.value,
-    .bytes tx.data.toByteArray,
-    accessListItem tx.accessList,
-    .list (tx.authorizations.toList.map authorizationItem),
-    RlpEncode.toRlp tx.yParity,
-    RlpEncode.toRlp tx.r,
-    RlpEncode.toRlp tx.s]
+  .list (setCodeFields tx (signatureFields tx.yParity tx.r tx.s))
+
+private def taggedWire (tag : UInt8) (item : RlpItem) : ByteArray :=
+  ByteArray.mk #[tag] ++ Rlp.encode item
 
 private def typedEnvelope (tag : UInt8) (item : RlpItem) : BlockTx :=
-  .typed (ByteArray.mk #[tag] ++ Rlp.encode item)
+  .typed (taggedWire tag item)
 
 /-- Preserve a legacy record or prefix the typed transaction's RLP with its tag.
 EELS `src/ethereum/forks/amsterdam/transactions.py:535–554`. -/
@@ -124,6 +136,51 @@ private theorem encodeTransaction_eq (transaction : Transaction) :
       | .blob tx => .typed (ByteArray.mk #[3] ++ Rlp.encode (blobTransactionItem tx))
       | .setCode tx => .typed (ByteArray.mk #[4] ++ Rlp.encode (setCodeTransactionItem tx)) := by
   cases transaction <;> rfl
+
+/-- Query the six-field legacy signing preimage.
+EELS `src/ethereum/forks/amsterdam/transactions.py:942–963`. -/
+def signingHashPre155 {m : Type → Type} [Monad m] [KeccakQuery m]
+    (tx : LegacyTransaction) : m Hash32 :=
+  KeccakQuery.keccak (Rlp.encode (.list (legacyFields tx [])))
+
+/-- Query the legacy signing preimage with the supplied chain ID and two zero fields.
+EELS `src/ethereum/forks/amsterdam/transactions.py:966–989`. -/
+def signingHash155 {m : Type → Type} [Monad m] [KeccakQuery m]
+    (tx : LegacyTransaction) (chainId : U64) : m Hash32 :=
+  let suffix := [RlpEncode.toRlp chainId, RlpEncode.toRlp (0 : Nat), RlpEncode.toRlp (0 : Nat)]
+  KeccakQuery.keccak (Rlp.encode (.list (legacyFields tx suffix)))
+
+/-- Query the tag-1 access-list signing preimage.
+EELS `src/ethereum/forks/amsterdam/transactions.py:992–1015`. -/
+def signingHash2930 {m : Type → Type} [Monad m] [KeccakQuery m]
+    (tx : AccessListTransaction) : m Hash32 :=
+  KeccakQuery.keccak (taggedWire 1 (.list (accessListFields tx [])))
+
+/-- Query the tag-2 fee-market signing preimage.
+EELS `src/ethereum/forks/amsterdam/transactions.py:1018–1042`. -/
+def signingHash1559 {m : Type → Type} [Monad m] [KeccakQuery m]
+    (tx : FeeMarketTransaction) : m Hash32 :=
+  KeccakQuery.keccak (taggedWire 2 (.list (feeMarketFields tx [])))
+
+/-- Query the tag-3 signing preimage with the complete blob fields.
+EELS `src/ethereum/forks/amsterdam/transactions.py:1045–1071`. -/
+def signingHash4844 {m : Type → Type} [Monad m] [KeccakQuery m]
+    (tx : BlobTransaction) : m Hash32 :=
+  KeccakQuery.keccak (taggedWire 3 (.list (blobFields tx [])))
+
+/-- Query the tag-4 signing preimage with the complete embedded authorizations.
+EELS `src/ethereum/forks/amsterdam/transactions.py:1074–1099`. -/
+def signingHash7702 {m : Type → Type} [Monad m] [KeccakQuery m]
+    (tx : SetCodeTransaction) : m Hash32 :=
+  KeccakQuery.keccak (taggedWire 4 (.list (setCodeFields tx [])))
+
+/-- Query the signed legacy RLP or the complete supplied typed bytes.
+EELS `src/ethereum/forks/amsterdam/transactions.py:1102–1115`. -/
+def getTransactionHash {m : Type → Type} [Monad m] [KeccakQuery m] :
+    BlockTx → m Hash32
+  | .legacy tx =>
+    KeccakQuery.keccak (Rlp.encode (.list (legacyFields tx (signatureFields tx.v tx.r tx.s))))
+  | .typed wire => KeccakQuery.keccak wire
 
 private local instance : RlpDecode Bytes where
   ofRlp item := Bytes.ofByteArray <$> Rlp.toBytes item

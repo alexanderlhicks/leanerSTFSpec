@@ -54,6 +54,7 @@ The raw block output, transaction access entry, five decoded transaction records
 transaction sums are supplied.
 `encodeTransaction` builds envelopes for the five decoded variants.
 `decodeTransaction` selects the wire schema and preserves the complete Codec error.
+The transaction signing and full hashes query Keccak on their complete preimages.
 The raw Amsterdam block carrier is supplied.
 The remaining pipeline is scaffolding.
 Spec guidance: `STFSpec/informal/modules/EthBlock.md`.

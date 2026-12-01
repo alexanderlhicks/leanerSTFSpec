@@ -134,6 +134,7 @@ import STFSpec.Conformance.Block.BlockAccessListRlpControls
 import STFSpec.Conformance.Block.AccessControls
 import STFSpec.Conformance.Block.TransactionEnvelopeControls
 import STFSpec.Conformance.Block.TransactionDecodeControls
+import STFSpec.Conformance.Block.TransactionHashControls
 import STFSpec.Conformance.Block.TransactionCarrierChecks
 import STFSpec.Conformance.Block.RawBlockChecks
 import STFSpec.Conformance.Block.MaxGasFeeChecks

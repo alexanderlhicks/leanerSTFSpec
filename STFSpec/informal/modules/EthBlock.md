@@ -8,7 +8,7 @@ Block access list records have forward RLP models and a typed hash.
 The raw block output, transaction access entry, five decoded transaction records and two transaction sums are supplied.
 The raw block configuration, runner environment projection and raw intrinsic gas cost carrier are supplied.
 Calldata token count, deposit extraction, requests hash, logs bloom, the standalone header gas-limit check and the maximum execution gas fee are supplied.
-The standalone transaction envelope codecs, receipt envelope encoder and nonce check are supplied. Block execution remains open.
+The standalone transaction envelope codecs and hashes, receipt envelope encoder and nonce check are supplied. Block execution remains open.
 Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104.*
 
@@ -265,13 +265,13 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/transactions.py::check_nonce` | 850–857 | `checkNonce : Transaction → Nat → Except TxError Unit` | **Discharged.** Pure comparison on every raw transaction and supplied sender nonce. The exact ordered results are in §7 and the private equations and source comparisons in §4. R-CT passes the sender account nonce after fee checks at `fork.py:567`. |
 | `forks/amsterdam/transactions.py::chain_id` | 860 | `chainId` | Unimplemented. Checked U64 conversion in R-CHAINID |
 | `forks/amsterdam/transactions.py::recover_sender` | 878 | `recoverSender` | Unimplemented. Transaction-only input for R-SIG and R-SENDER |
-| `forks/amsterdam/transactions.py::signing_hash_pre155` | 942 | `signingHashPre155` |  |
-| `forks/amsterdam/transactions.py::signing_hash_155` | 966 | `signingHash155` |  |
-| `forks/amsterdam/transactions.py::signing_hash_2930` | 992 | `signingHash2930` |  |
-| `forks/amsterdam/transactions.py::signing_hash_1559` | 1018 | `signingHash1559` |  |
-| `forks/amsterdam/transactions.py::signing_hash_4844` | 1045 | `signingHash4844` |  |
-| `forks/amsterdam/transactions.py::signing_hash_7702` | 1074 | `signingHash7702` |  |
-| `forks/amsterdam/transactions.py::get_transaction_hash` | 1102 | `getTransactionHash` |  |
+| `forks/amsterdam/transactions.py::signing_hash_pre155` | 942–963 | `signingHashPre155` | Supplied R-HASH. See §§4 and 7. |
+| `forks/amsterdam/transactions.py::signing_hash_155` | 966–989 | `signingHash155` | Supplied R-HASH. See §§4 and 7. |
+| `forks/amsterdam/transactions.py::signing_hash_2930` | 992–1015 | `signingHash2930` | Supplied R-HASH. See §§4 and 7. |
+| `forks/amsterdam/transactions.py::signing_hash_1559` | 1018–1042 | `signingHash1559` | Supplied R-HASH. See §§4 and 7. |
+| `forks/amsterdam/transactions.py::signing_hash_4844` | 1045–1071 | `signingHash4844` | Supplied R-HASH. See §§4 and 7. |
+| `forks/amsterdam/transactions.py::signing_hash_7702` | 1074–1099 | `signingHash7702` | Supplied R-HASH. See §§4 and 7. |
+| `forks/amsterdam/transactions.py::get_transaction_hash` | 1102–1115 | `getTransactionHash` | Supplied R-HASH. See §§4 and 7. |
 | `forks/amsterdam/transactions.py::has_access_list` | 1118 | `hasAccessList` |  |
 | `forks/amsterdam/bloom.py::add_to_bloom` | 29 | private `addToBloom` in `LogsBloom.lean` | packed 256-byte builder; full ordinary refinement below |
 | `forks/amsterdam/bloom.py::logs_bloom` | 62 | `logsBloom` | complete generic action, empty and sequential-append laws supplied below |
@@ -739,6 +739,16 @@ select the legacy schema over the whole input. The private schemas use
 EthCodec's raw-first decoder, exact field counts and ordered child decoders.
 Section 7 specifies the complete local result, and §2.12 owns its caller routing.
 
+### Supplied transaction hashes (R-HASH)
+
+`STFSpec/Block/TransactionEnvelope.lean` exports the seven R-HASH operations
+through the Block facade. The signing operations use the nominal transaction
+types in §5 and share the private field models with the envelope codec.
+EIP-155 takes a supplied `U64` after the legacy record. The full hash
+queries the signed legacy RLP or the complete supplied typed bytes.
+Each operation returns one `KeccakQuery` action. EELS
+`src/ethereum/forks/amsterdam/transactions.py:942–1115`.
+
 ### Supplied raw transaction parameters
 
 `STFSpec.Block.TxParams` is exported through `STFSpec.Block`; its three independent
@@ -1000,6 +1010,18 @@ separate obligations.
   numeric bounds, recipient shape and ordered nested fields. The optimized
   source drops the assertion at 255. The local decoder follows the guided
   reserved-byte result. EELS `src/ethereum/forks/amsterdam/transactions.py:557–584`.
+
+- **Transaction hashes (R-HASH).** `TransactionHashControls.lean` checks
+  the Block facade with a recording oracle and the concrete Id interpretation.
+  The focused checks cover 38 complete pinned source comparisons in both
+  modes and eight transactions extracted from the authenticated EEST archive.
+  Each comparison retains the complete query trace, preimage and digest.
+  The source cases include independent chain IDs, distinct outer signatures,
+  ordered repeated embedded authorizations and arbitrary typed bytes. The
+  archive cases exercise both legacy parities with and without EIP-155,
+  and all four typed variants. They check signing and full hashes over the
+  actual transaction bytes. Sender recovery and whole-fixture execution remain
+  separate. EELS `src/ethereum/forks/amsterdam/transactions.py:942–1115`.
 
 - **Raw block.** `RawBlockChecks.lean` checks the four-field contract in §7
   through the Block facade. Six interpreted controls compare complete observations
@@ -1523,8 +1545,14 @@ variable {m : Type → Type} [Monad m] [KeccakQuery m]
 def encodeTransaction : Transaction → BlockTx
 -- Supplied R-TX-DEC envelope decoding (§7).
 def decodeTransaction : BlockTx → Except TxDecodeError Transaction
+-- Supplied R-HASH operations (§7), using the Monad and KeccakQuery arguments above.
 def getTransactionHash : BlockTx → m Hash32
-def signingHashPre155 signingHash155 signingHash2930 signingHash1559 signingHash4844 signingHash7702  -- each … → m Hash32
+def signingHashPre155 : LegacyTransaction → m Hash32
+def signingHash155 : LegacyTransaction → U64 → m Hash32
+def signingHash2930 : AccessListTransaction → m Hash32
+def signingHash1559 : FeeMarketTransaction → m Hash32
+def signingHash4844 : BlobTransaction → m Hash32
+def signingHash7702 : SetCodeTransaction → m Hash32
 -- Supplied R-RCPT envelope encoder (§7).
 def encodeReceipt : Transaction → Receipt → EncodedReceipt
 def decodeReceipt : EncodedReceipt → Option Receipt
@@ -1776,6 +1804,25 @@ width domain, including the U64 set-code nonce and U8 authorization parity.
 All packed bytes and ordered occurrences remain in the returned record.
 The Block and guest callers still own index attachment and outcome routing
 (§2.12).
+
+**Transaction hashes (R-HASH).** Each operation returns the one query
+`KeccakQuery.keccak preimage` with the complete byte preimage. Its answer,
+effects and failures are those of the supplied oracle. All six signing
+preimages use the field lists in §2.1. The legacy EIP-155 suffix is the
+supplied chain ID and two zero numeric fields. The typed lists keep
+their tags, all ordered fields and the complete embedded set-code
+authorization signatures. Changing the outer signature leaves the
+signing action unchanged.
+
+The full legacy hash uses all nine legacy fields, including `v`, `r`
+and `s`. The typed full hash uses every supplied byte, including
+an empty or unrecognized envelope. It requires no schema interpretation.
+The other preimages use the assembled Q47 `Rlp.Encodable` and source
+conversion and host premises for standard pinned wire agreement.
+Concrete digest comparison additionally uses the Id Keccak interpretation.
+The generic interface relies on no particular oracle answer.
+Sender recovery, the legacy byte dictionary for trie placement and
+caller validity remain separate.
 
 **Raw block (R-BLK).** Construction retains the four supplied fields
 independently. All four fields determine equality, and reconstruction from the
@@ -2085,8 +2132,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Raw transactions.** Q104 supplies the five raw records, decoded sum and
   outer entry sum with private facade clients and complete finite source
   comparisons (§§3–5 and 7). The raw access entry and the transaction
-  collections, standalone encoder and standalone decoder are supplied.
-  Decoder caller routing, standalone legacy byte modeling, signing,
+  collections, standalone envelope codecs and R-HASH operations are supplied.
+  Decoder caller routing, the legacy trie byte dictionary, sender recovery,
   intrinsic gas, state access conversion and Q53 trie placement remain open.
 
 - **Raw block.** The four-field R-BLK carrier and private facade clients are
