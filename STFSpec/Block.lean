@@ -50,7 +50,7 @@ named trie byte dictionary.
 `encodeReceipt` builds the envelope for each decoded transaction variant.
 The standalone header gas-limit check uses the selected adjustment factor and minimum.
 The block access list carriers have six forward RLP models and a typed hash.
-The BAL builder starts empty and has a standalone access-index update.
+The BAL builder supplies index and table updates and ordered materialization.
 The raw block output, transaction access entry, five decoded transaction records and two
 transaction sums are supplied.
 The raw Amsterdam block carrier is supplied.

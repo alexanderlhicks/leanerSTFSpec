@@ -4,7 +4,7 @@
 Raw receipts and headers with their forward RLP models are supplied, along with receipt envelope variants, withdrawals and parameter records.
 The nominal header and block error carriers, two Block error adapters and F14 alias are supplied.
 Withdrawal has a certified SSZ dictionary, forward RLP model and named trie byte dictionary.
-Block access list records have forward RLP models and a typed hash. The BAL builder initializer, index update and raw table mutations are supplied.
+Block access list records have forward RLP models and a typed hash. The BAL builder initializer, index update, raw table mutations and materialization are supplied.
 The raw block output, transaction access entry, five decoded transaction records and two transaction sums are supplied.
 The raw block configuration, runner environment projection and raw intrinsic gas cost carrier are supplied.
 Calldata token count, deposit extraction, requests hash, logs bloom, the standalone header gas-limit check and the maximum execution gas fee are supplied.
@@ -321,13 +321,13 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/block_access_lists.py::remove_nonce_change` | 564 | `BalBuilder.removeNonceChange` | Supplied Q112 nonce erasure at the selected index. |
 | `forks/amsterdam/block_access_lists.py::remove_code_change` | 585 | `BalBuilder.removeCodeChange` | Supplied Q112 code erasure at the selected index. |
 | `forks/amsterdam/block_access_lists.py::add_touched_account` | 606 | `BalBuilder.addTouchedAccount` | Supplied Q112 account-domain insertion, preserving existing contents. |
-| `forks/amsterdam/block_access_lists.py::_build_from_builder` | 625 | `BalBuilder.build` | sorted output |
+| `forks/amsterdam/block_access_lists.py::_build_from_builder` | 625–686 | `BalBuilder.build` | Supplied ordered materialization, excluding each account’s written slots from its reads. |
 | `forks/amsterdam/block_access_lists.py::_get_pre_tx_account` | 690–705 | `preTxAccount` | Standalone read supplied by EthState §3. |
 | `forks/amsterdam/block_access_lists.py::_get_pre_tx_storage` | 708–724 | `preTxStorage` | Standalone read supplied by EthState §3. |
 | `forks/amsterdam/block_access_lists.py::_index_start_account` | 727 | `BalBuilder.indexStartAccount` | memo per (index, address) |
 | `forks/amsterdam/block_access_lists.py::_index_start_storage` | 747 | `BalBuilder.indexStartStorage` | memo per (index, address, slot) |
 | `forks/amsterdam/block_access_lists.py::update_builder_from_tx` | 765 | `updateBuilderFromTx` | called from `incorporate_tx_into_block` (seam, §8) |
-| `forks/amsterdam/block_access_lists.py::build_block_access_list` | 827 | `buildBlockAccessList` |  |
+| `forks/amsterdam/block_access_lists.py::build_block_access_list` | 827–847 | `buildBlockAccessList` | Supplied pure storage-read and account-read folds, then materialization. |
 | `forks/amsterdam/block_access_lists.py::hash_block_access_list` | 850 | `hashBlockAccessList` | supplied typed hash, see below |
 | `forks/amsterdam/block_access_lists.py::validate_block_access_list_gas_limit` | 859–892 | `validateBlockAccessListGasLimit` | R-BAL counts per entry, then tests the integer allowance. Q101 takes the selected positive price. EELS uses the Amsterdam schedule value at `vm/gas.py:140`. |
 | `forks/amsterdam/exceptions.py::WrongChainIdError` | 15 | `TxError.wrongChainId` |  |
@@ -462,8 +462,23 @@ through the Block facade. The implementation uses the existing ordered
 map and set providers. The private equations give the complete selected
 and unrelated lookups, retain the stored index and both memos, and
 preserve the nonempty-inner-slot invariant. The focused observations
-in §4 compare the complete raw builder fields. Rendering, memo capture
-and incorporation remain open.
+in §4 compare the complete raw builder fields. Memo capture and
+incorporation remain open.
+
+### Supplied BAL materialization
+
+`STFSpec/Block/BalBuilder.lean` supplies both operations through the
+Block facade. EELS `src/ethereum/forks/amsterdam/block_access_lists.py:625–686,827–847`
+governs the complete result. `BalBuilder.build` visits every account,
+including touched-only entries, and retains every change and code byte.
+It orders addresses by their full bytes, slots by unsigned value and
+changes by unsigned access index. It omits reads at slots written at
+the same account. `buildBlockAccessList` first inserts the raw block
+storage reads after lossless big-endian conversion, then inserts the
+block account reads as touches. It depends only on the two read sets.
+Both operations return the typed array. Hashing and body integration
+remain separate. Sections 4, 6 and 7 give controls, traversal costs
+and the private equations.
 
 ### Supplied raw receipt and envelope
 
@@ -986,6 +1001,16 @@ separate obligations.
   data. Rendering, memo capture and incorporation have separate
   controls. EELS
   `src/ethereum/forks/amsterdam/block_access_lists.py:351–615`.
+
+- **BAL materialization.** `BalBuilderOutputControls.lean` checks both
+  empty outputs, a touched-only entry from the block account reads,
+  lossless high storage keys, writes excluding only the same account’s
+  read, and a retained read reappearing after the last write is removed.
+  The focused pinned comparisons check all fields and 1,664 RLP bytes
+  across both operations on ten typed inputs in each Python mode.
+  The inputs also cover full address order, unsigned slot and access-index
+  order, empty code, code with zero bytes, and repeated changes.
+  EELS `src/ethereum/forks/amsterdam/block_access_lists.py:625–686,827–847`.
 
 - **Raw transaction access entry.** `AccessControls.lean` imports the Block
   facade. Private clients check the exact constructor and projection types,
@@ -1605,9 +1630,10 @@ def BalBuilder.removeBalanceChange : BalBuilder → Address → U32 → BalBuild
 def BalBuilder.removeNonceChange : BalBuilder → Address → U32 → BalBuilder
 def BalBuilder.removeCodeChange : BalBuilder → Address → U32 → BalBuilder
 def BalBuilder.addTouchedAccount : BalBuilder → Address → BalBuilder
-def BalBuilder.build
+-- Supplied R-BAL materialization (§7).
+def BalBuilder.build : BalBuilder → BlockAccessList
 def updateBuilderFromTx : BalBuilder → TxState m → m (Except WitnessError (BalBuilder × TxState m))
-def buildBlockAccessList : BalBuilder → BlockState m → BlockAccessList
+def buildBlockAccessList {m : Type → Type} : BalBuilder → BlockState m → BlockAccessList
 -- Supplied typed hash returns one query action on the complete outer encoding.
 def hashBlockAccessList : BlockAccessList → m Hash32
 def validateBlockAccessListGasLimit (bal : BlockAccessList) (blockGasLimit : Nat)
@@ -1717,7 +1743,7 @@ filtering, BlockOutput/header/BlockError and guest integration remain separate.
 | `receiptKeys` | implicit (`0…n−1`) | list of `rlp i` | α = `(List.range n).map rlp` | — | — |
 | `blockLogs` and per-transaction logs | **rope** (D24, owned by `EthState`/`EthVmCore`); flattened once, per receipt and for the bloom, by the linear traversal of ARCHITECTURE §5.3 | `List Log` | rope → list | persistent, O(1) concat | flatten O(total) |
 | Bloom builder | fixed 256-byte `ByteArray`, latest-owner byte updates | private positional Nat bitset and ordered `m Bloom` action | exact size and complete action equality; three selected bits per answer | threaded linearly; compiled uniqueness unclaimed | O(entries), excluding oracle/provider costs; no measured C gate |
-| `BalBuilder` | `accounts : Std.ExtTreeMap Address AccountData`; `AccountData = {storageChanges : ExtTreeMap U256 (ExtTreeMap U32 U256), storageReads : ExtTreeSet U256, balance : ExtTreeMap U32 U256, nonce : ExtTreeMap U32 U64, code : ExtTreeMap U32 ByteArray}`; memo tables `ExtTreeMap (U32 × Address) (Option Account)` and `ExtTreeMap (U32 × Address × Bytes32) U256`; `index : U32` | `Address ⇀ (slot ⇀ idx ⇀ value) × Set slot × (idx ⇀ bal) × (idx ⇀ nonce) × (idx ⇀ code)` | α forgets the tree structure; invariant: Std's `Ordered`/WF, **no empty inner storage map** (matching `:539`), and memo entries equal the pre-values at their index | linear (threaded once through the block; never inside a call snapshot) | each add/remove O(log n); build O(N) through ordered `toList` |
+| `BalBuilder` | `accounts : Std.ExtTreeMap Address AccountData`; `AccountData = {storageChanges : ExtTreeMap U256 (ExtTreeMap U32 U256), storageReads : ExtTreeSet U256, balance : ExtTreeMap U32 U256, nonce : ExtTreeMap U32 U64, code : ExtTreeMap U32 ByteArray}`; memo tables `ExtTreeMap (U32 × Address) (Option Account)` and `ExtTreeMap (U32 × Address × Bytes32) U256`; `index : U32` | `Address ⇀ (slot ⇀ idx ⇀ value) × Set slot × (idx ⇀ bal) × (idx ⇀ nonce) × (idx ⇀ code)` | α forgets the tree structure; invariant: Std's `Ordered`/WF, **no empty inner storage map** (matching `:539`), and memo entries equal the pre-values at their index | linear (threaded once through the block; never inside a call snapshot) | Add and remove use O(log n) table updates. Build uses O(N) ordered traversal and read/write merge. The block read folds use their separate table-update costs. |
 | Raw `BlockAccessList` | `Array AccountChanges` and the nested lists in §5 | ordered account entries with all nested entries intact | construction preserves supplied order, duplicates and read/write overlap. Builder output has strictly increasing addresses and, per account, strictly increasing slots, strictly increasing reads disjoint from written slots and strictly increasing indices in every change list | read-only | hash target O(size) |
 
 EELS keeps change *lists* and sorts at the end (`:649–685`). A map keyed by index gives the same result, because EELS itself keeps at most one entry per index: replace-in-place, or maximum for nonces. It is also sorted by construction. The equivalence is a [C] lemma (§7). The builder is not reachable from a call snapshot (it is touched only at incorporation), so ARCHITECTURE §5.0 permits a `HashMap`. The ordered tree is chosen so that `build` needs no sort and its output order follows from `ordered_keys_toList` (ARCHITECTURE §5.6). `ofList`/`union` are not used on the hot path (ARCHITECTURE §5.0 caveat); per-transaction updates are single inserts.
@@ -1959,12 +1985,21 @@ Per operation (model-based, D25):
   The ordinary private equations give the selected and unrelated
   lookups and preserve the nonempty inner-slot invariant. The source
   relation uses the existing well-shaped builder image with at most
-  one change per index in each map. Keep memo capture, incorporation,
-  rendering and actual caller proofs under their own contracts.
-- **BAL builder.** Every `BalBuilder` operation preserves the invariant and commutes with α, where the model operations are finite-map update/erase with "last wins" (storage, balance, code) and "max wins" (nonce). [C]
-  - `build_sorted`: the output of `build` satisfies the `BlockAccessList` invariant. [C]
-  - `build_eq_eels`: `build b = sortBy… (eelsBuild (αList b))`. That is, it equals EELS's list-and-sort result for any trace of EELS operations, by uniqueness of sorted lists over a strict order (Nipkow et al. Thm 2.9). [C]
-  - `readsDisjoint`: read slots minus written slots. [C]
+  one change per index in each map. Memo capture, incorporation and
+  the actual callers have separate contracts.
+- **BAL materialization (supplied).** A private ordinary equation
+  gives the complete output in the account map’s order, with each
+  nested sequence from its map. Private proofs give strict account,
+  slot and access-index order. The tail-recursive read/write merge
+  equals filtering the ordered reads by absent write membership.
+  For an account, a slot occurs in the output reads exactly when
+  it belongs to its input reads and has no write entry at that address.
+  The block read folds preserve every existing read and include exactly
+  the selected block storage keys for each address. Their fixed-width
+  big-endian conversion is exact and injective. The whole outer
+  result depends on the block only through both raw read sets.
+  Relate arbitrary incorporated source traces to the builder model
+  when the incorporation caller is supplied. [C]
 - **Logs bloom (supplied).** `logsBloom_eq` gives the complete `m Bloom` action:
   flatten each address-byte preimage followed by its ordered topic-byte preimages,
   fold left from Nat zero, bind exactly one `KeccakQuery.keccak` per entry, and
@@ -2114,10 +2149,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   and the concrete Keccak interpretation for the hash. The BAL builder,
   empty initializer and standalone index update are supplied (§§3–5 and 7).
   The ten raw Q112 mutations and private finite-map equations are
-  supplied (§§2.11 and 3–7). Memo capture, incorporation, rendering,
-  ordering, index accounting,
-  read/write disjointness, executable slot-union counting and block or
-  guest integration remain open.
+  supplied (§§2.11 and 3–7). Both materialization operations supply
+  ordered output and account-local read/write disjointness. Memo capture,
+  incorporation, index accounting, executable slot-union counting and
+  block or guest integration remain open.
   Q101 gives the gas-limit validator its positive price input and complete
   diagnostic (§§5 and 7). The error constructor is supplied. The validator
   and the body caller's positivity proof transport remain open.

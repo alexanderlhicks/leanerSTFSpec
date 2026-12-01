@@ -3,12 +3,13 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 -/
 
 import STFSpec.Base.U32
-import STFSpec.State.Account
+import STFSpec.Block.BlockAccessList
+import STFSpec.State.BlockState
 import Std.Data.ExtTreeMap
 import Std.Data.ExtTreeSet
 
 /-!
-# Block access list builder initialization
+# Block access list builder
 
 Library `EthBlock`. The current access index, account data and two memo tables are private.
 Spec guidance: `STFSpec/informal/modules/EthBlock.md` §§3–7.
@@ -313,5 +314,295 @@ private def mutationControls : Bool :=
 
 #guard mutationControls
 
+private def slotLt (a b : U256) : Prop := a.toNat < b.toNat
+
+private def excludeWrites : List U256 → List U256 → List U256
+  | [], _ => []
+  | reads, [] => reads
+  | read :: reads, write :: writes =>
+    match compare read write with
+    | .lt => read :: excludeWrites reads (write :: writes)
+    | .eq => excludeWrites reads writes
+    | .gt => excludeWrites (read :: reads) writes
+termination_by reads writes => reads.length + writes.length
+
+private theorem not_mem_cons_of_lt {slot first : U256} {tail : List U256}
+    (smaller : slotLt slot first) (sorted : (first :: tail).Pairwise slotLt) :
+    slot ∉ first :: tail := by
+  intro member
+  rcases List.mem_cons.mp member with equal | later
+  · subst slot
+    exact (Nat.lt_irrefl _) smaller
+  · have bigger := (List.pairwise_cons.mp sorted).1 slot later
+    exact (Nat.lt_asymm smaller) bigger
+
+private theorem filterWithoutHead {reads writes : List U256} {write : U256}
+    (absent : write ∉ reads) :
+    reads.filter (fun read => decide (read ∉ write :: writes)) =
+      reads.filter (fun read => decide (read ∉ writes)) := by
+  apply List.filter_congr
+  intro read member
+  have different : read ≠ write := by
+    intro equal
+    subst read
+    exact absent member
+  simp [List.mem_cons, different]
+
+private theorem excludeWrites_eq_filter (reads writes : List U256)
+    (orderedReads : reads.Pairwise slotLt) (orderedWrites : writes.Pairwise slotLt) :
+    excludeWrites reads writes = reads.filter (fun read => decide (read ∉ writes)) := by
+  cases reads with
+  | nil => simp [excludeWrites]
+  | cons read reads =>
+    cases writes with
+    | nil =>
+      rw [excludeWrites]
+      · symm
+        apply List.filter_eq_self.mpr
+        intro _ _
+        simp
+      · exact List.cons_ne_nil _ _
+    | cons write writes =>
+      have orderedReadTail := (List.pairwise_cons.mp orderedReads).2
+      have orderedWriteTail := (List.pairwise_cons.mp orderedWrites).2
+      rw [excludeWrites]
+      cases comparison : compare read write with
+      | lt =>
+        have readAbsent := not_mem_cons_of_lt (U256.compare_eq_lt_iff _ _ |>.mp comparison) orderedWrites
+        rw [List.filter_cons_of_pos (p := fun slot => decide (slot ∉ write :: writes)) (decide_eq_true readAbsent)]
+        rw [excludeWrites_eq_filter reads (write :: writes) orderedReadTail orderedWrites]
+      | eq =>
+        have equal := U256.compare_eq_eq_iff _ _ |>.mp comparison
+        subst write
+        have readAbsent : read ∉ reads := by
+          intro member
+          exact (Nat.lt_irrefl _) ((List.pairwise_cons.mp orderedReads).1 read member)
+        rw [List.filter_cons_of_neg (p := fun slot => decide (slot ∉ read :: writes)) (by simp)]
+        rw [filterWithoutHead readAbsent]
+        exact excludeWrites_eq_filter reads writes orderedReadTail orderedWriteTail
+      | gt =>
+        have writeAbsent := not_mem_cons_of_lt (U256.compare_eq_gt_iff _ _ |>.mp comparison) orderedReads
+        rw [filterWithoutHead writeAbsent]
+        exact excludeWrites_eq_filter (read :: reads) writes orderedReads orderedWriteTail
+termination_by reads.length + writes.length
+
+private theorem materialized_reads_eq_filter {α : Type}
+    (reads : Std.ExtTreeSet U256) (writes : Std.ExtTreeMap U256 α) :
+    excludeWrites reads.toList writes.keys =
+      reads.toList.filter (fun read => decide (read ∉ writes)) := by
+  have orderedReads : reads.toList.Pairwise slotLt :=
+    Std.ExtTreeSet.ordered_toList.imp (fun h => U256.compare_eq_lt_iff _ _ |>.mp h)
+  have orderedWrites : writes.keys.Pairwise slotLt :=
+    Std.ExtTreeMap.ordered_keys.imp (fun h => U256.compare_eq_lt_iff _ _ |>.mp h)
+  rw [excludeWrites_eq_filter _ _ orderedReads orderedWrites]
+  apply List.filter_congr
+  intro read _
+  simp
+
+private def excludeWritesRev (keptReversed : List U256) : List U256 → List U256 → List U256
+  | [], _ => keptReversed.reverse
+  | reads, [] => keptReversed.reverseAux reads
+  | read :: reads, write :: writes =>
+    match compare read write with
+    | .lt => excludeWritesRev (read :: keptReversed) reads (write :: writes)
+    | .eq => excludeWritesRev keptReversed reads writes
+    | .gt => excludeWritesRev keptReversed (read :: reads) writes
+termination_by reads writes => reads.length + writes.length
+
+private theorem excludeWritesRev_eq (keptReversed reads writes : List U256) :
+    excludeWritesRev keptReversed reads writes = keptReversed.reverse ++ excludeWrites reads writes := by
+  cases reads with
+  | nil => simp [excludeWritesRev, excludeWrites]
+  | cons read reads =>
+    cases writes with
+    | nil => simp [excludeWritesRev, excludeWrites, List.reverseAux_eq]
+    | cons write writes =>
+      rw [excludeWritesRev, excludeWrites]
+      cases comparison : compare read write with
+      | lt =>
+        rw [excludeWritesRev_eq (read :: keptReversed) reads (write :: writes)]
+        simp [List.reverse_cons]
+      | eq => exact excludeWritesRev_eq keptReversed reads writes
+      | gt => exact excludeWritesRev_eq keptReversed (read :: reads) writes
+termination_by reads.length + writes.length
+
+private theorem linear_reads_eq_filter {α : Type}
+    (reads : Std.ExtTreeSet U256) (writes : Std.ExtTreeMap U256 α) :
+    excludeWritesRev [] reads.toList writes.keys =
+      reads.toList.filter (fun read => decide (read ∉ writes)) := by
+  rw [excludeWritesRev_eq]
+  exact materialized_reads_eq_filter reads writes
+
+private def materializeAccount (address : Address) (account : AccountData) : AccountChanges where
+  address := address
+  storageChanges := account.storageChanges.toList.map fun (slot, writes) =>
+    ⟨slot, writes.toList.map fun (index, value) => ⟨index, value⟩⟩
+  storageReads := excludeWritesRev [] account.storageReads.toList account.storageChanges.keys
+  balanceChanges := account.balance.toList.map fun (index, value) => ⟨index, value⟩
+  nonceChanges := account.nonce.toList.map fun (index, value) => ⟨index, value⟩
+  codeChanges := account.code.toList.map fun (index, value) => ⟨index, value⟩
+
+/-- Materialize every builder account in address order.
+EELS `src/ethereum/forks/amsterdam/block_access_lists.py:625–686`. -/
+def build (builder : BalBuilder) : BlockAccessList :=
+  builder.accounts.foldl
+    (fun accounts address entry => accounts.push (materializeAccount address entry)) #[]
+
+private theorem materializeAccount_reads (address : Address) (account : AccountData) :
+    (materializeAccount address account).storageReads =
+      account.storageReads.toList.filter (fun slot => decide (slot ∉ account.storageChanges)) :=
+  linear_reads_eq_filter account.storageReads account.storageChanges
+
+private theorem read_slot_mem (address : Address) (account : AccountData) (slot : U256) :
+    slot ∈ (materializeAccount address account).storageReads ↔
+      slot ∈ account.storageReads ∧ slot ∉ account.storageChanges := by
+  rw [materializeAccount_reads]
+  simp only [List.mem_filter, Std.ExtTreeSet.mem_toList, decide_eq_true_eq]
+
+private theorem read_slots_ordered (address : Address) (account : AccountData) :
+    (materializeAccount address account).storageReads.Pairwise slotLt := by
+  rw [materializeAccount_reads]
+  exact (Std.ExtTreeSet.ordered_toList.imp fun h => (U256.compare_eq_lt_iff _ _).mp h).filter _
+
+private theorem materializePush_toList (entries : List (Address × AccountData))
+    (result : Array AccountChanges) :
+    (entries.foldl (fun acc (address, entry) => acc.push (materializeAccount address entry)) result).toList =
+      result.toList ++ entries.map fun (address, entry) => materializeAccount address entry := by
+  induction entries generalizing result with
+  | nil => simp
+  | cons entry entries ih =>
+    rcases entry with ⟨address, data⟩
+    simp only [List.foldl_cons, List.map_cons, ih, Array.toList_push, List.append_assoc,
+      List.singleton_append]
+
+private theorem build_toList (builder : BalBuilder) :
+    (build builder).toList = builder.accounts.toList.map
+      fun (address, entry) => materializeAccount address entry := by
+  rw [build, Std.ExtTreeMap.foldl_eq_foldl_toList, materializePush_toList]
+  rfl
+
+private theorem addresses_ordered (builder : BalBuilder) :
+    (build builder).toList.Pairwise (fun a b => compare a.address b.address = .lt) := by
+  rw [build_toList, List.pairwise_map]
+  exact Std.ExtTreeMap.ordered_keys_toList
+
+private theorem storage_key_toNat (key : Bytes32) :
+    (U256.ofNat key.toNat).toNat = key.toNat :=
+  U256.toNat_ofNat_of_lt (by simpa only using key.toNat_lt)
+
+private theorem storage_key_injective (first second : Bytes32)
+    (same : U256.ofNat first.toNat = U256.ofNat second.toNat) : first = second := by
+  apply FixedBytes.toNat_inj.mp
+  simpa only [storage_key_toNat] using congrArg U256.toNat same
+
+private theorem orderedIndices {α β : Type} (entries : Std.ExtTreeMap U32 α)
+    (encode : U32 × α → β) (index : β → U32)
+    (preserves : ∀ entry, index (encode entry) = entry.1) :
+    (entries.toList.map encode).Pairwise (fun a b => (index a).toNat < (index b).toNat) := by
+  rw [List.pairwise_map]
+  simpa only [preserves] using
+    (Std.ExtTreeMap.ordered_keys_toList (t := entries)).imp (fun h => (U32.compare_eq_lt_iff _ _).mp h)
+
+private theorem storage_slots_ordered (address : Address) (account : AccountData) :
+    (materializeAccount address account).storageChanges.Pairwise
+      (fun a b => a.slot.toNat < b.slot.toNat) := by
+  change (account.storageChanges.toList.map
+    (fun (slot, writes) => SlotChanges.mk slot (writes.toList.map fun (index, value) => ⟨index, value⟩))).Pairwise _
+  rw [List.pairwise_map]
+  exact Std.ExtTreeMap.ordered_keys_toList.imp (fun h => (U256.compare_eq_lt_iff _ _).mp h)
+
+private theorem storage_indices_ordered (writes : Std.ExtTreeMap U32 U256) :
+    (writes.toList.map (fun (index, value) => StorageChange.mk index value)).Pairwise
+      (fun a b => a.blockAccessIndex.toNat < b.blockAccessIndex.toNat) :=
+  orderedIndices writes _ StorageChange.blockAccessIndex (by intro entry; cases entry; rfl)
+
+private theorem account_indices_ordered (address : Address) (account : AccountData) :
+    let entry := materializeAccount address account
+    entry.balanceChanges.Pairwise
+        (fun a b => a.blockAccessIndex.toNat < b.blockAccessIndex.toNat) ∧
+      entry.nonceChanges.Pairwise
+        (fun a b => a.blockAccessIndex.toNat < b.blockAccessIndex.toNat) ∧
+      entry.codeChanges.Pairwise
+        (fun a b => a.blockAccessIndex.toNat < b.blockAccessIndex.toNat) :=
+  ⟨orderedIndices account.balance _ BalanceChange.blockAccessIndex (by intro entry; cases entry; rfl),
+    orderedIndices account.nonce _ NonceChange.blockAccessIndex (by intro entry; cases entry; rfl),
+    orderedIndices account.code _ CodeChange.blockAccessIndex (by intro entry; cases entry; rfl)⟩
+
+private def readSetAt (builder : BalBuilder) (address : Address) : Std.ExtTreeSet U256 :=
+  (builder.accounts[address]?.map AccountData.storageReads).getD ∅
+
+private theorem readSetAt_addStorageRead (builder : BalBuilder) (address queried : Address) (slot : U256) :
+    readSetAt (builder.addStorageRead address slot) queried =
+      if address = queried then (readSetAt builder queried).insert slot else readSetAt builder queried := by
+  unfold readSetAt addStorageRead addToAccount
+  rw [(editAccount_eq builder address queried _).2.2.2]
+  split
+  · rename_i same
+    subst queried
+    cases builder.accounts[address]? <;> rfl
+  · rfl
+
+private theorem readSetAt_addTouchedAccount (builder : BalBuilder) (address queried : Address) :
+    readSetAt (builder.addTouchedAccount address) queried = readSetAt builder queried := by
+  unfold readSetAt addTouchedAccount addToAccount
+  rw [(editAccount_eq builder address queried _).2.2.2]
+  split
+  · rename_i same
+    subst queried
+    cases builder.accounts[address]? <;> rfl
+  · rfl
+
+private def addPair (builder : BalBuilder) (pair : Address × Bytes32) : BalBuilder :=
+  builder.addStorageRead pair.1 (U256.ofNat pair.2.toNat)
+
+private theorem foldTouch_reads (addresses : List Address) (builder : BalBuilder) (queried : Address) :
+    readSetAt (addresses.foldl BalBuilder.addTouchedAccount builder) queried = readSetAt builder queried := by
+  induction addresses generalizing builder with
+  | nil => rfl
+  | cons address addresses ih =>
+    rw [List.foldl_cons, ih, readSetAt_addTouchedAccount]
+
+private theorem foldStorage_reads (entries : List (Address × Bytes32)) (builder : BalBuilder)
+    (queried : Address) (slot : U256) :
+    slot ∈ readSetAt (entries.foldl addPair builder) queried ↔
+      slot ∈ readSetAt builder queried ∨ entries.any (fun entry =>
+        decide (entry.1 = queried ∧ U256.ofNat entry.2.toNat = slot)) = true := by
+  induction entries generalizing builder with
+  | nil => simp
+  | cons entry entries ih =>
+    rw [List.foldl_cons, ih, addPair, readSetAt_addStorageRead]
+    by_cases same : entry.1 = queried
+    · simp [same, List.any_cons, Bool.or_eq_true, or_assoc, or_left_comm]
+    · simp [same, List.any_cons]
+
+private def collectBlockReads {m : Type → Type} (builder : BalBuilder)
+    (block : State.BlockState m) : BalBuilder :=
+  let withStorage := block.storageReads.fold addPair builder
+  block.accountReads.fold BalBuilder.addTouchedAccount withStorage
+
+private theorem observed_storage_reads {m : Type → Type} (block : State.BlockState m)
+    (builder : BalBuilder) (queried : Address) (slot : U256) :
+    slot ∈ readSetAt (collectBlockReads builder block) queried ↔
+      slot ∈ readSetAt builder queried ∨ ∃ entry ∈ block.storageReads,
+        entry.1 = queried ∧ U256.ofNat entry.2.toNat = slot := by
+  unfold collectBlockReads
+  rw [Std.HashSet.fold_eq_foldl_toList, foldTouch_reads, Std.HashSet.fold_eq_foldl_toList,
+    foldStorage_reads, List.any_eq_true]
+  simp only [Std.HashSet.mem_toList, decide_eq_true_eq]
+
 end BalBuilder
+
+/-- Add block storage and account reads, then materialize the resulting list.
+EELS `src/ethereum/forks/amsterdam/block_access_lists.py:827–847`. -/
+def buildBlockAccessList {m : Type → Type} (builder : BalBuilder)
+    (block : State.BlockState m) : BlockAccessList :=
+  (BalBuilder.collectBlockReads builder block).build
+
+private theorem buildBlockAccessList_reads {m n : Type → Type} (builder : BalBuilder)
+    (first : State.BlockState m) (second : State.BlockState n)
+    (accountReads : first.accountReads = second.accountReads)
+    (storageReads : first.storageReads = second.storageReads) :
+    buildBlockAccessList builder first = buildBlockAccessList builder second := by
+  simp only [buildBlockAccessList, BalBuilder.collectBlockReads, accountReads, storageReads]
+
 end STFSpec.Block
