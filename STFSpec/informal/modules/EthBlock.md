@@ -302,7 +302,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/block_access_lists.py::SlotChanges` | 142 | `SlotChanges` | raw carrier supplied below |
 | `forks/amsterdam/block_access_lists.py::AccountChanges` | 167 | `AccountChanges` | raw carrier supplied below |
 | `forks/amsterdam/block_access_lists.py::AccountData` | 244 | `AccountData` | builder payload (§6) |
-| `forks/amsterdam/block_access_lists.py::BlockAccessListBuilder` | 285 | `BalBuilder` | ExtTreeMap-based (§6) |
+| `forks/amsterdam/block_access_lists.py::BlockAccessListBuilder` | 285 | `BalBuilder`, `BalBuilder.empty` | Private ExtTreeMap fields and index (§§3, 5–7) |
 | `forks/amsterdam/block_access_lists.py::ensure_account` | 337 | `BalBuilder.ensureAccount` |  |
 | `forks/amsterdam/block_access_lists.py::add_storage_write` | 351 | `BalBuilder.addStorageWrite` | last write per index wins |
 | `forks/amsterdam/block_access_lists.py::add_storage_read` | 388 | `BalBuilder.addStorageRead` |  |
@@ -437,6 +437,16 @@ the typed hash in §5.
 | Pinned EELS source and domain | Lean declaration | Complete action and failures | Evidence |
 |---|---|---|---|
 | `src/ethereum/forks/amsterdam/block_access_lists.py:850–856`, `src/ethereum/crypto/hash.py:62–76`, locked `ethereum_rlp/rlp.py:66–135` (0.1.6). Every finite raw Lean `BlockAccessList`. Source agreement uses the assembled Q47 and source premises above and the concrete Keccak interpretation. | `hashBlockAccessList {m} [Monad m] [KeccakQuery m] : BlockAccessList → m Hash32` | Return exactly `KeccakQuery.keccak (Rlp.encodeOf bal.toList)`. Retain every occurrence in array order and pass through the complete supplied action, including any underlying effects or failures. There is no local failure or handler. | Private facade clients prove the complete action, its concrete `Id` equation and the recording instance's complete result and trace on arbitrary inputs. These local equations are discharged without `LawfulMonad`. §4 records complete finite source controls. |
+
+### Supplied BAL builder initialization and index update
+
+`STFSpec/Block/BalBuilder.lean` supplies the carrier and first two operations
+from §5 through the Block facade. The fields and constructor are private.
+
+| Pinned EELS source | Lean declaration | Complete local result and controls |
+|---|---|---|
+| `src/ethereum/forks/amsterdam/block_access_lists.py:285–334` | `BalBuilder`, `BalBuilder.empty` | Initialize the `U32` index to zero and the three tables in §6 to empty. The private field equation fixes the complete initial value. |
+| `src/ethereum/forks/amsterdam/fork.py:831,1034` | `BalBuilder.setIndex` | Replace the access index with the supplied `U32` and preserve all three tables. The ordinary private equation covers all builder values and indices. The controls retain a captured absent account and distinguish it from a missing lookup (§4). |
 
 ### Supplied raw receipt and envelope
 
@@ -937,6 +947,14 @@ separate obligations.
   count and quotient. For body composition, check that validation receives
   the built BAL and the environment's gas limit after requests. An earlier
   failure suppresses the validator.
+
+- **BAL builder initialization and index update.** Private equations in
+  `BalBuilder.lean` check all four fields. The interpreted controls compare
+  the empty value and replacement at zero, at the `U32` maximum, below the
+  previous index and at the same index with nonempty tables. The memo lookup
+  checks distinguish a captured absent account from a missing key. Pinned
+  source controls exercise initialization and these index replacements in both
+  Python modes.
 
 - **Raw transaction access entry.** `AccessControls.lean` imports the Block
   facade. Private clients check the exact constructor and projection types,
@@ -1541,7 +1559,9 @@ structure BlockOutput where
   requests : Array ByteArray
   blockAccessList : BlockAccessList
 -- Dense array position i denotes the reference trie key RLP(i); receiptKeys = range size.
-def BalBuilder.{empty, setIndex, addStorageWrite, addStorageRead, addBalanceChange,
+def BalBuilder.empty : BalBuilder
+def BalBuilder.setIndex (builder : BalBuilder) (index : U32) : BalBuilder
+def BalBuilder.{addStorageWrite, addStorageRead, addBalanceChange,
   addNonceChange, addCodeChange, removeStorageWrite, removeBalanceChange, removeNonceChange,
   removeCodeChange, addTouchedAccount, build}
 def updateBuilderFromTx : BalBuilder → TxState m → m (Except WitnessError (BalBuilder × TxState m))
@@ -1866,6 +1886,12 @@ Per operation (model-based, D25):
   Amsterdam value. The generic body caller must establish or carry the
   selected-price proof at the R-AB step. Caller admission and proof
   transport remain open.
+- **BAL builder initialization and index update (supplied).** The private
+  initialization equation gives index zero and three empty tables. The
+  private index-update equation gives the supplied `U32` index and preserves
+  the account table and both memo tables on every builder. The account memo
+  stores `Option Account` values, so lookup distinguishes `some none` for
+  captured absence from `none` for a missing key.
 - **BAL builder.** Every `BalBuilder` operation preserves the invariant and commutes with α, where the model operations are finite-map update/erase with "last wins" (storage, balance, code) and "max wins" (nonce). [C]
   - `build_sorted`: the output of `build` satisfies the `BlockAccessList` invariant. [C]
   - `build_eq_eels`: `build b = sortBy… (eelsBuild (αList b))`. That is, it equals EELS's list-and-sort result for any trace of EELS operations, by uniqueness of sorted lists over a strict order (Nipkow et al. Thm 2.9). [C]
@@ -2014,9 +2040,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   RLP models and typed hash are supplied with private facade clients (§§3–5).
   The outer route uses the ordered List instance. General source correspondence
   retains assembled Q47, the source typed-dispatch, conversion and host premises,
-  and the concrete Keccak interpretation for the hash. Typed decoding, builder
-  construction, ordering, index accounting, read/write disjointness,
-  executable slot-union counting and block or guest integration remain open.
+  and the concrete Keccak interpretation for the hash. The BAL builder,
+  empty initializer and standalone index update are supplied (§§3–5 and 7).
+  Typed decoding, builder updates and rendering, ordering, index accounting,
+  read/write disjointness, executable slot-union counting and block or guest
+  integration remain open.
   Q101 gives the gas-limit validator its positive price input and complete
   diagnostic (§§5 and 7). The error constructor is supplied. The validator
   and the body caller's positivity proof transport remain open.

@@ -828,6 +828,12 @@ construction, with the selected price and its positivity premise (§2.8).
 Typed decoding, builder invariants, slot-union counting, validation, caller
 proof transport and execution remain open (EthBlock §§6 and 10).
 
+EthBlock §§3–7 supply the BAL builder carrier, empty initializer and
+standalone index update. Private equations and controls check every field,
+the `U32` boundary and the account memo's distinction between captured
+absence and a missing key. Memo capture, other builder updates, rendering
+and the actual body and transaction callers remain open.
+
 EthBlock §§3–5 supply the raw `BlockOutput` record under D27. Private Block
 facade clients check construction, complete readback and reconstruction, and
 each independent field update. The remaining obligations are in EthBlock §10.

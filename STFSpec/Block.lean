@@ -24,6 +24,7 @@ import STFSpec.Block.TxParams
 import STFSpec.Block.SystemAddrs
 import STFSpec.Block.BlockConfig
 import STFSpec.Block.BlockAccessList
+import STFSpec.Block.BalBuilder
 import STFSpec.Block.BlockAccessListRlp
 import STFSpec.Block.BlockAccessListHash
 import STFSpec.Block.BlockOutput
@@ -49,6 +50,7 @@ named trie byte dictionary.
 `encodeReceipt` builds the envelope for each decoded transaction variant.
 The standalone header gas-limit check uses the selected adjustment factor and minimum.
 The block access list carriers have six forward RLP models and a typed hash.
+The BAL builder starts empty and has a standalone access-index update.
 The raw block output, transaction access entry, five decoded transaction records and two
 transaction sums are supplied.
 The raw Amsterdam block carrier is supplied.
