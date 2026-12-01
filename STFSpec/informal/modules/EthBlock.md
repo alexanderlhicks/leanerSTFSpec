@@ -8,8 +8,8 @@ Block access list records have forward RLP models and a typed hash.
 The raw block output, transaction access entry, five decoded transaction records and two transaction sums are supplied.
 The raw block configuration, runner environment projection and raw intrinsic gas cost carrier are supplied.
 Calldata token count, deposit extraction, requests hash, logs bloom, the standalone header gas-limit check and the maximum execution gas fee are supplied.
-The standalone receipt envelope encoder and nonce check are supplied. Block execution remains open.
-Date: 2026-11-30. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+Standalone receipt production, its envelope encoder and the nonce check are supplied. Block execution remains open.
+Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104.*
 
 Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** means read in the pinned source; **[I]** means an inference that has not been checked by running code. EELS `Uint` is `Nat`; `U64`, `U256`, `U32` are the `EthBase` fixed-width types. In `ethereum-types` 0.4.1, fixed-width constructors, `+` and `*` **raise `OverflowError`** when out of range, and every unsigned `-` raises when the result would be negative (`ethereum_types/numeric.py:44–47, 103–128`) [V]. Nothing wraps unless it calls `wrapping_*`. Where such a raise is reachable, this spec names it as an explicit constructor (§2.12). EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -160,7 +160,8 @@ It returns `IntrinsicGasCost`.
 7. `settle_transaction_gas` (`gas.py:1163`, G4): `before = gas − gasLeft − stateGasLeft`; `refund = min(before / 5, refundCounter)`; `gasUsed = max(before − refund, floor)`; `stateUsed = max(0, stateGasUsed)`; `execUsed = max(before − stateUsed, floor)`; `gasLeft' = gas − gasUsed`.
 8. `disburseGasFees` (`:965`): `createEther origin (gasLeft' · price)` and then `createEther coinbase (gasUsed · (price − baseFee))`. Both are applied even when the amount is 0. [I] This is a touch whose BAL/state effect is `EthState`'s `create_ether` contract.
 9. `blockGasUsed += execUsed` (pre-refund, EIP-7778); `blockStateGasUsed += stateUsed`; `blobGasUsed += blobGas`; `cumulativeGasUsed += gasUsed` (post-refund).
-10. `receipt := encodeReceipt tx {succeeded := error = none, cumulativeGasUsed, logsBloom logs, logs}`; `trieSet receiptTrie (rlp i) receipt`; append the receipt key.
+10. Produce the receipt with `makeReceipt tx error cumulativeGasUsed logs` (§§3–5 and 7),
+    using the runner's frame error and the post-settlement cumulative gas. `trieSet receiptTrie (rlp i) receipt`; append the receipt key.
 11. `blockLogs ++= logs`.
 12. Each address in `accountsToDelete` gets `clearAccountPreservingBalance` (EIP-6780/8246).
 13. `updateBuilderFromTx`, then `incorporateTxIntoBlock` (§8 seam; this order is required).
@@ -223,7 +224,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::calculate_base_fee_per_gas` | 361 | `calculateBaseFeePerGas` | computes the target before the limit check and raises `header .gasLimit` on its false result |
 | `forks/amsterdam/fork.py::validate_header` | 424–478 | `validateHeader`, `HeaderError` | R-VH order, including the base-fee helper gas-limit rejection at `:389`. The nominal carrier is supplied below. |
 | `forks/amsterdam/fork.py::check_transaction` | 481 | `checkTransaction` | Unimplemented. Sender recovery starts R-CT |
-| `forks/amsterdam/fork.py::make_receipt` | 628 | `makeReceipt` |  |
+| `forks/amsterdam/fork.py::make_receipt` | 628–662 | `makeReceipt` | Supplied standalone receipt production from the frame error, cumulative gas and logs (§§4 and 7). The R-PT call at `:1072–1075` remains to be wired. |
 | `forks/amsterdam/fork.py::process_checked_system_transaction` | 665 | `processCheckedSystemTransaction` | no-code / failure ⇒ `BlockError` |
 | `forks/amsterdam/fork.py::process_unchecked_system_transaction` | 724 | `processUncheckedSystemTransaction` | errors ignored |
 | `forks/amsterdam/fork.py::apply_body` | 783 | `applyBody` | order R-AB |
@@ -465,6 +466,16 @@ facade (Q99). The instance reuses Codec's Bool and Nat models. Its private
 | Exact pinned EELS source and domain | Lean declaration and type | Effects and failures | Model and validation |
 |---|---|---|---|
 | `src/ethereum/forks/amsterdam/blocks.py:330–391,394–414` and locked `ethereum_rlp/rlp.py:66–135` (0.1.6). Every raw Receipt has a model. Pinned wire agreement uses the premises in §7. | `Receipt.instRlpEncode : Codec.RlpEncode Receipt` | Pure and total, with no rejection. | The local whole-model and Codec wire-model equations are discharged by private facade clients. Lean checks the complete trees and wires against 17 frozen cases. Pinned EELS agrees on all 7,417 wire bytes in each mode (§4). |
+
+### Supplied transaction receipt production
+
+`STFSpec/Block/ReceiptProduction.lean` supplies `makeReceipt` through the Block
+facade. The caller supplies the settled cumulative gas explicitly. EthVmRunner
+owns the frame error field `TransactionOutput.error` (§§3 and 5).
+
+| Exact pinned EELS source and domain | Lean declaration | Complete result and effects | Validation |
+|---|---|---|---|
+| `src/ethereum/forks/amsterdam/fork.py:628–662`, `src/ethereum/forks/amsterdam/bloom.py:29–87`. Every raw supplied transaction, optional frame error, cumulative Nat gas and ordered log array. | `makeReceipt` in §5 | Compute `logsBloom` on the supplied logs, then `encodeReceipt` on the full receipt. Success is error absence. The action retains the cumulative gas, every supplied log and the full hash query order. | Private ordinary facade clients give the complete action on arbitrary inputs under lawful sequencing (§7). Section 4 records typed source comparisons. |
 
 ### Supplied raw withdrawal
 
@@ -867,6 +878,15 @@ integration, F20 coherence, full block execution and guest/EEST readiness remain
 separate obligations.
 
 ## 4. Tests
+
+- **Receipt production (R-PT).** `ReceiptProductionControls.lean` checks the
+  complete action through the Block facade. The interpreted controls cover all
+  five transaction variants, success, revert, exceptional halt, empty logs and
+  repeated logs and topics. Pinned differential controls in both source modes
+  compare 25 complete results, including the legacy receipt fields, all 11,785
+  wire bytes and all 155 ordered Keccak query inputs. A raw exceptional halt
+  with supplied nonempty logs keeps those logs and their queries. EELS
+  `src/ethereum/forks/amsterdam/fork.py:628–662` at `59c1473d`.
 
 - **Maximum execution gas fee (R-CT).** `MaxGasFeeChecks.lean` uses the Block
   facade. Private clients prove the complete product on every raw record and
@@ -1564,7 +1584,9 @@ def updateSenderState (cfg) : BlockEnvironment → TransactionEnvironment → Tr
     → StateM m Unit
 def disburseGasFees : BlockEnvironment → TransactionEnvironment → TransactionGasSettlement
     → Address → StateM m Unit
-def makeReceipt : Transaction → Option VmError → Nat → Array Vm.Core.Log → m EncodedReceipt   -- bloom hashes
+def makeReceipt {m : Type → Type} [Monad m] [KeccakQuery m]
+    (tx : Transaction) (error : Option Vm.Core.FrameError) (gas : Nat)
+    (logs : Array Vm.Core.Log) : m EncodedReceipt
 def processWithdrawals (cfg) : BlockEnvironment → BlockAcc m → Array Withdrawal → BlockM m (BlockAcc m)
 def processGeneralPurposeRequests (cfg) : BlockEnvironment → BlockAcc m → BlockM m (BlockAcc m)
 def applyBody (cfg) : BlockEnvironment → Array BlockTx → Array Withdrawal
@@ -1752,6 +1774,16 @@ typed source comparison uses the corresponding nominal EELS transaction
 class and the Q47 and Q99 premises above for the receipt RLP. The legacy
 branch carries the original receipt record through the envelope. EELS
 `src/ethereum/forks/amsterdam/blocks.py:394–414` at `59c1473d`.
+
+**Transaction receipt production (R-PT, supplied).** Run `logsBloom logs`
+and use its answer as the bloom in the receipt. The other fields are the absence
+of a frame error, the supplied cumulative gas and the complete ordered logs.
+Then use `encodeReceipt tx` on that record. The complete private ordinary action
+equation reuses the `logsBloom` law under lawful sequencing, with every query
+and its effects in the same position. An empty log array produces a zero bloom
+with no query. Replacing one present frame error with another preserves the
+whole action. Q47 and Q99 retain their receipt wire premises. EELS
+`src/ethereum/forks/amsterdam/fork.py:628–662,1072–1075` at `59c1473d`.
 
 The supplied raw `Withdrawal` retains exactly the four independent R-BLK fields
 in §5 order, including the complete Address and the amount in Gwei. Construction
@@ -2027,10 +2059,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   at the block consumer remain open. The dictionary introduces no fixture,
   execution, resource or readiness result.
 
-- **Receipts:** The R-RCPT carriers, forward RLP model and standalone envelope
-  encoder are supplied (§§3–5 and 7). Receipt decoding and production, Q53
-  receipt trie inputs and request integration remain open. The required decode
-  path in R-RCPT consumes produced receipts. Completion on arbitrary typed bytes
+- **Receipts:** The R-RCPT carriers, forward RLP model, envelope encoder and
+  standalone R-PT production are supplied (§§3–5 and 7). The R-PT call, receipt
+  decoding, Q53 receipt trie inputs and request integration remain open. The
+  required decode path in R-RCPT consumes produced receipts. Completion on arbitrary typed bytes
   is open. For a decodable body with an unknown prefix, pinned EELS raises on
   the prefix assertion when assertions are enabled. With assertions disabled,
   it decodes the body

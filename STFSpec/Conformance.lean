@@ -124,6 +124,7 @@ import STFSpec.Conformance.Block.ReceiptCallerProofs
 import STFSpec.Conformance.Block.ReceiptGuards
 import STFSpec.Conformance.Block.ReceiptRlpControls
 import STFSpec.Conformance.Block.ReceiptEnvelopeControls
+import STFSpec.Conformance.Block.ReceiptProductionControls
 import STFSpec.Conformance.Block.WithdrawalCallerProofs
 import STFSpec.Conformance.Block.WithdrawalGuards
 import STFSpec.Conformance.Block.WithdrawalSszControls
