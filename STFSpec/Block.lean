@@ -28,6 +28,7 @@ import STFSpec.Block.BlockAccessListHash
 import STFSpec.Block.BlockOutput
 import STFSpec.Block.Access
 import STFSpec.Block.Transaction
+import STFSpec.Block.EffectiveGasPrice
 
 /-!
 # STFSpec.Block

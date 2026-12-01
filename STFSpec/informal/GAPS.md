@@ -1242,9 +1242,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthBlock`](modules/EthBlock.md)
 
-- **Effective gas price (Q106).** Implement the local error, helper and
-  single complete law (§§5 and 7). The indexed caller mapping and the
-  inclusion-order proof remain open (§§2.5 and 2.12).
+- **Effective gas price (Q106).** The local error, helper and complete law
+  are supplied (§§3–5 and 7). The indexed caller mapping and inclusion-order
+  proof remain open (§§2.5 and 2.12).
 
 - **Intrinsic gas.** The raw result carrier is supplied (§§3–5 and 7).
   R-IG calculation, R-VT admission and use in gas settlement remain open.

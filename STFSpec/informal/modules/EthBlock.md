@@ -7,7 +7,7 @@ Withdrawal has a certified SSZ dictionary, forward RLP model and named trie byte
 Block access list records have forward RLP models and a typed hash.
 The raw block output, transaction access entry, five decoded transaction records and two transaction sums are supplied.
 The raw block configuration, runner environment projection and raw intrinsic gas cost carrier are supplied.
-Calldata token count, deposit extraction, requests hash, logs bloom and the standalone header gas-limit check are supplied.
+Calldata token count, deposit extraction, requests hash, logs bloom, the standalone header gas-limit check and effective gas-price calculation are supplied.
 Block execution remains open.
 Date: 2026-11-30. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q106.*
@@ -268,7 +268,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/transactions.py::validate_transaction` | 587 | `validateTransaction` | order R-VT |
 | `forks/amsterdam/transactions.py::calculate_intrinsic_cost` | 687 | `calculateIntrinsicCost` | R-IG |
 | `forks/amsterdam/transactions.py::count_tokens_in_data` | 799–809 | `countTokensInData : ByteArray → Nat` | Supplied on every finite input; whole result law and validation below |
-| `forks/amsterdam/transactions.py::calculate_effective_gas_price` | 811–837 | `calculateEffectiveGasPrice` (Q106) | Implementation target. Compare the selected cap or plain price before the admitted calculation. Return a local price error (§7). The inclusion caller maps it at the actual index (§2.12). |
+| `forks/amsterdam/transactions.py::calculate_effective_gas_price` | 811–837 | `calculateEffectiveGasPrice` (Q106) | Supplied through the Block facade. Section 7 gives the whole result law. The inclusion caller maps any local price error at the actual index (§2.12). |
 | `forks/amsterdam/transactions.py::calculate_max_gas_fee` | 840 | `calculateMaxGasFee` |  |
 | `forks/amsterdam/transactions.py::check_nonce` | 850 | `checkNonce` |  |
 | `forks/amsterdam/transactions.py::chain_id` | 860 | `chainId` | Unimplemented. Checked U64 conversion in R-CHAINID |
@@ -716,6 +716,12 @@ the Block `Access` provider. EELS `fork_types.py:32,87` gives the hash alias and
 authorization fields. The observations in §4 exercise storage. The source
 boundary with encode and decode is at EELS `transactions.py:535–585`.
 
+### Supplied effective gas price (Q106)
+
+| EELS source at `59c1473d` | Lean declaration | Domain and result | Laws and controls |
+|---|---|---|---|
+| `src/ethereum/forks/amsterdam/transactions.py:811–837` | `STFSpec/Block/EffectiveGasPrice.lean`, exported by the Block facade | All five raw variants and any Nat base fee. Compare the selected price or cap before the admitted calculation. Return the complete fee or local error. | `calculateEffectiveGasPrice_eq` is the complete ordinary law (§7). Private facade controls exercise all variants and the future indexed mappings (§4). |
+
 ### Supplied raw transaction parameters
 
 `STFSpec.Block.TxParams` is exported through `STFSpec.Block`; its three independent
@@ -867,14 +873,15 @@ separate obligations.
 
 ## 4. Tests
 
-- **Effective gas price (Q106).** Check complete results for all five
-  variants. For plain prices, cover below, equal and above the base fee.
-  For capped prices, cover rejection with both operands, cap equality, and
-  priority below, equal to and above the residual cap. Compare wide raw
-  Nat values in Lean. In the pinned source comparison, check both formatted
-  operands at the reached host boundary and the capped rejection at the
-  maximum guest base fee (§7). Caller controls check both indexed results
-  and their order relative to the sender read and later inclusion checks.
+- **Effective gas price (Q106).** `EffectiveGasPriceControls.lean` checks
+  47 complete results through the Block facade. Both plain variants cover
+  rejection, equality and success above the base fee. The three capped
+  variants cover both rejection operands, cap equality and priority below,
+  equal to and above the residual cap. The controls include the maximum
+  guest base fee and wider raw Nat prices. Private clients verify both
+  indexed mappings at an arbitrary index. Pinned source comparison uses
+  the reached host premise in §7. Inclusion controls still need to check
+  the ordered call after the sender read and before the later checks.
 
 - **Raw intrinsic gas cost.** `IntrinsicGasCostChecks.lean` imports only the
   Block facade. Private clients check the constructor and projection types,
@@ -1779,8 +1786,8 @@ address. Actual callers and source coherence remain open.
 
 Per operation (model-based, D25):
 
-**Effective gas price (Q106).** The type and helper in §5 are implementation
-targets. The single complete ordinary law is
+**Effective gas price (Q106).** The Block facade supplies the type and helper
+in §5. The single complete ordinary law is
 
 ```lean
 theorem calculateEffectiveGasPrice_eq (tx : Transaction) (baseFee : Nat) :
@@ -1958,9 +1965,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 ## 10. Gaps
 
-- **Effective gas price (Q106).** Implement the local error, helper and
-  single complete law (§§5 and 7). The indexed caller mapping and the
-  inclusion-order proof remain open (§§2.5 and 2.12).
+- **Effective gas price (Q106).** The local error, helper and complete law
+  are supplied (§§3–5 and 7). The indexed caller mapping and inclusion-order
+  proof remain open (§§2.5 and 2.12).
 
 - **Intrinsic gas.** The raw result carrier is supplied (§§3–5 and 7).
   R-IG calculation, R-VT admission and use in gas settlement remain open.
