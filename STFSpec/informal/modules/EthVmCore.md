@@ -1,7 +1,7 @@
 # `EthVmCore`: EVM frame, environments, stack, memory, 2-D gas meter, jumpdest analysis
 
-*Status: informal specification, draft; §3 lists the supplied declarations and §10 the remaining work. Date: 2026-11-27. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F3, F8, F9, F11, F12, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D11, D13, D14, D17, D22, D23, D24, D25, D27 · questions: B7/Q24, B8/Q1/Q26/Q43, B14/Q23, F11, Q61, Q62, Q63, Q64, Q65, Q66, Q82, Q83, Q93, Q95.*
+*Status: informal specification, draft; §3 lists the supplied declarations and §10 the remaining work. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Navigation: interface findings F1, F2, F3, F8, F9, F11, F12, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D11, D13, D14, D17, D22, D23, D24, D25, D27 · questions: B7/Q24, B8/Q1/Q26/Q43, B14/Q23, F11, Q61, Q62, Q63, Q64, Q65, Q66, Q82, Q83, Q93, Q95, Q110.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless they start with another directory. "[V]" marks a claim checked against the pinned source by reading; "[I]" marks an inference not yet checked by execution or proof. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -91,9 +91,19 @@ empty memory (`interpreter.py:221`, `instructions/system.py:159,428`).
 | `calculate_blob_gas_price e` (:957) | `taylor_exponential(1, e, 11684671)` (`utils/numeric.py`, EthBase) |
 | `calculate_data_fee` (:979) | total blob gas × blob gas price |
 | `check_max_fee_per_blob_gas` (:1001) | no check without blobs; else fail iff `max_fee_per_blob_gas < price` |
-| `check_block_gas_capacity` (:1038) | fail iff `min(2^24, tx_gas) > limit − block_gas_used`, or `tx_gas > limit − block_state_gas_used`, or `tx_blob_gas > 21·2^17 − blob_gas_used`, in that order |
+| `check_block_gas_capacity` (:1038) | Q110 certifies the three remaining-budget subtractions. Check the capped execution request, full state request and full blob request in that order (§7). |
 | `allocate_evm_gas tx_gas intr` (:1105) | `available = txGas − intrinsicExecution`; `execution = min(cfg.costs.txMaxGasLimit − intrinsicExecution, available)`; reservoir `= available − execution`. Q65's supplied helper takes exactly the two local subtraction proofs in §5; source matching of the live cap is separate. |
 | `settle_transaction_gas` (:1163) | `p = txGas − gasLeft − stateGasLeft`; `c = min(p/5, refund.toNat)` for U256 refund; `gasUsed = max(p − c, floor)`; `S = stateGasUsed.toNat` clamps signed state usage; `executionGasUsed = max(p − S, floor)` (EIP-7778: pre-refund); returned gas `= txGas − gasUsed`. Q66's three local bounds and source order are in §5/§7. |
+
+**Block capacity (Q110).** The helper reads `costs.txMaxGasLimit` and
+uses the caller's selected `blobMaximum : U64`. The block gas limit
+bounds both the existing execution and state usage. The blob maximum
+bounds the existing blob usage. The caller supplies these three local
+proofs. Pinned EELS computes the three remaining budgets in execution,
+state and blob order before any comparison. The helper classifies the
+three ordered ordinary rejections in §7. Fork policy owns the schedule
+values (B8). At the pin the module-scoped blob maximum is `21 · 2^17`.
+EELS `src/ethereum/forks/amsterdam/vm/gas.py:131–137,253–255,1073–1088`.
 
 - **R-GAS-1** Every EELS `assert` above is a precondition of the Lean operation, discharged by callers (§7). The Lean operations must not contain fallible checks that EELS does not have.
 - **R-GAS-2** Gas amounts are unbounded `Nat`; charging is checked; no wrapping, no saturating subtraction that hides a failed check.
@@ -576,8 +586,15 @@ existing Base.U64 domain. The record has no authored instances, factory, proof f
 limit, policy or adapter. Cumulative gas paid (`__init__.py:100`), tries,
 receipt keys, logs, requests and BAL stay outside this projection. This is
 field/type correspondence on intended typed source values, not a full source
-constructor, mutable-object or capacity-operation refinement. Capacity arithmetic,
-checked failures/precedence and actual block integration remain separate (§10).
+constructor, mutable-object or capacity-operation refinement. Q110 uses the
+exact raw projection carrier for the capacity helper and leaves actual block
+integration open (§10).
+
+### Planned block gas-capacity helper (Q110)
+
+| EELS source at `59c1473d` | Lean target | Domain and result |
+|---|---|---|
+| `src/ethereum/forks/amsterdam/vm/gas.py:1038–1088` | `STFSpec.Vm.Core.checkBlockGasCapacity` | Three local subtraction proofs. Check capped execution, full state and full blob capacity in source order. The three local errors and sole complete law are specified in §§5 and 7. Implementation and actual Block caller remain open. |
 
 ### Supplied chronological logs and ropes
 
@@ -1533,6 +1550,16 @@ uv run --no-project --python 3.12 python -B -O scripts/test_transaction_gas_allo
 
 ## 4. Tests
 
+- **Block gas capacity (Q110).** Check the whole result on all three
+  subtraction bounds. Cover exact fit, each comparison failing alone and
+  simultaneous failures. Use `txGas` above its cap to distinguish the
+  capped execution request from the full state request. Exercise the full
+  blob request at the selected maximum, including independent U64 budget
+  and counter endpoints. Vary unrelated `GasCosts` fields at the same
+  execution cap and blob maximum. Pinned source controls verify that all
+  three subtractions precede the comparisons. Inputs outside the local
+  bounds exercise only the source subtraction order.
+
 - **Supplied functional state lift clients:** `StateLiftCallerProofs.lean` imports
   only Core and uses `liftState_run` for the complete plain-Monad expression.
   A private simplification client requires LawfulMonad locally. Whole arbitrary Id
@@ -2164,7 +2191,17 @@ def calculateTotalBlobGas (numBlobs : Nat) : Except BlobGasArithmeticError U64
 def calculateBlobGasPrice : U64 → Nat
 def calculateDataFee (excessBlobGas : U64) (numBlobs : Nat) : Nat
 def checkMaxFeePerBlobGas (numBlobs : Nat) (maxFee : U256) (excess : U64) : Except BlobFeeError Unit
-def checkBlockGasCapacity (env : BlockEnvironment) (c : BlockGasCounters) (txGas : Nat) (txBlobGas : U64) : Except CapacityError Unit
+-- Planned block gas capacity (Q110).
+inductive CapacityError where
+  | executionLimit
+  | stateLimit
+  | blobLimit
+
+def checkBlockGasCapacity (costs : GasCosts) (blobMaximum : U64)
+    (env : BlockEnvironment) (c : BlockGasCounters) (txGas : Nat) (txBlobGas : U64)
+    (executionFits : c.blockGasUsed ≤ env.blockGasLimit)
+    (stateFits : c.blockStateGasUsed ≤ env.blockGasLimit)
+    (blobFits : c.blobGasUsed.toNat ≤ blobMaximum.toNat) : Except CapacityError Unit
 -- Q65 allocation and Q66 settlement are supplied locally. Exact laws: §7.
 structure EvmGasAllocation where
   executionGas : Nat
@@ -2215,7 +2252,7 @@ def validJumpDestinations : Bytes → JumpdestMap
 def JumpdestMap.contains : JumpdestMap → Nat → Bool
 ```
 
-`TxState`, `TxRevertible` and `StateError` come from `EthState`. Observations live only at `world.tx.obs`, and ancestor access only at `world.tx.block.oldestAncestorOffset`. A snapshot retains only `TxRevertible`. `Log` and `LogRope` are declared here (D27/D24). Precompile types are also declared here; the producer and runner import them. `PrecompileFn m` is monadic so that ECRECOVER's public-key hash goes through `KeccakQuery` (D5); only `EthPrecompiles` needs `[KeccakQuery m]`. `meter_law` uses the supplied logical action factorization `SatisfiesM` (Q83). At `m := Id`, `satisfiesM_id_iff` gives the displayed successful meter consequence for every raw meter, preserving all five nonexecution fields including both spill pools. For arbitrary `m`, constructing a table requires an actual certified action and erasure equality; fixing the meter before the body alone does not prove that equality. Generic adapter equations, their local construction assumptions and concrete consumer bridges remain open (EthPrecompiles §5/§7). `BlobGasArithmeticError`, `BlobFeeError` and `CapacityError` are local errors mapped by `EthBlock`; their complete constructor lists remain a §10 obligation. These are Lean-like signatures: declarations must be ordered before their uses in Lean.
+`TxState`, `TxRevertible` and `StateError` come from `EthState`. Observations live only at `world.tx.obs`, and ancestor access only at `world.tx.block.oldestAncestorOffset`. A snapshot retains only `TxRevertible`. `Log` and `LogRope` are declared here (D27/D24). Precompile types are also declared here; the producer and runner import them. `PrecompileFn m` is monadic so that ECRECOVER's public-key hash goes through `KeccakQuery` (D5); only `EthPrecompiles` needs `[KeccakQuery m]`. `meter_law` uses the supplied logical action factorization `SatisfiesM` (Q83). At `m := Id`, `satisfiesM_id_iff` gives the displayed successful meter consequence for every raw meter, preserving all five nonexecution fields including both spill pools. For arbitrary `m`, constructing a table requires an actual certified action and erasure equality; fixing the meter before the body alone does not prove that equality. Generic adapter equations, their local construction assumptions and concrete consumer bridges remain open (EthPrecompiles §5/§7). `BlobGasArithmeticError` and `BlobFeeError` are local errors mapped by `EthBlock`. Their complete constructor lists remain a §10 obligation. Q110 specifies the complete local `CapacityError` and its Block mapping (EthBlock §2.12). These are Lean-like signatures: declarations must be ordered before their uses in Lean.
 
 The StateGasCosts, VmLimits and VmConfig signatures above are supplied raw data
 interfaces: the exact stored field order is the constructor order, and all six
@@ -2505,6 +2542,35 @@ theorem BlockGasCounters.ext (a b : BlockGasCounters)
 theorem BlockGasCounters.eta (c : BlockGasCounters) :
     BlockGasCounters.mk c.blockGasUsed c.blockStateGasUsed c.blobGasUsed = c
 ```
+
+**Planned block gas-capacity law (Q110).** The three local proofs certify
+successful source subtractions. The sole complete ordinary law is
+
+```lean
+theorem checkBlockGasCapacity_eq (costs : GasCosts) (blobMaximum : U64)
+    (env : BlockEnvironment) (c : BlockGasCounters) (txGas : Nat) (txBlobGas : U64)
+    (executionFits : c.blockGasUsed ≤ env.blockGasLimit)
+    (stateFits : c.blockStateGasUsed ≤ env.blockGasLimit)
+    (blobFits : c.blobGasUsed.toNat ≤ blobMaximum.toNat) :
+  checkBlockGasCapacity costs blobMaximum env c txGas txBlobGas
+      executionFits stateFits blobFits =
+    let executionAvailable := env.blockGasLimit - c.blockGasUsed
+    let stateAvailable := env.blockGasLimit - c.blockStateGasUsed
+    let blobAvailable := blobMaximum.toNat - c.blobGasUsed.toNat
+    if executionAvailable < min costs.txMaxGasLimit txGas then .error .executionLimit
+    else if stateAvailable < txGas then .error .stateLimit
+    else if blobAvailable < txBlobGas.toNat then .error .blobLimit
+    else .ok ()
+```
+
+The blob remainder fits U64 because it is at most the selected U64
+maximum. The equation uses the exact Nat observations for those blob
+values and imposes no extra width limit on execution or state gas.
+Only `txMaxGasLimit` from `costs` affects the result. The ordered
+comparison matches EELS after all three source subtractions succeed.
+EthBlock R-CT owns the counter bounds, selected maximum, indexed error
+mapping and actual call. EELS
+`src/ethereum/forks/amsterdam/vm/gas.py:1073–1088` at the pin.
 
 **Raw VM configuration data.** Exactly six ordinary laws are **discharged**
 for every raw record. Ext requires all four, three and three stored projection
@@ -3425,6 +3491,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - NEW-VM-1 (VM-internal Python faults): resolved by D14 (accepted), CONTRACT O13 and DECISIONS B14 (Q23); the constructors are those of R-EXC-2, frozen once this module's failure-ledger entries close.
 - NEW-VM-3: resolved by D27 (DECISIONS Q25).
 - NEW-VM-4: resolved by DECISIONS B8 (Q26).
+- **Q110** settles the three local subtraction proofs and policy inputs
+  of `checkBlockGasCapacity` (§§2.5/5/7).
 - **F11** (adopted): the internal non-top runner result carries `ChildSettled`
   (EthVmRunner §7). Proof production through execution remains open.
 - **Q61**: `txStateGasUsed` uses the local baseline-to-grant proof in §5/§7; DECISIONS owns the disposition. Caller premise reachability remains an obligation.
@@ -3577,9 +3645,13 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Raw block-gas counter data is supplied:** §3/§5/§7 own the exact
   Nat/Nat/U64 carrier, two ordinary ext/eta laws, private public-only clients
   and ten complete-value guards. Full EthBlock.BlockOutput construction,
-  block/counter coherence, capacity arithmetic and checked failures/precedence,
-  actual settlement integration and counter consumers remain unimplemented here;
-  the pure allocation and settlement helpers are supplied separately above. This raw data supplies no resource, G1–G7, whole VM/guest/EEST or readiness result.
+  block/counter coherence, actual settlement integration and counter
+  consumers remain unimplemented here. The pure allocation and settlement
+  helpers are supplied separately above. This raw data supplies no resource,
+  G1–G7, whole VM/guest/EEST or readiness result.
+- **Planned block gas capacity (Q110).** Implement the helper, local
+  error and sole complete law (§§3–5 and 7). The actual counter bounds,
+  B8 maximum transport and R-CT composition remain open in EthBlock.
 
 - **Chronological Log/LogRope is supplied locally:** §3/§5/§7 own the complete raw
   Log, existing public rope constructors, two operations and six discharged ordinary

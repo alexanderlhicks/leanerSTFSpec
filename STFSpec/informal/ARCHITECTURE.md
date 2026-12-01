@@ -1,6 +1,6 @@
 # Spec architecture
 
-*Status: current (v2.6, 2026-11-30). Decision statuses and question dispositions are owned by [DECISIONS](DECISIONS.md); the acceptance criteria are in [REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks). Project status is in the README.*
+*Status: current (v2.6, 2026-12-01). Decision statuses and question dispositions are owned by [DECISIONS](DECISIONS.md); the acceptance criteria are in [REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks). Project status is in the README.*
 
 This document is the intended breakdown of the spec: the libraries, what each may depend on, the data structures each starts with, the *boundary* each must preserve when its implementation changes, and the properties to be proved. It follows [`CONTRIBUTING.md`](../../CONTRIBUTING.md): EEST zkevm conformance is mandatory and decisive, legibility is first-class, and performance comes from asymptotically good data structures. Everything here is a design contract, not a proved result; for example, the source-checked gas accounting in §5.5 is evidence for a proof obligation, not a termination theorem.
 
@@ -1222,6 +1222,25 @@ and Sequences A. EthBlock §5 gives the complete raw signatures.
 
 `BlockTx.typed` keeps its independently specified `ByteArray` payload under
 all four options.
+
+**Block gas-capacity options (Q110).** DECISIONS Q110 owns both choices.
+Pinned EELS computes the three remaining budgets before comparing the
+requests. EthVmCore §§5 and 7 give the selected interface and whole
+result. The two choices are independent.
+
+| Domain option | Effect on the helper |
+|---|---|
+| A. Three local proofs | The caller supplies one bound per subtraction. The helper returns the three ordinary rejection forms. |
+| B. Checked raw counters | The helper admits every counter record. Three additional local errors identify the first failed subtraction before any capacity comparison. Actual guest fault classification would require separate evidence and disposition. |
+
+| Policy inputs | Effect on the helper |
+|---|---|
+| A. GasCosts and a selected U64 blob maximum | The caller passes `cfg.gas` and the maximum. The helper selects `txMaxGasLimit` from that record. |
+| B. Two selected budgets | The caller passes the selected Nat execution cap and U64 blob maximum. |
+
+Both policy options keep the block limit in the existing environment.
+B8 owns derivation of the pinned maximum. EthBlock R-CT specifies the
+actual call and index attachment.
 
 **Non-top child settlement options (F11).** DECISIONS F11 adopts option B.
 EthVmRunner §7 owns the producer and continuation contracts.

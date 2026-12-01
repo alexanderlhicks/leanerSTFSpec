@@ -9,8 +9,8 @@ The raw block output, transaction access entry, five decoded transaction records
 The raw block configuration, runner environment projection and raw intrinsic gas cost carrier are supplied.
 Calldata token count, deposit extraction, requests hash, logs bloom, the standalone header gas-limit check and the maximum execution gas fee are supplied.
 The standalone receipt envelope encoder and nonce check are supplied. Block execution remains open.
-Date: 2026-11-30. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104.*
+Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q110.*
 
 Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** means read in the pinned source; **[I]** means an inference that has not been checked by running code. EELS `Uint` is `Nat`; `U64`, `U256`, `U32` are the `EthBase` fixed-width types. In `ethereum-types` 0.4.1, fixed-width constructors, `+` and `*` **raise `OverflowError`** when out of range, and every unsigned `-` raises when the result would be negative (`ethereum_types/numeric.py:44–47, 103–128`) [V]. Nothing wraps unless it calls `wrapping_*`. Where such a raise is reachable, this spec names it as an explicit constructor (§2.12). EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -80,7 +80,14 @@ It returns `IntrinsicGasCost`.
 1. Obtain the sender from `recoverSender tx` (R-SIG and R-SENDER, `fork.py:538`). On the block path, R-PT has already admitted the transaction's chain ID.
 2. `validateTransaction tx sender`.
 3. A fresh `TxState` over the block state (`EthState`).
-4. `check_block_gas_capacity` (`vm/gas.py:1038`, G4, consumed). With `L = header.gasLimit`: `min(TX_MAX_GAS_LIMIT, gas) > L − blockGasUsed` raises `gasUsedExceedsLimit .execution`; `gas > L − blockStateGasUsed` raises `gasUsedExceedsLimit .state`; `blobGas > MAX_BLOB_GAS_PER_BLOCK [2 752 512] − blobGasUsed` raises `blobGasLimitExceeded`.
+4. Compute the requested blob gas and call `checkBlockGasCapacity`
+   (Q110, EthVmCore §§5 and 7). Supply `cfg.gas`, the selected U64 blob
+   maximum, the block environment, the three exact counters from the
+   output and the transaction's gas amounts. Provide the three local
+   subtraction proofs from the counter transitions (§7). The caller maps
+   rejection at the actual transaction index (§2.12). EELS reaches this
+   check after the fresh transaction state and before the sender account
+   read (`fork.py:538–546`).
 5. `getAccount sender`. This is an observed read, and it can fail with `WitnessError` (O4).
 6. `calculateEffectiveGasPrice` (`transactions.py:811`). For types 2–4, `maxFeePerGas < baseFee` raises `insufficientMaxFeePerGas maxFee baseFee`, and otherwise the price is `baseFee + min(maxPriority, maxFee − baseFee)`. For types 0 and 1, `gasPrice < baseFee` raises **plain `InvalidBlock`** (`:836`); this is `BlockError.gasPriceBelowBaseFee`, not a `TxError`, although EEST may label it as a transaction exception (Gaps).
 7. Compute `calculateMaxGasFee tx tx.gas` for the maximum execution gas fee (§7). For type 3, `check_max_fee_per_blob_gas` (`gas.py:1001`) raises `insufficientMaxFeePerBlobGas` if `maxFeePerBlobGas < blobGasPrice(header.excessBlobGas)`; then `maxGasFee += blobGas · maxFeePerBlobGas`.
@@ -199,6 +206,13 @@ It returns `IntrinsicGasCost`.
 Classification follows the first reference handler that consumes the failure (D14; CONTRACT §4):
 - **Admission.** Every `InvalidTransaction` raised by admission (R-VT, R-CT, R-PT 3) is fatal to the block (`BlockError.invalidTransaction i e`): O7.
 - **Invalid block.** Every `InvalidBlock` raise site is its own `BlockError` constructor: O6.
+- **Block gas capacity (Q110).** At the actual index `i`, map `.executionLimit`
+  and `.stateLimit` to `BlockError.invalidTransaction i` with
+  `TxError.gasUsedExceedsLimit .execution` and
+  `TxError.gasUsedExceedsLimit .state`, respectively. Map `.blobLimit` to
+  `BlockError.invalidTransaction i TxError.blobGasLimitExceeded`. These
+  are the ordinary O7 outcomes. Reachability and O13 classification of a
+  raw subtraction fault remain open.
 - **Transaction decoding** (`BlockError.txDecode`, R-TX-DEC): on the guest path every deterministic decode failure is consumed earlier and is O6; on a standalone `executeBlock` the constructors are live (scope in R-TX-DEC).
 - **Frames.** Reverts and halts are data (O8/O9), never errors.
 - **Witness.** `WitnessError` from `PreState` lookups or the root is `BlockError.witness` (O4, D8).
@@ -222,7 +236,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::execute_block` | 267 | `executeBlock` | Unimplemented. Check order R-EB and caller acquisition F20 |
 | `forks/amsterdam/fork.py::calculate_base_fee_per_gas` | 361 | `calculateBaseFeePerGas` | computes the target before the limit check and raises `header .gasLimit` on its false result |
 | `forks/amsterdam/fork.py::validate_header` | 424–478 | `validateHeader`, `HeaderError` | R-VH order, including the base-fee helper gas-limit rejection at `:389`. The nominal carrier is supplied below. |
-| `forks/amsterdam/fork.py::check_transaction` | 481 | `checkTransaction` | Unimplemented. Sender recovery starts R-CT |
+| `forks/amsterdam/fork.py::check_transaction` | 481–625 | `checkTransaction` | Unimplemented. Sender recovery starts R-CT. At `:542–546`, the caller supplies the counters, selected policy and local bounds to the planned EthVmCore capacity helper (Q110). Sections 2.5 and 2.12 specify the call and indexed result. |
 | `forks/amsterdam/fork.py::make_receipt` | 628 | `makeReceipt` |  |
 | `forks/amsterdam/fork.py::process_checked_system_transaction` | 665 | `processCheckedSystemTransaction` | no-code / failure ⇒ `BlockError` |
 | `forks/amsterdam/fork.py::process_unchecked_system_transaction` | 724 | `processUncheckedSystemTransaction` | errors ignored |
@@ -885,6 +899,13 @@ separate obligations.
   beyond the carrier maximum and a 301-bit value. The pinned comparison
   checks both exact exception messages and the complete equality result.
   EELS `src/ethereum/forks/amsterdam/transactions.py:850–857` at `59c1473d`.
+
+- **Block gas capacity (Q110).** Check all three indexed ordinary
+  rejections at an actual transaction index. Verify that blob-gas
+  calculation precedes helper entry and capacity rejection precedes the
+  sender account read. Construct the exact three Core counters from
+  BlockOutput and prove the local bounds along the actual transitions.
+  EthVmCore §4 owns the complete standalone result controls.
 
 - **Raw intrinsic gas cost.** `IntrinsicGasCostChecks.lean` imports only the
   Block facade. Private clients check the constructor and projection types,
@@ -1892,7 +1913,12 @@ Per operation (model-based, D25):
   - `priorityFee = price − baseFee ≥ 0`;
   - the base-fee decrease is at most `baseFee / denominator` for a positive fee-change
     denominator, with denominator 8 in Amsterdam;
-  - the block-capacity subtractions never underflow, because the counters stay ≤ `gasLimit`. This is [I] and needs G4's bound `execUsed ≤ min(TX_MAX_GAS_LIMIT, gas)` and `stateUsed ≤ gas`.
+  - Q110 requires `blockGasUsed ≤ env.blockGasLimit`,
+    `blockStateGasUsed ≤ env.blockGasLimit` and
+    `blobGasUsed.toNat ≤ blobMaximum.toNat` at the actual R-CT call.
+    Initialization and each counter transition must establish these
+    bounds. The B8 schedule adapter supplies the selected U64 maximum.
+    These caller proofs remain open.
   
   Each is [T]: it justifies computing with `Nat` truncated subtraction where EELS would raise.
 - **Header gas limit (Q103).** Let `factor = costs.limitAdjustmentFactor`
@@ -1981,9 +2007,15 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - Q103 owns the disposition on the local domain and carrier of `checkGasLimit`.
   Sections 5 and 7 give its interface and private checks.
 - Q104 owns the decoded transaction payload and sequence choices in §5.
+- Q110 settles the Core capacity helper's domain and inputs. R-CT owns
+  the bound proofs, selected maximum and indexed error mapping.
 
 ## 10. Gaps
 
+- **Block gas capacity (Q110).** Prove the three actual counter bounds
+  and transport the selected U64 blob maximum (B8). Implement the
+  ordered R-CT call and indexed rejection after blob-gas calculation and
+  before the sender read (§§2.5 and 2.12). The Core helper remains open.
 - **Intrinsic gas.** The raw result carrier is supplied (§§3–5 and 7).
   R-IG calculation, R-VT admission and use in gas settlement remain open.
 - **Header gas limit (Q103).** The Bool helper and its private checks are

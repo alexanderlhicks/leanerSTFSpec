@@ -1,6 +1,6 @@
 # Informal specification review and implementation gates
 
-*Status: live implementation gates. Dated findings retained. Date: 2026-11-30.*
+*Status: live implementation gates. Dated findings retained. Date: 2026-12-01.*
 
 **Structure.** §1–§2 are a dated record of the review of 2026-09-28; do not update them except to mark supersession. §3–§5 are **live**: the per-module gates and the implementation contract, kept current. §6 is a dated readiness assessment (2026-11-04); replace it, rather than patching it, when readiness changes. §7 (acceptance criteria) is **live**.
 
@@ -803,6 +803,14 @@ Private clients prove the complete product for all five variants. Twenty
 interpreted cases compare the pinned results, including limits that differ
 from the stored gas and products wider than 256 bits. The inclusion call
 and its ordered checks remain open (EthBlock §10).
+
+Q110 specifies the three-bound gas-capacity helper and complete law in
+EthVmCore §§5 and 7. Check the capped execution request, full state and
+blob requests, comparison priority, exact fits and independent unused
+policy fields (EthVmCore §4). Source evidence checks the three earlier subtractions.
+The R-CT caller needs the actual counter-transition proofs, B8 maximum
+transport, ordered sender read and indexed failure mapping (EthBlock
+§§2.5/2.12). Helper and caller implementation remain open.
 
 EthBlock §§3–5 and 7 supply the raw `IntrinsicGasCost` carrier through the
 Block facade. Private clients check exact construction, both projections and
