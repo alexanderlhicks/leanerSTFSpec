@@ -216,4 +216,22 @@ private def rightZero : Proj Int := ⟨19, 23, 0⟩
 #guard coordinates (Proj.add additionCurve additionLeft ⟨2, 3, 1⟩) == (1, 1, 0)
 #guard coordinates (Proj.add additionCurve additionLeft ⟨4, 3, 1⟩) == (-40, 48, 8)
 
+private def mulNatSignature : ∀ F : Type, OfNat F 0 → OfNat F 1 → OfNat F 2 → OfNat F 3 →
+    OfNat F 4 → OfNat F 8 → DecidableEq F → Add F → Sub F → Mul F →
+    Weierstrass F → Proj F → Nat → Proj F := @Proj.mulNat
+
+private theorem mulNat_bases {F : Type} [OfNat F 0] [OfNat F 1] [OfNat F 2] [OfNat F 3]
+    [OfNat F 4] [OfNat F 8] [DecidableEq F] [Add F] [Sub F] [Mul F]
+    (curve : Weierstrass F) (point : Proj F) :
+    Proj.mulNat curve point 0 = Proj.infinity ∧ Proj.mulNat curve point 1 = point :=
+  ⟨(Proj.mulNat_eq curve point 0).trans rfl, (Proj.mulNat_eq curve point 1).trans rfl⟩
+
+#guard coordinates (Proj.mulNat additionCurve leftZero 0) == (1, 1, 0)
+#guard coordinates (Proj.mulNat additionCurve leftZero 1) == (7, 11, 0)
+#guard coordinates (Proj.mulNat additionCurve additionLeft 2) == (418, -3023, 8)
+#guard coordinates (Proj.mulNat additionCurve additionLeft 3) ==
+  (-1350539904, -1825936064, -519718464)
+#guard coordinates (Proj.mulNat additionCurve leftZero 3) == (0, -3176523, 0)
+#guard coordinates (Proj.mulNat additionCurve leftZero (2 ^ 256 + 1)) == (0, 0, 0)
+
 end STFSpec.Conformance.Curve

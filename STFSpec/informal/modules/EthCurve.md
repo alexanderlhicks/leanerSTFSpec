@@ -1,6 +1,6 @@
 # `EthCurve`: elliptic-curve groups, ECDSA, hash-to-curve maps and point codecs
 
-*Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates, raw negation, doubling and addition are supplied. Date: 2026-12-02. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates, raw negation, doubling, addition and natural scalar multiplication are supplied. Date: 2026-12-02. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: Montgomery backend results in `EthField` §6 and D6 · interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D25, D26 · questions: B13/Q41, Q44, Q45, Q122, Q123, Q127.*
 
 Tags: **[V]** verified by reading pinned source or running the pinned dependency (`esvenv`,
@@ -234,6 +234,12 @@ and its source refinement remain open.
 |---|---|---|
 | R4, Q122 and Q123, py-ecc 8.0.0 `optimized_bn128/optimized_curve.py:95–121`, `optimized_bls12_381/optimized_curve.py:103–129` | `Proj.add` and `Proj.add_eq` in `Curve/Point.lean` | When either third coordinate is zero, return the original operand selected by the right-zero precedence rule. Finite equality doubles the left triple. Equal cross-`x` with different cross-`y` returns canonical infinity. The other finite inputs use the grouped secant formula. |
 
+### Supplied raw natural scalar multiplication
+
+| Source or model requirement | Lean declarations | Complete local behavior |
+|---|---|---|
+| R5, R12 and Q127, py-ecc 8.0.0 `optimized_bn128/optimized_curve.py:125–135`, `optimized_bls12_381/optimized_curve.py:133–143` | `Proj.mulNat` and `Proj.mulNat_eq` in `Curve/Point.lean` | Return canonical infinity at zero and the supplied triple at one. Recurse on the doubled point and half the scalar. For even scalars return the recursive result. For odd scalars add the original point on its right. |
+
 ## 4. Tests
 
 - **Raw curve carriers.** `Conformance/Curve/PointCarrierChecks.lean`
@@ -283,6 +289,16 @@ and its source refinement remain open.
   pinned comparison covers 44 complete raw triples in each source
   mode over BN254 and BLS12-381 in G1 and G2. The separate P-256
   comparison observes valid affine expectations (§7).
+
+- **Natural scalar multiplication controls (Q127).** A private facade
+  client checks the signature and derives the zero and one cases from
+  `Proj.mulNat_eq` with arbitrary coordinate operations. Complete integer
+  triples check finite doubling and odd addition, zero and one, the raw
+  operand order at a noncanonical infinity and a scalar above `2^256`.
+  The pinned comparison checks all coordinates for 32 cases in each
+  Python mode over BN254 and BLS12-381 in G1 and G2. The cases include
+  noncanonical infinity, scaled generators, off-curve inputs and wide
+  scalars with the reference-field operations (§7).
 
 - **EEST fixture areas:** `byzantium/eip196_ec_add_mul` (6 files), `byzantium/eip197_ec_pairing`
   (11, including `ecpairing_fuzzed/invalid_g2_subgroup.json`), `prague/eip2537_bls_12_381_precompiles`
@@ -346,7 +362,7 @@ def add {F : Type} [OfNat F 0] [OfNat F 1] [OfNat F 2] [OfNat F 3]
 def mulNat {F : Type} [OfNat F 0] [OfNat F 1] [OfNat F 2] [OfNat F 3]
     [OfNat F 4] [OfNat F 8] [DecidableEq F] [Add F] [Sub F] [Mul F]
     (curve : Weierstrass F) (point : Proj F) (scalar : Nat) : Proj F
--- Q127, planned. See §7 for the complete result equation.
+-- Q127, supplied. See §7 for the complete result equation.
 def inSubgroup (W) (order : Nat) (P : Proj F) : Bool     -- R6
 def msmReference (W) : List (Proj F × Nat) → Proj F      -- legible reference: Σ mᵢ • Pᵢ, any Nat scalars
 -- executable: EIP-2537 scalars are exactly 256 bits (32 bytes, unreduced); the bounded type makes
@@ -531,7 +547,7 @@ The formula supplies its own raw triples. The R4 group-law proof,
 valid-point preservation, source field bridges and normalization
 remain separate.
 
-**Raw natural scalar multiplication (Q127, planned).** Zero returns
+**Raw natural scalar multiplication (Q127, supplied).** Zero returns
 canonical infinity. One returns the original triple, including a
 noncanonical zero-`z` representative. At a larger scalar recurse on the
 doubled point and half the scalar. The half is strictly smaller. Use
@@ -647,11 +663,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   bridge, normalization, R4 group-law proof and measured performance
   remain open.
 
-- **Raw natural scalar multiplication (Q127).** Sections 5 and 7 specify
-  the operation and its sole complete raw law. Implementation and exact
-  source comparison on the current provider remain open. R5's
-  valid-point proof, subgroup checks, resource adequacy and measured
-  cost remain open.
+- **Raw natural scalar multiplication (Q127).** The §5 operation and
+  its sole complete raw law in §7 are supplied with the complete
+  controls in §4. The source field bridge and R5 valid-point proof,
+  subgroup checks, resource adequacy and measured cost remain open.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 

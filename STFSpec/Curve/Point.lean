@@ -148,6 +148,30 @@ theorem add_eq {F : Type} [OfNat F 0] [OfNat F 1] [OfNat F 2] [OfNat F 3]
           let a := u * u * w - vCubed - 2 * t
           ⟨v * a, u * (t - a) - vCubed * u2, vCubed * w⟩ := rfl
 
+/-- Multiply by a natural scalar using the raw projective recurrence in Q127.
+Pinned py-ecc `optimized_bn128/optimized_curve.py:125–135` and
+`optimized_bls12_381/optimized_curve.py:133–143`. -/
+def mulNat {F : Type} [OfNat F 0] [OfNat F 1] [OfNat F 2] [OfNat F 3]
+    [OfNat F 4] [OfNat F 8] [DecidableEq F] [Add F] [Sub F] [Mul F]
+    (curve : Weierstrass F) (point : Proj F) (scalar : Nat) : Proj F :=
+  if scalar = 0 then Proj.infinity else
+  if scalar = 1 then point else
+    let half := mulNat curve (Proj.double curve point) (scalar / 2)
+    if scalar % 2 = 0 then half else Proj.add curve half point
+termination_by scalar
+decreasing_by omega
+
+/-- The complete recurrence preserves the supplied triple at scalar one. -/
+theorem mulNat_eq {F : Type} [OfNat F 0] [OfNat F 1] [OfNat F 2] [OfNat F 3]
+    [OfNat F 4] [OfNat F 8] [DecidableEq F] [Add F] [Sub F] [Mul F]
+    (curve : Weierstrass F) (point : Proj F) (scalar : Nat) :
+    Proj.mulNat curve point scalar =
+      if scalar = 0 then Proj.infinity else
+      if scalar = 1 then point else
+        let half := Proj.mulNat curve (Proj.double curve point) (scalar / 2)
+        if scalar % 2 = 0 then half else Proj.add curve half point := by
+  rw [mulNat]
+
 end Proj
 
 end STFSpec.Curve
