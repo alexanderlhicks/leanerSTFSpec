@@ -7,6 +7,7 @@ import STFSpec.Stateless.ExecutionRequestsSsz
 import STFSpec.Stateless.ExecutionWitness
 import STFSpec.Stateless.ExecutionWitnessSsz
 import STFSpec.Stateless.Input
+import STFSpec.Stateless.InputDecode
 import STFSpec.Stateless.InputSsz
 import STFSpec.Stateless.NewPayloadSsz
 import STFSpec.Stateless.Output
