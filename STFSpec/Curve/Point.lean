@@ -100,6 +100,54 @@ theorem double_eq {F : Type} [OfNat F 2] [OfNat F 3] [OfNat F 4] [OfNat F 8]
       let ss := s * s
       ⟨2 * h * s, w * (4 * b - h) - 8 * point.y * point.y * ss, 8 * s * ss⟩ := rfl
 
+/-- Add raw homogeneous points with the ordered Q123 branches.
+A zero third coordinate selects an original operand. Finite equality doubles
+the left input. See py-ecc `optimized_bn128/optimized_curve.py:95–121`
+and `optimized_bls12_381/optimized_curve.py:103–129`. -/
+def add {F : Type} [OfNat F 0] [OfNat F 1] [OfNat F 2] [OfNat F 3]
+    [OfNat F 4] [OfNat F 8] [DecidableEq F] [Add F] [Sub F] [Mul F]
+    (curve : Weierstrass F) (left right : Proj F) : Proj F :=
+  if right.z = 0 then left else
+  if left.z = 0 then right else
+    let u1 := right.y * left.z
+    let u2 := left.y * right.z
+    let v1 := right.x * left.z
+    let v2 := left.x * right.z
+    if v1 = v2 then
+      if u1 = u2 then Proj.double curve left else Proj.infinity
+    else
+      let u := u1 - u2
+      let v := v1 - v2
+      let vSquared := v * v
+      let t := vSquared * v2
+      let vCubed := v * vSquared
+      let w := left.z * right.z
+      let a := u * u * w - vCubed - 2 * t
+      ⟨v * a, u * (t - a) - vCubed * u2, vCubed * w⟩
+
+/-- The complete raw addition equation retains the selected representative. -/
+theorem add_eq {F : Type} [OfNat F 0] [OfNat F 1] [OfNat F 2] [OfNat F 3]
+    [OfNat F 4] [OfNat F 8] [DecidableEq F] [Add F] [Sub F] [Mul F]
+    (curve : Weierstrass F) (left right : Proj F) :
+    Proj.add curve left right =
+      if right.z = 0 then left else
+      if left.z = 0 then right else
+        let u1 := right.y * left.z
+        let u2 := left.y * right.z
+        let v1 := right.x * left.z
+        let v2 := left.x * right.z
+        if v1 = v2 then
+          if u1 = u2 then Proj.double curve left else Proj.infinity
+        else
+          let u := u1 - u2
+          let v := v1 - v2
+          let vSquared := v * v
+          let t := vSquared * v2
+          let vCubed := v * vSquared
+          let w := left.z * right.z
+          let a := u * u * w - vCubed - 2 * t
+          ⟨v * a, u * (t - a) - vCubed * u2, vCubed * w⟩ := rfl
+
 end Proj
 
 end STFSpec.Curve

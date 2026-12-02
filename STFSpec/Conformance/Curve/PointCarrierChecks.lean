@@ -173,4 +173,47 @@ private theorem double_zero_coefficient {F : Type}
 #guard coordinates (Proj.double (⟨3, 5⟩ : Weierstrass Int) ⟨2, 1, 0⟩) == (0, -1728, 0)
 #guard coordinates (Proj.double (⟨3, 5⟩ : Weierstrass Int) ⟨0, 0, 0⟩) == (0, 0, 0)
 
+section Addition
+
+variable {F : Type} [OfNat F 0] [OfNat F 1] [OfNat F 2] [OfNat F 3]
+  [OfNat F 4] [OfNat F 8] [DecidableEq F] [Add F] [Sub F] [Mul F]
+
+private theorem add_right_zero (curve : Weierstrass F) (left right : Proj F)
+    (zero : right.z = 0) : Proj.add curve left right = left := by
+  rw [Proj.add_eq, ite_eq_left zero]
+
+private theorem add_left_zero (curve : Weierstrass F) (left right : Proj F)
+    (rightNonzero : right.z ≠ 0) (leftZero : left.z = 0) :
+    Proj.add curve left right = right := by
+  rw [Proj.add_eq, ite_eq_right rightNonzero, ite_eq_left leftZero]
+
+private theorem add_equal_doubles_left (curve : Weierstrass F) (left right : Proj F)
+    (rightNonzero : right.z ≠ 0) (leftNonzero : left.z ≠ 0)
+    (sameX : right.x * left.z = left.x * right.z)
+    (sameY : right.y * left.z = left.y * right.z) :
+    Proj.add curve left right = Proj.double curve left := by
+  simp only [Proj.add_eq, ite_eq_right rightNonzero, ite_eq_right leftNonzero,
+    ite_eq_left sameX, ite_eq_left sameY]
+
+private theorem add_same_x_returns_infinity (curve : Weierstrass F) (left right : Proj F)
+    (rightNonzero : right.z ≠ 0) (leftNonzero : left.z ≠ 0)
+    (sameX : right.x * left.z = left.x * right.z)
+    (differentY : right.y * left.z ≠ left.y * right.z) :
+    Proj.add curve left right = Proj.infinity := by
+  simp only [Proj.add_eq, ite_eq_right rightNonzero, ite_eq_right leftNonzero,
+    ite_eq_left sameX, ite_eq_right differentY]
+
+end Addition
+
+private def additionCurve : Weierstrass Int := ⟨3, 5⟩
+private def additionLeft : Proj Int := ⟨2, 1, 1⟩
+private def leftZero : Proj Int := ⟨7, 11, 0⟩
+private def rightZero : Proj Int := ⟨19, 23, 0⟩
+
+#guard coordinates (Proj.add additionCurve leftZero rightZero) == (7, 11, 0)
+#guard coordinates (Proj.add additionCurve rightZero leftZero) == (19, 23, 0)
+#guard coordinates (Proj.add additionCurve additionLeft ⟨4, 2, 2⟩) == (418, -3023, 8)
+#guard coordinates (Proj.add additionCurve additionLeft ⟨2, 3, 1⟩) == (1, 1, 0)
+#guard coordinates (Proj.add additionCurve additionLeft ⟨4, 3, 1⟩) == (-40, 48, 8)
+
 end STFSpec.Conformance.Curve

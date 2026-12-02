@@ -1,6 +1,6 @@
 # `EthCurve`: elliptic-curve groups, ECDSA, hash-to-curve maps and point codecs
 
-*Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates, raw negation and raw doubling are supplied. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates, raw negation, doubling and addition are supplied. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: Montgomery backend results in `EthField` §6 and D6 · interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D25, D26 · questions: B13/Q41, Q44, Q45, Q122, Q123.*
 
 Tags: **[V]** verified by reading pinned source or running the pinned dependency (`esvenv`,
@@ -226,11 +226,11 @@ and its source refinement remain open.
   `cryptography.hazmat.backends.default_backend`, `cryptography.exceptions.InvalidSignature` and
   `Crypto.Util.asn1.DerSequence` (R11), specified by FIPS 186-5 on the reachable domain.
 
-### Planned raw projective addition
+### Supplied raw projective addition
 
-| Source or model requirement | Planned Lean declarations | Complete local behavior |
+| Source or model requirement | Lean declarations | Complete local behavior |
 |---|---|---|
-| R4, Q122 and Q123, py-ecc 8.0.0 `optimized_bn128/optimized_curve.py:95–121`, `optimized_bls12_381/optimized_curve.py:103–129` | `Proj.add` and `Proj.add_eq` | When either third coordinate is zero, return the original operand selected by the right-zero precedence rule. Finite equality doubles the left triple. Equal cross-`x` with different cross-`y` returns canonical infinity. The other finite inputs use the grouped secant formula. |
+| R4, Q122 and Q123, py-ecc 8.0.0 `optimized_bn128/optimized_curve.py:95–121`, `optimized_bls12_381/optimized_curve.py:103–129` | `Proj.add` and `Proj.add_eq` in `Curve/Point.lean` | When either third coordinate is zero, return the original operand selected by the right-zero precedence rule. Finite equality doubles the left triple. Equal cross-`x` with different cross-`y` returns canonical infinity. The other finite inputs use the grouped secant formula. |
 
 ## 4. Tests
 
@@ -273,13 +273,14 @@ and its source refinement remain open.
   their normalized coordinates against pinned cryptography's affine
   observations, as scoped in §7.
 
-- **Planned addition controls (Q123).** Compare complete raw triples
-  in both source modes over both BN254 and BLS12-381 field widths.
-  Cover asymmetric zero-`z` representatives in both orders, scaled
-  finite equality and the exact left doubling input, inverse and
-  same-cross-`x` malformed cases, and valid and malformed secants.
-  The separate P-256 comparison observes valid affine expectations
-  after normalizing the formula's results (§7).
+- **Addition controls (Q123).** Private clients of the Curve facade
+  derive both zero-coordinate branches and both finite equal-cross-`x`
+  branches from `Proj.add_eq`. Complete interpreted controls exercise
+  distinct zero-`z` operands in both orders, finite equality, the
+  same-cross-`x` infinity result and the grouped secant result. The
+  pinned comparison covers 44 complete raw triples in each source
+  mode over BN254 and BLS12-381 in G1 and G2. The separate P-256
+  comparison observes valid affine expectations (§7).
 
 - **EEST fixture areas:** `byzantium/eip196_ec_add_mul` (6 files), `byzantium/eip197_ec_pairing`
   (11, including `ecpairing_fuzzed/invalid_g2_subgroup.json`), `prague/eip2537_bls_12_381_precompiles`
@@ -339,7 +340,7 @@ def double {F : Type} [OfNat F 2] [OfNat F 3] [OfNat F 4] [OfNat F 8]
 def add {F : Type} [OfNat F 0] [OfNat F 1] [OfNat F 2] [OfNat F 3]
     [OfNat F 4] [OfNat F 8] [DecidableEq F] [Add F] [Sub F] [Mul F]
     (curve : Weierstrass F) (left right : Proj F) : Proj F
--- Q123, planned. See §7 for the complete result equation.
+-- Q123, supplied. See §7 for the complete result equation.
 def mulNat (W) : Proj F → Nat → Proj F                   -- R5, structural on bits
 def inSubgroup (W) (order : Nat) (P : Proj F) : Bool     -- R6
 def msmReference (W) : List (Proj F × Nat) → Proj F      -- legible reference: Σ mᵢ • Pᵢ, any Nat scalars
@@ -476,7 +477,7 @@ polynomial itself. This finite evidence leaves normalization, valid
 point preservation, the R4 group-law proof and P-256 verification
 open.
 
-**Raw addition (Q123, planned).** Apply the ordered branches below
+**Raw addition (Q123, supplied).** Apply the ordered branches below
 to every supplied triple. When the right triple has zero `z`, the result
 is the original left triple, including when both inputs have zero `z`.
 Otherwise a zero-`z` left triple returns the original right triple.
@@ -607,10 +608,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   normalization, subgroup checks and the remaining group operations are
   open. Negation and on-curve checking still need their affine proofs.
 
-- **Raw projective addition (Q123).** Implement the §5 operation and
-  sole §7 equation and check the complete source triples in §4.
-  The actual field bridge, normalization, R4 group-law proof and
-  measured performance remain open.
+- **Raw projective addition (Q123).** The §5 operation, sole §7
+  equation and complete controls in §4 are supplied. The actual field
+  bridge, normalization, R4 group-law proof and measured performance
+  remain open.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
