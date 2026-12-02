@@ -1476,6 +1476,19 @@ zero-coefficient curves. A future specialization would need a field
 agreement proof and measurements. EthCurve §§5 and 7 give the selected
 raw equation and the local facts for the pinned specialization.
 
+**Raw projective addition law options (Q123).** DECISIONS Q123 owns
+the selection. Both forms use the same raw branches, with the right
+zero-`z` test taking precedence and finite equality delegating to
+Q122 on the left triple.
+
+| Form | Public proof interface |
+|---|---|
+| A. Private equation | Export the operation and use a private proof of its complete result. Consumers that need the raw branches can unfold the operation. |
+| B. Complete public equation | Export the operation and one grouped raw result equation. Derive individual branch laws privately. |
+
+EthCurve §§5 and 7 own the selected signature and equation. The
+R4 valid-point group proof remains a separate obligation in both.
+
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).

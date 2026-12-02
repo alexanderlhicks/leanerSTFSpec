@@ -236,6 +236,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   normalization, subgroup checks and the remaining group operations are
   open. Negation and on-curve checking still need their affine proofs.
 
+- **Raw projective addition (Q123).** Implement the §5 operation and
+  sole §7 equation and check the complete source triples in §4.
+  The actual field bridge, normalization, R4 group-law proof and
+  measured performance remain open.
+
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **API alignment** (§8): the dependency now reaches `EthCurve`; recovery uses `Bool` parity and `Bytes64`, with explicit conversions in the block and runner adapters.

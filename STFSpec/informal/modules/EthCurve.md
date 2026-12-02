@@ -1,7 +1,7 @@
 # `EthCurve`: elliptic-curve groups, ECDSA, hash-to-curve maps and point codecs
 
 *Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates, raw negation and raw doubling are supplied. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: Montgomery backend results in `EthField` §6 and D6 · interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D25, D26 · questions: B13/Q41, Q44, Q45, Q122.*
+*Navigation: Montgomery backend results in `EthField` §6 and D6 · interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D25, D26 · questions: B13/Q41, Q44, Q45, Q122, Q123.*
 
 Tags: **[V]** verified by reading pinned source or running the pinned dependency (`esvenv`,
 versions per `reference.toml`); **[I]** inference, not yet checked. Line numbers without a
@@ -57,6 +57,8 @@ rely on this.
 **R4. Group law.** `add`, `double`, `neg` must, on points satisfying R3, agree with the elliptic
 curve group law under `toAffine` (R2's infinity convention). `py_ecc`'s `add` handles `P = Q`
 (delegates to `double`) and `P = −Q` (returns infinity) explicitly (`:107–110`) [V].
+Q123 specifies the raw addition branches, including original zero-`z`
+representatives and finite cross-coordinate tests (§7).
 Q122 fixes the raw doubling polynomial for every coefficient `a`.
 The pinned `py_ecc` doubling formulas use `a = 0`. Section 7 states
 the local source comparison and the independent P-256 proof boundary.
@@ -224,6 +226,12 @@ and its source refinement remain open.
   `cryptography.hazmat.backends.default_backend`, `cryptography.exceptions.InvalidSignature` and
   `Crypto.Util.asn1.DerSequence` (R11), specified by FIPS 186-5 on the reachable domain.
 
+### Planned raw projective addition
+
+| Source or model requirement | Planned Lean declarations | Complete local behavior |
+|---|---|---|
+| R4, Q122 and Q123, py-ecc 8.0.0 `optimized_bn128/optimized_curve.py:95–121`, `optimized_bls12_381/optimized_curve.py:103–129` | `Proj.add` and `Proj.add_eq` | When either third coordinate is zero, return the original operand selected by the right-zero precedence rule. Finite equality doubles the left triple. Equal cross-`x` with different cross-`y` returns canonical infinity. The other finite inputs use the grouped secant formula. |
+
 ## 4. Tests
 
 - **Raw curve carriers.** `Conformance/Curve/PointCarrierChecks.lean`
@@ -265,6 +273,14 @@ and its source refinement remain open.
   their normalized coordinates against pinned cryptography's affine
   observations, as scoped in §7.
 
+- **Planned addition controls (Q123).** Compare complete raw triples
+  in both source modes over both BN254 and BLS12-381 field widths.
+  Cover asymmetric zero-`z` representatives in both orders, scaled
+  finite equality and the exact left doubling input, inverse and
+  same-cross-`x` malformed cases, and valid and malformed secants.
+  The separate P-256 comparison observes valid affine expectations
+  after normalizing the formula's results (§7).
+
 - **EEST fixture areas:** `byzantium/eip196_ec_add_mul` (6 files), `byzantium/eip197_ec_pairing`
   (11, including `ecpairing_fuzzed/invalid_g2_subgroup.json`), `prague/eip2537_bls_12_381_precompiles`
   (52, including `bls12_map_fp_to_g1/isogeny_kernel_values.json`, `bls12_pairing/*multi_inf*`),
@@ -279,7 +295,7 @@ and its source refinement remain open.
     (ZisK KATs, `ZiskAccel.lean:458`, `:516`); secp256k1 recovery of a key signed with a fixed
     secret (a vector generated in the pinned Python environment); Wycheproof P-256 valid vectors;
   - edge: `toAffine ∞ = (0, 0)` for every representative `(1,1,0)`, `(0,0,0)`, `(x,y,0)`;
-    `add P (neg P)`, `add P P = double P`; `mulNat P 0`, `mulNat P r`, `mulNat P (2^256 − 1)`;
+    `add P (neg P)`; for nonzero `P.z`, `add P P = double P`; `mulNat P 0`, `mulNat P r`, `mulNat P (2^256 − 1)`;
     MSM with all-zero scalars and with repeated points; `decompress` of `0xc0‖0⁴⁷` (infinity),
     of `0xe0‖…` (infinity with `a_flag`, rejected), of `x = q` (rejected), of `0x80‖0⁴⁷`
     (rejected by the flag rule); recovery with high `s`, `v` flipped;
@@ -320,7 +336,10 @@ def neg {F : Type} [Neg F] : Proj F → Proj F               -- supplied
 def double {F : Type} [OfNat F 2] [OfNat F 3] [OfNat F 4] [OfNat F 8]
     [Add F] [Sub F] [Mul F] (curve : Weierstrass F) (point : Proj F) : Proj F
 -- Q122, supplied. See §7 for the complete result equation.
-def add (W) : Proj F → Proj F → Proj F
+def add {F : Type} [OfNat F 0] [OfNat F 1] [OfNat F 2] [OfNat F 3]
+    [OfNat F 4] [OfNat F 8] [DecidableEq F] [Add F] [Sub F] [Mul F]
+    (curve : Weierstrass F) (left right : Proj F) : Proj F
+-- Q123, planned. See §7 for the complete result equation.
 def mulNat (W) : Proj F → Nat → Proj F                   -- R5, structural on bits
 def inSubgroup (W) (order : Nat) (P : Proj F) : Bool     -- R6
 def msmReference (W) : List (Proj F × Nat) → Proj F      -- legible reference: Σ mᵢ • Pᵢ, any Nat scalars
@@ -457,10 +476,59 @@ polynomial itself. This finite evidence leaves normalization, valid
 point preservation, the R4 group-law proof and P-256 verification
 open.
 
+**Raw addition (Q123, planned).** Apply the ordered branches below
+to every supplied triple. When the right triple has zero `z`, the result
+is the original left triple, including when both inputs have zero `z`.
+Otherwise a zero-`z` left triple returns the original right triple.
+With both third coordinates nonzero, compare the cross-coordinate
+products. Equality in both gives the Q122 result on the supplied
+left triple, even when the right triple uses a different scale.
+The equal-cross-`x`, unequal-cross-`y` branch returns canonical
+infinity. The same rules apply to malformed raw finite triples.
+
+```lean
+theorem Proj.add_eq {F : Type} [OfNat F 0] [OfNat F 1] [OfNat F 2] [OfNat F 3]
+    [OfNat F 4] [OfNat F 8] [DecidableEq F] [Add F] [Sub F] [Mul F]
+    (curve : Weierstrass F) (left right : Proj F) :
+    Proj.add curve left right =
+      if right.z = 0 then left else
+      if left.z = 0 then right else
+        let u1 := right.y * left.z
+        let u2 := left.y * right.z
+        let v1 := right.x * left.z
+        let v2 := left.x * right.z
+        if v1 = v2 then
+          if u1 = u2 then Proj.double curve left else Proj.infinity
+        else
+          let u := u1 - u2
+          let v := v1 - v2
+          let vSquared := v * v
+          let t := vSquared * v2
+          let vCubed := v * vSquared
+          let w := left.z * right.z
+          let a := u * u * w - vCubed - 2 * t
+          ⟨v * a, u * (t - a) - vCubed * u2, vCubed * w⟩
+```
+
+The local `a` is the secant intermediate. The supplied `curve.a` is
+read by doubling on the equality branch. This is the sole public raw
+addition law. The pinned source tests a left-or-right zero condition
+before its right-zero selection. The equation preserves the raw
+result rule with the right test first in Lean. On the finite equality
+branch, source correspondence uses Q122's local zero-coefficient
+identities at the selected `a = 0` source fields. The other branches
+retain the exact grouping and use the intended field operations.
+See the pinned dependency locations in §3.
+
+Finite P-256 comparisons use `cryptography` for affine expectations.
+The formula supplies its own raw triples. The R4 group-law proof,
+valid-point preservation, source field bridges and normalization
+remain separate.
+
 Per operation (commuting equations, under the invariant; stated for every curve instance):
 - [C] `isOnCurve P ↔ toAffine P ∈ W` (with `∞` always on the curve).
 - [C] `toAffine (neg P) = −toAffine P`; `toAffine (double P) = 2 • toAffine P`;
-  `toAffine (add P Q) = toAffine P + toAffine Q`; invariant preserved by all three (cf.
+  `toAffine (Proj.add W P Q) = toAffine P + toAffine Q`; invariant preserved by all three (cf.
   cryptography-specs `Proofs/Bls/G1Group.lean` `toPoint_add`, `valid_add` for Jacobian G1 [V]).
 - [C] `toAffine (mulNat P n) = n • toAffine P`; `toAffine (msm l) = Σ (m • toAffine P)`.
 - [C] `inSubgroup r P ↔ r • toAffine P = 0`; with `r` prime, `↔ toAffine P ∈ ⟨G⟩` given `#E = h·r`
@@ -538,6 +606,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   predicates are supplied in §§3–5 and 7. Named curve parameter values and instances,
   normalization, subgroup checks and the remaining group operations are
   open. Negation and on-curve checking still need their affine proofs.
+
+- **Raw projective addition (Q123).** Implement the §5 operation and
+  sole §7 equation and check the complete source triples in §4.
+  The actual field bridge, normalization, R4 group-law proof and
+  measured performance remain open.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
