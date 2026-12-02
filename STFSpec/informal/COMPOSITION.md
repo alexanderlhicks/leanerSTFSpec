@@ -1242,10 +1242,12 @@ secp256k1 recovery returns `Bytes64`, the unprefixed `x ‖ y` bytes. EthBlock r
 
 `AnyHeader` uses the existing ParentHeader sum. [REFERENCE-RECORDS](REFERENCE-RECORDS.md) fixes source field order, widths and inheritance for all wire/schema adapters. Dense transaction/receipt/withdrawal arrays in BlockOutput model index-keyed unsecured tries: root construction uses `rlp i` keys and the reference typed/legacy value encoding; receipt traversal for requests follows recorded receipt_keys, appended in transaction order, rather than sorting RLP keys (fork.py:1078; forks/amsterdam/requests.py:291).
 
-The Field facade supplies the raw `QuadNonResidue` dictionary and
-`Fp2` coefficients (EthField §§3–5 and 7). An actual curve consumer
-still needs its selected dictionary, extension arithmetic and model
-laws.
+The Field facade supplies the raw `QuadNonResidue` dictionary,
+`Fp2` coefficients and the componentwise operations in EthField §§3–5
+and 7. A consumer of addition, subtraction or negation supplies the
+selected base operation for that call. An actual curve consumer
+still needs its selected dictionary, the remaining extension
+operations and its model laws.
 
 ### Natural-reference residue arithmetic premise
 

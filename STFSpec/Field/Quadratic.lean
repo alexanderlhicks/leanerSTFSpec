@@ -21,4 +21,20 @@ structure Fp2 (F : Type) [QuadNonResidue F] where
   c0 : F
   c1 : F
 
+namespace Fp2
+
+/-- Add both stored coefficients in order using the supplied base addition. -/
+def add {F : Type} [QuadNonResidue F] [Add F] (left right : Fp2 F) : Fp2 F :=
+  ⟨left.c0 + right.c0, left.c1 + right.c1⟩
+
+/-- Subtract both stored right coefficients from their left counterparts. -/
+def sub {F : Type} [QuadNonResidue F] [Sub F] (left right : Fp2 F) : Fp2 F :=
+  ⟨left.c0 - right.c0, left.c1 - right.c1⟩
+
+/-- Negate both stored coefficients using the supplied base negation. -/
+def neg {F : Type} [QuadNonResidue F] [Neg F] (value : Fp2 F) : Fp2 F :=
+  ⟨-value.c0, -value.c1⟩
+
+end Fp2
+
 end STFSpec.Field

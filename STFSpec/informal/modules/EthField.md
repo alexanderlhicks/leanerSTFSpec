@@ -1,6 +1,6 @@
 # `EthField`: prime fields, extension towers and modular arithmetic
 
-*Status: informal specification, draft; reference carrier, basic residue arithmetic, natural powers, canonical sign, checked byte decoding, graph-specified inverse, reference division, eight natural moduli and raw quadratic coefficients supplied. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft; reference carrier, basic residue arithmetic, natural powers, canonical sign, checked byte decoding, graph-specified inverse, reference division, eight natural moduli and raw quadratic coefficients and componentwise addition, subtraction and negation supplied. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: Montgomery backend results in §6 and D6 · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D15, D18, D21, D25, D26 · questions: Q39, Q45, Q86, Q89.*
 
 Tags used below: **[V]** verified by reading the pinned source or running the pinned dependency
@@ -403,6 +403,22 @@ field. The two selected source families use modulus coefficients
 `(1, 0)`. The generic dictionary may carry any `beta`, with no
 irreducibility certificate or concrete instance.
 
+### Supplied componentwise quadratic operations
+
+| Pinned py-ecc 8.0.0 source | Lean declaration | Complete local behavior |
+|---|---|---|
+| `py_ecc/fields/optimized_field_elements.py:235–251`, `FQP.__add__` and `FQP.__sub__` | `Fp2.add` and `Fp2.sub` in `Field/Quadratic.lean` | Apply the supplied base operation to the matching coefficients in real, imaginary order. Subtraction uses left minus right for each. |
+| `py_ecc/fields/optimized_field_elements.py:390–391`, `FQP.__neg__` | `Fp2.neg` in `Field/Quadratic.lean` | Apply the supplied base negation to both coefficients in real, imaginary order. |
+
+Raw Lean operations accept same-carrier arguments and return both
+coefficients without mutation or a query. The pinned optimized BN254
+and BLS12-381 quadratic providers apply the corresponding integer
+operations and reduce the coordinates. The source checks exercise
+those two actual providers with canonical `PrimeFieldRef` inputs in
+Lean. The same-type source check corresponds to the typed input
+boundary. Arbitrary supplied base dictionaries need not implement
+these source residue operations.
+
 ## 4. Tests
 
 `QuadraticCarrierChecks.lean` checks both constructor types and the
@@ -413,6 +429,12 @@ basis coordinates, asymmetric coordinates and distinct local
 per Python mode over the BN254 and BLS12-381 optimized quadratic
 carriers. The comparison retains both coefficients and the selected
 `beta`, using canonical base inputs at the Lean carrier boundary.
+The same facade client checks the three exact signatures and complete
+arbitrary-coefficient equations privately, including definitional use of
+the existing `PrimeFieldRef` operations. Its twelve source-derived cases
+check 36 complete pairs from py-ecc in each Python mode. They cover
+zero, both basis positions, asymmetric inputs, signed-input reduction,
+maximum residues and additive cancellation.
 
 Private facade-only `ModuliCallerProofs.lean` checks all eight exact `Nat` types and
 complete literal equalities by ordinary reflexivity. `ModuliGuards.lean` compares
@@ -762,11 +784,15 @@ class QuadNonResidue (F : Type) where beta : F
 structure Fp2 (F : Type) [QuadNonResidue F] where
   c0 : F
   c1 : F
--- Planned quadratic operations.
 namespace Fp2
-def add sub mul : Fp2 F → Fp2 F → Fp2 F
+-- Supplied componentwise operations.
+def add {F : Type} [QuadNonResidue F] [Add F] : Fp2 F → Fp2 F → Fp2 F
+def sub {F : Type} [QuadNonResidue F] [Sub F] : Fp2 F → Fp2 F → Fp2 F
+def neg {F : Type} [QuadNonResidue F] [Neg F] : Fp2 F → Fp2 F
+-- Planned quadratic operations.
+def mul : Fp2 F → Fp2 F → Fp2 F
 def sq : Fp2 F → Fp2 F
-def neg conj inv0 : Fp2 F → Fp2 F
+def conj inv0 : Fp2 F → Fp2 F
 def mulByFp : F → Fp2 F → Fp2 F
 def pow : Fp2 F → Nat → Fp2 F
 def sgn0 : Fp2 F → Bool                        -- RFC 9380
@@ -859,8 +885,16 @@ selected `beta`. The carrier has exactly two independent coordinates.
 Private arbitrary-payload clients check both projections and
 reconstruct the complete supplied value with the same dictionary.
 The generated constructor infrastructure supplies elimination.
-The representation laws, arithmetic, concrete parameters and
-irreducibility proofs for actual extension fields remain separate.
+The representation laws, concrete parameters and irreducibility proofs
+for actual extension fields remain separate.
+
+**Supplied componentwise quadratic operations.** Addition, subtraction
+and negation return the corresponding complete pair using the supplied
+base operation. Each reads only its operands' coefficients. The local
+`QuadNonResidue` dictionary determines the carrier and its `beta` is
+unread. The equations in §4 are private clients of the transparent
+definitions. Concrete arithmetic instances and extension-field model
+laws remain open.
 
 **Supplied reference-only laws (discharged).** In namespace `PrimeFieldRef`, with
 `{p : Nat} [FieldModulus p]`, the carrier, arithmetic, power, sign and decoder slices supply
@@ -1083,10 +1117,11 @@ open.
   prototype (CompPoly has only the BN254/BLS12-381 scalar fields [V]). CompPoly's divstep inverse
   (`Native64x8InvDefs.lean:168`) still drops the carry, so it is not valid for secp256k1/P-256
   until fixed; the prototype uses Fermat inversion.
-- **Quadratic operations and instances remain open.** Sections 3–5
-  and 7 supply only the raw quadratic dictionary and coefficient
-  carrier. Supply concrete dictionaries, arithmetic and model laws,
-  and establish irreducibility for the selected fields.
+- **Remaining quadratic operations and instances are open.** Sections 3–5
+  and 7 supply the raw quadratic dictionary, coefficient carrier and
+  componentwise addition, subtraction and negation. Supply concrete
+  dictionaries, the remaining operations and model laws, and establish
+  irreducibility for the selected fields.
 - **Tower isomorphism unproved and untested** (R4): the explicit map between `py_ecc`'s flat
   `Fp12` and the tower is only a hand calculation; it is needed for differential tests of
   pairings, not for EVM outputs.
