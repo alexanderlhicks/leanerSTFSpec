@@ -1601,10 +1601,11 @@ Q53's [EthCommit](modules/EthCommit.md#3-eels-source-map) and
 Generic C11 storage/safety, the Q53 byte-key contract and pure unsecured preparation
 and typed root composition, plus the conditional existing-Bytes key instance below,
 are supplied by EthCommit §3. EthBlock §3 supplies the Q97 withdrawal byte
-dictionary. EthBlock §§3–5 and 7 specify the planned Q125 optional
-transaction and receipt dictionaries, four laws and complete transaction
-hash action preservation. Actual encoder output safety, dense insertion
-and Python key/equality/alias bridges remain open. Before any further implementation claim, validate arbitrary
+dictionary. EthBlock §§3–5 and 7 supply the Q125 optional transaction
+and receipt dictionaries and four laws. Private facade clients prove
+producer nonemptiness and preserve the complete transaction hash action.
+Dense insertion, proof transport and Python key/equality/alias bridges
+remain open. Before claiming further work, validate arbitrary
 supplied defaults, unsafe
 nondefault insertion versus safe default deletion, exact safety iff, direct valid stored
 defaults, empty Bytes versus RLP zero/empty collections, lawful byte-key alias exclusion,

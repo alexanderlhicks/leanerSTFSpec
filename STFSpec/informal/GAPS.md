@@ -1452,9 +1452,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Transaction parameters:** the raw three-field `TxParams` is supplied (§3); the Q111 helper reads the two access floor-token fields. Admission callers, selected Fork configuration and coherence and blob-budget premises remain open.
 - **F20 implementation/refinement:** acquire and thread the F20 record, prove constructor/context preservation and wrapper effect order, and establish backend coherence. DECISIONS §6 records the design; these production obligations remain open.
 - **Typed root consumers (Q53):** Q97 supplies the already-RLP withdrawal
-  dictionary (§§3–5). Q125 selects the two transaction and receipt
-  dictionaries and all four §5 laws. Supply those operations, preserve
-  the complete transaction hash action, and prove producer nonemptiness.
+  dictionary (§§3–5). Q125 supplies both named transaction and
+  receipt dictionaries and all four §5 laws. Private clients check
+  producer nonemptiness and the complete transaction hash action.
+  Transport the producer bounds at the actual dense-array calls.
   RLP ordinal key preparation and dense-array/prepared-map equality remain
   open. The consumers
   still need stored-value validity, lawful byte keys, default-None semantics,

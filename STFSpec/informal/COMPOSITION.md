@@ -644,7 +644,7 @@ calls C8 directly on that pure map
 with the caller's existing F20 empty root. Local composition/empty equations need only
 `Monad`; equality to a separate preparation-bind reference needs `LawfulMonad`.
 
-EthBlock §5 specifies the planned Q125 named transaction and receipt
+EthBlock §5 supplies the Q125 named transaction and receipt
 dictionaries. The existing Q97 withdrawal dictionary covers already-RLP
 bytes. Actual dense entries must be safe under their chosen interpretation.
 The caller still supplies lawful ordinal byte keys and default `None`
