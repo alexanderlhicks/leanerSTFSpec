@@ -2,7 +2,7 @@
 | `stateless.py:144–166`, `src/ethereum/utils/ssz.py:174–253` | `input_request_serializable`, `input_request_logical_bound`, `input_request_encoded_bound` | actual input Serializable projects request Serializable and strict 16+R<2^32; encoded form accepts any support proof for that actual request | public support equation, actual later witness start and existing strict-boundary/final-tail controls |
 # `EthStateless`: the stateless guest (bytes → bytes), payload validation and header chain
 
-*Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer and zero sentinel supplied; guest unimplemented. Date: 2026-11-20. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer and zero sentinel supplied; guest unimplemented. Date: 2026-12-02. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F4, F13, F14, F18, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D13, D14, D18, D19 · questions: B12 (Q4), Q5, Q6/Q20, Q80, Q81, Q87, Q88, O2, O13.*
 
 Source references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** marks a claim checked by reading the pinned source or by running the pinned EELS or the pinned fixtures (environment and reproduction: [REVIEW §2](../REVIEW.md)); **[I]** marks an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -83,7 +83,7 @@ The payload's BAL bytes are only hashed at this level; `execute_block` compares 
 | `forks/amsterdam/stateless_guest.py::deserialize_stateless_input` | 26–38 | `deserializeStatelessInput` | open |
 | `forks/amsterdam/stateless_guest.py::run_stateless_guest` | 53–64 | `runStatelessGuest{,Checked}` | open |
 | `forks/amsterdam/execution_engine/new_payload.py::is_valid_block_hash` | 23 | `isValidBlockHash` | |
-| `forks/amsterdam/execution_engine/new_payload.py::is_valid_versioned_hashes` | 45 | `isValidVersionedHashes` | |
+| `forks/amsterdam/execution_engine/new_payload.py::is_valid_versioned_hashes` | 45–67 | `isValidVersionedHashes` (`STFSpec/Stateless/VersionedHashes.lean`) | supplied R7 guard using the actual ordered EthBlock decoder and exact hash sequence comparison; §4 controls and §7 law |
 | `forks/amsterdam/execution_engine/new_payload.py::execute_new_payload_request` | 70 | `executeNewPayloadRequest` | backend-generic |
 | `forks/amsterdam/execution_engine/types.py::MAX_EXTRA_DATA_BYTES` | 33 | `maxExtraDataBytes : Nat` | supplied transparent alias of `Fork.Amsterdam.MAX_EXTRA_DATA_BYTES` (F8); payload SSZ limit |
 | `forks/amsterdam/execution_engine/types.py::ExecutionPayload` | 39–72 | `ExecutionPayload` (`STFSpec/Stateless/Payload.lean`) | supplied exact unrestricted nineteen-field carrier and actual progressive Q81 dictionary/certificates below |
@@ -524,6 +524,14 @@ execution nor source serialization agreement. Rootable assembly and decoded-valu
 bridges remain open (§10).
 
 ## 4. Tests
+
+**Versioned-hash guard controls.** `VersionedHashesControls.lean` checks the
+public Stateless facade on fourteen complete guard inputs. Ten cases cover the
+empty transaction sequence, legacy wires, two ordered blob transactions
+with duplicate hashes, sequence mismatches and three local decode failures.
+Four cases use bounded transaction arrays and requested hashes from the
+pinned EEST inputs. The private collector evidence also checks the actual
+requested order, exact whole collected list and first reached decode error.
 
 **Protocol fork metadata controls.**
 `STFSpec/Conformance/Stateless/ProtocolForkCallerProofs.lean` imports the public
@@ -1548,7 +1556,14 @@ to any request.
 - [C] **L-headers**: `validateHeaders hs = .ok (ds, bh) → ds.size = hs.size ∧ bh = hs.map keccak256 ∧ ∀ i, 0 < i → ds[i].parentHash = bh[i-1]`, and conversely on success of every decode; error precedence as in R4.
 - [C] **L-requests**: `encodeExecutionRequests` emits one blob per non-empty list, strictly ascending type bytes `0x00…0x04` (`forks/amsterdam/requests.py:71–100`, owned by `EthBlock` [V]), each body a concatenation of fixed-size items; `decodeExecutionRequests ∘ encodeExecutionRequests = .ok` (`EthConformance`).
 - [C] **L-payload-header**: `isValidBlockHash consts p pbr rq = (keccak256 (rlp (payloadHeader consts p pbr rq)) == p.blockHash)`.
-- [C] **L-versioned**: `isValidVersionedHashes req = true ↔` every tx decodes and the concatenated blob hashes equal `req.versionedHashes`.
+- [C] **L-versioned** (supplied): `isValidVersionedHashes req = true ↔`
+  every raw transaction decodes with the EthBlock envelope decoder and the
+  concatenated blob hashes equal `req.versionedHashes` in order, preserving
+  duplicates. The ordinary private law uses the full successful decoder list.
+  A private collector law preserves the first failed index and codec error.
+  The public Boolean returns false on that failure and compares only after
+  success. The empty transaction array succeeds exactly when the requested
+  hash array is empty. The enclosing R7 empty-wire guard remains separate.
 - [R] **L-constants** (F20): prove the acquisition and effect order in R5 as implementation equations, and prove preservation of one supplied record through witness construction, both payload-header constructions, block entry and context consumers. Check these equations with a synthetic oracle whose constants differ from literals (§4). Generic interpretation coupling remains D5/X7.
 - [R] **L-backend-generic**: `executeNewPayloadRequest` uses `pre` only through the `PreState m` operations (it forwards the same `consts` to `executeBlock` after ordered payload checks). This is what `EthSecurity` needs to move from the witness backend to the full-state backend.
 - **L-hint-equivalence:** retired for this input under CONTRACT §2/O5 and P1. Backend-generic agreement and sender-recovery correctness remain separate obligations.
@@ -1589,6 +1604,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - Fork-activation check: resolved, DECISIONS Q5 (follow the reference; explicit exclusion, CONTRACT §5).
 
 ## 10. Gaps
+
+- **R7 versioned hashes.** The Boolean and private whole-sequence law are
+  supplied (§3/§4/§7). The enclosing order, diagnostic routing and payload
+  execution remain open. Optimized-source agreement at the reserved envelope
+  tag and the O12 host obligations remain separate (DISC-001/006).
 
 - **Implemented protocol fork metadata.** The complete 21-constructor carrier,
   total forward tag observation and private complete facade proofs/guards are supplied

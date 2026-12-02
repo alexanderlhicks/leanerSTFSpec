@@ -1505,6 +1505,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthStateless`](modules/EthStateless.md)
 
+- **R7 versioned hashes.** The Boolean and private whole-sequence law are
+  supplied (§3/§4/§7). The enclosing order, diagnostic routing and payload
+  execution remain open. Optimized-source agreement at the reserved envelope
+  tag and the O12 host obligations remain separate (DISC-001/006).
+
 - **Implemented protocol fork metadata.** The complete 21-constructor carrier,
   total forward tag observation and private complete facade proofs/guards are supplied
   in §3–§7. The five selected schema declarations and private bounded transport
