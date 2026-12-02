@@ -600,13 +600,13 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Raw curve data and operations.** `Weierstrass`, `Affine`, `Proj`,
   projective construction, raw negation, raw doubling and both projective
-  predicates are supplied in §§3–5 and 7. Named curve parameter values and instances,
-  normalization, subgroup checks and the remaining group operations are
-  open. Negation and on-curve checking still need their affine proofs.
+  predicates are supplied in §§3–5 and 7. The Q124 normalization is supplied below.
+  Named curve parameters and instances, subgroup checks and the remaining raw group operations
+  are open. EthCurveMathlib §§5 and 7 own the supplied-field interpretation and commuting laws.
 
 - **Raw projective normalization (Q124).** The §5 operations, both §7
   laws and the controls in §4 are supplied. The actual provider
-  bridges, affine group interpretation and measured cost remain open.
+  bridges for concrete fields and measured cost remain open. EthCurveMathlib §7 records the point map.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
@@ -616,10 +616,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   probes, not from the pinned binaries' sources. `spec256k1` ships only a compiled `.so`.
 - **Raw projective doubling (Q122).** The §5 operation and sole ordinary
   §7 equation are supplied. Section 4 checks the complete pinned
-  zero-coefficient triples. Actual field integration, fixed-curve
-  specialization, normalization, the R4 group-law proof and measured
-  costs remain open. The polynomial admits the P-256 coefficient.
-  P-256 addition, group interpretation and verification remain open.
+  zero-coefficient triples. EthCurveMathlib §7 proves the group equation over a supplied field.
+  Actual field integration, fixed-curve specialization and measured cost remain open.
+  The polynomial admits the P-256 coefficient. P-256 addition, the concrete group
+  handoff and verification remain open.
 - **Group orders unproved.** Cofactor-1 for BN254 G1 and secp256k1/P-256, `#E(Fq) = h₁·r` and
   the G2 twist orders for BLS12-381 are standard facts with no Lean proof and **no known proof
   strategy** in Mathlib (no point-counting or CM machinery). `r • G = ∞` for generators is

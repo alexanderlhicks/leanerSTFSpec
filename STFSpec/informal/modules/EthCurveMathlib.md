@@ -1,6 +1,6 @@
 # `EthCurveMathlib`: curve operations are the elliptic-curve group law; ECDSA correctness
 
-*Status: informal specification, draft. Generic point interpretation and negation proved. Date: 2026-12-02. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. The supplied-field point interpretation, negation and doubling are proved. Date: 2026-12-02. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: gate: [REVIEW §3](../REVIEW.md) · decisions: D7, D12, D15, D26, P4 · questions: Q44, Q45.*
 
 ## 1. Purpose
@@ -45,8 +45,10 @@ No executable tests. Kernel-checked facts that are also computations (generator 
 `r • G = 0` for each generator, `decompress (compress G) = G`) are proved by `decide`-free
 evaluation (`norm_num`/`reduce_mod_char` style, as cryptography-specs `G1Order.lean` does) [V].
 For the generic point interpretation, check the public negation law from a separate importing
-module. Check a finite point with nonunit `z` and a zero-`z` triple with noncanonical
-coordinates. Build with `--wfail` and run declaration checking and kernel replay.
+module. Check a finite point whose `z` differs from one and a zero-`z` triple with noncanonical
+coordinates. For doubling, use a separate importing module to check a finite point whose `z`
+differs from one, a finite point whose double is infinity, and the all-zero raw infinity. Build with
+`--wfail` and run declaration checking and kernel replay.
 
 ## 5. Interface
 
@@ -62,12 +64,14 @@ def Proj.toPoint {F : Type} [Field F] [DecidableEq F] (point : Proj F)
 
 `Proj.toPoint_neg` equates the image of `point.neg` to the negation of the image
 of `point` under the same premises. The theorem supplies validity of `point.neg`.
+`Proj.toPoint_double` takes the same arguments. It equates the image of
+`Proj.double curve point` to the sum of the image of `point` with itself.
+It supplies validity of the doubled point.
 
 The remaining signatures are schematic.
 
 ```lean
 theorem toPoint_add (hP hQ) : toPoint (add P Q) = toPoint P + toPoint Q
-theorem toPoint_double (hP) : toPoint (double P) = toPoint P + toPoint P
 theorem toPoint_mulNat : toPoint (mulNat P n) = n • toPoint P
 theorem toPoint_msm : toPoint (msm c hc l) = (l.map fun (P, m) => m.toNat • toPoint P).sum  -- every c ≥ 1
 theorem inSubgroup_iff : inSubgroup r P ↔ r • toPoint P = 0
@@ -95,8 +99,11 @@ orders). Abstraction: `Proj.toPoint` under the public `Proj.isOnCurve` predicate
 - [C] `Curve.toMathlib` supplies coefficients `(0, 0, 0, a, b)`. `Proj.toPoint` uses
   `Proj.toAffine` with the field inverse. It maps infinity to the group identity and
   uses the nonzero discriminant to certify each finite image.
-- [C] `Proj.toPoint_neg` is proved over the supplied field. Group-law commuting
-  equations for `add`, `double`, `mulNat` and `msm`, and preservation of validity
+- [C] `Proj.toPoint_neg` and `Proj.toPoint_double` are proved over the supplied field.
+  For finite inputs, the raw Q122 result is the Mathlib doubling triple scaled by `z²`.
+  Mathlib's scaling and addition laws give validity and the affine sum. For zero `z`,
+  Q122 also returns zero `z`. The images on both sides are the group identity.
+- [C] The commuting equations for `add`, `mulNat` and `msm`, and validity preservation
   for addition, remain open.
 - [C] `inSubgroup` meaning; `generator_order`.
 - [C] Codec: `decompress` total, inverse of compression on valid points, rejects exactly the
@@ -149,13 +156,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Field handoff:** connect the concrete EthField carriers and arithmetic to the supplied
   Mathlib field. Establish nonsingularity for the concrete curves.
 - **Group operations:** prove the remaining commuting equations in §7 and apply the generic
-  negation equation to the concrete curves.
+  negation and doubling equations to the concrete curves, including the P-256 handoff.
 - **Group orders:** `#E(Fq)` for BN254 G1, secp256k1, P-256, and the twist orders for G2 have
   **no known proof strategy** in Mathlib (no point counting, no CM theory). Every "cofactor 1" or
   "subgroup check redundant" law is therefore conditional. Computation-only facts
   (`r • G = 0`) are provable.
-- **P-256:** `Proj.double` and `Proj.double_eq` supply the general-`a` doubling target
-  (Q122). Prove the doubling correspondence and establish the concrete P-256 field handoff.
 - **ECDSA over Mathlib** is not formalised anywhere we know of; `Ecdsa.verifies` must be written.
 - **SSWU/isogeny correctness** requires checking the isogeny polynomials (RFC 9380 Appendix E);
   plausible by computation in `Polynomial (ZMod q)` but unestimated.

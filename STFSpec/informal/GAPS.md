@@ -232,13 +232,13 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Raw curve data and operations.** `Weierstrass`, `Affine`, `Proj`,
   projective construction, raw negation, raw doubling and both projective
-  predicates are supplied in §§3–5 and 7. Named curve parameter values and instances,
-  normalization, subgroup checks and the remaining group operations are
-  open. Negation and on-curve checking still need their affine proofs.
+  predicates are supplied in §§3–5 and 7. The Q124 normalization is supplied below.
+  Named curve parameters and instances, subgroup checks and the remaining raw group operations
+  are open. EthCurveMathlib §§5 and 7 own the supplied-field interpretation and commuting laws.
 
 - **Raw projective normalization (Q124).** The §5 operations, both §7
   laws and the controls in §4 are supplied. The actual provider
-  bridges, affine group interpretation and measured cost remain open.
+  bridges for concrete fields and measured cost remain open. EthCurveMathlib §7 records the point map.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
@@ -248,10 +248,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   probes, not from the pinned binaries' sources. `spec256k1` ships only a compiled `.so`.
 - **Raw projective doubling (Q122).** The §5 operation and sole ordinary
   §7 equation are supplied. Section 4 checks the complete pinned
-  zero-coefficient triples. Actual field integration, fixed-curve
-  specialization, normalization, the R4 group-law proof and measured
-  costs remain open. The polynomial admits the P-256 coefficient.
-  P-256 addition, group interpretation and verification remain open.
+  zero-coefficient triples. EthCurveMathlib §7 proves the group equation over a supplied field.
+  Actual field integration, fixed-curve specialization and measured cost remain open.
+  The polynomial admits the P-256 coefficient. P-256 addition, the concrete group
+  handoff and verification remain open.
 - **Group orders unproved.** Cofactor-1 for BN254 G1 and secp256k1/P-256, `#E(Fq) = h₁·r` and
   the G2 twist orders for BLS12-381 are standard facts with no Lean proof and **no known proof
   strategy** in Mathlib (no point-counting or CM machinery). `r • G = ∞` for generators is
@@ -1651,13 +1651,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Field handoff:** connect the concrete EthField carriers and arithmetic to the supplied
   Mathlib field. Establish nonsingularity for the concrete curves.
 - **Group operations:** prove the remaining commuting equations in §7 and apply the generic
-  negation equation to the concrete curves.
+  negation and doubling equations to the concrete curves, including the P-256 handoff.
 - **Group orders:** `#E(Fq)` for BN254 G1, secp256k1, P-256, and the twist orders for G2 have
   **no known proof strategy** in Mathlib (no point counting, no CM theory). Every "cofactor 1" or
   "subgroup check redundant" law is therefore conditional. Computation-only facts
   (`r • G = 0`) are provable.
-- **P-256:** `Proj.double` and `Proj.double_eq` supply the general-`a` doubling target
-  (Q122). Prove the doubling correspondence and establish the concrete P-256 field handoff.
 - **ECDSA over Mathlib** is not formalised anywhere we know of; `Ecdsa.verifies` must be written.
 - **SSWU/isogeny correctness** requires checking the isogeny polynomials (RFC 9380 Appendix E);
   plausible by computation in `Polynomial (ZMod q)` but unestimated.
