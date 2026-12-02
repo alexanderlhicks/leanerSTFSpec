@@ -1,7 +1,7 @@
 # `EthState`: state semantics, the pre-state contract, transaction and block overlays
 
-*Status: informal specification, draft; §3 lists the supplied declarations and §10 the remaining work. Date: 2026-11-30. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F7, F19, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D2, D5, D8, D9, D14, D16, D18, D22, D23, D25 · questions: B1 (Q29/Q36), B2 (Q30), B14 (Q31), F7, Q57, Q58, Q84, Q85, Q105.*
+*Status: informal specification, draft; §3 lists the supplied declarations and §10 the remaining work. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Navigation: interface findings F1, F2, F7, F19, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D2, D5, D8, D9, D14, D16, D18, D22, D23, D25 · questions: B1 (Q29/Q36), B2 (Q30), B14 (Q31), F7, Q57, Q58, Q84, Q85, Q105, Q120.*
 
 Line references are to the pinned source under `src/ethereum/` (`state.py`, and `forks/amsterdam/state_tracker.py` abbreviated `st:`). "[verified]" means read in the pinned source and, where marked, executed against the pinned `ethereum_types`/`ethereum_rlp`; "[inference]" means a conclusion from reading that no test or proof yet backs. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -131,7 +131,7 @@ refinement. The action and laws are supplied in §3 and §7.1.
 | `forks/amsterdam/state_tracker.py::set_code` | 715–738 | `setCode` | **Supplied standalone action:** stages code under the supplied nonempty hash before modifying the complete account (§7.5). |
 | `forks/amsterdam/state_tracker.py::copy_tx_state` | 744–777 | `copyTxState (t : TxState m) : TxRevertible` | Supplied for arbitrary m without a class premise. Selects the entire revertible record, including B1 metadata, without traversal or provider calls. |
 | `forks/amsterdam/state_tracker.py::restore_tx_state` | 780–798 | `restoreTxState (snap : TxRevertible) : StateM m Unit` | Supplied under Monad m. One underlying pure returns unit with the saved revertible record and the current block and observations. No typed failure or provider call. |
-| `forks/amsterdam/state_tracker.py::incorporate_tx_into_block` | 804 | `incorporateTxIntoBlock` | BAL hook in `EthBlock` |
+| `forks/amsterdam/state_tracker.py::incorporate_tx_into_block` | 823–858 | `incorporateTxIntoBlock`, `BlockDiff.merge` | Supplied State stage and model under Q120. The BAL hook is in `EthBlock`. |
 | `forks/amsterdam/state_tracker.py::extract_block_diff` | 861–881 | `extractBlockDiff` | **Discharged raw extraction slice:** complete effects and Q85 metadata equations below; no reachable/history/WF claim. |
 | `forks/amsterdam/state_tracker.py` `get_witness_ancestors` | 903 at `e1a316a0` | — | Historical mapping. The tracker helper was removed in execution-specs PR #3653. Host witness construction is covered by `EXCLUDED.md` and Q7. |
 | `forks/amsterdam/state_tracker.py::track_ancestor_access` | 884–905 | `STFSpec.State.trackAncestorAccess` in `STFSpec/State/AncestorAccess.lean`, exported by State | **Supplied:** private complete Monad-only action, maximum cursor and retained-field equations. The action returns unit through one underlying `pure`. Five whole-offset histories and retained-state/provider controls in §4. |
@@ -155,6 +155,17 @@ equation and the public block, application and lookup laws.
 | Source at the pin | Lean declaration | Effects | Laws and tests |
 |---|---|---|---|
 | `src/ethereum/forks/amsterdam/state_tracker.py:78–104`, used at `fork.py:540,697,748,1104` | `TxState.new (b : BlockState m) : TxState m` in `STFSpec/State/TransactionInitialization.lean`, exported by State | Class-free construction over the complete supplied block. Empty transaction maps, clear set, observations and created accounts. Both global order indexes are `WriteOrder.empty` and per-address slot order is absent. | A private complete equation verifies every default and retention of the entire supplied block. The private facade controls and direct source comparison cover the defaults (§4). |
+
+### Implemented State incorporation and raw diff merge
+
+`State/Incorporation.lean` supplies both operations through the State facade.
+The State operation accepts the successful post-BAL transaction as an
+ordinary raw `TxState m`, without a class or validity premise.
+
+| Source or model requirement | Lean declaration | Complete local behavior | Laws and controls |
+|---|---|---|---|
+| `src/ethereum/forks/amsterdam/state_tracker.py:823–858` at the pin, successful post-BAL State stage | `incorporateTxIntoBlock {m : Type → Type} (tx : TxState m) : BlockState m × TxState m` | Merge every raw effect and the three read sets. Retain the block context and replay recorded live order with the §7.5 clear and optional-index rules. Return the block and its fresh transaction. This pure action makes no provider call and has no failure result. | Complete view, context, read and reset laws. Full extraction uses only the local index premises in §7.5. Facade and pinned history controls in §4. |
+| Q120 list model of the four cumulative writes and B1 metadata | `BlockDiff.merge (old incoming : BlockDiff) : BlockDiff` | Merge every effect under incoming overwrite and clearing. Replay the recorded list model, retaining optional slot metadata at untouched addresses. Total on all finite raw diffs. | `MathState.apply_merge` proves the complete raw value equation. `IncorporationControls.lean` compares every field, including tombstones, zero slots and omitted order. |
 
 ### Implemented original storage read and model observer
 
@@ -720,8 +731,16 @@ production provider, progress, root/authentication, resource or release result.
   - `modifyState` on a non-existent account with a zero change: account change `none` and a clear;
   - `moveEther` insufficient balance and recipient overflow at `2^256 − 1` both fail;
   - snapshot/revert nested three deep, with observations monotone;
-  - `incorporateTxIntoBlock` of a transaction that cleared an address with block writes: the block writes vanish, post-clear writes survive; first-write order of `accountOrder` preserved when a later transaction rewrites an early address;
+  - R25 incorporation after an incoming clear drops the old patch, retains the new patch and restarts its slot order. Rewriting an earlier account retains its first position. Raw controls cover missing order, repeated live visits, old orphan metadata, explicit zeros, tombstones and the distinction between absent and present empty patches. Check the complete value and order results under the distinct §7.5 domains.
   - an always-error provider: every fall-through read fails and no read defaults (R30).
+- **Implemented R25 controls.** `IncorporationControls.lean` checks all
+  seven diff fields, untouched orphan positions, missing and present empty
+  slot indexes, repeated live visits, reverse-only erasure, read unions and
+  fresh transaction contents. Three pinned EELS histories exercise clear and
+  present-empty reintroduction, clear without a patch, then recreation.
+  The Lean controls start at the successful post-BAL transaction and check
+  complete raw effects and recorded order at each step. Source comparisons
+  include normal and optimized Python.
 - **Implemented R21 controls:** `SetCodeControls.lean` checks both supplied
   hash branches through the State facade. The cases preserve a prior raw entry
   at the empty hash, replace an existing code entry at a distinct hash, install
@@ -1418,7 +1437,8 @@ def setCode {m : Type → Type} [Monad m]
 -- snapshots and lifecycle (R24–R28)
 def copyTxState (t : TxState m) : TxRevertible                         -- snapshot
 def restoreTxState (snap : TxRevertible) : StateM m Unit               -- revert
-def incorporateTxIntoBlock (t : TxState m) : BlockState m × TxState m      -- BAL hook runs before, in EthBlock
+def incorporateTxIntoBlock {m : Type → Type} (t : TxState m) : BlockState m × TxState m
+  -- supplied R25/Q120, pure State stage on the successful post-BAL transaction
 def extractBlockDiff {m : Type → Type} (b : BlockState m) : BlockDiff -- Q85, no class premise
 def trackAncestorAccess {m : Type → Type} [Monad m] (offset : Nat) : StateM m Unit
 
@@ -1437,7 +1457,7 @@ theorem TxState.view_account?_eq {m : Type → Type}
 def TxState.originalAt {m : Type → Type} (σ₀ : MathState) (t : TxState m)
     (a : Address) (k : Bytes32) : U256  -- supplied, without class premises
 private def TxRevertible.asDiff (r : TxRevertible) : BlockDiff       -- owning view module
-def BlockDiff.merge (d₁ d₂ : BlockDiff) : BlockDiff                  -- incorporate's rule, R25
+def BlockDiff.merge (d₁ d₂ : BlockDiff) : BlockDiff                  -- supplied total list model, R25/Q120
 -- Read-only BAL views; they expose source semantics, never container layout.
 def preTxAccount {m : Type → Type} [Monad m] (t : TxState m) (a : Address) :
     m (Except StateError (Option Account))  -- supplied
@@ -1501,8 +1521,8 @@ account-read/created-account separation. Public Base reconstruction/equality and
 Std insert/member/union/duplicate laws are used for all three key domains; no
 membership-to-raw-equality principle, dictionary parameter or public helper law is
 added. R24 leaves the whole supplied observation record outside the snapshot.
-Incorporation, default-empty construction, linear threading and monotonicity
-remain future implementation/proof work.
+`TxState.new` supplies the empty observation defaults and R25 supplies
+the three read unions. Linear threading and composed monotonicity remain open.
 
 **Account creation marker (R22).** The private run equation gives one base
 `pure` whose payload is exactly typed success with `Unit` and the input state
@@ -1524,8 +1544,8 @@ BlockState.new operation initializes exactly the guided empty maps/sets, WriteOr
 indexes and none offset while retaining ps and consts. Its sole public law is
 new_consts, with no premises beyond the supplied data. Private owner reduction proves
 the entire constructor result and provider retention. Further public consumer-law
-basis, context-sharing/coherence, snapshot integration, incorporation and other
-tracker laws remain open.
+basis, context-sharing/coherence, snapshot integration, the Block incorporation
+caller and other tracker laws remain open.
 
 **Raw TxState/StateM contract.** Exactly the three §5 fields and transformer alias
 are supplied, without Monad, Functor, KeccakQuery, LawfulMonad, WF or coherence
@@ -1700,8 +1720,8 @@ Raw `WriteOrder.WF` and `Agrees` are not carrier premises; malformed or disagree
 indexes remain stored unchanged. Transient writes and clear membership are independent
 of account/storage/code writes and order metadata. The mathematical view owns the
 Lean-private conversion specified in §3/§7.1. R24 supplies snapshot and restore,
-with the private equations in §7.2. Runner rollback integration and the
-transaction lifecycle contracts remain open.
+with the private equations in §7.2. R25 supplies complete transaction
+reset at incorporation (§7.5). Runner rollback and caller integration remain open.
 
 ### 7.1 Model and commuting equations
 
@@ -2119,6 +2139,90 @@ The caller supplies the hash of the code through D5 for source agreement.
 
 - Preserve account first-write order, storage-address order, and each slot's first-write order. `record` appends a new key and leaves an existing key in place. Clearing storage removes that address's pending writes and both storage order indexes, converts dropped transaction writes into reads, and resets subsequent slot order. Incorporation removes cleared block entries before folding new transaction writes in their recorded order. Snapshots restore all three indexes with the writes; extraction emits forward-order lists once. `MathState.apply` forgets replay order, but operational witness refinement cannot. `BlockDiff` carries **no clear order**, so the witness root replay's iteration over `storageChanges ∪ storageClears` (a Python set; `EthStateWitness` W6 step 3) is **open (F7)**: prove that step-3 rewrites commute, including failures and observations, or add a clear order to `BlockDiff`. A prototype's traversal is not adopted, and a first-clear order alone does not reproduce Python set iteration. Independence of insert/delete group order is not assumed.
 
+#### R25 incorporation and its list model (Q120)
+
+`incorporateTxIntoBlock` takes the transaction returned by the successful
+BAL stage. Union its account, storage and code read sets into the block.
+Apply the effect and order rules below, and retain the block's pre-state
+provider, constants and oldest ancestor offset. Return that block and a
+fresh `TxState.new` over it. The fresh transaction has empty revertible
+data and empty observations. EthBlock owns the preceding BAL stage.
+Pinned source: `src/ethereum/forks/amsterdam/state_tracker.py:823–858` at
+`59c1473d`.
+
+**Effects.** Both operations merge all raw bindings. Incoming account
+and code bindings overwrite old ones. An incoming clear removes the old
+storage patch and enters the clear union. Each present incoming storage
+patch keeps its outer presence, including when its slot map is empty.
+Incoming slot bindings overwrite matching surviving slots. Preserve
+account tombstones and explicit zero slot writes as raw bindings.
+
+**Indexes.** Start with the old block indexes. For each recorded incoming
+account occurrence with a binding in the incoming account map, call
+`WriteOrder.record`. Next process incoming clears in ascending key order.
+Call `WriteOrder.erase` on the storage-address index and remove the
+per-address slot index for each cleared address. On an arbitrary raw
+index `erase` retains the exact record when the forward entry is absent,
+so a reverse-only ghost can survive this step.
+
+Replay every recorded incoming storage-address occurrence with a present
+incoming patch, including an empty patch. Record its address in the
+storage-address index. At the first such visit, seed the slot index from
+the old optional entry when an old patch survives and that index is
+present. Otherwise start with `WriteOrder.empty`. At each visit, replay
+the recorded incoming slots with actual bindings in that patch, using
+`record` on the current index. Absence of the incoming slot index gives
+an empty list. A stored zero is a binding. Repeated live visits replay
+the same sequence. The whole returned slot-index map follows these cases.
+
+| Address case | Final optional slot index |
+|---|---|
+| No live visit and no incoming clear | Exact old optional entry, including an orphan |
+| No live visit after an incoming clear | Absent |
+| Live visit, surviving old patch and present old index | Present result of replay starting at that old index |
+| Other live visit | Present result of replay starting at `WriteOrder.empty`, including a present empty index |
+
+**List model.** `BlockDiff.merge` uses the effect rule and the same
+optional metadata branches on the observed lists. An erase filters the
+selected address out of the list. A record retains the list when its
+key is already in it and appends the key otherwise. Untouched lists and
+optional metadata retain their exact values. Both operations are total,
+including when recorded lists omit bindings in the effect maps.
+
+**Proof domains.** `MathState.apply_merge` gives the equation
+`(σ.apply d₁).apply d₂ = σ.apply (d₁.merge d₂)` for all finite raw states
+and diffs. The lifecycle view equation in §7.2 follows from the
+four effect fields. `incorporateTxIntoBlock_view`,
+`incorporateTxIntoBlock_context`, `incorporateTxIntoBlock_reads` and
+`incorporateTxIntoBlock_next` prove the complete view, retained context,
+three raw read unions and fresh transaction on arbitrary inputs.
+
+`extractBlockDiff_incorporateTxIntoBlock` compares
+`extractBlockDiff (incorporateTxIntoBlock t).1` with the merge of the
+old extraction and the explicit seven-field diff of `t.rev`. The latter
+uses the recorded observer on each order index and retains all optional
+slot entries. Account order needs `WriteOrder.WF` when it receives a live
+account record. Storage-address order needs it when it receives an
+erase or a live address record. A reused slot index needs it only at a
+live address whose old patch survives, whose old index exists and whose
+incoming slot replay receives at least one live key. Newly seeded
+indexes start empty, and untouched indexes use exact retention. This
+compares all seven diff fields, including every absent, present empty or
+orphan slot-order entry.
+
+Complete enumeration means that the list contains exactly the actual
+keys of the map, each once.
+For edited indexes, it additionally needs agreement of the participating
+old orders with their starting maps and coverage of new bindings. For
+a reached patch, the surviving seed keys and selected incoming slots
+must cover its complete slot map. An absent old index can omit surviving
+old keys, even when every incoming slot is visited. An untouched index
+must already give the required enumeration. For an unvisited patch, use
+its final optional list, defaulted to `[]`, against its actual merged
+slots. B1 source agreement further needs the surviving observations
+and selected visits to match source insertion order. Q105's structural
+conditions and F7's witness replay order have independent obligations.
+
 ### Informal correctness argument
 
 **Claim.** For reachable execution traces, overlay operations refine the reference's state lifetimes, preserve observations across rollback, and extract a diff with the ordering and invariants required by the backends.
@@ -2210,8 +2314,16 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - Q105 (static diff well-formedness). Which optional slot-order entries must
   enumerate raw storage keys? DECISIONS Q105 records the disposition and §7.4
   gives the predicate and law.
+- Q120 (R25 raw incorporation order). DECISIONS Q120 records the selected
+  replay policy. Section 7.5 gives its raw and proof domains.
 
 ## 10. Gaps
+
+- **R25 incorporation (Q120):** prove complete domain coverage and
+  reachable B1 source history for the supplied operations. Q105's
+  reachable structural premises, the EthBlock caller, F7 and CONTRACT
+  O13 retain their own obligations. The §7.5 local extraction proof
+  compares existing raw metadata.
 
 - **Bounded component support:** §3 records the supplied standalone account reads
   and predicates, code read and installation, storage reads and write, account write,
@@ -2245,7 +2357,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **BAL pre-transaction read handoff:** §§3/4/7.2/8 supply the standalone
   account and storage values, including the exact typed provider errors.
   EthBlock §7 supplies index-start memoisation in the Q118 updater.
-  Incorporation, ordered write observers and the G3 composition law remain open.
+  Section 7.5 supplies the State incorporation stage. The Block caller,
+  ordered write observers and the G3 composition law remain open.
 - **Raw TxState/StateM boundary:** §3/§4/§5/§7 supplies nominal assembly of the
   complete providers and the exact state/error transformer order, with
   private ordinary wiring clients only. Hash-only codeReads matches the pin;
@@ -2257,9 +2370,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Raw TxRevertible boundary:** §3/§4/§5/§7 supplies storage and private complete
   clients for the carrier; the separate mathematical transaction view and private
   conversion are supplied in §3/§7.1/§7.2. Standalone initialization and R24
-  snapshot and restore are supplied. Caller integration, transient storage
-  lifetime (including the transaction-end reset), other tracker
-  operations and observations, write/clear/order coupling, Reachable,
+  snapshot and restore are supplied. R25 returns a fresh transaction with an
+  empty transient map. Caller integration, composed transient storage lifetime,
+  other tracker operations and observations, write/clear/order coupling, Reachable,
   AccountWritesLookedUp, errors/adapters and provider progress remain open.
   TxObs/BlockState's specified HashSet fields use the Q84 canonical Address/Bytes32
   dictionaries (EthBase §3); no replacement dictionary is chosen.
@@ -2269,9 +2382,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Order-index integration:** §7.5 supplies the internal `WriteOrder` laws
   and the local laws for R14 account writes, R15 storage writes, R16 storage clear, R17 account
   destruction, R18 modification and R21 code installation. R24 retains saved
-  order and value roots
-  together. Incorporation,
-  reachable extraction and the coupled WF and Agrees invariants remain open.
+  order and value roots together. R25 supplies the local State stage and its
+  extraction law. Block caller composition, reachable extraction and the
+  coupled WF and Agrees invariants remain open.
   Reachable, AccountWritesLookedUp, S1/S2 and composed C1/C4 remain open.
   Finite retained-version controls leave persistence throughput, host memory
   and zkVM resource gates open.

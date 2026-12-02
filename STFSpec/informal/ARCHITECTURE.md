@@ -743,6 +743,21 @@ give the same order. Their raw behavior or proof arguments differ on
 inconsistent metadata. Read the disposition in DECISIONS Q118 and the
 ordered component contract in EthBlock §§2.11, 5 and 7.
 
+**BAL incorporation error adapter options (Q119).** Both options reuse
+the existing State adapter and carry the complete address and Nat nonce
+from the Q118 updater. The checked source conversion follows balance
+and precedes code. EELS
+`src/ethereum/forks/amsterdam/block_access_lists.py:765–824`.
+
+| Option | Target of a reached nonce conversion failure |
+|---|---|
+| A. Arithmetic channel | Add a site to `ArithFault` and extend the Block arithmetic channel to include this raw diagnostic. |
+| B. Direct Block diagnostic | Add a case to `BlockError`. Exhaustive consumers handle it alongside the other Block cases. |
+
+The disposition is in DECISIONS Q119. EthBlock §§2.12, 5 and 7 own
+the selected pure adapter and its result. Caller composition and
+authenticated guest reachability remain open.
+
 **Pure lookup selected-access options (Q59).** DECISIONS Q59 owns the disposition;
 EthCommit C20/§§5/7 owns its supplied diagnostic and §7.0.5 constructor equations.
 Candidate A retains the total bare `Ref → Nibbles → Except TrieError (Option ByteArray)`
@@ -1401,6 +1416,65 @@ in EthVmCore R-EXC-2.
 A paid full stack with a selected value of `2^256` reaches the
 conversion fault under either option. The stack check occurs only
 after a fitting conversion.
+
+**R25 raw incorporation order options (Q120).** DECISIONS Q120 owns the
+selection. EthState §7.5 gives the precise replay rule. Both options merge
+every actual effect key and target the same mathematical value law.
+
+| Option | Raw order and proof boundary |
+|---|---|
+| A. Replay recorded order | Reuse eligible old indexes and record live incoming occurrences. Retain untouched slot metadata. Complete extraction uses local validity of reused indexes that receive an edit. Complete enumeration needs coverage of the actual keys. |
+| B. Complete and rebuild | Append each side's missing actual keys in ascending key order, merge the completed lists and build dense indexes. Complete enumeration holds for every raw effect map. Rebuilding can visit retained indexes and change their original metadata. |
+
+For an old patch with keys `{2,5}` and recorded order `[5]`, adding
+recorded key `7` gives `[5,7]` under A and `[5,2,7]` under B. The
+three resulting slot values agree. Source first-write chronology needs
+the appropriate history under either option. Q105's structural clauses
+and F7 have their own proof obligations.
+
+**Authorization meter options (F12).** DECISIONS F12 owns the selected
+form. EthVmRunner §§2.2, 2.3, 5 and 7 give its ordered action and proof
+boundary. The existing top-level rollback law applies in all three.
+
+| Form | Direct producer and commit proof |
+|---|---|
+| A. Bound the producer input | Require the reservoir bound for every authorization call. The successful result carries its unconditional bound. |
+| B. Return the conditional proof | Admit raw input meters. The successful result proves that a bounded input gives a bounded output. The wrapper supplies the entry proof at commit. |
+| C. Raw result and observation law | Return the raw meter. Use a private certified action on bounded inputs and compare the complete Lean base actions under `LawfulMonad`. |
+
+The shared wrapper domain uses an entry bound only on nonempty
+authorization input. Normal EELS asserts the final bound at commit,
+so this entry domain excludes some raw inputs that EELS repairs or
+halts on before the assertion. R-TOP-1 constructs the bound required
+by the wrapper. Q121 owns the separate creation assertion boundary.
+
+**Authorization creation options (Q121).** DECISIONS Q121 owns the
+selection. Both options retain the F12 meter contract. An empty list
+bypasses authorization in `createEvm`, including for creation.
+
+| Form | Reached entry with the creation flag set |
+|---|---|
+| A. Local proof arguments | Require a call-mode proof on every direct `setDelegation` entry. Require it on `createEvm` and `processTopLevelChecked` only when the list is nonempty. |
+| B. Ordered outer fault | Keep the three signatures. `setDelegation` checks the flag first and raises `VmFault.authorizationInCreation`, including on a direct entry with an empty list. |
+
+A asks each caller to establish its domain. B adds a flag check and a
+case for exhaustive fault clients. EthVmRunner §§2.3 and 7 define the
+reached action and source correspondence. EthBlock §7 owns the actual
+decoded caller and the generic checked routing.
+
+**Raw projective doubling options (Q122).** DECISIONS Q122 owns the
+selection. Both options retain the homogeneous coordinates and evaluate
+the polynomial on each admitted triple, including zero `z`.
+
+| Form | Callable domain and polynomial |
+|---|---|
+| A. General coefficient | Accept any `Weierstrass F` and compute `w = 3 * x * x + a * (z * z)`. The formula covers every coefficient with the same operation. |
+| B. Zero coefficient | Require a proof `a = 0` and compute `w = 3 * x * x`. A separate operation would cover nonzero coefficients. |
+
+A uses two more written products and one more addition on the
+zero-coefficient curves. A future specialization would need a field
+agreement proof and measurements. EthCurve §§5 and 7 give the selected
+raw equation and the local facts for the pinned specialization.
 
 ## 12. Not yet decided
 
