@@ -1,7 +1,7 @@
 # `EthCurve`: elliptic-curve groups, ECDSA, hash-to-curve maps and point codecs
 
 *Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates, raw negation and raw doubling are supplied. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: Montgomery backend results in `EthField` §6 and D6 · interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D25, D26 · questions: B13/Q41, Q44, Q45, Q122.*
+*Navigation: Montgomery backend results in `EthField` §6 and D6 · interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D25, D26 · questions: B13/Q41, Q44, Q45, Q122, Q124.*
 
 Tags: **[V]** verified by reading pinned source or running the pinned dependency (`esvenv`,
 versions per `reference.toml`); **[I]** inference, not yet checked. Line numbers without a
@@ -46,9 +46,10 @@ homogeneous projective ones (`(X : Y : Z)`, affine `(X/Z, Y/Z)`, curve `Y²Z = X
 [V: `optimized_curve.py:65–121`]. The point at infinity is *any* triple with `Z = 0`
 (`is_inf`, `:60–61`); `py_ecc` produces `(1, 1, 0)` from `add(P, −P)` (`:110`), `(0, 0, 0)`
 when EELS decodes the all-zero encoding (`alt_bn128.py:73–77`, `bls12_381/__init__.py:327–330`),
-and `(·, ·, 0)` from doubling a 2-torsion point. `toAffine` must reproduce `normalize`
-(`:146–150`) **including `inv0`**: infinity normalises to `(0, 0)` [V: evaluated]. EVM encoders
-rely on this.
+and `(·, ·, 0)` from doubling a 2-torsion point. At zero `z`,
+`toAffine` returns the infinity variant and `toXY` returns `(0, 0)`,
+matching the pinned `normalize` pair used by EVM encoders (`:146–150`).
+Q124 specifies both raw operations and their finite inverse use in §7.
 
 **R3. On-curve predicate.** `isOnCurve P = true` if `Z = 0`, else `Y²Z = X³ + aXZ² + bZ³` (a = 0 for these py_ecc instances)
 (`optimized_curve.py:65–69`) [V]. For P-256 the affine check is the literal Python formula of
@@ -224,6 +225,12 @@ and its source refinement remain open.
   `cryptography.hazmat.backends.default_backend`, `cryptography.exceptions.InvalidSignature` and
   `Crypto.Util.asn1.DerSequence` (R11), specified by FIPS 186-5 on the reachable domain.
 
+### Planned raw projective normalization
+
+| Source or model requirement | Planned Lean declarations | Complete local behavior |
+|---|---|---|
+| R2, Q124, py-ecc 8.0.0 `optimized_bn128/optimized_curve.py:146–150`, `optimized_bls12_381/optimized_curve.py:154–158` and `fields/optimized_field_elements.py:127–142,305–323,352–375` | `Proj.toAffine`, `Proj.toXY` and their two §7 laws | Zero `z` selects the distinct infinity variant or zero coordinate pair. On a finite triple, use one supplied inverse and the two ordered products. |
+
 ## 4. Tests
 
 - **Raw curve carriers.** `Conformance/Curve/PointCarrierChecks.lean`
@@ -265,6 +272,13 @@ and its source refinement remain open.
   their normalized coordinates against pinned cryptography's affine
   observations, as scoped in §7.
 
+- **Planned normalization controls (Q124).** Compare complete pairs in
+  both source modes over both BN254 and BLS12-381 field widths.
+  Check canonical and asymmetric zero-`z` representatives, finite
+  zero pairs, valid scaled and negated generators, and raw finite
+  triples. Ordinary clients check the exact laws and use the existing
+  reference provider with its named zero bound locally (§7).
+
 - **EEST fixture areas:** `byzantium/eip196_ec_add_mul` (6 files), `byzantium/eip197_ec_pairing`
   (11, including `ecpairing_fuzzed/invalid_g2_subgroup.json`), `prague/eip2537_bls_12_381_precompiles`
   (52, including `bls12_map_fp_to_g1/isogeny_kernel_values.json`, `bls12_pairing/*multi_inf*`),
@@ -278,7 +292,8 @@ and its source refinement remain open.
   - typical: generators on curve; `r • G = ∞` for BN254 G1/G2 and BLS12-381 G1/G2; `G + 2G = 3G`
     (ZisK KATs, `ZiskAccel.lean:458`, `:516`); secp256k1 recovery of a key signed with a fixed
     secret (a vector generated in the pinned Python environment); Wycheproof P-256 valid vectors;
-  - edge: `toAffine ∞ = (0, 0)` for every representative `(1,1,0)`, `(0,0,0)`, `(x,y,0)`;
+  - edge: for every zero-`z` representative `(1,1,0)`, `(0,0,0)`, or `(x,y,0)`,
+    `toAffine inv0 P = .infinity` and `toXY inv0 P = (0, 0)`;
     `add P (neg P)`, `add P P = double P`; `mulNat P 0`, `mulNat P r`, `mulNat P (2^256 − 1)`;
     MSM with all-zero scalars and with repeated points; `decompress` of `0xc0‖0⁴⁷` (infinity),
     of `0xe0‖…` (infinity with `a_flag`, rejected), of `x = q` (rejected), of `0x80‖0⁴⁷`
@@ -314,8 +329,11 @@ def isInfinity {F : Type} [OfNat F 0] [DecidableEq F] : Proj F → Bool -- suppl
 def isOnCurve {F : Type} [OfNat F 0] [DecidableEq F] [Add F] [Mul F]
     (W : Weierstrass F) : Proj F → Bool                  -- supplied, R3
 def ofAffine {F : Type} [OfNat F 0] [OfNat F 1] : Affine F → Proj F -- supplied
-def toAffine : Proj F → Affine F                         -- R2 model map
-def toXY : Proj F → F × F                                -- py_ecc normalize, inv0: ∞ ↦ (0,0)
+def toAffine {F : Type} [OfNat F 0] [DecidableEq F] [Mul F]
+    (inv0 : F → F) (point : Proj F) : Affine F
+def toXY {F : Type} [OfNat F 0] [DecidableEq F] [Mul F]
+    (inv0 : F → F) (point : Proj F) : F × F
+-- Q124, planned. See §7 for both complete result equations.
 def neg {F : Type} [Neg F] : Proj F → Proj F               -- supplied
 def double {F : Type} [OfNat F 2] [OfNat F 3] [OfNat F 4] [OfNat F 8]
     [Add F] [Sub F] [Mul F] (curve : Weierstrass F) (point : Proj F) : Proj F
@@ -378,7 +396,7 @@ def P256.verify (r s x y : U256) (msgHash : Hash32) : Except SignatureError Unit
 
 | Type | Representation | Model | Abstraction | Invariant | Persistence | Complexity |
 |---|---|---|---|---|---|---|
-| `Proj F` | three field elements, homogeneous (`py_ecc`) | `Affine F` restricted to curve points; Mathlib `W.Point` | `toAffine` (`z = 0 ↦ infinity`, else `(x/z, y/z)`) | `z = 0 ∨ isOnCurve` | immutable value | `add` ≈ 12M + 2S (py_ecc formula) [I]; §7 counts the written Q122 operations; one `inv0` per `toAffine` |
+| `Proj F` | three field elements, homogeneous (`py_ecc`) | `Affine F` restricted to curve points; Mathlib `W.Point` | `toAffine` (`z = 0 ↦ infinity`, else `(x/z, y/z)`) | `z = 0 ∨ isOnCurve` | immutable value | `add` ≈ 12M + 2S (py_ecc formula) [I]; §7 counts the written Q122 operations; one supplied `inv0` per finite Q124 call and zero on infinity |
 | `Affine F` | inductive | itself | identity | on curve | immutable | — |
 | scalar mult. | recursion on bits of `n` | `n • P` | — | — | — | `O(log n)` group ops; subgroup check ≈ 255 doublings |
 | MSM | **executable:** dispatch on `k`. Below a small threshold (to be measured; the EIP-2537 discount table starts at no discount for `k = 1`), sum independent double-and-add scalar multiplications. Otherwise **Pippenger's bucket method**: split each 256-bit scalar (EIP-2537 scalars are *not* reduced mod `r`) into windows of `c` bits, `c ≈ ⌊log₂ k⌋` (tuned by measurement), accumulate points into `2^c − 1` buckets per window, combine each window by a running sum, then combine windows by `c` doublings. *Reference:* the list fold `Σ mᵢ • Pᵢ` | `Σ mᵢ • Pᵢ` | executable = reference (refinement obligation [F]: for **every admissible window width `c ≥ 1`** and every list of 256-bit scalars, `msm c hc xs = msmReference (xs.map (·.toNat))`; this covers the final partial window of `256 − c·(⌈256/c⌉ − 1)` bits and the small-input path) | `k ≥ 1` | — | Pippenger `O(k · 256 / c + 2^c · 256 / c)` group ops; naive `O(k · 256)`. EIP-2537's gas schedule states MSMs "must be performed by Pippenger's algorithm to have a speedup that results in a discount over naive implementation" ([EIP-2537](https://eips.ethereum.org/EIPS/eip-2537#gas-schedule)) |
@@ -457,7 +475,54 @@ polynomial itself. This finite evidence leaves normalization, valid
 point preservation, the R4 group-law proof and P-256 verification
 open.
 
-Per operation (commuting equations, under the invariant; stated for every curve instance):
+**Raw normalization (Q124, planned).** Each operation accepts every
+supplied triple and total inverse. Use the existing infinity predicate
+to select the zero-`z` branch. At zero, return the infinity variant
+for `toAffine` and the zero pair for `toXY`. On nonzero `z`, bind the supplied
+inverse once and multiply each stored coordinate by that inverse.
+The finite constructor is retained even if the resulting pair is zero.
+The shared branch and coordinates are private.
+
+```lean
+theorem Proj.toAffine_eq {F : Type} [OfNat F 0] [DecidableEq F] [Mul F]
+    (inv0 : F → F) (point : Proj F) :
+    Proj.toAffine inv0 point =
+      if point.z = 0 then .infinity else
+        let iz := inv0 point.z
+        .point (point.x * iz) (point.y * iz)
+
+theorem Proj.toXY_eq {F : Type} [OfNat F 0] [DecidableEq F] [Mul F]
+    (inv0 : F → F) (point : Proj F) :
+    Proj.toXY inv0 point =
+      match Proj.toAffine inv0 point with
+      | .infinity => (0, 0)
+      | .point x y => (x, y)
+```
+
+These are the two public raw normalization laws. On a reached finite
+triple, the local source comparison needs each quotient to equal the
+corresponding ordered product with the selected inverse. The source's
+two divisions also give the zero pair on the intended base and
+quadratic fields at zero `z` (§3). Those observations do not impose
+identities on every raw inverse or multiplication instance.
+
+A reference caller uses the existing equality and multiplication
+instances and the named `PrimeFieldRef.inv0`. It binds the numeral
+from the named `PrimeFieldRef.zero` locally. The following caller has
+`[FieldModulus p]` and `point : Proj (PrimeFieldRef p)`.
+
+```lean
+letI : OfNat (PrimeFieldRef p) 0 := ⟨PrimeFieldRef.zero⟩
+Proj.toXY PrimeFieldRef.inv0 point
+```
+
+Use the same local binding for `toAffine`. The finite computation
+agrees with reference division on raw composite nonunits as well as
+units. The actual field interpretation and compiled cost remain open.
+
+The commuting equations below assume the invariant and apply to
+each curve instance. Both `toAffine` and `toXY` use the selected
+field's inverse.
 - [C] `isOnCurve P ↔ toAffine P ∈ W` (with `∞` always on the curve).
 - [C] `toAffine (neg P) = −toAffine P`; `toAffine (double P) = 2 • toAffine P`;
   `toAffine (add P Q) = toAffine P + toAffine Q`; invariant preserved by all three (cf.
@@ -538,6 +603,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   predicates are supplied in §§3–5 and 7. Named curve parameter values and instances,
   normalization, subgroup checks and the remaining group operations are
   open. Negation and on-curve checking still need their affine proofs.
+
+- **Raw projective normalization (Q124).** Supply the §5 operations,
+  both §7 laws and the complete source controls. The actual provider
+  bridges, affine group interpretation and measured cost remain open.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 

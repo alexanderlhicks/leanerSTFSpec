@@ -1476,6 +1476,20 @@ zero-coefficient curves. A future specialization would need a field
 agreement proof and measurements. EthCurve §§5 and 7 give the selected
 raw equation and the local facts for the pinned specialization.
 
+**Raw projective normalization options (Q124).** DECISIONS Q124 owns
+the selection. Both guarded forms interpret zero `z` as affine
+infinity and the zero coordinate pair.
+
+| Form | Finite normalization |
+|---|---|
+| A. Explicit inverse | Take a supplied `inv0 : F → F` and multiply both coordinates by the same inverse of `z`. |
+| B. Two divisions | Use the supplied division instance for the separate quotients. The literal unguarded pair would also divide at zero and would need the two local zero-division identities for agreement. |
+
+For either guarded form the raw equation pair could stay private or
+be exported. The approved A exports both complete laws. EthCurve §§5
+and 7 own their exact types and the reference caller's local named
+zero dictionary.
+
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).
