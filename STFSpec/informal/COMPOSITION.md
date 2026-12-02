@@ -1245,9 +1245,11 @@ secp256k1 recovery returns `Bytes64`, the unprefixed `x ‖ y` bytes. EthBlock r
 The Field facade supplies the raw `QuadNonResidue` dictionary,
 `Fp2` coefficients and the componentwise operations in EthField §§3–5
 and 7. A consumer of addition, subtraction or negation supplies the
-selected base operation for that call. An actual curve consumer
-still needs its selected dictionary, the remaining extension
-operations and its model laws.
+selected base operation for that call. The planned Q126
+multiplication uses the local quadratic dictionary and the
+selected base addition and multiplication. An actual curve
+consumer still needs its provider model laws and the other
+required extension operations.
 
 ### Natural-reference residue arithmetic premise
 

@@ -419,6 +419,20 @@ Lean. The same-type source check corresponds to the typed input
 boundary. Arbitrary supplied base dictionaries need not implement
 these source residue operations.
 
+### Planned quadratic multiplication (Q126)
+
+| Pinned py-ecc 8.0.0 source | Planned Lean operation | Complete local behavior |
+|---|---|---|
+| `py_ecc/fields/optimized_field_elements.py:280–297,420–433`, `FQP.__mul__` and the optimized quadratic constructor; `py_ecc/fields/field_properties.py:23–31` | `Fp2.mul` and its single public `Fp2.mul_eq` in §5 | Return the direct real and imaginary coefficients in the selected order. Reduce the degree-two term through the supplied `beta`. |
+
+For a common pinned optimized FQ2 carrier, source multiplication
+collects the coefficient products by degree, subtracts the high
+term for modulus coefficients `(1, 0)`, and reduces the results
+modulo the field modulus. Comparing that result to Lean uses the
+chosen canonical residue provider and `beta = −1`. The comparison
+covers same-carrier FQ2 multiplication. The source also accepts an
+integer scalar and some mixed-class operands.
+
 ## 4. Tests
 
 `QuadraticCarrierChecks.lean` checks both constructor types and the
@@ -435,6 +449,15 @@ the existing `PrimeFieldRef` operations. Its twelve source-derived cases
 check 36 complete pairs from py-ecc in each Python mode. They cover
 zero, both basis positions, asymmetric inputs, signed-input reduction,
 maximum residues and additive cancellation.
+
+The Q126 implementation checks the exact function and law through
+the Field facade. Compare both complete coefficients on basis,
+asymmetric, signed-reducing, and dense pinned BN254 and BLS12-381
+inputs. Use both pinned Python modes and a raw provider sensitive
+to product order and grouping. The facade client supplies only the
+named dictionaries and checks that import leaves instance search unchanged.
+The reviewed provider comparisons and private native diagnostic
+prepare these checks. Compiled production cost remains open.
 
 Private facade-only `ModuliCallerProofs.lean` checks all eight exact `Nat` types and
 complete literal equalities by ordinary reflexivity. `ModuliGuards.lean` compares
@@ -789,8 +812,17 @@ namespace Fp2
 def add {F : Type} [QuadNonResidue F] [Add F] : Fp2 F → Fp2 F → Fp2 F
 def sub {F : Type} [QuadNonResidue F] [Sub F] : Fp2 F → Fp2 F → Fp2 F
 def neg {F : Type} [QuadNonResidue F] [Neg F] : Fp2 F → Fp2 F
--- Planned quadratic operations.
-def mul : Fp2 F → Fp2 F → Fp2 F
+-- Planned Q126 multiplication.
+def mul {F : Type} [QuadNonResidue F] [Add F] [Mul F]
+    (a b : Fp2 F) : Fp2 F
+
+theorem mul_eq {F : Type} [QuadNonResidue F] [Add F] [Mul F]
+    (a b : Fp2 F) :
+    Fp2.mul a b =
+      ⟨a.c0 * b.c0 + QuadNonResidue.beta * (a.c1 * b.c1),
+        a.c0 * b.c1 + a.c1 * b.c0⟩
+
+-- Planned remaining quadratic operations.
 def sq : Fp2 F → Fp2 F
 def conj inv0 : Fp2 F → Fp2 F
 def mulByFp : F → Fp2 F → Fp2 F
@@ -895,6 +927,16 @@ base operation. Each reads only its operands' coefficients. The local
 unread. The equations in §4 are private clients of the transparent
 definitions. Concrete arithmetic instances and extension-field model
 laws remain open.
+
+**Planned quadratic multiplication (Q126).** Both arguments use
+the same `QuadNonResidue` dictionary. The complete §5 equation
+fixes the association of the beta term and the order of both
+cross products for every supplied base `Add` and `Mul`. It
+uses only those operations and returns the complete pair without
+a query or failure. The callable function leaves inference
+unchanged. Field algebra and source correspondence need the
+appropriate provider laws. A provider-specific replacement must
+refine this result before it can use a different formula.
 
 **Supplied reference-only laws (discharged).** In namespace `PrimeFieldRef`, with
 `{p : Nat} [FieldModulus p]`, the carrier, arithmetic, power, sign and decoder slices supply
@@ -1069,6 +1111,8 @@ open.
 - **Q89** owns the byte-encoder domain: a local value-fit proof and an exactly w-byte
   result. Implementation waits for the first R8 consumer (a precompile or, for
   example, EthCurve `Secp256k1.recover`).
+- **Q126** owns the direct raw quadratic multiplication contract
+  in §§5 and 7. The field representation and backend remain under D6.
 - **D6** (provisional; field arithmetic source): the width is settled, a carry-preserving CIOS
   backend (`Wide8`/`W12`, `p < R`). Open: whether it is vendored from CompPoly's zero-import
   `Native64x8Defs` with the carry fix, or the same fix is upstreamed to a Mathlib-free CompPoly
@@ -1119,9 +1163,10 @@ open.
   until fixed; the prototype uses Fermat inversion.
 - **Remaining quadratic operations and instances are open.** Sections 3–5
   and 7 supply the raw quadratic dictionary, coefficient carrier and
-  componentwise addition, subtraction and negation. Supply concrete
-  dictionaries, the remaining operations and model laws, and establish
-  irreducibility for the selected fields.
+  componentwise addition, subtraction and negation. Supply the Q126
+  multiplication and its one complete law with the §4 checks. Concrete
+  dictionaries, the remaining operations and model laws, and
+  irreducibility for the selected fields remain open.
 - **Tower isomorphism unproved and untested** (R4): the explicit map between `py_ecc`'s flat
   `Fp12` and the tower is only a hand calculation; it is needed for differential tests of
   pairings, not for EVM outputs.

@@ -966,8 +966,10 @@ selected `beta` in the BN254 and BLS12-381 carriers. The same Field
 facade supplies the three componentwise operations and private
 complete-result and exact signature clients. Twelve cases from the
 pinned optimized quadratic providers compare all 36 result pairs.
-Concrete instances, further extension and tower arithmetic, group
-operations and cost remain open.
+EthField §§3–5 and 7 specify the planned Q126 multiplication and
+its complete raw law. Conformance checks both coefficients with
+the selected source providers. Provider algebra, the remaining
+extension and tower operations, group operations and cost remain open.
 
 The eight exact natural moduli are supplied by EthField §3, in a separate leaf
 reexported by the public Field facade. Private clients check complete `Nat` literal

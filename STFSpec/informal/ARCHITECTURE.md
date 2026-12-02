@@ -1402,6 +1402,22 @@ A paid full stack with a selected value of `2^256` reaches the
 conversion fault under either option. The stack check occurs only
 after a fitting conversion.
 
+**Quadratic multiplication options (Q126).** DECISIONS Q126 owns
+the selection. Both formulas use the stored real and imaginary
+coordinates and the supplied quadratic coefficient.
+
+| Form | Scope |
+|---|---|
+| A. Direct coefficient products | Use base addition and multiplication. The imaginary coefficient adds the two ordered cross products. |
+| B. Karatsuba cross term | Also use base subtraction. Obtain the imaginary coefficient by subtracting the two same-position products from the product of the two sums. |
+
+Including the beta product, A uses five multiplications and two
+additions. B shares its repeated products and uses four multiplications,
+three additions and two subtractions. Their raw
+interpretations can differ with arbitrary supplied operations.
+Replacement for a provider requires a proof of the complete pair
+and its cost checks. EthField owns the selected raw equation.
+
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).
