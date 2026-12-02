@@ -234,4 +234,20 @@ private theorem mulNat_bases {F : Type} [OfNat F 0] [OfNat F 1] [OfNat F 2] [OfN
 #guard coordinates (Proj.mulNat additionCurve leftZero 3) == (0, -3176523, 0)
 #guard coordinates (Proj.mulNat additionCurve leftZero (2 ^ 256 + 1)) == (0, 0, 0)
 
+private def inSubgroupSignature : ∀ F : Type, OfNat F 0 → OfNat F 1 → OfNat F 2 → OfNat F 3 →
+    OfNat F 4 → OfNat F 8 → DecidableEq F → Add F → Sub F → Mul F →
+    Weierstrass F → Nat → Proj F → Bool := @Proj.inSubgroup
+
+private def subgroupCurve : Weierstrass Int := ⟨0, 4⟩
+private def subgroupPoint : Proj Int := ⟨0, 2, 1⟩
+
+#guard Proj.inSubgroup subgroupCurve 0 subgroupPoint
+#guard !(Proj.inSubgroup subgroupCurve 1 subgroupPoint)
+#guard Proj.inSubgroup subgroupCurve 1 leftZero
+#guard Proj.inSubgroup subgroupCurve 3 Proj.infinity
+#guard Proj.inSubgroup subgroupCurve 3 leftZero
+#guard Proj.isOnCurve subgroupCurve subgroupPoint
+#guard !(Proj.inSubgroup subgroupCurve 2 subgroupPoint)
+#guard Proj.inSubgroup subgroupCurve 3 subgroupPoint
+
 end STFSpec.Conformance.Curve

@@ -232,9 +232,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Raw curve data and operations.** `Weierstrass`, `Affine`, `Proj`,
   projective construction, raw negation, raw doubling and both projective
-  predicates are supplied in §§3–5 and 7. Named curve parameter values and instances,
-  normalization, subgroup checks and the remaining group operations are
-  open. Negation and on-curve checking still need their affine proofs.
+  predicates are supplied in §§3–5 and 7. R6 supplies the raw subgroup test.
+  Named curve parameter values and instances, normalization, subgroup caller
+  admission and the remaining group operations are open. Negation and
+  on-curve checking still need their affine proofs.
 
 - **Raw projective addition (Q123).** The §5 operation, sole §7
   equation and complete controls in §4 are supplied. The actual field
@@ -243,8 +244,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Raw natural scalar multiplication (Q127).** The §5 operation and
   its sole complete raw law in §7 are supplied with the complete
-  controls in §4. The source field bridge and R5 valid-point proof,
-  subgroup checks, resource adequacy and measured cost remain open.
+  controls in §4. The source field bridge, R5 valid-point proof,
+  resource adequacy and measured cost remain open.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 

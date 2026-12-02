@@ -240,6 +240,12 @@ and its source refinement remain open.
 |---|---|---|
 | R5, R12 and Q127, py-ecc 8.0.0 `optimized_bn128/optimized_curve.py:125–135`, `optimized_bls12_381/optimized_curve.py:133–143` | `Proj.mulNat` and `Proj.mulNat_eq` in `Curve/Point.lean` | Return canonical infinity at zero and the supplied triple at one. Recurse on the doubled point and half the scalar. For even scalars return the recursive result. For odd scalars add the original point on its right. |
 
+### Supplied raw subgroup test
+
+| Source or model requirement | Lean declaration | Complete local behavior |
+|---|---|---|
+| R6, `alt_bn128.py:227–230`, `bls12_381/__init__.py:335,517` and `bls12_381_pairing.py:57,62` | `Proj.inSubgroup` in `Curve/Point.lean` | Multiply by the supplied natural order and test the result for infinity. On-curve admission occurs in the precompile callers. |
+
 ## 4. Tests
 
 - **Raw curve carriers.** `Conformance/Curve/PointCarrierChecks.lean`
@@ -299,6 +305,13 @@ and its source refinement remain open.
   Python mode over BN254 and BLS12-381 in G1 and G2. The cases include
   noncanonical infinity, scaled generators, off-curve inputs and wide
   scalars with the reference-field operations (§7).
+
+- **Raw subgroup test (R6).** `PointCarrierChecks.lean` checks the
+  signature through the facade and evaluates orders zero and one,
+  canonical and noncanonical infinity, and a finite order-three example.
+  The pinned comparison checks both Boolean results for curve membership
+  and the supplied order over BN254 and BLS12-381 in G1 and G2. It includes
+  valid off-subgroup points and a natural order above `2^256`.
 
 - **EEST fixture areas:** `byzantium/eip196_ec_add_mul` (6 files), `byzantium/eip197_ec_pairing`
   (11, including `ecpairing_fuzzed/invalid_g2_subgroup.json`), `prague/eip2537_bls_12_381_precompiles`
@@ -363,7 +376,10 @@ def mulNat {F : Type} [OfNat F 0] [OfNat F 1] [OfNat F 2] [OfNat F 3]
     [OfNat F 4] [OfNat F 8] [DecidableEq F] [Add F] [Sub F] [Mul F]
     (curve : Weierstrass F) (point : Proj F) (scalar : Nat) : Proj F
 -- Q127, supplied. See §7 for the complete result equation.
-def inSubgroup (W) (order : Nat) (P : Proj F) : Bool     -- R6
+def inSubgroup {F : Type} [OfNat F 0] [OfNat F 1] [OfNat F 2] [OfNat F 3]
+    [OfNat F 4] [OfNat F 8] [DecidableEq F] [Add F] [Sub F] [Mul F]
+    (curve : Weierstrass F) (order : Nat) (point : Proj F) : Bool
+-- R6, supplied.
 def msmReference (W) : List (Proj F × Nat) → Proj F      -- legible reference: Σ mᵢ • Pᵢ, any Nat scalars
 -- executable: EIP-2537 scalars are exactly 256 bits (32 bytes, unreduced); the bounded type makes
 -- dropping high bits impossible. Window width c ≥ 1; ⌈256 / c⌉ windows, the last one partial.
@@ -573,8 +589,14 @@ premise. The branch order and operand order follow py-ecc 8.0.0
 pinned fields uses the local addition and doubling correspondence
 above. The R5 valid-point group proof still needs the affine
 interpretations of addition and doubling and preservation of valid
-points. Subgroup checking, resource adequacy and measured cost
-remain open.
+points. Resource adequacy and measured cost remain open.
+
+**Raw subgroup test (R6, supplied).** The definition applies
+`Proj.isInfinity` to `Proj.mulNat curve point order`. At order zero
+the scalar result is canonical infinity. At order one the Boolean result
+is the infinity test on the supplied point. The precompile callers
+establish curve membership. The mathematical subgroup claim uses the
+valid-point interpretation and the group premises below.
 
 Per operation (commuting equations, under the invariant; stated for every curve instance):
 - [C] `isOnCurve P ↔ toAffine P ∈ W` (with `∞` always on the curve).
@@ -654,9 +676,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Raw curve data and operations.** `Weierstrass`, `Affine`, `Proj`,
   projective construction, raw negation, raw doubling and both projective
-  predicates are supplied in §§3–5 and 7. Named curve parameter values and instances,
-  normalization, subgroup checks and the remaining group operations are
-  open. Negation and on-curve checking still need their affine proofs.
+  predicates are supplied in §§3–5 and 7. R6 supplies the raw subgroup test.
+  Named curve parameter values and instances, normalization, subgroup caller
+  admission and the remaining group operations are open. Negation and
+  on-curve checking still need their affine proofs.
 
 - **Raw projective addition (Q123).** The §5 operation, sole §7
   equation and complete controls in §4 are supplied. The actual field
@@ -665,8 +688,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Raw natural scalar multiplication (Q127).** The §5 operation and
   its sole complete raw law in §7 are supplied with the complete
-  controls in §4. The source field bridge and R5 valid-point proof,
-  subgroup checks, resource adequacy and measured cost remain open.
+  controls in §4. The source field bridge, R5 valid-point proof,
+  resource adequacy and measured cost remain open.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 

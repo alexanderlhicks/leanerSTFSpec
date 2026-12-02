@@ -172,6 +172,14 @@ theorem mulNat_eq {F : Type} [OfNat F 0] [OfNat F 1] [OfNat F 2] [OfNat F 3]
         if scalar % 2 = 0 then half else Proj.add curve half point := by
   rw [mulNat]
 
+/-- Test whether multiplication by the supplied natural order yields infinity.
+EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/alt_bn128.py:227–230`
+and `bls12_381/__init__.py:335,517`. -/
+def inSubgroup {F : Type} [OfNat F 0] [OfNat F 1] [OfNat F 2] [OfNat F 3]
+    [OfNat F 4] [OfNat F 8] [DecidableEq F] [Add F] [Sub F] [Mul F]
+    (curve : Weierstrass F) (order : Nat) (point : Proj F) : Bool :=
+  Proj.isInfinity (Proj.mulNat curve point order)
+
 end Proj
 
 end STFSpec.Curve
