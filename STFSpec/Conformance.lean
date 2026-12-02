@@ -14,6 +14,7 @@ import STFSpec.Conformance.Vm.Runner.RunPrecompileControls
 import STFSpec.Conformance.Vm.Runner.ExecKindCallerProofs
 import STFSpec.Conformance.Field.ModuliCallerProofs
 import STFSpec.Conformance.Field.ModuliGuards
+import STFSpec.Conformance.Field.QuadraticCarrierChecks
 import STFSpec.Conformance.Field.ReferenceCallerProofs
 import STFSpec.Conformance.Field.ReferencePowerCallerProofs
 import STFSpec.Conformance.Field.ReferencePowerGuards

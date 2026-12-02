@@ -1,6 +1,6 @@
 # `EthField`: prime fields, extension towers and modular arithmetic
 
-*Status: informal specification, draft; reference carrier, basic residue arithmetic, natural powers, canonical sign, checked byte decoding, graph-specified inverse, reference division and eight natural moduli supplied. Date: 2026-11-02. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft; reference carrier, basic residue arithmetic, natural powers, canonical sign, checked byte decoding, graph-specified inverse, reference division, eight natural moduli and raw quadratic coefficients supplied. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: Montgomery backend results in §6 and D6 · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D15, D18, D21, D25, D26 · questions: Q39, Q45, Q86, Q89.*
 
 Tags used below: **[V]** verified by reading the pinned source or running the pinned dependency
@@ -391,7 +391,28 @@ outside the claim. Exact bignum, typed construction, source/runtime identity,
 compiler/core-runtime and successful host-resource premises remain explicit. Target
 metadata has no source analogue; source never executes those three metadata choices.
 
+### Supplied raw quadratic coefficients
+
+| Source or model requirement | Lean declaration | Complete local behavior |
+|---|---|---|
+| R4 and py-ecc 8.0.0 `fields/optimized_field_elements.py:235–253,420–433` and `fields/field_properties.py:23–31` | `QuadNonResidue` and `Fp2` in `Field/Quadratic.lean`, exported by the Field facade | A dictionary retains the supplied `beta`. The two coefficient fields retain the supplied base values in real, imaginary order. |
+
+At the raw carrier boundary the coefficients are already base values.
+The source constructor's integer reduction belongs to the underlying
+field. The two selected source families use modulus coefficients
+`(1, 0)`. The generic dictionary may carry any `beta`, with no
+irreducibility certificate or concrete instance.
+
 ## 4. Tests
+
+`QuadraticCarrierChecks.lean` checks both constructor types and the
+complete coefficient projection and reconstruction through the Field
+facade. Complete guards preserve independent real and imaginary
+basis coordinates, asymmetric coordinates and distinct local
+`beta` choices. The pinned py-ecc observation covers twelve cases
+per Python mode over the BN254 and BLS12-381 optimized quadratic
+carriers. The comparison retains both coefficients and the selected
+`beta`, using canonical base inputs at the Lean carrier boundary.
 
 Private facade-only `ModuliCallerProofs.lean` checks all eight exact `Nat` types and
 complete literal equalities by ordinary reflexivity. `ModuliGuards.lean` compares
@@ -736,11 +757,12 @@ abbrev Secp256k1.Fn := PrimeField Secp256k1.n
 abbrev P256.Fq := PrimeField P256.p
 abbrev P256.Fn := PrimeField P256.n
 
--- quadratic extension F[i]/(i² − β); both curves use β = −1
+-- Supplied raw coefficients for F[i]/(i² − β); both source curves use β = −1.
 class QuadNonResidue (F : Type) where beta : F
 structure Fp2 (F : Type) [QuadNonResidue F] where
   c0 : F
   c1 : F
+-- Planned quadratic operations.
 namespace Fp2
 def add sub mul : Fp2 F → Fp2 F → Fp2 F
 def sq : Fp2 F → Fp2 F
@@ -831,6 +853,14 @@ snapshotted state (ARCHITECTURE §5.0 does not apply).
 source literals as transparent bodies. Their complete equalities and elementary
 bounds are checked privately; no new authored public law or instance is supplied.
 Primality, square-root metadata and concrete-field/backend contracts remain open.
+
+**Supplied raw quadratic carrier.** The dictionary stores the
+selected `beta`. The carrier has exactly two independent coordinates.
+Private arbitrary-payload clients check both projections and
+reconstruct the complete supplied value with the same dictionary.
+The generated constructor infrastructure supplies elimination.
+The representation laws, arithmetic, concrete parameters and
+irreducibility proofs for actual extension fields remain separate.
 
 **Supplied reference-only laws (discharged).** In namespace `PrimeFieldRef`, with
 `{p : Nat} [FieldModulus p]`, the carrier, arithmetic, power, sign and decoder slices supply
@@ -1053,6 +1083,10 @@ open.
   prototype (CompPoly has only the BN254/BLS12-381 scalar fields [V]). CompPoly's divstep inverse
   (`Native64x8InvDefs.lean:168`) still drops the carry, so it is not valid for secp256k1/P-256
   until fixed; the prototype uses Fermat inversion.
+- **Quadratic operations and instances remain open.** Sections 3–5
+  and 7 supply only the raw quadratic dictionary and coefficient
+  carrier. Supply concrete dictionaries, arithmetic and model laws,
+  and establish irreducibility for the selected fields.
 - **Tower isomorphism unproved and untested** (R4): the explicit map between `py_ecc`'s flat
   `Fp12` and the tower is only a hand calculation; it is needed for differential tests of
   pairings, not for EVM outputs.

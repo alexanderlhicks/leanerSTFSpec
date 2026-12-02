@@ -209,6 +209,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   prototype (CompPoly has only the BN254/BLS12-381 scalar fields [V]). CompPoly's divstep inverse
   (`Native64x8InvDefs.lean:168`) still drops the carry, so it is not valid for secp256k1/P-256
   until fixed; the prototype uses Fermat inversion.
+- **Quadratic operations and instances remain open.** Sections 3–5
+  and 7 supply only the raw quadratic dictionary and coefficient
+  carrier. Supply concrete dictionaries, arithmetic and model laws,
+  and establish irreducibility for the selected fields.
 - **Tower isomorphism unproved and untested** (R4): the explicit map between `py_ecc`'s flat
   `Fp12` and the tower is only a hand calculation; it is needed for differential tests of
   pairings, not for EVM outputs.
