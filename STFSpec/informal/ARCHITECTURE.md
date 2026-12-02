@@ -1476,6 +1476,73 @@ zero-coefficient curves. A future specialization would need a field
 agreement proof and measurements. EthCurve §§5 and 7 give the selected
 raw equation and the local facts for the pinned specialization.
 
+**Raw projective addition law options (Q123).** DECISIONS Q123 owns
+the selection. Both forms use the same raw branches, with the right
+zero-`z` test taking precedence and finite equality delegating to
+Q122 on the left triple.
+
+| Form | Public proof interface |
+|---|---|
+| A. Private equation | Export the operation and use a private proof of its complete result. Consumers that need the raw branches can unfold the operation. |
+| B. Complete public equation | Export the operation and one grouped raw result equation. Derive individual branch laws privately. |
+
+EthCurve §§5 and 7 own the selected signature and equation. The
+R4 valid-point group proof remains a separate obligation in both.
+
+**Raw projective normalization options (Q124).** DECISIONS Q124 owns
+the selection. Both guarded forms interpret zero `z` as affine
+infinity and the zero coordinate pair.
+
+| Form | Finite normalization |
+|---|---|
+| A. Explicit inverse | Take a supplied `inv0 : F → F` and multiply both coordinates by the same inverse of `z`. |
+| B. Two divisions | Use the supplied division instance for the separate quotients. The literal unguarded pair would also divide at zero and would need the two local zero-division identities for agreement. |
+
+For either guarded form the raw equation pair could stay private or
+be exported. The approved A exports both complete laws. EthCurve §§5
+and 7 own their exact types and the reference caller's local named
+zero dictionary.
+
+**Transaction and receipt trie-value options (Q125).** DECISIONS Q125
+owns the selection. Both forms use legacy RLP and preserve typed bytes.
+The planned dense-array caller stores those final bytes.
+
+| Form | Scope |
+|---|---|
+| A. Two named optional dictionaries | Each dictionary states the complete byte interpretation and its preparation validity. A raw trie consumer selects the dictionary explicitly or locally. A dense caller uses its encoder. |
+| B. Two pure wire helpers | Each helper returns the complete envelope bytes. A raw trie consumer supplies the corresponding optional interpretation and preparation domain separately. |
+
+EthBlock §§5 and 7 own the selected dictionary and law types and the
+preservation requirement at the existing transaction hash entry.
+
+**Quadratic multiplication options (Q126).** DECISIONS Q126 owns
+the selection. Both formulas use the stored real and imaginary
+coordinates and the supplied quadratic coefficient.
+
+| Form | Scope |
+|---|---|
+| A. Direct coefficient products | Use base addition and multiplication. The imaginary coefficient adds the two ordered cross products. |
+| B. Karatsuba cross term | Also use base subtraction. Obtain the imaginary coefficient by subtracting the two same-position products from the product of the two sums. |
+
+Including the beta product, A uses five multiplications and two
+additions. B shares its repeated products and uses four multiplications,
+three additions and two subtractions. Their raw
+interpretations can differ with arbitrary supplied operations.
+Replacement for a provider requires a proof of the complete pair
+and its cost checks. EthField owns the selected raw equation.
+
+**Natural scalar multiplication law options (Q127).** DECISIONS Q127
+owns the selection. Both forms use the full natural scalar and begin
+with the same zero, one and halving branches.
+
+| Form | Public proof interface |
+|---|---|
+| A. Complete raw recurrence | Export one equality for the entire projective triple. A replacement must preserve this result for every supplied triple and scalar. |
+| B. Private raw recurrence | Keep the exact recurrence as an implementation proof. Permit different representatives when the replacement proves the R5 affine result and meets its callers’ contracts. |
+
+EthCurve §§5 and 7 own the selected signature and equation. Both
+forms still require the R5 valid-point group-law proof.
+
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).

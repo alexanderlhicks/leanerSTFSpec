@@ -65,7 +65,7 @@ class SpecChecks(unittest.TestCase):
         self.edit("STFSpecMathlib/STFSpecMathlib/Field.lean", "import STFSpec.Field",
                   "import STFSpec.Field\nimport STFSpecMathlib.Field.Helper")
         target = self.root / "STFSpecMathlib/STFSpecMathlib/Field/Helper.lean"
-        target.parent.mkdir(parents=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text("import STFSpec.Curve\n")
         self.run_check("proof source imports")
 

@@ -16,6 +16,7 @@ import STFSpec.Stateless.ProtocolFork
 import STFSpec.Stateless.RequestItemSsz
 import STFSpec.Stateless.RequestItems
 import STFSpec.Stateless.SchemaIdentifiers
+import STFSpec.Stateless.VersionedHashes
 import STFSpec.Stateless.WireLimits
 
 /-!

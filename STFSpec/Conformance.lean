@@ -15,6 +15,7 @@ import STFSpec.Conformance.Vm.Runner.ChargeValueTransferControls
 import STFSpec.Conformance.Vm.Runner.ExecKindCallerProofs
 import STFSpec.Conformance.Field.ModuliCallerProofs
 import STFSpec.Conformance.Field.ModuliGuards
+import STFSpec.Conformance.Field.QuadraticCarrierChecks
 import STFSpec.Conformance.Field.ReferenceCallerProofs
 import STFSpec.Conformance.Field.ReferencePowerCallerProofs
 import STFSpec.Conformance.Field.ReferencePowerGuards
@@ -52,6 +53,7 @@ import STFSpec.Conformance.Stateless.PayloadCallerProofs
 import STFSpec.Conformance.Stateless.PayloadGuards
 import STFSpec.Conformance.Stateless.ProtocolForkCallerProofs
 import STFSpec.Conformance.Stateless.ProtocolForkGuards
+import STFSpec.Conformance.Stateless.VersionedHashesControls
 import STFSpec.Conformance.Stateless.RequestItemSszCallerProofs
 import STFSpec.Conformance.Stateless.RequestItemSszControls
 import STFSpec.Conformance.Stateless.RequestItemSszWireControls
@@ -143,6 +145,7 @@ import STFSpec.Conformance.Block.AccessControls
 import STFSpec.Conformance.Block.TransactionEnvelopeControls
 import STFSpec.Conformance.Block.TransactionDecodeControls
 import STFSpec.Conformance.Block.TransactionHashControls
+import STFSpec.Conformance.Block.TrieValueControls
 import STFSpec.Conformance.Block.TransactionCarrierChecks
 import STFSpec.Conformance.Block.RawBlockChecks
 import STFSpec.Conformance.Block.MaxGasFeeChecks

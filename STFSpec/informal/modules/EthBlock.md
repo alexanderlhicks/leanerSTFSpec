@@ -10,7 +10,7 @@ The raw block configuration, runner environment projection and raw intrinsic gas
 Calldata token count, deposit extraction, requests hash, logs bloom, both execution gas-fee calculations and the standalone header gas-limit and base-fee helpers are supplied.
 Standalone intrinsic pricing, static admission, receipt production and encoding, the nonce check, access-list classification, and transaction envelope codecs and hashes are supplied. Block execution remains open.
 Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q106, Q110, Q111, Q112, Q113, Q114, Q118, Q119, Q121.*
+*Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q106, Q110, Q111, Q112, Q113, Q114, Q118, Q119, Q121, Q125.*
 
 Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** means read in the pinned source; **[I]** means an inference that has not been checked by running code. EELS `Uint` is `Nat`; `U64`, `U256`, `U32` are the `EthBase` fixed-width types. In `ethereum-types` 0.4.1, fixed-width constructors, `+` and `*` **raise `OverflowError`** when out of range, and every unsigned `-` raises when the result would be negative (`ethereum_types/numeric.py:44–47, 103–128`) [V]. Nothing wraps unless it calls `wrapping_*`. Where such a raise is reachable, this spec names it as an explicit constructor (§2.12). EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -235,7 +235,7 @@ at this boundary (Q121). EELS `transactions.py:448` and `fork.py:589–623`.
 
   `extractDepositData` (`requests.py:170`) raises `deposit .length` unless `len = 576`. Then it checks the five head offsets against `160, 256, 320, 384, 512` and the five length words against `48, 32, 8, 96, 8`, in that order, each with its own `deposit` constructor. It returns `pubkey ++ wc ++ amount ++ sig ++ index` (192 bytes). `computeRequestsHash rs = sha256 (concat (map sha256 rs))` (`:307–328`), using every complete 32-byte inner digest in supplied list order. The standalone hash does not filter, sort, deduplicate or validate request prefixes; those production rules belong to the caller. Empty requests are retained. The existing pure `EthHash.sha256` provider applies; D5 adds no SHA query effect. All finite inputs use Q46's total extension; source/FIPS agreement separately requires every inner `8 * request.size < 2^64` and outer `8 * (32 * rs.length) < 2^64`, plus host/API premises, with no new runtime guard.
 - **R-BLOOM** (`bloom.py:29–87`). For each log, add its address and then each topic. For each entry `h = keccak e` and each `j ∈ {0, 2, 4}`: `b = be16(h[j..j+2]) & 0x7FF`, then set bit `7 − (i mod 8)` of byte `i / 8`, where `i = 0x7FF − b`.
-- **R-TRIE.** Transaction, receipt and withdrawal roots are the **unsecured** MPT roots (`EthCommit`) of `rlp i ↦ value`. All three source tries have default `None` (`vm/__init__.py:101–111`), distinct from empty Bytes. EthBlock owns the Q53 value interpretations: `encodeTransaction` leaves legacy records for one RLP encoding and returns typed envelopes as Bytes (`transactions.py:535–554`); receipts likewise use legacy records or typed Bytes (`blocks.py:394–414`, `fork.py:628–662,1073–1084`); withdrawals actually enter the trie as already-RLP Bytes (`fork.py:1106–1111`). C10 returns every actual Bytes value unchanged, including typed envelopes and withdrawal encodings, so no extra RLP layer is added. Dense arrays (§5–§6) store these final encodings once. Their root composition uses EthCommit's existing `root`/`mathRoot` with the stored context's F20 empty root; typed calls supply lawful byte keys, `secured = false` and stored-value `PrepareSafe` (Q53), not just default inequality.
+- **R-TRIE.** Transaction, receipt and withdrawal roots are the **unsecured** MPT roots (`EthCommit`) of `rlp i ↦ value`. All three source tries have default `None` (`vm/__init__.py:101–111`), distinct from empty Bytes. EthBlock owns the Q53 value interpretations (Q97 and Q125): `encodeTransaction` leaves legacy records for one RLP encoding and returns typed envelopes as Bytes (`transactions.py:535–554`); receipts likewise use legacy records or typed Bytes (`blocks.py:394–414`, `fork.py:628–662,1073–1084`); withdrawals actually enter the trie as already-RLP Bytes (`fork.py:1106–1111`). C10 returns every actual Bytes value unchanged, including typed envelopes and withdrawal encodings, so no extra RLP layer is added. Dense arrays (§5–§6) store these final encodings once. Their root composition uses EthCommit's existing `root`/`mathRoot` with the stored context's F20 empty root; typed calls supply lawful byte keys, `secured = false` and stored-value `PrepareSafe` (Q53), not just default inequality.
 
 ### 2.11 Block access list (R-BAL, EIP-7928, `block_access_lists.py`)
 
@@ -465,7 +465,7 @@ The review reproducer now uses `uv.lock`, including `ethereum-rlp` 0.1.6; see [R
 
 | Exact pinned EELS source | Planned declaration/domain | Success/effects | Ordered failure/domain boundary | Required model/composition law | Required validation |
 |---|---|---|---|---|---|
-| `src/ethereum/forks/amsterdam/vm/__init__.py:101–111`; `transactions.py:535–554`; `blocks.py:394–414`; `fork.py:1038–1042,1073–1084,1106–1111,326–329` | The withdrawal byte dictionary is supplied below. Optional transaction/receipt value interpretations and dense composition remain open | Unsecured/default-None inputs; legacy RLP once, Bytes identity; RLP ordinal byte keys and supplied F20 empty root; C8 effects retained | `none` means default deletion; nondefault empty Bytes is unsafe, not silently deleted; no new preparation error/O-row; source-schema/assembled `Encodable` and host premises remain caller obligations | Arrays equal the encoded prepared map of the corresponding safe typed trie; existing EthCommit `root`/`mathRoot` equation, no second root API | Legacy and each typed transaction (0x01–0x04), legacy/typed receipts, withdrawal already-RLP, ordinal keys 0/1/127/128/256, empty/nonempty blocks and nonliteral empty constants; proof-only consumer clients |
+| `src/ethereum/forks/amsterdam/vm/__init__.py:101–111`; `transactions.py:535–554`; `blocks.py:394–414`; `fork.py:1038–1042,1073–1084,1106–1111,326–329` | The withdrawal dictionary is supplied below. Q125 supplies the two named optional transaction and receipt dictionaries. Dense composition remains open | Unsecured/default-None inputs; legacy RLP once, Bytes identity; RLP ordinal byte keys and supplied F20 empty root; C8 effects retained | `none` means default deletion; nondefault empty Bytes is unsafe, not silently deleted; no new preparation error/O-row; source-schema/assembled `Encodable` and host premises remain caller obligations | Arrays equal the encoded prepared map of the corresponding safe typed trie; existing EthCommit `root`/`mathRoot` equation, no second root API | Legacy and each typed transaction (0x01–0x04), legacy/typed receipts, withdrawal already-RLP, ordinal keys 0/1/127/128/256, empty/nonempty blocks and nonliteral empty constants; proof-only consumer clients |
 
 ### Supplied raw block
 
@@ -1161,7 +1161,23 @@ peak-space, source-host failure, timing or C1–C4 claim. Receipt/header/BlockOu
 integration, F20 coherence, full block execution and guest/EEST readiness remain
 separate obligations.
 
+### Supplied transaction and receipt trie-value dictionaries (Q125)
+
+| Exact pinned source | Supplied Lean declarations | Complete value contract |
+|---|---|---|
+| `src/ethereum/merkle_patricia_trie.py:252–269,325–338,429–439` and Amsterdam `transactions.py:535–554,1102–1115`, `blocks.py:394–414`, `fork.py:1038–1042,1073–1084` | `BlockTx.trieValue` in `TransactionEnvelope.lean` and `EncodedReceipt.trieValue` in `ReceiptEnvelope.lean` | The pure interpretation encodes legacy RLP and preserves every supplied typed byte. The complete §5 laws describe the absent case and stored-value validity. The transaction hash retains its existing action. |
+
 ## 4. Tests
+
+- **Q125 controls.** `TrieValueControls.lean` uses the Block facade
+  and checks the four complete laws, local dictionary selection and
+  absence of global inference. It checks all legacy fields, both
+  absent cases and complete raw typed bytes, including empty and
+  leading-zero buffers. Private ordinary proofs cover every output
+  of both envelope producers and the complete shared-preimage
+  hash action. Both pinned Python modes agree on the six complete
+  transaction and receipt pairs and the raw source preparation
+  checks. Dense block integration is a separate gate.
 
 - **Block chain history.** `BlockChainControls.lean` checks the complete
   result and query through the Block facade for histories of length 0, 1,
@@ -1982,6 +1998,42 @@ def signingHash7702 : SetCodeTransaction → m Hash32
 -- Supplied R-RCPT envelope encoder (§7).
 def encodeReceipt : Transaction → Receipt → EncodedReceipt
 def decodeReceipt : EncodedReceipt → Option Receipt
+
+-- Supplied Q125 named optional dictionaries.
+@[instance_reducible] def BlockTx.trieValue : Commit.TrieValue (Option BlockTx)
+@[instance_reducible] def EncodedReceipt.trieValue : Commit.TrieValue (Option EncodedReceipt)
+
+theorem BlockTx.trieValue_encode (value : Option BlockTx) :
+    BlockTx.trieValue.encode value =
+      (match value with
+       | none => ByteArray.empty
+       | some (.legacy tx) => Rlp.encode (.list [
+           RlpEncode.toRlp tx.nonce, RlpEncode.toRlp tx.gasPrice, RlpEncode.toRlp tx.gas,
+           (match tx.to with | none => .bytes ByteArray.empty | some address => RlpEncode.toRlp address),
+           RlpEncode.toRlp tx.value, .bytes tx.data.toByteArray,
+           RlpEncode.toRlp tx.v, RlpEncode.toRlp tx.r, RlpEncode.toRlp tx.s])
+       | some (.typed bytes) => bytes)
+
+theorem BlockTx.trieValue_valid (value : Option BlockTx) :
+    BlockTx.trieValue.Valid value ↔
+      (match value with
+       | none => False
+       | some (.legacy _) => True
+       | some (.typed bytes) => bytes ≠ ByteArray.empty)
+
+theorem EncodedReceipt.trieValue_encode (value : Option EncodedReceipt) :
+    EncodedReceipt.trieValue.encode value =
+      (match value with
+       | none => ByteArray.empty
+       | some (.legacy receipt) => Rlp.encodeOf receipt
+       | some (.typed bytes) => bytes)
+
+theorem EncodedReceipt.trieValue_valid (value : Option EncodedReceipt) :
+    EncodedReceipt.trieValue.Valid value ↔
+      (match value with
+       | none => False
+       | some (.legacy _) => True
+       | some (.typed bytes) => bytes ≠ ByteArray.empty)
 -- Supplied raw format classification (§7).
 def hasAccessList : Transaction → Bool
 -- senders
@@ -2138,12 +2190,10 @@ def stateTransition (cfg) (toPre : σ → HashConsts → PreState m) (apply : σ
 Constants-consuming entry and header helpers use `consts : HashConsts` and local EELS notation (CONTRIBUTING §7.2, F20). `validateHeader` takes the record explicitly because it runs before `BlockState.new`. Body, transaction, BAL and state consumers project `BlockState.consts` through their existing accumulator, state or world arguments. Construction and validation order follow R-EB (§2.7); the provider factory's type alone does not prove coherence.
 
 **Typed root inputs (Q53).** EthBlock supplies the withdrawal byte dictionary
-above. The concrete `TrieValue` bridges for `Option BlockTx` and
-`Option EncodedReceipt` remain open. `none` interprets Python `None` and is invalid for preparation;
-legacy records encode by RLP, and `some` actual Bytes encode by identity and are valid
-only when nonempty. Total encoding on `none` or other invalid Lean values supplies no
-Python-success claim. Valid legacy interpretations and source agreement retain exact
-schema/dispatch and Q47 premises. Lawful optional value equality must agree with
+above. Q125 supplies the two named optional envelope dictionaries and
+their four complete laws in this section. The named values can be
+used directly or bound as local dictionaries. Production source
+agreement retains the exact schema, dispatch, Q47 and host premises. Lawful optional value equality must agree with
 Python for default comparisons; lawful RLP-index byte keys satisfy EthCommit's
 injective byte-lex `KeyBytes` contract. If those concrete keys use the existing
 Base `Bytes`, the conditional EthCommit adapter uses Q54's supplied
@@ -2216,6 +2266,32 @@ retains the complete `BlockOutput`, `BlockState m` and `BalBuilder`
 values in that order. Its projections read those values, and
 reconstructing a product from the three projections gives the original
 accumulator. These operations need no monad instance or validity premise.
+
+**Transaction and receipt trie values (Q125).** Each dictionary
+accepts every optional input. At `none` the mathematical encoder
+returns empty bytes and validity is false. At `some` legacy it returns
+one RLP encoding and validity is true for the total Lean byte model.
+At `some` typed it returns the supplied bytes and validity is exactly
+nonemptiness. The source erases the supplied default in the setter.
+Preparation rejects a directly stored `None` before the encoder and
+rejects an empty interpretation after encoding. A present empty typed
+buffer remains distinct from absence up to that boundary.
+
+Private facade clients prove nonempty interpreted bytes for every
+output of both supplied envelope producers. Each legacy list has a
+positive prefix size and each typed result begins with its selected
+tag. The dense-array caller must transport these facts to its
+stored values. The concrete legacy source interpretation still needs
+the complete schema, Q47 assembled `Encodable` and host premises.
+
+The transaction interpreter and `getTransactionHash` share a
+private preimage expression. The existing hash entry is one direct
+`KeccakQuery.keccak` action on the full preimage for any supplied
+`Monad` and `KeccakQuery`. The typed branch includes an empty raw input
+with the same hash action despite its preparation invalidity.
+The facade client checks the complete action privately. The four public laws in §5
+cover the two pure dictionaries. Source hashing coherence and the
+later prepared-root composition retain their own premises.
 
 The block error constructors retain their complete payloads. The State
 adapter maps `.witness e` to `.witness e` and every other State error `e`
@@ -2347,8 +2423,8 @@ The other preimages use the assembled Q47 `Rlp.Encodable` and source
 conversion and host premises for standard pinned wire agreement.
 Concrete digest comparison additionally uses the Id Keccak interpretation.
 The generic interface relies on no particular oracle answer.
-Sender recovery, the legacy byte dictionary for trie placement and
-caller validity remain separate.
+Q125 supplies the transaction trie-value dictionary. Sender recovery,
+caller validity and dense trie placement remain separate.
 
 **Raw block (R-BLK).** Construction retains the four supplied fields
 independently. All four fields determine equality, and reconstruction from the
@@ -2957,9 +3033,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - Parameter values: resolved, DECISIONS B8 (Q1): types here, values in `EthFork`.
 - Named runtime-fault constructors: resolved, DECISIONS B14 (Q2) and CONTRACT O13: named constructors, no `runtimeFault` catch-all.
 - Blob-price feasibility: tracked as DISC-002 (Q3).
-- Q53: typed root input/default/validity and key contracts follow R-TRIE/§5.
-  Q97 supplies the withdrawal byte dictionary. Transaction and receipt trie-value
-  dictionaries and dense-map composition remain open.
+- Q53: typed root input/default/validity and key contracts follow R-TRIE/§5. Q125 selects the two optional transaction and receipt interpretations.
+  Q97 supplies the withdrawal byte dictionary. Q125 supplies the transaction
+  and receipt trie-value dictionaries. Dense-map composition remains open.
 - Q96 owns the raw block access list representation in §5. Q98 owns the forward
   RLP interface in §§3–5. Q101 selects the item-price input and local
   positivity proof for the gas-limit validator (§§5 and 7).
@@ -3033,8 +3109,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   outer entry sum with private facade clients and complete finite source
   comparisons (§§3–5 and 7). The raw access entry and the transaction
   collections, standalone access-list classifier, envelope codecs and R-HASH operations are supplied.
-  Decoder caller routing, the legacy trie byte dictionary, sender recovery,
-  inclusion checks, state access conversion and Q53 trie placement remain open.
+  Q125 supplies the transaction trie-value dictionary. Decoder caller routing,
+  sender recovery, inclusion checks, state access conversion, dense Q53
+  placement and source agreement remain open.
 
 - **Raw block.** The four-field R-BLK carrier and private facade clients are
   supplied (§§3–5 and 7). Block codecs, header and ommer validation, body
@@ -3131,9 +3208,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Transaction parameters:** the raw three-field `TxParams` is supplied (§3); the Q111 helper reads the two access floor-token fields. Admission callers, selected Fork configuration and coherence and blob-budget premises remain open.
 - **F20 implementation/refinement:** acquire and thread the F20 record, prove constructor/context preservation and wrapper effect order, and establish backend coherence. DECISIONS §6 records the design; these production obligations remain open.
 - **Typed root consumers (Q53):** Q97 supplies the already-RLP withdrawal
-  dictionary (§§3–5). The Bytes-identity, legacy-RLP and typed-envelope
-  interpretations for transactions and receipts remain open, along with RLP
-  ordinal key preparation and dense-array/prepared-map equality. The consumers
+  dictionary (§§3–5). Q125 supplies both named transaction and
+  receipt dictionaries and all four §5 laws. Private clients check
+  producer nonemptiness and the complete transaction hash action.
+  Transport the producer bounds at the actual dense-array calls.
+  RLP ordinal key preparation and dense-array/prepared-map equality remain
+  open. The consumers
   still need stored-value validity, lawful byte keys, default-None semantics,
   the caller-context empty root and §4's exact-byte and public-client validation.
   The source-schema, assembled `Encodable`, equality, F20 and host premises

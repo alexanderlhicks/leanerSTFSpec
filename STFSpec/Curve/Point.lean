@@ -100,6 +100,120 @@ theorem double_eq {F : Type} [OfNat F 2] [OfNat F 3] [OfNat F 4] [OfNat F 8]
       let ss := s * s
       ⟨2 * h * s, w * (4 * b - h) - 8 * point.y * point.y * ss, 8 * s * ss⟩ := rfl
 
+/-- Add raw homogeneous points with the ordered Q123 branches.
+A zero third coordinate selects an original operand. Finite equality doubles
+the left input. See py-ecc `optimized_bn128/optimized_curve.py:95–121`
+and `optimized_bls12_381/optimized_curve.py:103–129`. -/
+def add {F : Type} [OfNat F 0] [OfNat F 1] [OfNat F 2] [OfNat F 3]
+    [OfNat F 4] [OfNat F 8] [DecidableEq F] [Add F] [Sub F] [Mul F]
+    (curve : Weierstrass F) (left right : Proj F) : Proj F :=
+  if right.z = 0 then left else
+  if left.z = 0 then right else
+    let u1 := right.y * left.z
+    let u2 := left.y * right.z
+    let v1 := right.x * left.z
+    let v2 := left.x * right.z
+    if v1 = v2 then
+      if u1 = u2 then Proj.double curve left else Proj.infinity
+    else
+      let u := u1 - u2
+      let v := v1 - v2
+      let vSquared := v * v
+      let t := vSquared * v2
+      let vCubed := v * vSquared
+      let w := left.z * right.z
+      let a := u * u * w - vCubed - 2 * t
+      ⟨v * a, u * (t - a) - vCubed * u2, vCubed * w⟩
+
+/-- The complete raw addition equation retains the selected representative. -/
+theorem add_eq {F : Type} [OfNat F 0] [OfNat F 1] [OfNat F 2] [OfNat F 3]
+    [OfNat F 4] [OfNat F 8] [DecidableEq F] [Add F] [Sub F] [Mul F]
+    (curve : Weierstrass F) (left right : Proj F) :
+    Proj.add curve left right =
+      if right.z = 0 then left else
+      if left.z = 0 then right else
+        let u1 := right.y * left.z
+        let u2 := left.y * right.z
+        let v1 := right.x * left.z
+        let v2 := left.x * right.z
+        if v1 = v2 then
+          if u1 = u2 then Proj.double curve left else Proj.infinity
+        else
+          let u := u1 - u2
+          let v := v1 - v2
+          let vSquared := v * v
+          let t := vSquared * v2
+          let vCubed := v * vSquared
+          let w := left.z * right.z
+          let a := u * u * w - vCubed - 2 * t
+          ⟨v * a, u * (t - a) - vCubed * u2, vCubed * w⟩ := rfl
+
+/-- Multiply by a natural scalar using the raw projective recurrence in Q127.
+Pinned py-ecc `optimized_bn128/optimized_curve.py:125–135` and
+`optimized_bls12_381/optimized_curve.py:133–143`. -/
+def mulNat {F : Type} [OfNat F 0] [OfNat F 1] [OfNat F 2] [OfNat F 3]
+    [OfNat F 4] [OfNat F 8] [DecidableEq F] [Add F] [Sub F] [Mul F]
+    (curve : Weierstrass F) (point : Proj F) (scalar : Nat) : Proj F :=
+  if scalar = 0 then Proj.infinity else
+  if scalar = 1 then point else
+    let half := mulNat curve (Proj.double curve point) (scalar / 2)
+    if scalar % 2 = 0 then half else Proj.add curve half point
+termination_by scalar
+decreasing_by omega
+
+/-- The complete recurrence preserves the supplied triple at scalar one. -/
+theorem mulNat_eq {F : Type} [OfNat F 0] [OfNat F 1] [OfNat F 2] [OfNat F 3]
+    [OfNat F 4] [OfNat F 8] [DecidableEq F] [Add F] [Sub F] [Mul F]
+    (curve : Weierstrass F) (point : Proj F) (scalar : Nat) :
+    Proj.mulNat curve point scalar =
+      if scalar = 0 then Proj.infinity else
+      if scalar = 1 then point else
+        let half := Proj.mulNat curve (Proj.double curve point) (scalar / 2)
+        if scalar % 2 = 0 then half else Proj.add curve half point := by
+  rw [mulNat]
+
+/-- Test whether multiplication by the supplied natural order yields infinity.
+EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/alt_bn128.py:227–230`
+and `bls12_381/__init__.py:335,517`. -/
+def inSubgroup {F : Type} [OfNat F 0] [OfNat F 1] [OfNat F 2] [OfNat F 3]
+    [OfNat F 4] [OfNat F 8] [DecidableEq F] [Add F] [Sub F] [Mul F]
+    (curve : Weierstrass F) (order : Nat) (point : Proj F) : Bool :=
+  Proj.isInfinity (Proj.mulNat curve point order)
+
+/-- Interpret zero `z` as affine infinity. On a finite triple, use
+one supplied inverse for both coordinate products (Q124). -/
+def toAffine {F : Type} [OfNat F 0] [DecidableEq F] [Mul F]
+    (inv0 : F → F) (point : Proj F) : Affine F :=
+  if point.isInfinity then .infinity else
+    let iz := inv0 point.z
+    .point (point.x * iz) (point.y * iz)
+
+/-- Project normalized coordinates, with the zero pair at infinity (Q124).
+See py-ecc `optimized_bn128/optimized_curve.py:146–150` and
+`optimized_bls12_381/optimized_curve.py:154–158`. -/
+def toXY {F : Type} [OfNat F 0] [DecidableEq F] [Mul F]
+    (inv0 : F → F) (point : Proj F) : F × F :=
+  match toAffine inv0 point with
+  | .infinity => (0, 0)
+  | .point x y => (x, y)
+
+/-- The complete affine result follows from the raw third coordinate. -/
+theorem toAffine_eq {F : Type} [OfNat F 0] [DecidableEq F] [Mul F]
+    (inv0 : F → F) (point : Proj F) :
+    Proj.toAffine inv0 point =
+      if point.z = 0 then .infinity else
+        let iz := inv0 point.z
+        .point (point.x * iz) (point.y * iz) := by
+  simp only [toAffine, isInfinity_iff]
+
+/-- The coordinate pair is the complete projection of the affine result. -/
+theorem toXY_eq {F : Type} [OfNat F 0] [DecidableEq F] [Mul F]
+    (inv0 : F → F) (point : Proj F) :
+    Proj.toXY inv0 point =
+      match Proj.toAffine inv0 point with
+      | .infinity => (0, 0)
+      | .point x y => (x, y) := rfl
+
 end Proj
 
 end STFSpec.Curve

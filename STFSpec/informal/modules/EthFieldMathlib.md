@@ -1,6 +1,6 @@
 # `EthFieldMathlib`: field arithmetic is ring arithmetic in `ZMod p` and its extensions
 
-*Status: informal specification, draft; unimplemented. Date: 2026-11-05. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft, partially implemented. Date: 2026-12-02. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: Montgomery backend results in `EthField` §6 and D6 · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D12, D21, D25, D26, P4 · questions: Q39, Q45.*
 
 ## 1. Purpose
@@ -11,7 +11,7 @@
 fields isomorphic to the intended extensions, and that `powMod`, `inv0`, `sqrt?`, `legendre` and
 `sgn0` have their mathematical meanings. It is the (ii) "mathematical correctness" deliverable of
 D12 for the field layer, and the base on which `EthCurveMathlib` and `EthPairingMathlib` rest.
-It contains no executable code.
+It exports proof results only.
 
 ## 2. Requirements
 
@@ -43,17 +43,25 @@ operations.
 
 ## 4. Tests
 
-- No EEST fixtures or `#guard`s (nothing executable). Evidence is `lake build` of `STFSpecMathlib/` with
-  `--wfail` and the declaration check (P4).
-- Regression: each theorem is instantiated on all eight fields (a missing instance is a build
-  failure).
+- EthField owns EEST fixture coverage. This proof library uses `lake build --wfail`
+  in `STFSpecMathlib/`, the declaration check and kernel replay (P4). The eight named
+  primality facts use ordinary kernel-checked proofs.
+- Regression: instantiate each field bridge theorem on all eight fields.
+  A missing instance is a build failure.
 
 ## 5. Interface
 
 Lean-like theorem signatures (all public):
 
 ```lean
-theorem Bn254.q_prime : Nat.Prime Bn254.q          -- and r, Bls12381.q/r, Secp256k1.p/n, P256.p/n
+theorem Bn254.q_prime : Nat.Prime Bn254.q
+theorem Bn254.r_prime : Nat.Prime Bn254.r
+theorem Bls12381.q_prime : Nat.Prime Bls12381.q
+theorem Bls12381.r_prime : Nat.Prime Bls12381.r
+theorem Secp256k1.p_prime : Nat.Prime Secp256k1.p
+theorem Secp256k1.n_prime : Nat.Prime Secp256k1.n
+theorem P256.p_prime : Nat.Prime P256.p
+theorem P256.n_prime : Nat.Prime P256.n
 def PrimeField.toZMod [Fact p.Prime] : PrimeField p ≃+* ZMod p
 theorem PrimeField.toZMod_toNat (a) : (toZMod a).val = a.toNat
 theorem PrimeField.toZMod_inv0 (a) : toZMod (a.inv0) = (toZMod a)⁻¹          -- 0⁻¹ = 0 in ZMod
@@ -73,9 +81,13 @@ theorem Fp2.sgn0_spec, Fp2.sqrt?_spec  -- RFC 9380 meaning
 -- backend it must be re-proved under `p < R`, or proved directly for Wide8/W12 (EthField §6)
 ```
 
+`STFSpecMathlib.Field` exports the eight primality facts above. The proof checks
+each Lucas witness against the complete prime factorization of its modulus minus
+one, in certificate order. The certificate data and checker are private.
+
 ## 6. Data structures
 
-None new. Models used: `ZMod p` (prime fields), `AdjoinRoot`/`GaloisField p k` (extensions).
+None new in the public interface. Models used: `ZMod p` (prime fields), `AdjoinRoot`/`GaloisField p k` (extensions).
 Abstraction maps: `PrimeField.toZMod`, `Fp2.toAdjoin`, `Fp12` tower maps. No persistence or
 complexity questions (proof-only).
 
@@ -102,7 +114,7 @@ complexity questions (proof-only).
 
 **Argument.** First construct a bijection between canonical residues and ZMod p. Prove that zero, one, addition, negation and multiplication commute with it, then transport the ring structure; do not assume a Field instance to establish the operation equations needed to build that instance. Primality gives the inverse law for nonzero values, with inv0 handled separately. For towers, evaluate coefficient tuples in the quotient/extension model; irreducibility supplies the field structure and basis uniqueness supplies injectivity. Induction transports exponentiation and the algorithm-specific square-root soundness facts. This order avoids circular use of field laws. Downstream curve proofs consume the bridge through public equations, so changing residues to limbs or changing tower layout affects this bridge rather than every group theorem.
 
-**Open obligations.** Supply the certificates, tower isomorphisms and sqrt completeness/sign proof. Computational checks used as certificates must be kernel-checkable and satisfy the repository declaration check; native_decide or an assumed irreducibility axiom cannot discharge them.
+**Open obligations.** Supply the tower irreducibility certificates, tower isomorphisms and sqrt completeness/sign proof. Computational checks used as certificates must be kernel-checkable and satisfy the repository declaration check; native_decide or an assumed irreducibility axiom cannot discharge them.
 
 See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [REVIEW](../REVIEW.md) for implementation gates. This is a conditional informal argument, not a completed Lean proof.
 
@@ -129,11 +141,6 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
-- **Primality certificates** for BN254 `q`, P-256 `p`/`n` are not known to exist in Lean [I];
-  CompPoly covers BN254 `r`, BLS12-381 `r` and secp256k1 `p`/`n` [V: files read], cryptography-specs
-  covers BLS12-381 `q` and `r` [V]. D26 records no `native_decide` tactic use in CompPoly at `96e4b3d`
-  (a text scan; an axiom check at the reused commit decides); reusing either source also means a dependency or vendoring
-  decision (D26, Q45).
 - **Irreducibility proofs** for the tower polynomials (`X³ − ξ` over `Fp2`) are not written
   anywhere we know of; a `GaloisField` identification needs cardinality arguments.
 - **cryptography-specs' proofs use `native_decide`** in some files (for example

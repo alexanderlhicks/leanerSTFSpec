@@ -194,9 +194,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   R1 natural moduli are supplied separately; concrete-field instances/aliases,
   convenience aliases, the Q89 byte encoder with its three laws, powMod,
   executable/tower inverse, Euler/sqrt, towers, executable PrimeField/Montgomery and
-  their bridges remain unimplemented. No D6 source choice, primality/Mathlib result,
-  replacement/C1–C4 measurement, whole-module, precompile, signature, guest or EEST
-  readiness claim follows.
+  their bridges remain unimplemented. EthFieldMathlib §5 supplies the eight
+  modulus primality facts. The tower certificates, D6 source choice, replacement
+  measurements and whole-module, precompile, signature, guest and EEST work remain open.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
@@ -209,6 +209,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   prototype (CompPoly has only the BN254/BLS12-381 scalar fields [V]). CompPoly's divstep inverse
   (`Native64x8InvDefs.lean:168`) still drops the carry, so it is not valid for secp256k1/P-256
   until fixed; the prototype uses Fermat inversion.
+- **Remaining quadratic operations and instances are open.** Sections 3–5
+  and 7 supply the raw quadratic dictionary, coefficient carrier and
+  componentwise addition, subtraction and negation, plus Q126
+  multiplication and its complete law. Concrete dictionaries, the
+  remaining operations and model laws, and irreducibility for the
+  selected fields remain open.
 - **Tower isomorphism unproved and untested** (R4): the explicit map between `py_ecc`'s flat
   `Fp12` and the tower is only a hand calculation; it is needed for differential tests of
   pairings, not for EVM outputs.
@@ -217,9 +223,6 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   uses are normative, which must be checked at each call site (G2 decompression, SSWU).
 - **`sgn0` for `Fp2`** is specified only by reference to RFC 9380 and `py_ecc`; not yet
   cross-checked against the EIP-2537 vectors.
-- **Primality** of the eight moduli is a Mathlib-side obligation (Pratt certificates exist in
-  CompPoly for BN254 `r`, BLS12-381 `r`, secp256k1 `p` and `n` [V], and in cryptography-specs for
-  BLS12-381 `q` and `r` [V]; none found for BN254 `q` or P-256 `p`/`n` [I]); only `1 < p` is needed in the core.
 - **Complexity bounds** are analytical; nothing is measured for `powMod` at 8192 bits or for
   `Fp12` multiplication in pure Lean.
 - **Host behaviour of Python `pow`** is assumed to be exact bignum arithmetic; there is no
@@ -232,9 +235,25 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Raw curve data and operations.** `Weierstrass`, `Affine`, `Proj`,
   projective construction, raw negation, raw doubling and both projective
-  predicates are supplied in §§3–5 and 7. Named curve parameter values and instances,
-  normalization, subgroup checks and the remaining group operations are
-  open. Negation and on-curve checking still need their affine proofs.
+  predicates are supplied in §§3–5 and 7. R6 supplies the raw subgroup test.
+  Named curve parameter values and instances, the subgroup caller
+  admission and the remaining group operations are open. Negation and
+  on-curve checking still need their affine proofs. Q124 owns the
+  supplied normalization operations and their remaining obligations.
+
+- **Raw projective addition (Q123).** The §5 operation, sole §7
+  equation and complete controls in §4 are supplied. The actual field
+  bridge, the R4 group-law proof and measured performance
+  remain open.
+
+- **Raw natural scalar multiplication (Q127).** The §5 operation and
+  its sole complete raw law in §7 are supplied with the complete
+  controls in §4. The source field bridge, R5 valid-point proof,
+  resource adequacy and measured cost remain open.
+
+- **Raw projective normalization (Q124).** The §5 operations, both §7
+  laws and the controls in §4 are supplied. The actual provider
+  bridges, affine group interpretation and measured cost remain open.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
@@ -245,7 +264,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Raw projective doubling (Q122).** The §5 operation and sole ordinary
   §7 equation are supplied. Section 4 checks the complete pinned
   zero-coefficient triples. Actual field integration, fixed-curve
-  specialization, normalization, the R4 group-law proof and measured
+  specialization, the R4 group-law proof and measured
   costs remain open. The polynomial admits the P-256 coefficient.
   P-256 addition, group interpretation and verification remain open.
 - **Group orders unproved.** Cofactor-1 for BN254 G1 and secp256k1/P-256, `#E(Fq) = h₁·r` and
@@ -1354,8 +1373,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   outer entry sum with private facade clients and complete finite source
   comparisons (§§3–5 and 7). The raw access entry and the transaction
   collections, standalone access-list classifier, envelope codecs and R-HASH operations are supplied.
-  Decoder caller routing, the legacy trie byte dictionary, sender recovery,
-  inclusion checks, state access conversion and Q53 trie placement remain open.
+  Q125 supplies the transaction trie-value dictionary. Decoder caller routing,
+  sender recovery, inclusion checks, state access conversion, dense Q53
+  placement and source agreement remain open.
 
 - **Raw block.** The four-field R-BLK carrier and private facade clients are
   supplied (§§3–5 and 7). Block codecs, header and ommer validation, body
@@ -1452,9 +1472,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Transaction parameters:** the raw three-field `TxParams` is supplied (§3); the Q111 helper reads the two access floor-token fields. Admission callers, selected Fork configuration and coherence and blob-budget premises remain open.
 - **F20 implementation/refinement:** acquire and thread the F20 record, prove constructor/context preservation and wrapper effect order, and establish backend coherence. DECISIONS §6 records the design; these production obligations remain open.
 - **Typed root consumers (Q53):** Q97 supplies the already-RLP withdrawal
-  dictionary (§§3–5). The Bytes-identity, legacy-RLP and typed-envelope
-  interpretations for transactions and receipts remain open, along with RLP
-  ordinal key preparation and dense-array/prepared-map equality. The consumers
+  dictionary (§§3–5). Q125 supplies both named transaction and
+  receipt dictionaries and all four §5 laws. Private clients check
+  producer nonemptiness and the complete transaction hash action.
+  Transport the producer bounds at the actual dense-array calls.
+  RLP ordinal key preparation and dense-array/prepared-map equality remain
+  open. The consumers
   still need stored-value validity, lawful byte keys, default-None semantics,
   the caller-context empty root and §4's exact-byte and public-client validation.
   The source-schema, assembled `Encodable`, equality, F20 and host premises
@@ -1505,6 +1528,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthStateless`](modules/EthStateless.md)
 
+- **R7 versioned hashes.** The Boolean and private whole-sequence law are
+  supplied (§3/§4/§7). The enclosing order, diagnostic routing and payload
+  execution remain open. Optimized-source agreement at the reserved envelope
+  tag and the O12 host obligations remain separate (DISC-001/006).
+
 - **Implemented protocol fork metadata.** The complete 21-constructor carrier,
   total forward tag observation and private complete facade proofs/guards are supplied
   in §3–§7. The five selected schema declarations and private bounded transport
@@ -1547,8 +1575,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   §3/§5/§7, with private complete clients/count recovery and finite wire controls in §4.
   The actual NewPayloadRequest dictionary and its three Q81 certificates are supplied
   in §3/§5/§7, with private complete clients/count/layout and 96-case whole-wire
-  controls in §4. General Q80 source refinement,
-  Q88 raw decoding, root support/O2, block/header adapters and validation,
+  controls in §4. The private root-support clients cover embedded requests.
+  General Q80 source refinement, Q88 raw decoding, transport from successful
+  decoding to root support, request-root computation, O2, block/header adapters
+  and validation,
   request encoding, F20/D5, input/guest/errors/fuel/S2/security and resources/costs
   remain separate. Static source-field correspondence supplies no source runtime,
   backing/coercion/cache/host or guest agreement; O12 remains with its owner.
@@ -1565,8 +1595,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   encoded-size laws, fixed classifications and inherited child/member support are
   supplied in §3/§4/§7, together with raw count/leaf bounds, their operation-local
   encoded forms, actual input-to-request support and the strict later witness-start
-  bound. Decoded support and input-to-Rootable bridges remain open. Q87/Q88 decoding,
-  general source serialization agreement, root/O2, caller/guest execution, errors/fuel/F20/D5/backend/S2,
+  bound. The private embedded request-root support and actual input-to-request
+  rootability proofs are supplied in §3/§4/§7. The decoder's actual Serializable
+  proof remains open. Q87/Q88 decoding, general source serialization agreement,
+  root/O2, caller/guest execution, errors/fuel/F20/D5/backend/S2,
   source-host agreement and resource/security/cost/readiness obligations remain open.
   Other owners' X16 execution/hint migration remains separate, as recorded below.
 
@@ -1610,7 +1642,13 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **External-filler trust path.** `build_amsterdam_stateless_artifacts_from_t8n` writes `successful_validation = True` without running the guest ("Temporary trust path for external benchmark filling until Geth emits both stateless byte fields", `blockchain_stateless.py:944–951` [V]). All 53,419 fixtures in this release record `filling-transition-tool: 2.19.0` [V], which is believed to be the EELS t8n [I]; that path runs `run_stateless_guest` and asserts consistency with block validity (`execution_testing/evm_tools/t8n/result.py:193–230` [V]). That no record came through the trust path is inferred from this, not verified per record.
 - **Missing fixture categories for the guest.** None exercise: >1 witness header beyond ~10 (31 records have ≥10; none near 256); a witness cycle or deep acyclic chain (O12, DISC-001); O2; an unknown transaction type inside a payload; `extra_data` of exactly 32 bytes in a guest record [I]; the previous-fork header in a non-parent position; a payload before the activation timestamp (fork-activation exclusion); `chain_id` values other than 1 except the chain-id tests. Deterministic probe inputs run through the pinned EELS supply non-fixture evidence for some of these (for example an unknown transaction type, deep RLP nesting and the legacy-`v` chain-id overflow); they are not fixtures and are not decisive.
 - **Transition fixtures.** 162 pre-activation BPO2 blocks cannot be executed statefully (D3), so the stateful runner cannot reach the post-transition Amsterdam blocks of those tests without a pre-state reconstruction; they are skipped and counted (DECISIONS Q8). The guest runner is unaffected: its 222 transition records are self-contained (186 of them with a previous-fork parent header [V]).
-- **Request decoding round trip.** EELS accepts a blob that is a type byte with an empty body (length 0 is a multiple of every size), producing an empty list, while `encode_execution_requests` omits empty lists. So `decode` is not injective on wire forms; whether the CL ever emits such blobs, and whether the engine fixtures contain one, is unchecked.
+- **Request decoding round trip.** The Lean decoder and both L-requests-roundtrip
+  proofs remain open. The authenticated Amsterdam EIP-7685 engine fixtures
+  `invalid_multi_type_requests.json` and
+  `invalid_multi_type_requests_engine.json` each contain a payload whose
+  requests are the five type-only blobs. Both expected error labels include
+  `BlockException.INVALID_REQUESTS`. These entries have no guest bytes.
+  Whether the consensus layer emits such blobs remains unchecked.
 - **Oracle availability.** No oracle other than EELS is known to implement all of Amsterdam at this pin (2-D gas, BAL, EIP-8282); evm-sail's and SpecRef's Amsterdam coverage is unknown; native stateless validators' input formats may differ from `statelessInputBytes` and need adapters.
 - **EELS host environment.** The oracle's `hashlib`/OpenSSL (RIPEMD-160 availability, keccak source) and recursion limit are host-dependent and not pinned; each oracle run must record them (R7).
 - **Public tier inputs.** R5 `core` membership requires a committed registry of sentinel/O-row/unit/adversarial inputs: `FixtureId` alone has no outcome or registry-membership field. R5 `ci` leaves *k* unspecified, and the granularity of "fixture directory" needs a policy before freezing `selectSlice`. The implemented internal helper takes an explicit bound and uses the file’s containing directory; it does not choose a tier or alter the public signature. Guest-only registries and the agreed CI time-budget policy remain outstanding.
@@ -1620,18 +1658,13 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Witness generator** excluded: fuzzing new blocks depends on the Python host; there is no Lean statement that the fixtures' witnesses are *minimal* or *sufficient* beyond the recorded outputs.
 - **Exception-name mapping** is warning-only (DECISIONS Q9); the table itself is unwritten, so the stateful runner currently checks only validity.
 - **No conformance statement for consumers.** evm-asm/pancaketh guests are not run by this module; running their ELFs on the same records is out of scope and has no owner.
-- **Re-pin to `tests-zkevm@v21.0.6` (GAPS-CROSSCUTTING X16; line citations in this item are at `59c1473d` unless marked).** (a) **Request decoding.** `decode_execution_requests` now decodes through `REQUEST_ITEM_TYPES` and `SszContainer.decode_bytes` instead of five per-type decoders, and rejects an empty per-type payload (a type byte alone) with `InvalidBlock` (`execution_engine/requests.py:173–218`; execution-specs PRs #3658 and #3669). R10's `decodeExecutionRequests` must include that rejection; R10 still cites the decoder at `e1a316a0`. (b) **Corpus statistics.** The figures marked [V, v21.0.0] in R2 (138, 60 and 39 records; 4,807 recordless block entries), the R11 ledger run, the missing-record counts above, EthStateless §4's corpus facts and X5 were not recomputed on the v21.0.6 archive; doing so needs pinned EELS runs over both formats. (c) **Differential evidence.** The re-stamping and regeneration of driver catalogues listed in X16 is owned here, together with each owning module's changed-target drivers.
+- **Re-pin to `tests-zkevm@v21.0.6` (GAPS-CROSSCUTTING X16; line citations in this item are at `59c1473d` unless marked).** (a) **Request decoding.** `decode_execution_requests` now decodes through `REQUEST_ITEM_TYPES` and `SszContainer.decode_bytes` instead of five per-type decoders, and rejects an empty per-type payload (a type byte alone) with `InvalidBlock` (`execution_engine/requests.py:173–218`; execution-specs PRs #3658 and #3669). R10 records the pinned check order and type-only rejection. (b) **Corpus statistics.** The figures marked [V, v21.0.0] in R2 (138, 60 and 39 records; 4,807 recordless block entries), the R11 ledger run, the missing-record counts above, EthStateless §4's corpus facts and X5 were not recomputed on the v21.0.6 archive; doing so needs pinned EELS runs over both formats. (c) **Differential evidence.** The re-stamping and regeneration of driver catalogues listed in X16 is owned here, together with each owning module's changed-target drivers.
 - **Host assembly (X16).** L-build and the §4 source controls cover the pinned host builder under P1 and CONTRACT §2/O5. Implement the host builder and codecs and port the source controls to `core`.
 
 ### [`EthFieldMathlib`](modules/EthFieldMathlib.md)
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
-- **Primality certificates** for BN254 `q`, P-256 `p`/`n` are not known to exist in Lean [I];
-  CompPoly covers BN254 `r`, BLS12-381 `r` and secp256k1 `p`/`n` [V: files read], cryptography-specs
-  covers BLS12-381 `q` and `r` [V]. D26 records no `native_decide` tactic use in CompPoly at `96e4b3d`
-  (a text scan; an axiom check at the reused commit decides); reusing either source also means a dependency or vendoring
-  decision (D26, Q45).
 - **Irreducibility proofs** for the tower polynomials (`X³ − ξ` over `Fp2`) are not written
   anywhere we know of; a `GaloisField` identification needs cardinality arguments.
 - **cryptography-specs' proofs use `native_decide`** in some files (for example

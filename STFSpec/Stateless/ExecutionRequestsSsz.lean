@@ -20,12 +20,17 @@ open Codec
 
 variable {α : Type}
 
-private def members? (s : SszSchema α) : List SszValue → Option (List α)
-  | [] => some []
-  | v :: vs => do
+private def members? (s : SszSchema α) : List SszValue → Option (List α) :=
+  List.mapM s.ofValue?
+
+private theorem members?_nil (s : SszSchema α) : members? s [] = some [] := rfl
+
+private theorem members?_cons (s : SszSchema α) (v : SszValue) (vs : List SszValue) :
+    members? s (v :: vs) = (do
       let a ← s.ofValue? v
       let rest ← members? s vs
-      pure (a :: rest)
+      pure (a :: rest)) :=
+  List.mapM_cons
 
 private def fromValue? : SszValue → Option ExecutionRequests
   | .container [.list ds, .list ws, .list cs, .list bs, .list es] => do
@@ -63,7 +68,7 @@ private theorem members?_forward (s : SszSchema α)
     members? s (xs.map s.toValue) = some xs := by
   induction xs with
   | nil => rfl
-  | cons a xs ih => simp [members?, h, ih]
+  | cons a xs ih => simp [members?_cons, h, ih]
 
 private theorem members?_preserves (s : SszSchema α)
     (h : ∀ v a, SszValue.WellTyped s.type v ∧ s.ofValue? v = some a → s.toValue a = v)
@@ -72,17 +77,17 @@ private theorem members?_preserves (s : SszSchema α)
     (hs : members? s xs = some ys) : ys.map s.toValue = xs := by
   induction xs generalizing ys with
   | nil =>
-    simp only [members?, Option.some.injEq] at hs
+    simp only [members?_nil, Option.some.injEq] at hs
     subst ys
     rfl
   | cons v xs ih =>
     cases hv : s.ofValue? v with
-    | none => simp [members?, hv] at hs
+    | none => simp [members?_cons, hv] at hs
     | some a =>
       cases hr : members? s xs with
-      | none => simp [members?, hv, hr] at hs
+      | none => simp [members?_cons, hv, hr] at hs
       | some rest =>
-        simp [members?, hv, hr] at hs
+        simp [members?_cons, hv, hr] at hs
         subst ys
         rw [List.map_cons, h v a ⟨ht v (by simp), hv⟩]
         congr 1
