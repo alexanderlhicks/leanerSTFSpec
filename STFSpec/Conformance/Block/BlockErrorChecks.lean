@@ -3,6 +3,7 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 -/
 
 import STFSpec.Block
+import STFSpec.Vm.Runner
 
 /-!
 # Block error checks
@@ -28,6 +29,7 @@ private def reconstruct : BlockError → BlockError
   | .systemContractFailed addr => .systemContractFailed addr
   | .deposit e => .deposit e
   | .balGasLimitExceeded items limit => .balGasLimitExceeded items limit
+  | .balNonceOverflow address nonce => .balNonceOverflow address nonce
   | .gasUsedMismatch => .gasUsedMismatch
   | .transactionsRootMismatch => .transactionsRootMismatch
   | .stateRootMismatch => .stateRootMismatch
@@ -74,8 +76,38 @@ private theorem routeVm (fault : VmFault) :
       match fault with
       | .state error => BlockError.ofStateError error
       | .ancestorHashUnavailable offset => .vmFault (.ancestorHashUnavailable offset)
-      | .u256Overflow site => .vmFault (.u256Overflow site) := by
+      | .u256Overflow site => .vmFault (.u256Overflow site)
+      | .authorizationInCreation => .vmFault .authorizationInCreation := by
   cases fault <;> rfl
+
+private theorem retainsAuthorizationInCreation (world : VmWorld Id) :
+    runVmChecked (throw .authorizationInCreation : VmM Id (Except InternalError Unit)) world =
+      .ok (.error .authorizationInCreation) ∧
+    BlockError.ofVmFault .authorizationInCreation = .vmFault .authorizationInCreation := by
+  constructor
+  · simp only [runVmChecked_eq]
+    rfl
+  · rfl
+
+private theorem routeBalUpdate (error : BalUpdateError) :
+    BlockError.ofBalUpdateError error =
+      match error with
+      | .state stateError => BlockError.ofStateError stateError
+      | .nonceOverflow address nonce => .balNonceOverflow address nonce := by
+  cases error <;> rfl
+
+private theorem routeBalState (error : StateError) :
+    BlockError.ofBalUpdateError (.state error) =
+      match error with
+      | .witness payload => .witness payload
+      | .balanceUnderflow => .state .balanceUnderflow
+      | .balanceOverflow => .state .balanceOverflow
+      | .storageOnMissingAccount => .state .storageOnMissingAccount :=
+  routeState error
+
+private theorem retainsWideBalNonce (address : Address) :
+    BlockError.ofBalUpdateError (.nonceOverflow address (2^90 + 5)) =
+      .balNonceOverflow address (2^90 + 5) := rfl
 
 private theorem retainsWitness (payload : WitnessError) :
     (BlockError.ofStateError (.witness payload), BlockError.ofVmFault (.state (.witness payload))) =

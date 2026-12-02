@@ -43,6 +43,7 @@ import STFSpec.State.ReadSets
 import STFSpec.State.BlockExtraction
 import STFSpec.State.BlockView
 import STFSpec.State.TransactionView
+import STFSpec.State.Incorporation
 import STFSpec.State.ModelsLookups
 
 /-!

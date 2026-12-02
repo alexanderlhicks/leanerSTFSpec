@@ -230,10 +230,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthCurve`](modules/EthCurve.md)
 
-- **Raw curve data:** `Weierstrass`, `Affine` and `Proj` are supplied
-  in §§3–5 and 7. Named curve parameter values and instances, projective
-  infinity construction, normalization, predicates and group operations
-  remain open.
+- **Raw curve data and operations.** `Weierstrass`, `Affine`, `Proj`,
+  projective construction, raw negation, raw doubling and both projective
+  predicates are supplied in §§3–5 and 7. Named curve parameter values and instances,
+  normalization, subgroup checks and the remaining group operations are
+  open. Negation and on-curve checking still need their affine proofs.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
@@ -241,7 +242,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **libsecp256k1 and OpenSSL not read.** R10's "infinity result → error" and "e reduced mod n",
   and all of R11's verification steps, are inferred from standards and a handful of empirical
   probes, not from the pinned binaries' sources. `spec256k1` ships only a compiled `.so`.
-- **P-256 group law** needs `a ≠ 0` formulas that `py_ecc` does not provide; nothing is chosen.
+- **Raw projective doubling (Q122).** The §5 operation and sole ordinary
+  §7 equation are supplied. Section 4 checks the complete pinned
+  zero-coefficient triples. Actual field integration, fixed-curve
+  specialization, normalization, the R4 group-law proof and measured
+  costs remain open. The polynomial admits the P-256 coefficient.
+  P-256 addition, group interpretation and verification remain open.
 - **Group orders unproved.** Cofactor-1 for BN254 G1 and secp256k1/P-256, `#E(Fq) = h₁·r` and
   the G2 twist orders for BLS12-381 are standard facts with no Lean proof and **no known proof
   strategy** in Mathlib (no point-counting or CM machinery). `r • G = ∞` for generators is
@@ -487,6 +493,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthState`](modules/EthState.md)
 
+- **R25 incorporation (Q120):** prove complete domain coverage and
+  reachable B1 source history for the supplied operations. Q105's
+  reachable structural premises, the EthBlock caller, F7 and CONTRACT
+  O13 retain their own obligations. The §7.5 local extraction proof
+  compares existing raw metadata.
+
 - **Bounded component support:** §3 records the supplied standalone account reads
   and predicates, code read and installation, storage reads and write, account write,
   storage clear, transient read and write, snapshot and restore, fresh
@@ -519,7 +531,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **BAL pre-transaction read handoff:** §§3/4/7.2/8 supply the standalone
   account and storage values, including the exact typed provider errors.
   EthBlock §7 supplies index-start memoisation in the Q118 updater.
-  Incorporation, ordered write observers and the G3 composition law remain open.
+  Section 7.5 supplies the State incorporation stage. The Block caller,
+  ordered write observers and the G3 composition law remain open.
 - **Raw TxState/StateM boundary:** §3/§4/§5/§7 supplies nominal assembly of the
   complete providers and the exact state/error transformer order, with
   private ordinary wiring clients only. Hash-only codeReads matches the pin;
@@ -531,9 +544,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Raw TxRevertible boundary:** §3/§4/§5/§7 supplies storage and private complete
   clients for the carrier; the separate mathematical transaction view and private
   conversion are supplied in §3/§7.1/§7.2. Standalone initialization and R24
-  snapshot and restore are supplied. Caller integration, transient storage
-  lifetime (including the transaction-end reset), other tracker
-  operations and observations, write/clear/order coupling, Reachable,
+  snapshot and restore are supplied. R25 returns a fresh transaction with an
+  empty transient map. Caller integration, composed transient storage lifetime,
+  other tracker operations and observations, write/clear/order coupling, Reachable,
   AccountWritesLookedUp, errors/adapters and provider progress remain open.
   TxObs/BlockState's specified HashSet fields use the Q84 canonical Address/Bytes32
   dictionaries (EthBase §3); no replacement dictionary is chosen.
@@ -543,9 +556,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Order-index integration:** §7.5 supplies the internal `WriteOrder` laws
   and the local laws for R14 account writes, R15 storage writes, R16 storage clear, R17 account
   destruction, R18 modification and R21 code installation. R24 retains saved
-  order and value roots
-  together. Incorporation,
-  reachable extraction and the coupled WF and Agrees invariants remain open.
+  order and value roots together. R25 supplies the local State stage and its
+  extraction law. Block caller composition, reachable extraction and the
+  coupled WF and Agrees invariants remain open.
   Reachable, AccountWritesLookedUp, S1/S2 and composed C1/C4 remain open.
   Finite retained-version controls leave persistence throughput, host memory
   and zkVM resource gates open.
@@ -783,6 +796,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **No fixtures** for malformed nodes, cycles, non-canonical encodings, malformed account or storage leaves, or balance overflow from witness data.
 
 ### [`EthVmCore`](modules/EthVmCore.md)
+
+- **Authorization in a raw creation environment (Q121).**
+  The nominal constructor and exhaustive clients are supplied (§§3–5
+  and 7). The reached Runner check, actual caller proof and guest
+  classification remain open with EthVmRunner, EthBlock and O13.
 
 - **Raw VmWorld/VmM wiring is supplied:** §3/§4/§5/§7 own exactly the complete
   single-TxState carrier and StateT-over-ExceptT alias, with private complete
@@ -1225,6 +1243,17 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthVmRunner`](modules/EthVmRunner.md)
 
+- **Authorization meter transport (F12):** implement the raw authorization
+  action and its conditional success certificate. `createEvm` consumes the
+  branch-local bound at commit. Prove the reached State observations
+  and the actual partial-meter conditions for R-TOP-2 rollback.
+
+- **Authorization creation fault (Q121):** implement and prove the first
+  flag check of `setDelegation`, the empty-list bypass of `createEvm`
+  and outer fault forwarding by `processTopLevelChecked`. Prove normal
+  source correspondence for the reached assertion. EthBlock §7 owns
+  the decoded caller projection.
+
 - **Core settlement assertion boundary:** EthVmCore §3/§5/§7 supplies the raw
   ChildSettled predicate and constructive Decidable instance. EthVmInstructions §7
   supplies the committed-spill clause at child entry. Preservation through execution,
@@ -1275,6 +1304,16 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Pre-dispatch vs dispatch rollback** (delegations kept after a dispatched failure, reverted after a preparation failure) is specified from comments and code (`gas.py:459–490`, `interpreter.py:270–276`); no targeted `#guard` exists yet.
 
 ### [`EthBlock`](modules/EthBlock.md)
+
+- **BAL incorporation error routing (Q119).** The direct diagnostic and
+  pure adapter are supplied (§§2.12, 3–5 and 7). The system, transaction
+  and withdrawal callers still need to propagate the mapped error.
+  Producer nonce reachability, CONTRACT O13 classification and the
+  R25/G3 caller composition remain open.
+
+- **Authorization creation caller (Q121).** Prove the existing recipient
+  and authorization projections give call mode on the reached branch.
+  Verify the generic fault route when wiring the raw runner (§7).
 
 - **Effective gas price (Q106).** The local error, helper and complete law
   are supplied (§§3–5 and 7). The indexed caller mapping and inclusion-order
@@ -1341,9 +1380,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   materialization operations supply ordered output and account-local read/write
   disjointness. Q118 supplies the standalone updater and first-use memos
   (§§2.11 and 3–8). First-write and nonce reachability, caller error mapping,
-  CONTRACT O13 classification, R25 and G3 remain open.
-  Typed BAL decoding, incorporation and access-index accounting remain
-  open. R-AB still needs to supply the selected positive price and its
+  CONTRACT O13 classification and R25/G3 caller composition remain open.
+  Typed BAL decoding and access-index accounting remain open. R-AB still needs to supply the selected positive price and its
   proof and connect validation to the actual body sequence (§2.8).
   Block and guest composition remain open.
 
@@ -1362,10 +1400,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   it decodes the body
   (`src/ethereum/forks/amsterdam/blocks.py:432–434`).
 
-- **Raw block output:** the ten-field record and private facade clients are
-  supplied (§§3–5). Source initialization, receipt integration, ordinal keys and
-  dense root-input composition (Q53), accumulation and runner integration
-  remain open.
+- **Raw block output and accumulator:** the ten-field output record and
+  three-component product are supplied with private facade clients
+  (§§3–5 and 7). Source initialization, receipt integration, ordinal keys
+  and dense root-input composition (Q53), accumulation and runner
+  integration remain open.
 
 - **Raw withdrawal:** the R-BLK four-field carrier and private complete facade
   proofs/interpreted controls, the forward RLP reference instance and the actual
