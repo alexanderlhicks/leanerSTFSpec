@@ -35,6 +35,20 @@ def sub {F : Type} [QuadNonResidue F] [Sub F] (left right : Fp2 F) : Fp2 F :=
 def neg {F : Type} [QuadNonResidue F] [Neg F] (value : Fp2 F) : Fp2 F :=
   ⟨-value.c0, -value.c1⟩
 
+/-- Multiply the raw coefficients with the direct quadratic formula (Q126).
+Pinned py-ecc `fields/optimized_field_elements.py:280–297,420–433`. -/
+def mul {F : Type} [QuadNonResidue F] [Add F] [Mul F]
+    (a b : Fp2 F) : Fp2 F :=
+  ⟨a.c0 * b.c0 + QuadNonResidue.beta * (a.c1 * b.c1),
+    a.c0 * b.c1 + a.c1 * b.c0⟩
+
+/-- The complete product uses the supplied beta and the two ordered cross terms. -/
+theorem mul_eq {F : Type} [QuadNonResidue F] [Add F] [Mul F]
+    (a b : Fp2 F) :
+    Fp2.mul a b =
+      ⟨a.c0 * b.c0 + QuadNonResidue.beta * (a.c1 * b.c1),
+        a.c0 * b.c1 + a.c1 * b.c0⟩ := rfl
+
 end Fp2
 
 end STFSpec.Field

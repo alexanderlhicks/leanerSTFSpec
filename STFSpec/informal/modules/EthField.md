@@ -1,6 +1,6 @@
 # `EthField`: prime fields, extension towers and modular arithmetic
 
-*Status: informal specification, draft; reference carrier, basic residue arithmetic, natural powers, canonical sign, checked byte decoding, graph-specified inverse, reference division, eight natural moduli and raw quadratic coefficients and componentwise addition, subtraction and negation supplied. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft; reference carrier, basic residue arithmetic, natural powers, canonical sign, checked byte decoding, graph-specified inverse, reference division, eight natural moduli and raw quadratic coefficients, componentwise addition, subtraction and negation, and Q126 multiplication supplied. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: Montgomery backend results in §6 and D6 · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D15, D18, D21, D25, D26 · questions: Q39, Q45, Q86, Q89.*
 
 Tags used below: **[V]** verified by reading the pinned source or running the pinned dependency
@@ -419,11 +419,11 @@ Lean. The same-type source check corresponds to the typed input
 boundary. Arbitrary supplied base dictionaries need not implement
 these source residue operations.
 
-### Planned quadratic multiplication (Q126)
+### Supplied quadratic multiplication (Q126)
 
-| Pinned py-ecc 8.0.0 source | Planned Lean operation | Complete local behavior |
+| Pinned py-ecc 8.0.0 source | Supplied Lean operation | Complete local behavior |
 |---|---|---|
-| `py_ecc/fields/optimized_field_elements.py:280–297,420–433`, `FQP.__mul__` and the optimized quadratic constructor; `py_ecc/fields/field_properties.py:23–31` | `Fp2.mul` and its single public `Fp2.mul_eq` in §5 | Return the direct real and imaginary coefficients in the selected order. Reduce the degree-two term through the supplied `beta`. |
+| `py_ecc/fields/optimized_field_elements.py:280–297,420–433`, `FQP.__mul__` and the optimized quadratic constructor; `py_ecc/fields/field_properties.py:23–31` | `Fp2.mul` and `Fp2.mul_eq` in `Field/Quadratic.lean` through the Field facade | Return the direct real and imaginary coefficients in the selected order. Reduce the degree-two term through the supplied `beta`. |
 
 For a common pinned optimized FQ2 carrier, source multiplication
 collects the coefficient products by degree, subtracts the high
@@ -450,14 +450,14 @@ check 36 complete pairs from py-ecc in each Python mode. They cover
 zero, both basis positions, asymmetric inputs, signed-input reduction,
 maximum residues and additive cancellation.
 
-The Q126 implementation checks the exact function and law through
-the Field facade. Compare both complete coefficients on basis,
-asymmetric, signed-reducing, and dense pinned BN254 and BLS12-381
-inputs. Use both pinned Python modes and a raw provider sensitive
-to product order and grouping. The facade client supplies only the
-named dictionaries and checks that import leaves instance search unchanged.
-The reviewed provider comparisons and private native diagnostic
-prepare these checks. Compiled production cost remains open.
+The private Q126 checks in `QuadraticCarrierChecks.lean` verify
+the exact signature and complete law through the Field facade.
+They check both coefficients on sixteen pinned BN254 and
+BLS12-381 inputs and four synthetic residue cases. Both pinned
+Python modes supply the same rows. The raw expression provider
+checks factor order and grouping with only addition and
+multiplication. Import leaves quadratic multiplication instance
+search unchanged. Compiled production cost remains open.
 
 Private facade-only `ModuliCallerProofs.lean` checks all eight exact `Nat` types and
 complete literal equalities by ordinary reflexivity. `ModuliGuards.lean` compares
@@ -812,7 +812,7 @@ namespace Fp2
 def add {F : Type} [QuadNonResidue F] [Add F] : Fp2 F → Fp2 F → Fp2 F
 def sub {F : Type} [QuadNonResidue F] [Sub F] : Fp2 F → Fp2 F → Fp2 F
 def neg {F : Type} [QuadNonResidue F] [Neg F] : Fp2 F → Fp2 F
--- Planned Q126 multiplication.
+-- Supplied Q126 multiplication.
 def mul {F : Type} [QuadNonResidue F] [Add F] [Mul F]
     (a b : Fp2 F) : Fp2 F
 
@@ -928,7 +928,7 @@ unread. The equations in §4 are private clients of the transparent
 definitions. Concrete arithmetic instances and extension-field model
 laws remain open.
 
-**Planned quadratic multiplication (Q126).** Both arguments use
+**Supplied quadratic multiplication (Q126).** Both arguments use
 the same `QuadNonResidue` dictionary. The complete §5 equation
 fixes the association of the beta term and the order of both
 cross products for every supplied base `Add` and `Mul`. It
@@ -1163,10 +1163,10 @@ open.
   until fixed; the prototype uses Fermat inversion.
 - **Remaining quadratic operations and instances are open.** Sections 3–5
   and 7 supply the raw quadratic dictionary, coefficient carrier and
-  componentwise addition, subtraction and negation. Supply the Q126
-  multiplication and its one complete law with the §4 checks. Concrete
-  dictionaries, the remaining operations and model laws, and
-  irreducibility for the selected fields remain open.
+  componentwise addition, subtraction and negation, plus Q126
+  multiplication and its complete law. Concrete dictionaries, the
+  remaining operations and model laws, and irreducibility for the
+  selected fields remain open.
 - **Tower isomorphism unproved and untested** (R4): the explicit map between `py_ecc`'s flat
   `Fp12` and the tower is only a hand calculation; it is needed for differential tests of
   pairings, not for EVM outputs.
