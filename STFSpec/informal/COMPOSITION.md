@@ -644,9 +644,12 @@ calls C8 directly on that pure map
 with the caller's existing F20 empty root. Local composition/empty equations need only
 `Monad`; equality to a separate preparation-bind reference needs `LawfulMonad`.
 
-EthBlock must supply valid concrete legacy records, nonempty typed envelope Bytes and
-already-RLP withdrawal Bytes, with lawful byte keys and default `None` semantics. Its
-dense arrays use the same EthCommit root operations (§5 of EthBlock), encoding each value once.
+EthBlock §5 specifies the planned Q125 named transaction and receipt
+dictionaries. The existing Q97 withdrawal dictionary covers already-RLP
+bytes. Actual dense entries must be safe under their chosen interpretation.
+The caller still supplies lawful ordinal byte keys and default `None`
+semantics, and relates these arrays to the existing EthCommit root.
+Use the final encoded value once in the dense array.
 EthStateCommit supplies the total U256 encoder, all-value validity/nonempty laws and
 wire injectivity (EthStateCommit §3), independently of supplied-default deletion.
 Its exact integer equation and complete-wire source controls are owned there;

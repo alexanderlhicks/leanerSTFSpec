@@ -1476,6 +1476,18 @@ zero-coefficient curves. A future specialization would need a field
 agreement proof and measurements. EthCurve §§5 and 7 give the selected
 raw equation and the local facts for the pinned specialization.
 
+**Transaction and receipt trie-value options (Q125).** DECISIONS Q125
+owns the selection. Both forms use legacy RLP and preserve typed bytes.
+The planned dense-array caller stores those final bytes.
+
+| Form | Scope |
+|---|---|
+| A. Two named optional dictionaries | Each dictionary states the complete byte interpretation and its preparation validity. A raw trie consumer selects the dictionary explicitly or locally. A dense caller uses its encoder. |
+| B. Two pure wire helpers | Each helper returns the complete envelope bytes. A raw trie consumer supplies the corresponding optional interpretation and preparation domain separately. |
+
+EthBlock §§5 and 7 own the selected dictionary and law types and the
+preservation requirement at the existing transaction hash entry.
+
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).
