@@ -970,7 +970,8 @@ EthField §§3–5 and 7 supply Q126 multiplication and its complete
 raw law. Private clients check the raw order and grouping, sixteen
 pinned pairs and four synthetic residue pairs. Provider algebra, the
 remaining extension and tower operations, group operations and cost
-remain open.
+remain open. EthField §4 records the private complete-pair checks
+and controls for the supplied conjugation.
 
 The eight exact natural moduli are supplied by EthField §3, in a separate leaf
 reexported by the public Field facade. Private clients check complete `Nat` literal

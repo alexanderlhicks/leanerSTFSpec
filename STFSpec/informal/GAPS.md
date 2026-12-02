@@ -211,8 +211,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   until fixed; the prototype uses Fermat inversion.
 - **Remaining quadratic operations and instances are open.** Sections 3–5
   and 7 supply the raw quadratic dictionary, coefficient carrier and
-  componentwise addition, subtraction and negation, plus Q126
-  multiplication and its complete law. Concrete dictionaries, the
+  componentwise addition, subtraction and negation, plus conjugation and Q126
+  multiplication with its complete law. Concrete dictionaries, the
   remaining operations and model laws, and irreducibility for the
   selected fields remain open.
 - **Tower isomorphism unproved and untested** (R4): the explicit map between `py_ecc`'s flat
