@@ -966,8 +966,9 @@ bridge and the executable/tower inverse contracts remain separate obligations. E
 canonical sign and checked byte decoding above, plus the complete graph-specified
 reference inverse and local gcd-unit law, plus reference division and its complete
 observer, are discharged; Euler/sqrt, public powMod, encoding and executable-reference
-bridges stay open. Prime and irreducibility certificates, algorithm-specific sqrt
-completeness/sign laws, and public-operation bridges remain required. The Montgomery
+bridges stay open. [EthFieldMathlib §5](EthFieldMathlib.md#5-interface) supplies the eight
+modulus primality certificates. Tower irreducibility certificates, algorithm-specific sqrt
+completeness/sign laws and public-operation bridges remain required. The Montgomery
 implementation must prove these same observer equations relative to the `Nat` reference.
 
 See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [REVIEW](../REVIEW.md) for implementation gates. This is a conditional informal argument, not a completed Lean proof.
@@ -1061,9 +1062,6 @@ open.
   uses are normative, which must be checked at each call site (G2 decompression, SSWU).
 - **`sgn0` for `Fp2`** is specified only by reference to RFC 9380 and `py_ecc`; not yet
   cross-checked against the EIP-2537 vectors.
-- **Primality** of the eight moduli is a Mathlib-side obligation (Pratt certificates exist in
-  CompPoly for BN254 `r`, BLS12-381 `r`, secp256k1 `p` and `n` [V], and in cryptography-specs for
-  BLS12-381 `q` and `r` [V]; none found for BN254 `q` or P-256 `p`/`n` [I]); only `1 < p` is needed in the core.
 - **Complexity bounds** are analytical; nothing is measured for `powMod` at 8192 bits or for
   `Fp12` multiplication in pure Lean.
 - **Host behaviour of Python `pow`** is assumed to be exact bignum arithmetic; there is no

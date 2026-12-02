@@ -217,9 +217,6 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   uses are normative, which must be checked at each call site (G2 decompression, SSWU).
 - **`sgn0` for `Fp2`** is specified only by reference to RFC 9380 and `py_ecc`; not yet
   cross-checked against the EIP-2537 vectors.
-- **Primality** of the eight moduli is a Mathlib-side obligation (Pratt certificates exist in
-  CompPoly for BN254 `r`, BLS12-381 `r`, secp256k1 `p` and `n` [V], and in cryptography-specs for
-  BLS12-381 `q` and `r` [V]; none found for BN254 `q` or P-256 `p`/`n` [I]); only `1 < p` is needed in the core.
 - **Complexity bounds** are analytical; nothing is measured for `powMod` at 8192 bits or for
   `Fp12` multiplication in pure Lean.
 - **Host behaviour of Python `pow`** is assumed to be exact bignum arithmetic; there is no
@@ -1627,11 +1624,6 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
-- **Primality certificates** for BN254 `q`, P-256 `p`/`n` are not known to exist in Lean [I];
-  CompPoly covers BN254 `r`, BLS12-381 `r` and secp256k1 `p`/`n` [V: files read], cryptography-specs
-  covers BLS12-381 `q` and `r` [V]. D26 records no `native_decide` tactic use in CompPoly at `96e4b3d`
-  (a text scan; an axiom check at the reused commit decides); reusing either source also means a dependency or vendoring
-  decision (D26, Q45).
 - **Irreducibility proofs** for the tower polynomials (`X³ − ξ` over `Fp2`) are not written
   anywhere we know of; a `GaloisField` identification needs cardinality arguments.
 - **cryptography-specs' proofs use `native_decide`** in some files (for example
