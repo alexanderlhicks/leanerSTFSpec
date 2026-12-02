@@ -4,6 +4,7 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 
 import STFSpec.Stateless
 import STFSpec.Codec.SszCountRecoverable
+import STFSpec.Codec.SszRootable
 
 /-!
 # Actual stateless input schema clients
@@ -1871,5 +1872,196 @@ private theorem empty_transactions_offset_distinction (n : Nat) :
     ((List.replicate n (ByteArray.mk #[])).map ByteArray.size).sum = 0 :=
   ⟨empty_transactions_logical_size n, empty_transactions_data_size n⟩
 
+
+/-! ### Private support for the embedded request root -/
+
+private theorem bytes_rootable {n : Nat} (bytes : FixedBytes n) :
+    Ssz.Rootable (.byteVector n) (.bytes bytes.toBytes.toByteArray) := by
+  rw [Ssz.rootable_iff]
+  exact (Bytes.size_toByteArray _).trans (FixedBytes.size_toBytes bytes)
+
+private theorem address_rootable (address : Address) :
+    Ssz.Rootable (.byteVector 20) (.bytes address.toBytes.toByteArray) := by
+  rw [Ssz.rootable_iff]
+  exact (Bytes.size_toByteArray _).trans (Address.size_toBytes address)
+
+private theorem uint_rootable (word : U64) :
+    Ssz.Rootable (.uint 8) (.uint word.toNat) := by
+  rw [Ssz.rootable_iff]
+  exact ⟨by decide, word.toNat_lt⟩
+
+private theorem deposit_rootable (a : DepositRequest) :
+    Ssz.Rootable DepositRequest.instSszSchema.type (DepositRequest.instSszSchema.toValue a) := by
+  dsimp only [SszSchema.type, SszSchema.toValue, DepositRequest.instSszSchema]
+  rw [Ssz.rootable_iff]
+  simp [bytes_rootable, uint_rootable]
+
+private theorem withdrawal_rootable (a : WithdrawalRequest) :
+    Ssz.Rootable WithdrawalRequest.instSszSchema.type (WithdrawalRequest.instSszSchema.toValue a) := by
+  dsimp only [SszSchema.type, SszSchema.toValue, WithdrawalRequest.instSszSchema]
+  rw [Ssz.rootable_iff]
+  simp [bytes_rootable, address_rootable, uint_rootable]
+
+private theorem consolidation_rootable (a : ConsolidationRequest) :
+    Ssz.Rootable ConsolidationRequest.instSszSchema.type (ConsolidationRequest.instSszSchema.toValue a) := by
+  dsimp only [SszSchema.type, SszSchema.toValue, ConsolidationRequest.instSszSchema]
+  rw [Ssz.rootable_iff]
+  simp [bytes_rootable, address_rootable]
+
+private theorem builder_deposit_rootable (a : BuilderDepositRequest) :
+    Ssz.Rootable BuilderDepositRequest.instSszSchema.type (BuilderDepositRequest.instSszSchema.toValue a) := by
+  dsimp only [SszSchema.type, SszSchema.toValue, BuilderDepositRequest.instSszSchema]
+  rw [Ssz.rootable_iff]
+  simp [bytes_rootable, uint_rootable]
+
+private theorem builder_exit_rootable (a : BuilderExitRequest) :
+    Ssz.Rootable BuilderExitRequest.instSszSchema.type (BuilderExitRequest.instSszSchema.toValue a) := by
+  dsimp only [SszSchema.type, SszSchema.toValue, BuilderExitRequest.instSszSchema]
+  rw [Ssz.rootable_iff]
+  simp [bytes_rootable, address_rootable]
+
+private theorem array_rootable_iff {α : Type} (s : SszSchema α) (fields : List SszType)
+    (shape : s.type = .container fields)
+    (support : ∀ a, Ssz.Rootable s.type (s.toValue a)) (xs : Array α) :
+    Ssz.Rootable (.progressiveList s.type) (.list (xs.toList.map s.toValue)) ↔ xs.size < 2 ^ 256 := by
+  rw [Ssz.rootable_iff]
+  have members : ∀ v ∈ xs.toList.map s.toValue, Ssz.Rootable s.type v := by
+    intro v member
+    obtain ⟨a, _, rfl⟩ := List.mem_map.mp member
+    exact support a
+  simp only [List.length_map, Array.length_toList]
+  constructor
+  · intro h
+    exact h.1
+  · intro h
+    exact ⟨h, members, by simp only [shape]⟩
+
+private theorem requests_rootable_iff (r : ExecutionRequests) :
+    Ssz.Rootable ExecutionRequests.instSszSchema.type (ExecutionRequests.instSszSchema.toValue r) ↔
+      r.deposits.size < 2 ^ 256 ∧ r.withdrawals.size < 2 ^ 256 ∧ r.consolidations.size < 2 ^ 256 ∧
+      r.builderDeposits.size < 2 ^ 256 ∧ r.builderExits.size < 2 ^ 256 := by
+  change Ssz.Rootable (.progressiveContainer [true, true, true, true, true]
+      [.progressiveList DepositRequest.instSszSchema.type,
+        .progressiveList WithdrawalRequest.instSszSchema.type,
+        .progressiveList ConsolidationRequest.instSszSchema.type,
+        .progressiveList BuilderDepositRequest.instSszSchema.type,
+        .progressiveList BuilderExitRequest.instSszSchema.type])
+      (.container [.list (r.deposits.toList.map DepositRequest.instSszSchema.toValue),
+        .list (r.withdrawals.toList.map WithdrawalRequest.instSszSchema.toValue),
+        .list (r.consolidations.toList.map ConsolidationRequest.instSszSchema.toValue),
+        .list (r.builderDeposits.toList.map BuilderDepositRequest.instSszSchema.toValue),
+        .list (r.builderExits.toList.map BuilderExitRequest.instSszSchema.toValue)]) ↔ _
+  rw [Ssz.rootable_iff]
+  simp only [List.getLast?_cons_cons, List.getLast?_singleton, List.length_cons, List.length_nil,
+    List.filter_cons, id_eq, ite_true, List.zip_cons_cons, List.zip_nil_right,
+    List.mem_cons, List.not_mem_nil, forall_eq_or_imp, false_implies, implies_true, and_true,
+    true_and]
+  rw [array_rootable_iff DepositRequest.instSszSchema _ rfl deposit_rootable,
+      array_rootable_iff WithdrawalRequest.instSszSchema _ rfl withdrawal_rootable,
+      array_rootable_iff ConsolidationRequest.instSszSchema _ rfl consolidation_rootable,
+      array_rootable_iff BuilderDepositRequest.instSszSchema _ rfl builder_deposit_rootable,
+      array_rootable_iff BuilderExitRequest.instSszSchema _ rfl builder_exit_rootable]
+  simp
+
+
+private theorem hash_rootable (hash : Hash32) :
+    Ssz.Rootable (.byteVector 32) (.bytes hash.toBytes.toByteArray) := by
+  rw [Ssz.rootable_iff]
+  exact (Bytes.size_toByteArray _).trans (Hash32.size_toBytes hash)
+
+private theorem fee_rootable (fee : U256) :
+    Ssz.Rootable (.uint 32) (.uint fee.toNat) := by
+  rw [Ssz.rootable_iff]
+  exact ⟨by decide, fee.toNat_lt⟩
+
+private theorem withdrawal_record_rootable (a : STFSpec.Block.Withdrawal) :
+    Ssz.Rootable STFSpec.Block.Withdrawal.instSszSchema.type
+      (STFSpec.Block.Withdrawal.instSszSchema.toValue a) := by
+  dsimp only [SszSchema.type, SszSchema.toValue, STFSpec.Block.Withdrawal.instSszSchema]
+  rw [Ssz.rootable_iff]
+  simp [address_rootable, uint_rootable]
+
+private theorem raw_bytes_rootable_iff (bs : ByteArray) :
+    Ssz.Rootable .progressiveByteList (.bytes bs) ↔ bs.size < 2 ^ 256 := Ssz.rootable_iff _ _
+
+private theorem extra_rootable_iff (bs : ByteArray) :
+    Ssz.Rootable (.byteList maxExtraDataBytes) (.bytes bs) ↔ bs.size ≤ maxExtraDataBytes := by
+  rw [Ssz.rootable_iff]
+  exact ⟨And.left, fun h => ⟨h, Nat.lt_of_le_of_lt h (by decide)⟩⟩
+
+private theorem transactions_rootable_iff (xs : Array ByteArray) :
+    Ssz.Rootable (.progressiveList .progressiveByteList) (.list (xs.toList.map SszValue.bytes)) ↔
+      xs.size < 2 ^ 256 ∧ ∀ x ∈ xs.toList, x.size < 2 ^ 256 := by
+  rw [Ssz.rootable_iff]
+  simp [raw_bytes_rootable_iff]
+
+private theorem versionedHashes_rootable_iff (xs : Array VersionedHash) :
+    Ssz.Rootable (.progressiveList (.byteVector 32))
+      (.list (xs.toList.map (fun h => .bytes h.toBytes.toByteArray))) ↔ xs.size < 2 ^ 256 := by
+  rw [Ssz.rootable_iff]
+  simp [hash_rootable]
+
+private def PayloadRootBounds (p : ExecutionPayload) : Prop :=
+  p.extraData.size ≤ maxExtraDataBytes ∧
+  p.transactions.size < 2 ^ 256 ∧ (∀ b ∈ p.transactions.toList, b.size < 2 ^ 256) ∧
+  p.withdrawals.size < 2 ^ 256 ∧ p.blockAccessList.size < 2 ^ 256
+
+private theorem payload_rootable_iff (p : ExecutionPayload) :
+    Ssz.Rootable ExecutionPayload.instSszSchema.type (ExecutionPayload.instSszSchema.toValue p) ↔
+      PayloadRootBounds p := by
+  have withdrawals := array_rootable_iff STFSpec.Block.Withdrawal.instSszSchema _
+    rfl withdrawal_record_rootable p.withdrawals
+  dsimp only [SszSchema.type, SszSchema.toValue, STFSpec.Block.Withdrawal.instSszSchema] at withdrawals
+  dsimp only [SszSchema.type, SszSchema.toValue, ExecutionPayload.instSszSchema]
+  rw [Ssz.rootable_iff]
+  simp [PayloadRootBounds, List.replicate_succ, hash_rootable, address_rootable, bytes_rootable, uint_rootable,
+    fee_rootable, extra_rootable_iff, transactions_rootable_iff, withdrawals, raw_bytes_rootable_iff, and_assoc]
+
+private def RequestRootBounds (r : ExecutionRequests) : Prop :=
+  r.deposits.size < 2 ^ 256 ∧ r.withdrawals.size < 2 ^ 256 ∧ r.consolidations.size < 2 ^ 256 ∧
+  r.builderDeposits.size < 2 ^ 256 ∧ r.builderExits.size < 2 ^ 256
+
+private theorem newPayload_rootable_iff (r : NewPayloadRequest) :
+    Ssz.Rootable NewPayloadRequest.instSszSchema.type (NewPayloadRequest.instSszSchema.toValue r) ↔
+      PayloadRootBounds r.executionPayload ∧ r.versionedHashes.size < 2 ^ 256 ∧ RequestRootBounds r.executionRequests := by
+  change Ssz.Rootable (.container [ExecutionPayload.instSszSchema.type,
+      .progressiveList (.byteVector 32), .byteVector 32,
+      ExecutionRequests.instSszSchema.type])
+    (.container [ExecutionPayload.instSszSchema.toValue r.executionPayload,
+      .list (r.versionedHashes.toList.map (fun h => .bytes h.toBytes.toByteArray)),
+      .bytes r.parentBeaconBlockRoot.toBytes.toByteArray,
+      ExecutionRequests.instSszSchema.toValue r.executionRequests]) ↔ _
+  rw [Ssz.rootable_iff]
+  simp [payload_rootable_iff, versionedHashes_rootable_iff, hash_rootable, requests_rootable_iff,
+    RequestRootBounds]
+
+private theorem request_rootable_of_supported_encoding (q : NewPayloadRequest)
+    (support : Ssz.Serializable NewPayloadRequest.instSszSchema.type
+      (NewPayloadRequest.instSszSchema.toValue q))
+    (length : (Ssz.encode _ _ support).size < 2 ^ 256) :
+    Ssz.Rootable NewPayloadRequest.instSszSchema.type (NewPayloadRequest.instSszSchema.toValue q) := by
+  have payload := (request_children_serializable q support).1
+  have extra := (payload_children_serializable q.executionPayload payload).2.2.1
+  have counts : ∀ n ∈ requestCounts q, n < 2 ^ 256 := fun n member =>
+    Nat.lt_of_le_of_lt (counts_le_request_encoded_size q support n member) length
+  have transactions : ∀ b ∈ q.executionPayload.transactions.toList, b.size < 2 ^ 256 :=
+    fun b member => Nat.lt_of_le_of_lt (transaction_le_request_encoded_size q support b member) length
+  have bal := Nat.lt_of_le_of_lt (blockAccessList_le_request_encoded_size q support) length
+  apply (newPayload_rootable_iff q).mpr
+  exact ⟨⟨(Ssz.serializable_iff _ _).mp extra,
+      counts _ (by simp [requestCounts]), transactions, counts _ (by simp [requestCounts]), bal⟩,
+    counts _ (by simp [requestCounts]),
+    ⟨counts _ (by simp [requestCounts]), counts _ (by simp [requestCounts]),
+      counts _ (by simp [requestCounts]), counts _ (by simp [requestCounts]),
+      counts _ (by simp [requestCounts])⟩⟩
+
+private theorem input_request_rootable_of_serializable (a : StatelessInput)
+    (support : Ssz.Serializable actual.type (actual.toValue a)) :
+    Ssz.Rootable NewPayloadRequest.instSszSchema.type
+      (NewPayloadRequest.instSszSchema.toValue a.newPayloadRequest) := by
+  have request := input_request_serializable a support
+  apply request_rootable_of_supported_encoding a.newPayloadRequest request
+  have bound := input_request_encoded_bound a support request
+  exact Nat.lt_trans (Nat.lt_of_add_left_lt bound) (by decide)
 
 end STFSpec.Conformance.Stateless.InputSszCallerProofs

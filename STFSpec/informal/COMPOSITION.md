@@ -166,7 +166,7 @@ The checked registry is [contracts.toml](contracts.toml). A consumer imports the
 | Block | EthBlock | Use the raw R-BLK record in EthBlock §§3–5 and 7. Retain the whole header and all three arrays, including every entry in supplied order. The carrier accepts any ommer array. R-EB owns the later ommer check. |
 | `BlockChain σ`, `getLast256BlockHashes` | EthBlock | Use the supplied full-state carrier and raw history observer (EthBlock §§3–7). The caller owns history maintenance and authentication. |
 | `ChainContext` | EthBlock | Use the raw chain ID, whole ordered hash array and supplied parent variant (EthBlock §§3–5 and 7). EthStateless owns the guest's authenticated history. R-EB owns the execution and VM environment handoff. |
-| Receipt, EncodedReceipt | EthBlock | Use `encodeReceipt` with the decoded transaction and complete receipt (§§3–5 and 7). Its output carries the legacy record or complete prefixed bytes. The raw typed carrier also accepts empty bytes. Pinned wire agreement uses Q47's assembled `Rlp.Encodable` and the Q99 source premises in [EthBlock §7](modules/EthBlock.md#7-contract-and-laws). Receipt decoding, trie inputs and request integration remain open (EthBlock §10). |
+| Receipt, EncodedReceipt | EthBlock | Use `encodeReceipt` with the decoded transaction and complete receipt (§§3–5 and 7). Its output carries the legacy record or complete prefixed bytes. The raw typed carrier also accepts empty bytes. Pinned wire agreement uses Q47's assembled `Rlp.Encodable` and the Q99 source premises in [EthBlock §7](modules/EthBlock.md#7-contract-and-laws). Q125 supplies the receipt trie-value dictionary. Receipt decoding, dense trie inputs and request integration remain open (EthBlock §10). |
 | `makeReceipt` | EthBlock | Supply the decoded transaction, EthVmRunner's `TransactionOutput.error`, post-settlement cumulative gas and ordered logs. EthBlock owns the complete envelope action and bloom queries (§§3–5 and 7). The R-PT call and receipt storage remain open. |
 | BlockOutput | EthBlock | EthBlock §§3–5 supplies the raw ten-field record with independent counters, encoded value arrays, log rope, ordered requests and BAL. Initialization, ordinal root inputs and block execution remain open (EthBlock §10). |
 | `BlockAcc m` | EthBlock | The raw three-component product carries the supplied output, block tracker and BAL builder in order (EthBlock §§3–5 and 7). Initialization and body execution remain open. |
@@ -644,9 +644,12 @@ calls C8 directly on that pure map
 with the caller's existing F20 empty root. Local composition/empty equations need only
 `Monad`; equality to a separate preparation-bind reference needs `LawfulMonad`.
 
-EthBlock must supply valid concrete legacy records, nonempty typed envelope Bytes and
-already-RLP withdrawal Bytes, with lawful byte keys and default `None` semantics. Its
-dense arrays use the same EthCommit root operations (§5 of EthBlock), encoding each value once.
+EthBlock §5 supplies the Q125 named transaction and receipt
+dictionaries. The existing Q97 withdrawal dictionary covers already-RLP
+bytes. Actual dense entries must be safe under their chosen interpretation.
+The caller still supplies lawful ordinal byte keys and default `None`
+semantics, and relates these arrays to the existing EthCommit root.
+Use the final encoded value once in the dense array.
 EthStateCommit supplies the total U256 encoder, all-value validity/nonempty laws and
 wire injectivity (EthStateCommit §3), independently of supplied-default deletion.
 Its exact integer equation and complete-wire source controls are owned there;
@@ -1251,6 +1254,16 @@ secp256k1 recovery returns `Bytes64`, the unprefixed `x ‖ y` bytes. EthBlock r
 
 `AnyHeader` uses the existing ParentHeader sum. [REFERENCE-RECORDS](REFERENCE-RECORDS.md) fixes source field order, widths and inheritance for all wire/schema adapters. Dense transaction/receipt/withdrawal arrays in BlockOutput model index-keyed unsecured tries: root construction uses `rlp i` keys and the reference typed/legacy value encoding; receipt traversal for requests follows recorded receipt_keys, appended in transaction order, rather than sorting RLP keys (fork.py:1078; forks/amsterdam/requests.py:291).
 
+The Field facade supplies the raw `QuadNonResidue` dictionary,
+`Fp2` coefficients and the componentwise operations in EthField §§3–5
+and 7. A consumer of addition, subtraction or negation supplies the
+selected base operation for that call. Q126 multiplication uses
+the local quadratic dictionary and the selected base addition
+and multiplication. Its complete result is given by the EthField
+equation. An actual curve
+consumer still needs its provider model laws and the other
+required extension operations.
+
 ### Natural-reference residue arithmetic premise
 
 [EthField §3/§5/§7](modules/EthField.md#supplied-basic-natural-reference-arithmetic)
@@ -1475,7 +1488,7 @@ This is a proof dependency graph, not the core import graph; in particular State
 |---|---|---|---|
 | Integer/byte/model equations | Base | all layers | partial discharge: implemented primitive model laws in [EthBase §3](modules/EthBase.md#3-eels-source-map); remaining premises in EthBase §10 |
 | Canonical codecs and actual schema domains | Codec + record owners | Guest, Commit, Block | partial: primitive typed-RLP round trips proved (EthCodec §3 and §7); actual SSZ input dictionaries and Q81 certificates supplied (EthStateless, EthBlock §3/§5/§7); other schema instances, SSZ decoder inverses and domains open |
-| Valid curve/pairing and exact adapters | Field/Curve/Pairing + bridges | Precompiles/Runner/Block | EthCurve §§3–5 and 7 supplies the raw coefficient and point carriers, the canonical infinity and affine embedding, raw negation, and the two exact projective predicate laws. EthCurve §7 supplies the Q122 raw doubling operation and its equation. The affine-model and group interpretation and concrete adapter proofs remain open. |
+| Valid curve/pairing and exact adapters | Field/Curve/Pairing + bridges | Precompiles/Runner/Block | EthCurve §§3–5 and 7 supplies the raw coefficient and point carriers, the canonical infinity and affine embedding, raw negation, and the two exact projective predicate laws. EthCurve §7 supplies the Q122 raw doubling, Q123 raw addition and Q127 raw natural scalar multiplication, with their complete equations. Q124 supplies raw normalization and both complete laws. R6 supplies `Proj.inSubgroup`, which composes the raw scalar operation with the infinity test. The affine-model and group interpretation and concrete adapter proofs remain open. |
 | Reachability, ordered diff and rollback | State + Block/Instructions/Runner | Witness/BAL/block simulation | API revised; caller induction open |
 | Canonical vs accepted witness agreement | Commit/StateCommit/Witness | Security | counterexamples reproduced; extractors/commutation open |
 | Whole-iteration progress and context WF | Core/Instructions/Runner/Fork | checked guest | candidate bound; fuel-adequacy investigation required ([REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks) G2–G7) |

@@ -10,6 +10,7 @@ import STFSpec.Codec.RlpHash32
 import STFSpec.Codec.RlpList
 import STFSpec.Codec.RlpNarrowUnsigned
 import STFSpec.Codec.RlpU256
+import STFSpec.Commit.Trie
 import STFSpec.Hash.KeccakQuery
 
 /-!
@@ -174,13 +175,59 @@ def signingHash7702 {m : Type → Type} [Monad m] [KeccakQuery m]
     (tx : SetCodeTransaction) : m Hash32 :=
   KeccakQuery.keccak (taggedWire 4 (.list (setCodeFields tx [])))
 
+private def transactionWire : BlockTx → ByteArray
+  | .legacy tx => Rlp.encode (.list (legacyFields tx (signatureFields tx.v tx.r tx.s)))
+  | .typed wire => wire
+
+/-- Interpret the optional transaction envelope for trie preparation.
+EELS `src/ethereum/forks/amsterdam/transactions.py:535–554` and
+`src/ethereum/merkle_patricia_trie.py:252–269,429–439`. -/
+@[instance_reducible] def BlockTx.trieValue : Commit.TrieValue (Option BlockTx) where
+  encode
+    | none => ByteArray.empty
+    | some tx => transactionWire tx
+  Valid
+    | none => False
+    | some (.legacy _) => True
+    | some (.typed bytes) => bytes ≠ ByteArray.empty
+  encode_ne_empty
+    | none, valid => False.elim valid
+    | some (.legacy _), _ => by
+      intro empty
+      have size := congrArg ByteArray.size empty
+      change (Rlp.encode (.list _)).size = 0 at size
+      rw [Rlp.size_encode_list] at size
+      split at size <;> omega
+    | some (.typed _), valid => valid
+
+/-- Encode a legacy transaction once and retain the complete supplied typed bytes. -/
+theorem BlockTx.trieValue_encode (value : Option BlockTx) :
+    BlockTx.trieValue.encode value =
+      (match value with
+       | none => ByteArray.empty
+       | some (.legacy tx) => Rlp.encode (.list [
+           RlpEncode.toRlp tx.nonce, RlpEncode.toRlp tx.gasPrice, RlpEncode.toRlp tx.gas,
+           (match tx.to with | none => .bytes ByteArray.empty | some address => RlpEncode.toRlp address),
+           RlpEncode.toRlp tx.value, .bytes tx.data.toByteArray,
+           RlpEncode.toRlp tx.v, RlpEncode.toRlp tx.r, RlpEncode.toRlp tx.s])
+       | some (.typed bytes) => bytes) := by
+  cases value with
+  | none => rfl
+  | some value => cases value <;> rfl
+
+/-- Preparation requires a present legacy record or nonempty typed bytes. -/
+theorem BlockTx.trieValue_valid (value : Option BlockTx) :
+    BlockTx.trieValue.Valid value ↔
+      (match value with
+       | none => False
+       | some (.legacy _) => True
+       | some (.typed bytes) => bytes ≠ ByteArray.empty) := Iff.rfl
+
 /-- Query the signed legacy RLP or the complete supplied typed bytes.
 EELS `src/ethereum/forks/amsterdam/transactions.py:1102–1115`. -/
 def getTransactionHash {m : Type → Type} [Monad m] [KeccakQuery m] :
-    BlockTx → m Hash32
-  | .legacy tx =>
-    KeccakQuery.keccak (Rlp.encode (.list (legacyFields tx (signatureFields tx.v tx.r tx.s))))
-  | .typed wire => KeccakQuery.keccak wire
+    BlockTx → m Hash32 :=
+  fun tx => KeccakQuery.keccak (transactionWire tx)
 
 private local instance : RlpDecode Bytes where
   ofRlp item := Bytes.ofByteArray <$> Rlp.toBytes item

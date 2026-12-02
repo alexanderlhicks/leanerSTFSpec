@@ -1,8 +1,6 @@
-| actual request models above | `requestCounts`, `counts_le_requestSize`, `transaction_le_requestSize`, `extraData_le_requestSize`, `blockAccessList_le_requestSize` and corresponding `*_le_request_encoded_size` clients | raw counts/member byte lengths ≤ R without support; actual encoded bounds require only request Serializable | complete eight-count list, membership-local Nat sum, symbolic empty transaction data/offset distinction |
-| `stateless.py:144–166`, `src/ethereum/utils/ssz.py:174–253` | `input_request_serializable`, `input_request_logical_bound`, `input_request_encoded_bound` | actual input Serializable projects request Serializable and strict 16+R<2^32; encoded form accepts any support proof for that actual request | public support equation, actual later witness start and existing strict-boundary/final-tail controls |
 # `EthStateless`: the stateless guest (bytes → bytes), payload validation and header chain
 
-*Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer and zero sentinel supplied; guest unimplemented. Date: 2026-11-20. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer, zero sentinel and the R7 ordered versioned-hash guard supplied. Guest execution remains open. Date: 2026-12-02. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F4, F13, F14, F18, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D13, D14, D18, D19 · questions: B12 (Q4), Q5, Q6/Q20, Q80, Q81, Q87, Q88, O2, O13.*
 
 Source references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** marks a claim checked by reading the pinned source or by running the pinned EELS or the pinned fixtures (environment and reproduction: [REVIEW §2](../REVIEW.md)); **[I]** marks an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -83,7 +81,7 @@ The payload's BAL bytes are only hashed at this level; `execute_block` compares 
 | `forks/amsterdam/stateless_guest.py::deserialize_stateless_input` | 26–38 | `deserializeStatelessInput` | open |
 | `forks/amsterdam/stateless_guest.py::run_stateless_guest` | 53–64 | `runStatelessGuest{,Checked}` | open |
 | `forks/amsterdam/execution_engine/new_payload.py::is_valid_block_hash` | 23 | `isValidBlockHash` | |
-| `forks/amsterdam/execution_engine/new_payload.py::is_valid_versioned_hashes` | 45 | `isValidVersionedHashes` | |
+| `forks/amsterdam/execution_engine/new_payload.py::is_valid_versioned_hashes` | 45–67 | `isValidVersionedHashes` (`STFSpec/Stateless/VersionedHashes.lean`) | supplied R7 guard using the actual ordered EthBlock decoder and exact hash sequence comparison; §4 controls and §7 law |
 | `forks/amsterdam/execution_engine/new_payload.py::execute_new_payload_request` | 70 | `executeNewPayloadRequest` | backend-generic |
 | `forks/amsterdam/execution_engine/types.py::MAX_EXTRA_DATA_BYTES` | 33 | `maxExtraDataBytes : Nat` | supplied transparent alias of `Fork.Amsterdam.MAX_EXTRA_DATA_BYTES` (F8); payload SSZ limit |
 | `forks/amsterdam/execution_engine/types.py::ExecutionPayload` | 39–72 | `ExecutionPayload` (`STFSpec/Stateless/Payload.lean`) | supplied exact unrestricted nineteen-field carrier and actual progressive Q81 dictionary/certificates below |
@@ -518,12 +516,23 @@ production operation.
 | `execution_engine/types.py:78–96`, `src/ethereum/utils/ssz.py:258–291` | `requestSize`, `request_logical_size`, `request_encoded_size` | every raw request; actual bytes require only request Serializable | universal formula and local proof parameter |
 | `blocks.py:38–66`, `execution_engine/requests.py:42–93` | `withdrawal_fixed_size`, the five item `*_fixed_size` and corresponding `*_encoded_size` clients | actual descriptor widths; each actual item encoding uses only its own Serializable proof | public classifier equations and universal local-width consequences |
 | actual container/list models above | `request_children_serializable`, `payload_children_serializable`, `requests_children_serializable` and their member clients | enclosing actual Serializable projects only to the actual children and array members | public support equation and membership-local projections |
+| actual request models above | `requestCounts`, `counts_le_requestSize`, `transaction_le_requestSize`, `extraData_le_requestSize`, `blockAccessList_le_requestSize` and corresponding `*_le_request_encoded_size` clients | raw counts/member byte lengths ≤ R without support; actual encoded bounds require only request Serializable | complete eight-count list, membership-local Nat sum, symbolic empty transaction data/offset distinction |
+| `stateless.py:144–166`, `src/ethereum/utils/ssz.py:174–253` | `input_request_serializable`, `input_request_logical_bound`, `input_request_encoded_bound` | actual input Serializable projects request Serializable and strict 16+R<2^32; encoded form accepts any support proof for that actual request | public support equation, actual later witness start and existing strict-boundary/final-tail controls |
+| Actual request descriptors and public `Ssz.rootable_iff` | `newPayload_rootable_iff`, `request_rootable_of_supported_encoding`, `input_request_rootable_of_serializable` | exact request-root support from the selected extra-data bound and actual uint256 count/length bounds; request Serializable and encoded size below 2^256 suffice; full-input Serializable supplies both through the later witness start | ordinary private proofs over the actual schema, members and offset bound |
 
-These clients have no effects or error results. They establish neither source
-execution nor source serialization agreement. Rootable assembly and decoded-value
-bridges remain open (§10).
+These are private mathematical clients for sizes, actual serialization support
+and support for the embedded request root. Source serialization agreement and
+the decoded-value bridge remain open (§10).
 
 ## 4. Tests
+
+**Versioned-hash guard controls.** `VersionedHashesControls.lean` checks the
+public Stateless facade on fourteen complete guard inputs. Ten cases cover the
+empty transaction sequence, legacy wires, two ordered blob transactions
+with duplicate hashes, sequence mismatches and three local decode failures.
+Four cases use bounded transaction arrays and requested hashes from the
+pinned EEST inputs. The private collector evidence also checks the actual
+requested order, exact whole collected list and first reached decode error.
 
 **Protocol fork metadata controls.**
 `STFSpec/Conformance/Stateless/ProtocolForkCallerProofs.lean` imports the public
@@ -827,6 +836,11 @@ bytes. `empty_transactions_offset_distinction` proves logical size 4*n while the
 payload-byte sum is zero, for every n. These universal probes allocate no large
 list and add no second finite wire catalogue. The existing complete byte,
 malformed-mask, zero-width and final-tail controls remain in place.
+
+The embedded request-root client proves the exact support domain on arbitrary
+raw request records. Its two sufficient-support proofs use the actual encoding
+bounds. The full-input proof uses the existing later witness start.
+Its premises concern the actual dictionaries and their public Codec laws.
 
 `InputSszWireControls.lean` transports all 48 independently frozen mathematical
 whole inputs through private checked Base construction. Shared complete natural
@@ -1227,8 +1241,9 @@ Each independent update retains the other two whole fields. The §4 private faca
 clients prove these equations by ordinary structure operations and public provider
 laws. The identity model has no wire-size, validity or consistency premise, effect
 or failure; it adds no authored public law family. Its SSZ dictionary and
-certificates are supplied below; the prospective whole-input WF, decoding, root
-support, guest composition and backend/security/resource gates remain open (§10).
+certificates are supplied below. The private root-support client covers the embedded
+request. The prospective whole-input WF, decoding, request-root computation, guest
+composition and backend/security/resource gates remain open (§10).
 
 
 **Private encoding-size laws.** In `InputSszCallerProofs.lean`, let `L(t,v)` denote
@@ -1248,8 +1263,8 @@ from actual child support. Each certificate identifies complete child bytes for
 every support proof. Replacing a fixed child's actual length by its declared width
 then uses the supported fixed-width law; replacing a variable child's length uses
 the induction hypothesis. Thus no fixed child is silently assumed to have its
-declared width. These private laws neither complete unsupported encodings nor
-establish actual input-to-Rootable or decoder success.
+declared width. The request client below composes these size facts with the exact
+domain for the embedded request root.
 
 
 **Private actual request size laws.** For raw payload `p`, aggregate `a` and request
@@ -1315,8 +1330,25 @@ It identifies the public support law's later emitted witness start with
 under any Serializable proof hr for that same actual request; hr need not
 be the projected proof. No enclosing validity, WF, Rootable or uint256
 premise is added. Schema-ID bytes remain outside the body head. There is no
-final witness-end or total-input bound. Request Rootable and decoder/WF
-bridges remain open.
+final witness-end or total-input bound.
+
+**Private embedded request-root support.** For an arbitrary
+`q : NewPayloadRequest`, `newPayload_rootable_iff` gives the exact
+`Ssz.Rootable` domain of its actual schema and model. This is the selected
+`maxExtraDataBytes` bound, the strict 2^256 bounds for every transaction byte
+length and the block access list byte length, and the same strict bound for
+each of the eight actual counts. Those counts cover transactions, withdrawals,
+versioned hashes and each of the five request arrays. Fixed fields and actual
+fixed request items use their public widths and scalar ranges.
+
+`request_rootable_of_supported_encoding` takes only the actual request's
+`Serializable` proof and a strict 2^256 bound on its encoded size. Child support
+supplies the extra-data limit. The earlier encoded-size bounds supply every
+count and byte-length premise. `input_request_rootable_of_serializable` derives
+the same support for `a.newPayloadRequest` from the actual full input's
+`Serializable` proof alone: the later witness start is below 2^32, so the request
+encoding fits the uint256 length domain. Root computation and the successful
+decoder's proof of actual `Serializable` remain separate.
 
 **Supplied raw payload/request contract.** Each §5 constructor accepts all
 nineteen/four arbitrary independent raw fields with their exact types and order,
@@ -1548,7 +1580,14 @@ to any request.
 - [C] **L-headers**: `validateHeaders hs = .ok (ds, bh) → ds.size = hs.size ∧ bh = hs.map keccak256 ∧ ∀ i, 0 < i → ds[i].parentHash = bh[i-1]`, and conversely on success of every decode; error precedence as in R4.
 - [C] **L-requests**: `encodeExecutionRequests` emits one blob per non-empty list, strictly ascending type bytes `0x00…0x04` (`forks/amsterdam/requests.py:71–100`, owned by `EthBlock` [V]), each body a concatenation of fixed-size items; `decodeExecutionRequests ∘ encodeExecutionRequests = .ok` (`EthConformance`).
 - [C] **L-payload-header**: `isValidBlockHash consts p pbr rq = (keccak256 (rlp (payloadHeader consts p pbr rq)) == p.blockHash)`.
-- [C] **L-versioned**: `isValidVersionedHashes req = true ↔` every tx decodes and the concatenated blob hashes equal `req.versionedHashes`.
+- [C] **L-versioned** (supplied): `isValidVersionedHashes req = true ↔`
+  every raw transaction decodes with the EthBlock envelope decoder and the
+  concatenated blob hashes equal `req.versionedHashes` in order, preserving
+  duplicates. The ordinary private law uses the full successful decoder list.
+  A private collector law preserves the first failed index and codec error.
+  The public Boolean returns false on that failure and compares only after
+  success. The empty transaction array succeeds exactly when the requested
+  hash array is empty. The enclosing R7 empty-wire guard remains separate.
 - [R] **L-constants** (F20): prove the acquisition and effect order in R5 as implementation equations, and prove preservation of one supplied record through witness construction, both payload-header constructions, block entry and context consumers. Check these equations with a synthetic oracle whose constants differ from literals (§4). Generic interpretation coupling remains D5/X7.
 - [R] **L-backend-generic**: `executeNewPayloadRequest` uses `pre` only through the `PreState m` operations (it forwards the same `consts` to `executeBlock` after ordered payload checks). This is what `EthSecurity` needs to move from the witness backend to the full-state backend.
 - **L-hint-equivalence:** retired for this input under CONTRACT §2/O5 and P1. Backend-generic agreement and sender-recovery correctness remain separate obligations.
@@ -1589,6 +1628,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - Fork-activation check: resolved, DECISIONS Q5 (follow the reference; explicit exclusion, CONTRACT §5).
 
 ## 10. Gaps
+
+- **R7 versioned hashes.** The Boolean and private whole-sequence law are
+  supplied (§3/§4/§7). The enclosing order, diagnostic routing and payload
+  execution remain open. Optimized-source agreement at the reserved envelope
+  tag and the O12 host obligations remain separate (DISC-001/006).
 
 - **Implemented protocol fork metadata.** The complete 21-constructor carrier,
   total forward tag observation and private complete facade proofs/guards are supplied
@@ -1632,8 +1676,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   §3/§5/§7, with private complete clients/count recovery and finite wire controls in §4.
   The actual NewPayloadRequest dictionary and its three Q81 certificates are supplied
   in §3/§5/§7, with private complete clients/count/layout and 96-case whole-wire
-  controls in §4. General Q80 source refinement,
-  Q88 raw decoding, root support/O2, block/header adapters and validation,
+  controls in §4. The private root-support clients cover embedded requests.
+  General Q80 source refinement, Q88 raw decoding, transport from successful
+  decoding to root support, request-root computation, O2, block/header adapters
+  and validation,
   request encoding, F20/D5, input/guest/errors/fuel/S2/security and resources/costs
   remain separate. Static source-field correspondence supplies no source runtime,
   backing/coercion/cache/host or guest agreement; O12 remains with its owner.
@@ -1650,8 +1696,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   encoded-size laws, fixed classifications and inherited child/member support are
   supplied in §3/§4/§7, together with raw count/leaf bounds, their operation-local
   encoded forms, actual input-to-request support and the strict later witness-start
-  bound. Decoded support and input-to-Rootable bridges remain open. Q87/Q88 decoding,
-  general source serialization agreement, root/O2, caller/guest execution, errors/fuel/F20/D5/backend/S2,
+  bound. The private embedded request-root support and actual input-to-request
+  rootability proofs are supplied in §3/§4/§7. The decoder's actual Serializable
+  proof remains open. Q87/Q88 decoding, general source serialization agreement,
+  root/O2, caller/guest execution, errors/fuel/F20/D5/backend/S2,
   source-host agreement and resource/security/cost/readiness obligations remain open.
   Other owners' X16 execution/hint migration remains separate, as recorded below.
 

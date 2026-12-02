@@ -173,4 +173,108 @@ private theorem double_zero_coefficient {F : Type}
 #guard coordinates (Proj.double (⟨3, 5⟩ : Weierstrass Int) ⟨2, 1, 0⟩) == (0, -1728, 0)
 #guard coordinates (Proj.double (⟨3, 5⟩ : Weierstrass Int) ⟨0, 0, 0⟩) == (0, 0, 0)
 
+section Addition
+
+variable {F : Type} [OfNat F 0] [OfNat F 1] [OfNat F 2] [OfNat F 3]
+  [OfNat F 4] [OfNat F 8] [DecidableEq F] [Add F] [Sub F] [Mul F]
+
+private theorem add_right_zero (curve : Weierstrass F) (left right : Proj F)
+    (zero : right.z = 0) : Proj.add curve left right = left := by
+  rw [Proj.add_eq, ite_eq_left zero]
+
+private theorem add_left_zero (curve : Weierstrass F) (left right : Proj F)
+    (rightNonzero : right.z ≠ 0) (leftZero : left.z = 0) :
+    Proj.add curve left right = right := by
+  rw [Proj.add_eq, ite_eq_right rightNonzero, ite_eq_left leftZero]
+
+private theorem add_equal_doubles_left (curve : Weierstrass F) (left right : Proj F)
+    (rightNonzero : right.z ≠ 0) (leftNonzero : left.z ≠ 0)
+    (sameX : right.x * left.z = left.x * right.z)
+    (sameY : right.y * left.z = left.y * right.z) :
+    Proj.add curve left right = Proj.double curve left := by
+  simp only [Proj.add_eq, ite_eq_right rightNonzero, ite_eq_right leftNonzero,
+    ite_eq_left sameX, ite_eq_left sameY]
+
+private theorem add_same_x_returns_infinity (curve : Weierstrass F) (left right : Proj F)
+    (rightNonzero : right.z ≠ 0) (leftNonzero : left.z ≠ 0)
+    (sameX : right.x * left.z = left.x * right.z)
+    (differentY : right.y * left.z ≠ left.y * right.z) :
+    Proj.add curve left right = Proj.infinity := by
+  simp only [Proj.add_eq, ite_eq_right rightNonzero, ite_eq_right leftNonzero,
+    ite_eq_left sameX, ite_eq_right differentY]
+
+end Addition
+
+private def additionCurve : Weierstrass Int := ⟨3, 5⟩
+private def additionLeft : Proj Int := ⟨2, 1, 1⟩
+private def leftZero : Proj Int := ⟨7, 11, 0⟩
+private def rightZero : Proj Int := ⟨19, 23, 0⟩
+
+#guard coordinates (Proj.add additionCurve leftZero rightZero) == (7, 11, 0)
+#guard coordinates (Proj.add additionCurve rightZero leftZero) == (19, 23, 0)
+#guard coordinates (Proj.add additionCurve additionLeft ⟨4, 2, 2⟩) == (418, -3023, 8)
+#guard coordinates (Proj.add additionCurve additionLeft ⟨2, 3, 1⟩) == (1, 1, 0)
+#guard coordinates (Proj.add additionCurve additionLeft ⟨4, 3, 1⟩) == (-40, 48, 8)
+
+private def mulNatSignature : ∀ F : Type, OfNat F 0 → OfNat F 1 → OfNat F 2 → OfNat F 3 →
+    OfNat F 4 → OfNat F 8 → DecidableEq F → Add F → Sub F → Mul F →
+    Weierstrass F → Proj F → Nat → Proj F := @Proj.mulNat
+
+private theorem mulNat_bases {F : Type} [OfNat F 0] [OfNat F 1] [OfNat F 2] [OfNat F 3]
+    [OfNat F 4] [OfNat F 8] [DecidableEq F] [Add F] [Sub F] [Mul F]
+    (curve : Weierstrass F) (point : Proj F) :
+    Proj.mulNat curve point 0 = Proj.infinity ∧ Proj.mulNat curve point 1 = point :=
+  ⟨(Proj.mulNat_eq curve point 0).trans rfl, (Proj.mulNat_eq curve point 1).trans rfl⟩
+
+#guard coordinates (Proj.mulNat additionCurve leftZero 0) == (1, 1, 0)
+#guard coordinates (Proj.mulNat additionCurve leftZero 1) == (7, 11, 0)
+#guard coordinates (Proj.mulNat additionCurve additionLeft 2) == (418, -3023, 8)
+#guard coordinates (Proj.mulNat additionCurve additionLeft 3) ==
+  (-1350539904, -1825936064, -519718464)
+#guard coordinates (Proj.mulNat additionCurve leftZero 3) == (0, -3176523, 0)
+#guard coordinates (Proj.mulNat additionCurve leftZero (2 ^ 256 + 1)) == (0, 0, 0)
+
+private def inSubgroupSignature : ∀ F : Type, OfNat F 0 → OfNat F 1 → OfNat F 2 → OfNat F 3 →
+    OfNat F 4 → OfNat F 8 → DecidableEq F → Add F → Sub F → Mul F →
+    Weierstrass F → Nat → Proj F → Bool := @Proj.inSubgroup
+
+private def subgroupCurve : Weierstrass Int := ⟨0, 4⟩
+private def subgroupPoint : Proj Int := ⟨0, 2, 1⟩
+
+#guard Proj.inSubgroup subgroupCurve 0 subgroupPoint
+#guard !(Proj.inSubgroup subgroupCurve 1 subgroupPoint)
+#guard Proj.inSubgroup subgroupCurve 1 leftZero
+#guard Proj.inSubgroup subgroupCurve 3 Proj.infinity
+#guard Proj.inSubgroup subgroupCurve 3 leftZero
+#guard Proj.isOnCurve subgroupCurve subgroupPoint
+#guard !(Proj.inSubgroup subgroupCurve 2 subgroupPoint)
+#guard Proj.inSubgroup subgroupCurve 3 subgroupPoint
+
+section Normalization
+
+variable {F : Type} [OfNat F 0] [DecidableEq F] [Mul F]
+
+private theorem normalize_zero (inv0 : F → F) (point : Proj F) (zero : point.z = 0) :
+    Proj.toAffine inv0 point = .infinity ∧ Proj.toXY inv0 point = (0, 0) := by
+  constructor
+  · rw [Proj.toAffine_eq, ite_eq_left zero]
+  · rw [Proj.toXY_eq, Proj.toAffine_eq, ite_eq_left zero]
+
+private theorem normalize_finite (inv0 : F → F) (point : Proj F) (nonzero : point.z ≠ 0) :
+    Proj.toAffine inv0 point = .point (point.x * inv0 point.z) (point.y * inv0 point.z) ∧
+      Proj.toXY inv0 point = (point.x * inv0 point.z, point.y * inv0 point.z) := by
+  constructor
+  · rw [Proj.toAffine_eq, ite_eq_right nonzero]
+  · rw [Proj.toXY_eq, Proj.toAffine_eq, ite_eq_right nonzero]
+
+end Normalization
+
+private def probeInverse (z : Int) : Int := z + 7
+
+#guard affineView (Proj.toAffine probeInverse ⟨19, 23, 0⟩) == none
+#guard Proj.toXY probeInverse ⟨19, 23, 0⟩ == (0, 0)
+#guard affineView (Proj.toAffine probeInverse ⟨3, -5, 2⟩) == some (27, -45)
+#guard Proj.toXY probeInverse ⟨3, -5, 2⟩ == (27, -45)
+#guard affineView (Proj.toAffine probeInverse ⟨0, 0, 1⟩) == some (0, 0)
+
 end STFSpec.Conformance.Curve

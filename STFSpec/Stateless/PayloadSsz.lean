@@ -23,19 +23,32 @@ namespace STFSpec.Stateless.ExecutionPayload
 
 open Base Codec
 
-private def byteMembers? : List SszValue → Option (List ByteArray)
-  | [] => some []
-  | .bytes b :: rest => do
-      let bs ← byteMembers? rest
-      pure (b :: bs)
-  | _ => none
+private def byteMembers? : List SszValue → Option (List ByteArray) :=
+  List.mapM fun
+    | .bytes bytes => some bytes
+    | _ => none
 
-private def withdrawalMembers? : List SszValue → Option (List Block.Withdrawal)
-  | [] => some []
-  | v :: rest => do
+private theorem byteMembers?_nil : byteMembers? [] = some [] := rfl
+
+private theorem byteMembers?_cons (v : SszValue) (vs : List SszValue) :
+    byteMembers? (v :: vs) = match v with
+      | .bytes bytes => do
+        let rest ← byteMembers? vs
+        pure (bytes :: rest)
+      | _ => none := by
+  cases v <;> simp [byteMembers?]
+
+private def withdrawalMembers? : List SszValue → Option (List Block.Withdrawal) :=
+  List.mapM Block.Withdrawal.instSszSchema.ofValue?
+
+private theorem withdrawalMembers?_nil : withdrawalMembers? [] = some [] := rfl
+
+private theorem withdrawalMembers?_cons (v : SszValue) (vs : List SszValue) :
+    withdrawalMembers? (v :: vs) = (do
       let a ← Block.Withdrawal.instSszSchema.ofValue? v
-      let bs ← withdrawalMembers? rest
-      pure (a :: bs)
+      let rest ← withdrawalMembers? vs
+      pure (a :: rest)) :=
+  List.mapM_cons
 
 private def fromValue? : SszValue → Option ExecutionPayload
   | .container [.bytes parentHash, .bytes feeRecipient, .bytes stateRoot, .bytes receiptsRoot,
@@ -107,19 +120,20 @@ private theorem byteMembers?_map (bs : List ByteArray) :
     byteMembers? (bs.map SszValue.bytes) = some bs := by
   induction bs with
   | nil => rfl
-  | cons b bs ih => simp [byteMembers?, ih]
+  | cons b bs ih => simp [byteMembers?_cons, ih]
 
 private theorem byteMembers?_preserves (xs : List SszValue) (bs : List ByteArray)
     (h : byteMembers? xs = some bs) : bs.map SszValue.bytes = xs := by
   induction xs generalizing bs with
-  | nil => simpa [byteMembers?] using h.symm
+  | nil => simpa [byteMembers?_nil] using h.symm
   | cons x xs ih =>
-    cases x <;> try contradiction
+    cases x <;> simp only [byteMembers?_cons] at h
+    all_goals try contradiction
     rename_i b
     cases hr : byteMembers? xs with
-    | none => simp [byteMembers?, hr] at h
+    | none => simp [hr] at h
     | some rest =>
-      simp [byteMembers?, hr] at h
+      simp [hr] at h
       subst bs
       simp only [List.map_cons, ih rest hr]
 
@@ -128,7 +142,7 @@ private theorem withdrawalMembers?_map (as : List Block.Withdrawal) :
   induction as with
   | nil => rfl
   | cons a as ih =>
-    simp [withdrawalMembers?, (Block.Withdrawal.ssz_ofValue_toValue a True.intro).1, ih]
+    simp [withdrawalMembers?_cons, (Block.Withdrawal.ssz_ofValue_toValue a True.intro).1, ih]
 
 private theorem withdrawalMembers?_preserves (xs : List SszValue)
     (as : List Block.Withdrawal)
@@ -136,9 +150,9 @@ private theorem withdrawalMembers?_preserves (xs : List SszValue)
     (h : withdrawalMembers? xs = some as) :
     as.map Block.Withdrawal.instSszSchema.toValue = xs := by
   induction xs generalizing as with
-  | nil => simpa [withdrawalMembers?] using h.symm
+  | nil => simpa [withdrawalMembers?_nil] using h.symm
   | cons v xs ih =>
-    simp only [withdrawalMembers?, bind, pure, Option.bind_eq_some_iff,
+    simp only [withdrawalMembers?_cons, bind, pure, Option.bind_eq_some_iff,
       Option.some.injEq] at h
     obtain ⟨a, ha, rest, hr, he⟩ := h
     subst as

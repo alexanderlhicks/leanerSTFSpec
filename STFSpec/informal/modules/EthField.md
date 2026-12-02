@@ -1,7 +1,7 @@
 # `EthField`: prime fields, extension towers and modular arithmetic
 
-*Status: informal specification, draft; reference carrier, basic residue arithmetic, natural powers, canonical sign, checked byte decoding, graph-specified inverse, reference division and eight natural moduli supplied. Date: 2026-11-02. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: Montgomery backend results in §6 and D6 · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D15, D18, D21, D25, D26 · questions: Q39, Q45, Q86, Q89.*
+*Status: informal specification, draft; reference carrier, basic residue arithmetic, natural powers, canonical sign, checked byte decoding, graph-specified inverse, reference division, eight natural moduli and raw quadratic coefficients, componentwise addition, subtraction and negation, and Q126 multiplication supplied. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Navigation: Montgomery backend results in §6 and D6 · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D15, D18, D21, D25, D26 · questions: Q39, Q45, Q86, Q89, Q126.*
 
 Tags used below: **[V]** verified by reading the pinned source or running the pinned dependency
 (venv `esvenv`, versions as in `reference.toml`); **[I]** inference, not yet checked.
@@ -391,7 +391,73 @@ outside the claim. Exact bignum, typed construction, source/runtime identity,
 compiler/core-runtime and successful host-resource premises remain explicit. Target
 metadata has no source analogue; source never executes those three metadata choices.
 
+### Supplied raw quadratic coefficients
+
+| Source or model requirement | Lean declaration | Complete local behavior |
+|---|---|---|
+| R4 and py-ecc 8.0.0 `fields/optimized_field_elements.py:235–253,420–433` and `fields/field_properties.py:23–31` | `QuadNonResidue` and `Fp2` in `Field/Quadratic.lean`, exported by the Field facade | A dictionary retains the supplied `beta`. The two coefficient fields retain the supplied base values in real, imaginary order. |
+
+At the raw carrier boundary the coefficients are already base values.
+The source constructor's integer reduction belongs to the underlying
+field. The two selected source families use modulus coefficients
+`(1, 0)`. The generic dictionary may carry any `beta`, with no
+irreducibility certificate or concrete instance.
+
+### Supplied componentwise quadratic operations
+
+| Pinned py-ecc 8.0.0 source | Lean declaration | Complete local behavior |
+|---|---|---|
+| `py_ecc/fields/optimized_field_elements.py:235–251,257–275`, `FQP.__add__` and `FQP.__sub__` | `Fp2.add` and `Fp2.sub` in `Field/Quadratic.lean` | Apply the supplied base operation to the matching coefficients in real, imaginary order. Subtraction uses left minus right for each. |
+| `py_ecc/fields/optimized_field_elements.py:390–391`, `FQP.__neg__` | `Fp2.neg` in `Field/Quadratic.lean` | Apply the supplied base negation to both coefficients in real, imaginary order. |
+
+Raw Lean operations accept same-carrier arguments and return both
+coefficients without mutation or a query. The pinned optimized BN254
+and BLS12-381 quadratic providers apply the corresponding integer
+operations and reduce the coordinates. The source checks exercise
+those two actual providers with canonical `PrimeFieldRef` inputs in
+Lean. The same-type source check corresponds to the typed input
+boundary. Arbitrary supplied base dictionaries need not implement
+these source residue operations.
+
+### Supplied quadratic multiplication (Q126)
+
+| Pinned py-ecc 8.0.0 source | Supplied Lean operation | Complete local behavior |
+|---|---|---|
+| `py_ecc/fields/optimized_field_elements.py:280–297,420–433`, `FQP.__mul__` and the optimized quadratic constructor; `py_ecc/fields/field_properties.py:23–31` | `Fp2.mul` and `Fp2.mul_eq` in `Field/Quadratic.lean` through the Field facade | Return the direct real and imaginary coefficients in the selected order. Reduce the degree-two term through the supplied `beta`. |
+
+For a common pinned optimized FQ2 carrier, source multiplication
+collects the coefficient products by degree, subtracts the high
+term for modulus coefficients `(1, 0)`, and reduces the results
+modulo the field modulus. Comparing that result to Lean uses the
+chosen canonical residue provider and `beta = −1`. The comparison
+covers same-carrier FQ2 multiplication. The source also accepts an
+integer scalar and some mixed-class operands.
+
 ## 4. Tests
+
+`QuadraticCarrierChecks.lean` checks both constructor types and the
+complete coefficient projection and reconstruction through the Field
+facade. Complete guards preserve independent real and imaginary
+basis coordinates, asymmetric coordinates and distinct local
+`beta` choices. The pinned py-ecc observation covers twelve cases
+per Python mode over the BN254 and BLS12-381 optimized quadratic
+carriers. The comparison retains both coefficients and the selected
+`beta`, using canonical base inputs at the Lean carrier boundary.
+The same facade client checks the three exact signatures and complete
+arbitrary-coefficient equations privately, including definitional use of
+the existing `PrimeFieldRef` operations. Its twelve source-derived cases
+check 36 complete pairs from py-ecc in each Python mode. They cover
+zero, both basis positions, asymmetric inputs, signed-input reduction,
+maximum residues and additive cancellation.
+
+The private Q126 checks in `QuadraticCarrierChecks.lean` verify
+the exact signature and complete law through the Field facade.
+They check both coefficients on sixteen pinned BN254 and
+BLS12-381 inputs and four synthetic residue cases. Both pinned
+Python modes supply the same rows. The raw expression provider
+checks factor order and grouping with only addition and
+multiplication. Import leaves quadratic multiplication instance
+search unchanged. Compiled production cost remains open.
 
 Private facade-only `ModuliCallerProofs.lean` checks all eight exact `Nat` types and
 complete literal equalities by ordinary reflexivity. `ModuliGuards.lean` compares
@@ -736,15 +802,29 @@ abbrev Secp256k1.Fn := PrimeField Secp256k1.n
 abbrev P256.Fq := PrimeField P256.p
 abbrev P256.Fn := PrimeField P256.n
 
--- quadratic extension F[i]/(i² − β); both curves use β = −1
+-- Supplied raw coefficients for F[i]/(i² − β); both source curves use β = −1.
 class QuadNonResidue (F : Type) where beta : F
 structure Fp2 (F : Type) [QuadNonResidue F] where
   c0 : F
   c1 : F
 namespace Fp2
-def add sub mul : Fp2 F → Fp2 F → Fp2 F
+-- Supplied componentwise operations.
+def add {F : Type} [QuadNonResidue F] [Add F] : Fp2 F → Fp2 F → Fp2 F
+def sub {F : Type} [QuadNonResidue F] [Sub F] : Fp2 F → Fp2 F → Fp2 F
+def neg {F : Type} [QuadNonResidue F] [Neg F] : Fp2 F → Fp2 F
+-- Supplied Q126 multiplication.
+def mul {F : Type} [QuadNonResidue F] [Add F] [Mul F]
+    (a b : Fp2 F) : Fp2 F
+
+theorem mul_eq {F : Type} [QuadNonResidue F] [Add F] [Mul F]
+    (a b : Fp2 F) :
+    Fp2.mul a b =
+      ⟨a.c0 * b.c0 + QuadNonResidue.beta * (a.c1 * b.c1),
+        a.c0 * b.c1 + a.c1 * b.c0⟩
+
+-- Planned remaining quadratic operations.
 def sq : Fp2 F → Fp2 F
-def neg conj inv0 : Fp2 F → Fp2 F
+def conj inv0 : Fp2 F → Fp2 F
 def mulByFp : F → Fp2 F → Fp2 F
 def pow : Fp2 F → Nat → Fp2 F
 def sgn0 : Fp2 F → Bool                        -- RFC 9380
@@ -777,7 +857,7 @@ no field representation or runtime backend is selected by supplying those values
 | Type | Representation (executable; reference in italics) | Model | Abstraction | Invariant | Persistence | Complexity |
 |---|---|---|---|---|---|---|
 | `PrimeField p` | **executable:** Montgomery residue `x̃ = x·R mod p` in fixed limbs, carry-preserving CIOS needing only `p < R`: `Wide8` (8×32-bit limbs in `UInt64`, `R = 2^256`) for every modulus `< 2^256`; `W12` (12×32, same template, `R = 2^384`) for BLS12-381 `q` (prototyped; not yet in the core or upstream). *Reference:* `val : Nat` with `val < p` | residues mod `p`; `ZMod p` in `EthFieldMathlib` | executable → reference: `α x̃ = x̃ · R⁻¹ mod p`; reference → model: `toNat` (core), `toZMod` (Mathlib) | executable: `Bounded x̃ ∧ x̃.toNat < p`; reference: `val < p` | immutable value; freely shareable | executable: CIOS Montgomery multiplication, add/sub with a conditional subtraction; reference: `Nat` arithmetic with `% p` (basic residue arithmetic and binary natural powers supplied; other operations open) |
-| `Fp2 F` | two `F` | `F[i]/(i²−β)` | componentwise | components canonical | immutable | mul 3–4 `F`-muls (Karatsuba optional) |
+| `Fp2 F` | two supplied `F` values | `F[i]/(i²−β)` | componentwise | Each component is canonical in the concrete residue-field model. | immutable | The Q126 formula uses five base products including multiplication by beta. |
 | `Fp6 F`, `Fp12 F` | tower of `Fp2` | `Fp2[v]/(v³−ξ)`, `Fp6[w]/(w²−v)` | componentwise; `toFlat` for R4 | components canonical | immutable | `Fp12` mul ≈ 54 `Fp`-muls with Karatsuba [I] |
 | `powMod` workspace | `Nat` accumulators | `b^e mod m` | — | `acc < m` | local | O(log e · M(log m)) |
 
@@ -831,6 +911,32 @@ snapshotted state (ARCHITECTURE §5.0 does not apply).
 source literals as transparent bodies. Their complete equalities and elementary
 bounds are checked privately; no new authored public law or instance is supplied.
 Primality, square-root metadata and concrete-field/backend contracts remain open.
+
+**Supplied raw quadratic carrier.** The dictionary stores the
+selected `beta`. The carrier has exactly two independent coordinates.
+Private arbitrary-payload clients check both projections and
+reconstruct the complete supplied value with the same dictionary.
+The generated constructor infrastructure supplies elimination.
+The representation laws, concrete parameters and irreducibility proofs
+for actual extension fields remain separate.
+
+**Supplied componentwise quadratic operations.** Addition, subtraction
+and negation return the corresponding complete pair using the supplied
+base operation. Each reads only its operands' coefficients. The local
+`QuadNonResidue` dictionary determines the carrier and its `beta` is
+unread. The equations in §4 are private clients of the transparent
+definitions. Concrete arithmetic instances and extension-field model
+laws remain open.
+
+**Supplied quadratic multiplication (Q126).** Both arguments use
+the same `QuadNonResidue` dictionary. The complete §5 equation
+fixes the association of the beta term and the order of both
+cross products for every supplied base `Add` and `Mul`. It
+uses only those operations and returns the complete pair without
+a query or failure. The callable function leaves inference
+unchanged. Field algebra and source correspondence need the
+appropriate provider laws. A provider-specific replacement must
+refine this result before it can use a different formula.
 
 **Supplied reference-only laws (discharged).** In namespace `PrimeFieldRef`, with
 `{p : Nat} [FieldModulus p]`, the carrier, arithmetic, power, sign and decoder slices supply
@@ -928,7 +1034,7 @@ representation:
 - [C] `(a + b).toNat = (a.toNat + b.toNat) % p`; `(a − b).toNat = (a.toNat + p − b.toNat) % p`;
   `(−a).toNat = (p − a.toNat) % p`; `(a * b).toNat = a.toNat * b.toNat % p`.
 - [C] `(a.pow e).toNat = a.toNat ^ e % p`; `powMod b e m = b ^ e % m` for `m ≥ 1`.
-- [C] `inv0 0 = 0`; for prime `p` and `a ≠ 0`, `a * inv0 a = 1` (needs primality: Mathlib side).
+- [C] `inv0 0 = 0`; for prime `p` and `a ≠ 0`, `a * inv0 a = 1` (EthFieldMathlib §5 supplies the eight modulus primality facts. The operation bridge remains open).
 - [C] `sqrt? a = some s → s * s = a`; for prime `p ≡ 3 mod 4`, `sqrt? a = none ↔ ¬ isSquare a ∧ a ≠ 0`.
 - [C] `legendre` equals Python's `pow(a, (p−1)/2, p)` read as `{0, 1, p−1} ↦ {0, 1, −1}`.
 - [C] Q89: for every admitted call `h : a.toNat < 256 ^ w`, `toBytesBE w a h = ((Uint.toBeBytes a.toNat).leftPadZero w).toByteArray` (`toBytesBE_eq`; the bytes do not depend on the proof), `(toBytesBE w a h).size = w` (`size_toBytesBE`) and `ofBytesBE? (toBytesBE w a h) = some a` (`ofBytesBE?_toBytesBE`). A uniform modulus bound `p ≤ 256 ^ w` discharges `h` for every canonical value (`a.toNat < p`); value `0` at width `0` is admitted and gives the empty array.
@@ -966,8 +1072,9 @@ bridge and the executable/tower inverse contracts remain separate obligations. E
 canonical sign and checked byte decoding above, plus the complete graph-specified
 reference inverse and local gcd-unit law, plus reference division and its complete
 observer, are discharged; Euler/sqrt, public powMod, encoding and executable-reference
-bridges stay open. Prime and irreducibility certificates, algorithm-specific sqrt
-completeness/sign laws, and public-operation bridges remain required. The Montgomery
+bridges stay open. [EthFieldMathlib §5](EthFieldMathlib.md#5-interface) supplies the eight
+modulus primality certificates. Tower irreducibility certificates, algorithm-specific sqrt
+completeness/sign laws and public-operation bridges remain required. The Montgomery
 implementation must prove these same observer equations relative to the `Nat` reference.
 
 See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [REVIEW](../REVIEW.md) for implementation gates. This is a conditional informal argument, not a completed Lean proof.
@@ -1005,6 +1112,8 @@ open.
 - **Q89** owns the byte-encoder domain: a local value-fit proof and an exactly w-byte
   result. Implementation waits for the first R8 consumer (a precompile or, for
   example, EthCurve `Secp256k1.recover`).
+- **Q126** owns the direct raw quadratic multiplication contract
+  in §§5 and 7. The field representation and backend remain under D6.
 - **D6** (provisional; field arithmetic source): the width is settled, a carry-preserving CIOS
   backend (`Wide8`/`W12`, `p < R`). Open: whether it is vendored from CompPoly's zero-import
   `Native64x8Defs` with the carry fix, or the same fix is upstreamed to a Mathlib-free CompPoly
@@ -1038,9 +1147,9 @@ open.
   R1 natural moduli are supplied separately; concrete-field instances/aliases,
   convenience aliases, the Q89 byte encoder with its three laws, powMod,
   executable/tower inverse, Euler/sqrt, towers, executable PrimeField/Montgomery and
-  their bridges remain unimplemented. No D6 source choice, primality/Mathlib result,
-  replacement/C1–C4 measurement, whole-module, precompile, signature, guest or EEST
-  readiness claim follows.
+  their bridges remain unimplemented. EthFieldMathlib §5 supplies the eight
+  modulus primality facts. The tower certificates, D6 source choice, replacement
+  measurements and whole-module, precompile, signature, guest and EEST work remain open.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
@@ -1053,6 +1162,12 @@ open.
   prototype (CompPoly has only the BN254/BLS12-381 scalar fields [V]). CompPoly's divstep inverse
   (`Native64x8InvDefs.lean:168`) still drops the carry, so it is not valid for secp256k1/P-256
   until fixed; the prototype uses Fermat inversion.
+- **Remaining quadratic operations and instances are open.** Sections 3–5
+  and 7 supply the raw quadratic dictionary, coefficient carrier and
+  componentwise addition, subtraction and negation, plus Q126
+  multiplication and its complete law. Concrete dictionaries, the
+  remaining operations and model laws, and irreducibility for the
+  selected fields remain open.
 - **Tower isomorphism unproved and untested** (R4): the explicit map between `py_ecc`'s flat
   `Fp12` and the tower is only a hand calculation; it is needed for differential tests of
   pairings, not for EVM outputs.
@@ -1061,9 +1176,6 @@ open.
   uses are normative, which must be checked at each call site (G2 decompression, SSWU).
 - **`sgn0` for `Fp2`** is specified only by reference to RFC 9380 and `py_ecc`; not yet
   cross-checked against the EIP-2537 vectors.
-- **Primality** of the eight moduli is a Mathlib-side obligation (Pratt certificates exist in
-  CompPoly for BN254 `r`, BLS12-381 `r`, secp256k1 `p` and `n` [V], and in cryptography-specs for
-  BLS12-381 `q` and `r` [V]; none found for BN254 `q` or P-256 `p`/`n` [I]); only `1 < p` is needed in the core.
 - **Complexity bounds** are analytical; nothing is measured for `powMod` at 8192 bits or for
   `Fp12` multiplication in pure Lean.
 - **Host behaviour of Python `pow`** is assumed to be exact bignum arithmetic; there is no

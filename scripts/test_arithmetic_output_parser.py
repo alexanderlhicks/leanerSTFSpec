@@ -5,6 +5,7 @@
 import copy
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -15,6 +16,37 @@ SCRIPT = Path(__file__).resolve().parents[1] / "STFSpec/Conformance/Vm/Instructi
 spec = importlib.util.spec_from_file_location("arithmetic_differential", SCRIPT)
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
+
+
+# This runs after the exact arithmetic source has been elaborated.
+EXP_DECODER_BATCH = r"""
+#eval show IO Unit from do
+  let some root ← IO.getEnv "STFSPEC_ARITHMETIC_DECODER_BATCH"
+    | throw (IO.userError "missing arithmetic decoder batch directory")
+  let request ← IO.ofExcept (Json.parse (← IO.FS.readFile (root ++ "/inputs.json")))
+  let paths ← IO.ofExcept (fromJson? request : Except String (Array String))
+  let mut observations := #[]
+  for path in paths do
+    let stdout ← IO.mkRef ({} : IO.FS.Stream.Buffer)
+    let stderr ← IO.mkRef ({} : IO.FS.Stream.Buffer)
+    let error ← IO.withStdout (IO.FS.Stream.ofBuffer stdout) <|
+      IO.withStderr (IO.FS.Stream.ofBuffer stderr) <| do
+        try
+          main [path]
+          pure Json.null
+        catch problem =>
+          pure (toJson (toString problem))
+    let some stdoutText := String.fromUTF8? (← stdout.get).data
+      | throw (IO.userError s!"invalid UTF-8 on arithmetic decoder stdout for {path}")
+    let some stderrText := String.fromUTF8? (← stderr.get).data
+      | throw (IO.userError s!"invalid UTF-8 on arithmetic decoder stderr for {path}")
+    observations := observations.push (Json.mkObj [
+      ("path", toJson path),
+      ("stdout", toJson stdoutText),
+      ("stderr", toJson stderrText),
+      ("error", error)])
+  IO.FS.writeFile (root ++ "/observations.json") (Json.arr observations).compress
+"""
 
 
 def wire(rows):
@@ -421,32 +453,62 @@ class ArithmeticParserTests(unittest.TestCase):
             with self.assertRaises(module.FrameError): module.compare_frames(bad)
 
     def test_exp_actual_decoder_rejections(self):
-        # Both native and interpreted entry points reject the same malformed input rows.
-        row=["843","exp","10","50","1000","71","60","9","0","2,1"]
-        probes=[row[:-1],row+["extra"]]
-        for j in [0,2,3,4,5,6,7,8]:
-            bad=row.copy(); bad[j]="-1"; probes.append(bad)
-        for j in [0,2,3,4,5,6,7,8]:
-            bad=row.copy(); bad[j]="bad"; probes.append(bad)
-        for j,value in [(1,"expp"),(8,"2"),(9,str(2**256)),(9,"1,"),(9,"-1"),
-                        (9,",".join(["1"]*1025))]:
-            bad=row.copy(); bad[j]=value; probes.append(bad)
-        root=SCRIPT.parents[4]
-        commands=[[str(root/".lake/build/bin/arithmetic-native-tests")],
-                  ["lake","env","lean","--run","scripts/ArithmeticNativeTests.lean"]]
+        row = ["843", "exp", "10", "50", "1000", "71", "60", "9", "0", "2,1"]
+        probes = [row[:-1], row + ["extra"]]
+        for j in [0, 2, 3, 4, 5, 6, 7, 8]:
+            bad = row.copy()
+            bad[j] = "-1"
+            probes.append(bad)
+        for j in [0, 2, 3, 4, 5, 6, 7, 8]:
+            bad = row.copy()
+            bad[j] = "bad"
+            probes.append(bad)
+        for j, value in [(1, "expp"), (8, "2"), (9, str(2**256)), (9, "1,"), (9, "-1"),
+                         (9, ",".join(["1"] * 1025))]:
+            bad = row.copy()
+            bad[j] = value
+            probes.append(bad)
+        root = SCRIPT.parents[4]
+        source = root / "scripts/ArithmeticNativeTests.lean"
+        native = [str(root / ".lake/build/bin/arithmetic-native-tests")]
+        interpreted = ["lake", "env", "lean", "--run", "scripts/ArithmeticNativeTests.lean"]
+        cases = [row, *probes]
         with tempfile.TemporaryDirectory(prefix="exp-decoder-") as temporary:
-            path=Path(temporary)/"input.tsv"
-            for command in commands:
-                path.write_text("\t".join(row)+"\n")
-                result=subprocess.run(command+[str(path)],cwd=root,capture_output=True,text=True)
-                self.assertEqual(result.returncode,0,result.stderr)
-                self.assertEqual(json.loads(result.stdout)["expPerByte"],50)
-                for probe in probes:
-                    path.write_text("\t".join(probe)+"\n")
-                    result=subprocess.run(command+[str(path)],cwd=root,capture_output=True,text=True)
-                    with self.subTest(command=command,probe=probe[:9]):
-                        self.assertNotEqual(result.returncode,0)
-                        self.assertEqual(result.stdout,"")
+            work = Path(temporary)
+            paths = [work / f"case-{index}.tsv" for index in range(len(cases))]
+            for path, case in zip(paths, cases, strict=True):
+                path.write_text("\t".join(case) + "\n", encoding="utf-8")
+            (work / "inputs.json").write_text(json.dumps(list(map(str, paths))), encoding="utf-8")
+
+            batch_source = work / "ExpDecoderBatch.lean"
+            batch_source.write_bytes(source.read_bytes() + EXP_DECODER_BATCH.encode("utf-8"))
+            batch = subprocess.run(
+                ["lake", "env", "lean", f"--root={work}", str(batch_source)],
+                cwd=root, env={**os.environ, "STFSPEC_ARITHMETIC_DECODER_BATCH": str(work)},
+                capture_output=True, text=True,
+            )
+            self.assertEqual(batch.returncode, 0, batch.stdout + batch.stderr)
+            observations = json.loads((work / "observations.json").read_text(encoding="utf-8"))
+            self.assertEqual([entry["path"] for entry in observations], list(map(str, paths)))
+
+            for index, (path, case, observation) in enumerate(zip(paths, cases, observations, strict=True)):
+                # Retain fresh source CLI calls for the valid case and the first rejection.
+                commands = [native, interpreted] if index < 2 else [native]
+                for command in commands:
+                    result = subprocess.run(command + [str(path)], cwd=root, capture_output=True, text=True)
+                    with self.subTest(command=command, probe=case[:9]):
+                        if index == 0:
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            self.assertEqual(json.loads(result.stdout)["expPerByte"], 50)
+                            self.assertIsNone(observation["error"])
+                        else:
+                            self.assertNotEqual(result.returncode, 0)
+                            self.assertEqual(result.stdout, "")
+                            self.assertIsInstance(observation["error"], str)
+                            self.assertTrue(observation["error"])
+                            self.assertIn(observation["error"], result.stderr)
+                        self.assertEqual(observation["stdout"], result.stdout)
+                        self.assertIn(observation["stderr"], result.stderr)
 
     def test_framing(self):
         rows = module.expected_frames()
