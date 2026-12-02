@@ -1,7 +1,7 @@
 # `EthCurve`: elliptic-curve groups, ECDSA, hash-to-curve maps and point codecs
 
-*Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates, raw negation, doubling and addition are supplied. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: Montgomery backend results in `EthField` §6 and D6 · interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D25, D26 · questions: B13/Q41, Q44, Q45, Q122, Q123.*
+*Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates, raw negation, doubling and addition are supplied. Date: 2026-12-02. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Navigation: Montgomery backend results in `EthField` §6 and D6 · interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D25, D26 · questions: B13/Q41, Q44, Q45, Q122, Q123, Q127.*
 
 Tags: **[V]** verified by reading pinned source or running the pinned dependency (`esvenv`,
 versions per `reference.toml`); **[I]** inference, not yet checked. Line numbers without a
@@ -65,12 +65,14 @@ the local source comparison and the independent P-256 proof boundary.
 The EELS reference for P-256 arithmetic is OpenSSL inside
 `cryptography` [V: imports `:5–9`].
 
-**R5. Scalar multiplication.** `mulNat P n` must equal `n • P` in the group for every `n : Nat`,
-without reducing `n` modulo the order: `py_ecc multiply` is recursive double-and-add on the
-unreduced `n` (`:125–135`) [V]. EVM scalars are up to `2^256 − 1` (BN254 ECMUL,
-`alt_bn128.py:188`; EIP-2537 MSM, `bls12_381/__init__.py:421`, `:620`). Because only affine
-normalised results are observable, any algorithm equal on the model is admissible (windowed,
-GLV, etc.).
+**R5. Scalar multiplication.** For a point satisfying R3, the affine
+interpretation of `Proj.mulNat W P n` must equal `n • P` in the group
+for every `n : Nat`. The scalar stays unreduced. EVM scalars are up to
+`2^256 − 1` (BN254 ECMUL, `alt_bn128.py:188`; EIP-2537 MSM,
+`bls12_381/__init__.py:421`, `:620`). Q127 also fixes the complete raw
+triple for every supplied point and scalar (§7). A replacement for
+`Proj.mulNat` must preserve the raw result. The group proof uses the
+affine interpretation.
 
 **R6. Subgroup check.** `inSubgroup r P := isInfinity (mulNat P r)` (BLS12-381:
 `bls12_381/__init__.py:335`, `:517`, `bls12_381_pairing.py:57`, `:62`; BN254: `alt_bn128.py:227–230`;
@@ -341,7 +343,10 @@ def add {F : Type} [OfNat F 0] [OfNat F 1] [OfNat F 2] [OfNat F 3]
     [OfNat F 4] [OfNat F 8] [DecidableEq F] [Add F] [Sub F] [Mul F]
     (curve : Weierstrass F) (left right : Proj F) : Proj F
 -- Q123, supplied. See §7 for the complete result equation.
-def mulNat (W) : Proj F → Nat → Proj F                   -- R5, structural on bits
+def mulNat {F : Type} [OfNat F 0] [OfNat F 1] [OfNat F 2] [OfNat F 3]
+    [OfNat F 4] [OfNat F 8] [DecidableEq F] [Add F] [Sub F] [Mul F]
+    (curve : Weierstrass F) (point : Proj F) (scalar : Nat) : Proj F
+-- Q127, planned. See §7 for the complete result equation.
 def inSubgroup (W) (order : Nat) (P : Proj F) : Bool     -- R6
 def msmReference (W) : List (Proj F × Nat) → Proj F      -- legible reference: Σ mᵢ • Pᵢ, any Nat scalars
 -- executable: EIP-2537 scalars are exactly 256 bits (32 bytes, unreduced); the bounded type makes
@@ -526,12 +531,41 @@ The formula supplies its own raw triples. The R4 group-law proof,
 valid-point preservation, source field bridges and normalization
 remain separate.
 
+**Raw natural scalar multiplication (Q127, planned).** Zero returns
+canonical infinity. One returns the original triple, including a
+noncanonical zero-`z` representative. At a larger scalar recurse on the
+doubled point and half the scalar. The half is strictly smaller. Use
+the recursive result directly at even scalars. At odd scalars it is
+the left addend, with the original point on the right.
+
+```lean
+theorem Proj.mulNat_eq {F : Type} [OfNat F 0] [OfNat F 1] [OfNat F 2] [OfNat F 3]
+    [OfNat F 4] [OfNat F 8] [DecidableEq F] [Add F] [Sub F] [Mul F]
+    (curve : Weierstrass F) (point : Proj F) (scalar : Nat) :
+    Proj.mulNat curve point scalar =
+      if scalar = 0 then Proj.infinity else
+      if scalar = 1 then point else
+        let half := Proj.mulNat curve (Proj.double curve point) (scalar / 2)
+        if scalar % 2 = 0 then half else Proj.add curve half point
+```
+
+This is the sole public raw scalar multiplication law. It uses the
+supplied operation dictionaries with no point-validity or field-law
+premise. The branch order and operand order follow py-ecc 8.0.0
+`optimized_bn128/optimized_curve.py:125–135` and
+`optimized_bls12_381/optimized_curve.py:133–143`. Agreement at the
+pinned fields uses the local addition and doubling correspondence
+above. The R5 valid-point group proof still needs the affine
+interpretations of addition and doubling and preservation of valid
+points. Subgroup checking, resource adequacy and measured cost
+remain open.
+
 Per operation (commuting equations, under the invariant; stated for every curve instance):
 - [C] `isOnCurve P ↔ toAffine P ∈ W` (with `∞` always on the curve).
 - [C] `toAffine (neg P) = −toAffine P`; `toAffine (double P) = 2 • toAffine P`;
   `toAffine (Proj.add W P Q) = toAffine P + toAffine Q`; invariant preserved by all three (cf.
   cryptography-specs `Proofs/Bls/G1Group.lean` `toPoint_add`, `valid_add` for Jacobian G1 [V]).
-- [C] `toAffine (mulNat P n) = n • toAffine P`; `toAffine (msm l) = Σ (m • toAffine P)`.
+- [C] `toAffine (Proj.mulNat W P n) = n • toAffine P`; `toAffine (msm l) = Σ (m • toAffine P)`.
 - [C] `inSubgroup r P ↔ r • toAffine P = 0`; with `r` prime, `↔ toAffine P ∈ ⟨G⟩` given `#E = h·r`
   and `r ∤ h` [I: needs group orders].
 - [C] `toXY P = (0, 0)` iff `P` is infinity, for BN254 and BLS12-381 (because `(0, 0)` is not on
@@ -612,6 +646,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   equation and complete controls in §4 are supplied. The actual field
   bridge, normalization, R4 group-law proof and measured performance
   remain open.
+
+- **Raw natural scalar multiplication (Q127).** Sections 5 and 7 specify
+  the operation and its sole complete raw law. Implementation and exact
+  source comparison on the current provider remain open. R5's
+  valid-point proof, subgroup checks, resource adequacy and measured
+  cost remain open.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 

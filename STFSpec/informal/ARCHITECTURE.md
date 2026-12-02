@@ -1489,6 +1489,18 @@ Q122 on the left triple.
 EthCurve §§5 and 7 own the selected signature and equation. The
 R4 valid-point group proof remains a separate obligation in both.
 
+**Natural scalar multiplication law options (Q127).** DECISIONS Q127
+owns the selection. Both forms use the full natural scalar and begin
+with the same zero, one and halving branches.
+
+| Form | Public proof interface |
+|---|---|
+| A. Complete raw recurrence | Export one equality for the entire projective triple. A replacement must preserve this result for every supplied triple and scalar. |
+| B. Private raw recurrence | Keep the exact recurrence as an implementation proof. Permit different representatives when the replacement proves the R5 affine result and meets its callers’ contracts. |
+
+EthCurve §§5 and 7 own the selected signature and equation. Both
+forms still require the R5 valid-point group-law proof.
+
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).

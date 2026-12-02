@@ -241,6 +241,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   bridge, normalization, R4 group-law proof and measured performance
   remain open.
 
+- **Raw natural scalar multiplication (Q127).** Sections 5 and 7 specify
+  the operation and its sole complete raw law. Implementation and exact
+  source comparison on the current provider remain open. R5's
+  valid-point proof, subgroup checks, resource adequacy and measured
+  cost remain open.
+
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **API alignment** (§8): the dependency now reaches `EthCurve`; recovery uses `Bool` parity and `Bytes64`, with explicit conversions in the block and runner adapters.
