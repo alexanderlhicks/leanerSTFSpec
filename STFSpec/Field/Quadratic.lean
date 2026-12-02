@@ -35,6 +35,10 @@ def sub {F : Type} [QuadNonResidue F] [Sub F] (left right : Fp2 F) : Fp2 F :=
 def neg {F : Type} [QuadNonResidue F] [Neg F] (value : Fp2 F) : Fp2 F :=
   ⟨-value.c0, -value.c1⟩
 
+/-- Keep the real coefficient and negate the imaginary coefficient. -/
+def conj {F : Type} [QuadNonResidue F] [Neg F] (value : Fp2 F) : Fp2 F :=
+  ⟨value.c0, -value.c1⟩
+
 /-- Multiply the raw coefficients with the direct quadratic formula (Q126).
 Pinned py-ecc `fields/optimized_field_elements.py:280–297,420–433`. -/
 def mul {F : Type} [QuadNonResidue F] [Add F] [Mul F]
