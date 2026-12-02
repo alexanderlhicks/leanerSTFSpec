@@ -1565,8 +1565,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   encoded-size laws, fixed classifications and inherited child/member support are
   supplied in §3/§4/§7, together with raw count/leaf bounds, their operation-local
   encoded forms, actual input-to-request support and the strict later witness-start
-  bound. Decoded support and input-to-Rootable bridges remain open. Q87/Q88 decoding,
-  general source serialization agreement, root/O2, caller/guest execution, errors/fuel/F20/D5/backend/S2,
+  bound. The private embedded request-root support and actual input-to-request
+  rootability proofs are supplied in §3/§4/§7. The decoder's actual Serializable
+  proof remains open. Q87/Q88 decoding, general source serialization agreement,
+  root/O2, caller/guest execution, errors/fuel/F20/D5/backend/S2,
   source-host agreement and resource/security/cost/readiness obligations remain open.
   Other owners' X16 execution/hint migration remains separate, as recorded below.
 
