@@ -1648,12 +1648,16 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
+- **Field handoff:** connect the concrete EthField carriers and arithmetic to the supplied
+  Mathlib field. Establish nonsingularity for the concrete curves.
+- **Group operations:** prove the remaining commuting equations in §7 and apply the generic
+  negation equation to the concrete curves.
 - **Group orders:** `#E(Fq)` for BN254 G1, secp256k1, P-256, and the twist orders for G2 have
   **no known proof strategy** in Mathlib (no point counting, no CM theory). Every "cofactor 1" or
   "subgroup check redundant" law is therefore conditional. Computation-only facts
   (`r • G = 0`) are provable.
-- **General-`a` formulas** for P-256 are not yet defined in `EthCurve`, so their proofs have no
-  target.
+- **P-256:** `Proj.double` and `Proj.double_eq` supply the general-`a` doubling target
+  (Q122). Prove the doubling correspondence and establish the concrete P-256 field handoff.
 - **ECDSA over Mathlib** is not formalised anywhere we know of; `Ecdsa.verifies` must be written.
 - **SSWU/isogeny correctness** requires checking the isogeny polynomials (RFC 9380 Appendix E);
   plausible by computation in `Polynomial (ZMod q)` but unestimated.
