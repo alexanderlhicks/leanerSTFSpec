@@ -1,0 +1,223 @@
+/-
+Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
+-/
+
+import Mathlib.AlgebraicGeometry.EllipticCurve.Projective.Point
+import Mathlib.AlgebraicGeometry.EllipticCurve.Affine.Point
+import Mathlib.Tactic.FieldSimp
+import STFSpec.Curve
+
+/-!
+# Short-Weierstrass curve group operations
+
+Interpret valid projective points in the Mathlib affine model over a supplied field.
+
+Library `EthCurveMathlib`.
+Spec guidance: `STFSpec/informal/modules/EthCurveMathlib.md`.
+-/
+
+namespace STFSpec.Curve
+
+/-- Interpret the supplied short-Weierstrass coefficients in Mathlib. -/
+def toMathlib {F : Type} [Zero F] (curve : Weierstrass F) : WeierstrassCurve F :=
+  ⟨0, 0, 0, curve.a, curve.b⟩
+
+namespace Proj
+
+variable {F : Type} [Field F] [DecidableEq F]
+
+private theorem normalized_nonsingular (curve : Weierstrass F)
+    (discriminant : (toMathlib curve).Δ ≠ 0) (point : Proj F) (finite : point.z ≠ 0)
+    (onCurve : isOnCurve curve point = true) :
+    (toMathlib curve).toAffine.Nonsingular (point.x * point.z⁻¹) (point.y * point.z⁻¹) := by
+  apply (WeierstrassCurve.Affine.equation_iff_nonsingular_of_Δ_ne_zero discriminant).mp
+  rw [WeierstrassCurve.Affine.equation_iff, ← div_eq_mul_inv, ← div_eq_mul_inv]
+  simp only [toMathlib, zero_mul, add_zero]
+  rw [Proj.isOnCurve_eq, ite_eq_right finite, decide_eq_true_eq] at onCurve
+  field_simp [finite]
+  simpa [pow_succ, mul_assoc, mul_comm, mul_left_comm, mul_add] using onCurve
+
+private theorem toAffine_nonsingular (curve : Weierstrass F)
+    (discriminant : (toMathlib curve).Δ ≠ 0) (point : Proj F)
+    (onCurve : isOnCurve curve point = true) {x y : F}
+    (normalized : point.toAffine (fun z => z⁻¹) = .point x y) :
+    (toMathlib curve).toAffine.Nonsingular x y := by
+  rw [Proj.toAffine_eq] at normalized
+  by_cases zero : point.z = 0
+  · simp [zero] at normalized
+  · simp only [ite_eq_right zero, Affine.point.injEq] at normalized
+    rcases normalized with ⟨rfl, rfl⟩
+    exact normalized_nonsingular curve discriminant point zero onCurve
+
+private def pointOfAffine (point : Proj F) (curve : Weierstrass F)
+    (discriminant : (toMathlib curve).Δ ≠ 0) (onCurve : isOnCurve curve point = true)
+    (affine : Affine F) (normalized : point.toAffine (fun z => z⁻¹) = affine) :
+    (toMathlib curve).toAffine.Point :=
+  match affine with
+  | .infinity => 0
+  | .point x y => .some x y (toAffine_nonsingular curve discriminant point onCurve normalized)
+
+/-- Interpret a valid projective point through `Proj.toAffine` with the field inverse.
+Infinity maps to zero. A finite result gives a nonsingular affine point. -/
+def toPoint (point : Proj F) (curve : Weierstrass F)
+    (discriminant : (toMathlib curve).Δ ≠ 0) (onCurve : isOnCurve curve point = true) :
+    (toMathlib curve).toAffine.Point :=
+  pointOfAffine point curve discriminant onCurve (point.toAffine (fun z => z⁻¹)) rfl
+
+private theorem toPoint_eq_of_toAffine (point : Proj F) (curve : Weierstrass F)
+    (discriminant : (toMathlib curve).Δ ≠ 0) (onCurve : isOnCurve curve point = true)
+    {affine : Affine F} (normalized : point.toAffine (fun z => z⁻¹) = affine) :
+    point.toPoint curve discriminant onCurve =
+      pointOfAffine point curve discriminant onCurve affine normalized := by
+  cases normalized
+  rfl
+
+private theorem neg_on_curve (curve : Weierstrass F) (point : Proj F)
+    (onCurve : isOnCurve curve point = true) : isOnCurve curve point.neg = true := by
+  simpa [Proj.isOnCurve_eq, Proj.neg] using onCurve
+
+/-- Projective negation corresponds to negation in the Mathlib affine group. -/
+theorem toPoint_neg (point : Proj F) (curve : Weierstrass F)
+    (discriminant : (toMathlib curve).Δ ≠ 0) (onCurve : isOnCurve curve point = true) :
+    point.neg.toPoint curve discriminant (neg_on_curve curve point onCurve) =
+      -point.toPoint curve discriminant onCurve := by
+  by_cases zero : point.z = 0
+  · have normalized : point.toAffine (fun z => z⁻¹) = .infinity := by
+      simp only [Proj.toAffine_eq, ite_eq_left zero]
+    have negNormalized : point.neg.toAffine (fun z => z⁻¹) = .infinity := by
+      simp only [Proj.toAffine_eq, Proj.neg, ite_eq_left zero]
+    rw [toPoint_eq_of_toAffine point.neg curve discriminant _ negNormalized,
+      toPoint_eq_of_toAffine point curve discriminant onCurve normalized]
+    exact (WeierstrassCurve.Affine.Point.neg_zero).symm
+  · have normalized : point.toAffine (fun z => z⁻¹) =
+        .point (point.x * point.z⁻¹) (point.y * point.z⁻¹) := by
+      simp only [Proj.toAffine_eq, ite_eq_right zero]
+    have negNormalized : point.neg.toAffine (fun z => z⁻¹) =
+        .point (point.x * point.z⁻¹) (-point.y * point.z⁻¹) := by
+      simp only [Proj.toAffine_eq, Proj.neg, ite_eq_right zero]
+    rw [toPoint_eq_of_toAffine point.neg curve discriminant _ negNormalized,
+      toPoint_eq_of_toAffine point curve discriminant onCurve normalized]
+    dsimp only [pointOfAffine]
+    rw [WeierstrassCurve.Affine.Point.neg_some]
+    simp [toMathlib, WeierstrassCurve.Affine.negY]
+
+end Proj
+
+end STFSpec.Curve
+
+namespace STFSpec.Curve.Proj
+
+open WeierstrassCurve.Projective
+open WeierstrassCurve.Projective.Point (toAffine_of_Z_eq_zero toAffine_of_Z_ne_zero toAffine_smul)
+
+variable {F : Type}
+
+private def coords (point : Proj F) : Fin 3 → F := ![point.x, point.y, point.z]
+
+@[local simp] private theorem coords_x (point : Proj F) : coords point 0 = point.x := rfl
+@[local simp] private theorem coords_y (point : Proj F) : coords point 1 = point.y := rfl
+@[local simp] private theorem coords_z (point : Proj F) : coords point 2 = point.z := rfl
+
+variable [Field F] [DecidableEq F]
+
+private theorem finite_equation_iff (curve : Weierstrass F) (point : Proj F)
+    (finite : point.z ≠ 0) :
+    (toMathlib curve).toProjective.Equation (coords point) ↔ isOnCurve curve point = true := by
+  rw [Proj.isOnCurve_eq, ite_eq_right finite, decide_eq_true_eq, WeierstrassCurve.Projective.equation_iff]
+  simp only [toMathlib, coords_x, coords_y, coords_z, zero_mul, add_zero]
+  constructor <;> intro h <;> linear_combination h
+
+private theorem finite_nonsingular (curve : Weierstrass F)
+    (disc : (toMathlib curve).Δ ≠ 0) (point : Proj F) (finite : point.z ≠ 0)
+    (onCurve : isOnCurve curve point = true) :
+    (toMathlib curve).toProjective.Nonsingular (coords point) := by
+  exact (nonsingular_of_Z_ne_zero (show coords point 2 ≠ 0 from finite)).mpr (by
+    simpa [div_eq_mul_inv] using normalized_nonsingular curve disc point finite onCurve)
+
+private theorem toPoint_eq_projective_toAffine (curve : Weierstrass F)
+    (disc : (toMathlib curve).Δ ≠ 0) (point : Proj F) (onCurve : isOnCurve curve point = true) :
+    point.toPoint curve disc onCurve =
+      WeierstrassCurve.Projective.Point.toAffine (toMathlib curve).toProjective (coords point) := by
+  by_cases zero : point.z = 0
+  · have normalized : point.toAffine (fun z => z⁻¹) = .infinity := by
+      simp only [Proj.toAffine_eq, ite_eq_left zero]
+    rw [toPoint_eq_of_toAffine point curve disc onCurve normalized,
+      toAffine_of_Z_eq_zero (show coords point 2 = 0 from zero)]
+    rfl
+  · have normalized : point.toAffine (fun z => z⁻¹) =
+        .point (point.x * point.z⁻¹) (point.y * point.z⁻¹) := by
+      simp only [Proj.toAffine_eq, ite_eq_right zero]
+    rw [toPoint_eq_of_toAffine point curve disc onCurve normalized,
+      toAffine_of_Z_ne_zero (finite_nonsingular curve disc point zero onCurve)
+        (show coords point 2 ≠ 0 from zero)]
+    dsimp only [pointOfAffine]
+    rw [WeierstrassCurve.Affine.Point.some.injEq]
+    exact ⟨(div_eq_mul_inv ..).symm, (div_eq_mul_inv ..).symm⟩
+
+private theorem double_scaled (curve : Weierstrass F) (point : Proj F)
+    (finite : point.z ≠ 0) (onCurve : isOnCurve curve point = true) :
+    coords (Proj.double curve point) =
+      point.z ^ 2 • (toMathlib curve).toProjective.dblXYZ (coords point) := by
+  let w := (toMathlib curve).toProjective
+  have eqn : w.Equation (coords point) := (finite_equation_iff curve point finite).mpr onCurve
+  have xEq := dblX_eq' eqn
+  have yEq := negDblY_eq' eqn
+  have zEq : w.dblZ (coords point) = point.z * (point.y - -point.y) ^ 3 := by
+    simp [w, dblZ, negY, toMathlib]
+  have negYEq (Q : Fin 3 → F) : w.negY Q = -Q 1 := by
+    simp [w, negY, toMathlib]
+  have pxEq : MvPolynomial.eval (coords point) w.polynomialX =
+      -(3 * point.x ^ 2 + curve.a * point.z ^ 2) := by
+    rw [eval_polynomialX]
+    simp [w, toMathlib]
+  rw [pxEq, negYEq] at xEq yEq
+  have a₁ : w.a₁ = 0 := rfl
+  have a₂ : w.a₂ = 0 := rfl
+  simp only [a₁, a₂, coords_x, coords_y, coords_z, zero_mul, sub_zero] at xEq yEq
+  funext i
+  fin_cases i
+  · change (Proj.double curve point).x = point.z ^ 2 * w.dblXYZ (coords point) 0
+    rw [dblXYZ_X]
+    simp only [Proj.double_eq]
+    linear_combination -point.z * xEq
+  · change (Proj.double curve point).y = point.z ^ 2 * w.dblXYZ (coords point) 1
+    rw [dblXYZ_Y, dblY, negYEq]
+    change (Proj.double curve point).y = point.z ^ 2 * -(w.negDblY (coords point))
+    simp only [Proj.double_eq]
+    linear_combination yEq
+  · change (Proj.double curve point).z = point.z ^ 2 * w.dblXYZ (coords point) 2
+    rw [dblXYZ_Z, zEq]
+    simp only [Proj.double_eq]
+    ring
+
+private theorem double_valid (curve : Weierstrass F) (disc : (toMathlib curve).Δ ≠ 0)
+    (point : Proj F) (onCurve : isOnCurve curve point = true) :
+    isOnCurve curve (Proj.double curve point) = true := by
+  by_cases zero : point.z = 0
+  · simp [Proj.isOnCurve_eq, Proj.double_eq, zero]
+  by_cases resultZero : (Proj.double curve point).z = 0
+  · simp [Proj.isOnCurve_eq, resultZero]
+  let w := (toMathlib curve).toProjective
+  have valid := finite_nonsingular curve disc point zero onCurve
+  have hDbl : w.Nonsingular (w.dblXYZ (coords point)) :=
+    w.add_self _ ▸ nonsingular_add valid valid
+  apply (finite_equation_iff curve _ resultZero).mp
+  rw [double_scaled curve point zero onCurve]
+  exact (equation_smul _ (pow_ne_zero 2 zero).isUnit).mpr hDbl.left
+
+/-- Projective doubling corresponds to adding the affine-group point to itself. -/
+theorem toPoint_double (point : Proj F) (curve : Weierstrass F)
+    (disc : (toMathlib curve).Δ ≠ 0) (onCurve : isOnCurve curve point = true) :
+    (Proj.double curve point).toPoint curve disc (double_valid curve disc point onCurve) =
+      point.toPoint curve disc onCurve + point.toPoint curve disc onCurve := by
+  rw [toPoint_eq_projective_toAffine, toPoint_eq_projective_toAffine]
+  by_cases zero : point.z = 0
+  · have resultZero : (Proj.double curve point).z = 0 := by simp [Proj.double_eq, zero]
+    rw [toAffine_of_Z_eq_zero (show coords (Proj.double curve point) 2 = 0 from resultZero),
+      toAffine_of_Z_eq_zero (show coords point 2 = 0 from zero), zero_add]
+  · rw [double_scaled curve point zero onCurve, toAffine_smul _ (pow_ne_zero 2 zero).isUnit,
+      ← add_self]
+    have valid := finite_nonsingular curve disc point zero onCurve
+    exact WeierstrassCurve.Projective.Point.toAffine_add valid valid
+
+end STFSpec.Curve.Proj

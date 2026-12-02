@@ -236,10 +236,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Raw curve data and operations.** `Weierstrass`, `Affine`, `Proj`,
   projective construction, raw negation, raw doubling and both projective
   predicates are supplied in §§3–5 and 7. R6 supplies the raw subgroup test.
-  Named curve parameter values and instances, the subgroup caller
-  admission and the remaining group operations are open. Negation and
-  on-curve checking still need their affine proofs. Q124 owns the
-  supplied normalization operations and their remaining obligations.
+  Named curve parameters and instances, subgroup caller admission and the
+  remaining raw group operations are open. EthCurveMathlib §§5 and 7 own
+  the supplied-field interpretation and commuting laws.
 
 - **Raw projective addition (Q123).** The §5 operation, sole §7
   equation and complete controls in §4 are supplied. The actual field
@@ -253,7 +252,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Raw projective normalization (Q124).** The §5 operations, both §7
   laws and the controls in §4 are supplied. The actual provider
-  bridges, affine group interpretation and measured cost remain open.
+  bridges for concrete fields and measured cost remain open. EthCurveMathlib §7 records the point map.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
@@ -263,10 +262,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   probes, not from the pinned binaries' sources. `spec256k1` ships only a compiled `.so`.
 - **Raw projective doubling (Q122).** The §5 operation and sole ordinary
   §7 equation are supplied. Section 4 checks the complete pinned
-  zero-coefficient triples. Actual field integration, fixed-curve
-  specialization, the R4 group-law proof and measured
-  costs remain open. The polynomial admits the P-256 coefficient.
-  P-256 addition, group interpretation and verification remain open.
+  zero-coefficient triples. EthCurveMathlib §7 proves the group equation over a supplied field.
+  Actual field integration, fixed-curve specialization and measured cost remain open.
+  The polynomial admits the P-256 coefficient. P-256 addition, the concrete group
+  handoff and verification remain open.
 - **Group orders unproved.** Cofactor-1 for BN254 G1 and secp256k1/P-256, `#E(Fq) = h₁·r` and
   the G2 twist orders for BLS12-381 are standard facts with no Lean proof and **no known proof
   strategy** in Mathlib (no point-counting or CM machinery). `r • G = ∞` for generators is
@@ -1538,13 +1537,13 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   in §3–§7. The five selected schema declarations and private bounded transport
   from the Fork-owned raw tag are supplied there under F8. The direction remains
   Stateless → Fork, without a public inverse or a change to the nominal carrier.
-  Raw decoding/admission, guest execution and root/resource/readiness obligations
-  remain open.
+  The selected decoder consumes these identifiers and supplies complete wire
+  canonicality. Root computation, guest execution and resource obligations remain open.
 
 - **Implemented raw execution witness.** The exact three-field carrier and private
   complete facade clients/finite controls are supplied in §3–§7. The actual witness SSZ dictionary and exactly its three Q81 certificates are supplied
-  in §3/§5/§7, with complete private controls in §4. Input wire
-  admission, RLP/header validation, database construction,
+  in §3/§5/§7, with complete private controls in §4. The selected decoder
+  consumes the wire limits. RLP/header validation, database construction,
   hashing and guest composition remain unimplemented. The five size-limit aliases
   are supplied under F8 (§3/§5), without implementing those consumers. Input hint retirement follows CONTRACT §2/O5 and P1, as recorded below. This carrier
   closes no input, guest, resource or readiness gate.
@@ -1554,9 +1553,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   clients and whole finite controls in §4. Their five actual Q81 dictionaries and
   fifteen ordinary descriptor/adapter certificates are supplied in §3/§5/§7, with
   private actual Serializable, CountRecoverable and whole-wire clients/controls
-  in §4. Root support, Q88 raw decoding, request wire constants,
-  `encodeExecutionRequests`, roots and payload/input/guest composition remain
-  unimplemented. Source class/reflection/cache/coercion/backing and host agreement
+  in §4. The selected input decoder reads these SSZ request items. Root support,
+  generic Q88 decoding, request wire constants, `encodeExecutionRequests`, roots and
+  payload/guest composition remain open. Source class/reflection/cache/coercion/backing and host agreement
   remain separate. No runtime admission, protocol validation, resource, security,
   cost or readiness obligation is discharged by these raw carriers.
 
@@ -1564,8 +1563,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   arbitrary complete facade clients/finite controls are supplied in §3–§7. Its
   actual aggregate Q81 dictionary and three certificates, with private Q80 support,
   count recovery and full-wire controls, are supplied in §3/§4/§5/§7. Root support
-  and source-decoder correspondence remain separate. Request wire constants/encoding,
-  roots and payload/request/input/guest composition remain unimplemented. No admission,
+  and complete source-decoder correspondence remain separate. Request wire
+  constants/encoding, roots and payload validation/guest composition remain unimplemented. No admission,
   effect, resource, security, cost or readiness gate is discharged by this raw carrier.
 
 - **Implemented raw payload/request carriers.** The exact nineteen-field
@@ -1576,11 +1575,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   The actual NewPayloadRequest dictionary and its three Q81 certificates are supplied
   in §3/§5/§7, with private complete clients/count/layout and 96-case whole-wire
   controls in §4. The private root-support clients cover embedded requests.
-  General Q80 source refinement, Q88 raw decoding, transport from successful
+  General Q80 source refinement, generic Q88 decoding, transport from successful
   decoding to root support, request-root computation, O2, block/header adapters
-  and validation,
-  request encoding, F20/D5, input/guest/errors/fuel/S2/security and resources/costs
-  remain separate. Static source-field correspondence supplies no source runtime,
+  and validation, request encoding, F20/D5, guest/errors/fuel/S2/security and
+  resources/costs remain separate. Static source-field correspondence supplies no source runtime,
   backing/coercion/cache/host or guest agreement; O12 remains with its owner.
   No execution, resource, security, cost or readiness gate closes.
 
@@ -1596,9 +1594,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   supplied in §3/§4/§7, together with raw count/leaf bounds, their operation-local
   encoded forms, actual input-to-request support and the strict later witness-start
   bound. The private embedded request-root support and actual input-to-request
-  rootability proofs are supplied in §3/§4/§7. The decoder's actual Serializable
-  proof remains open. Q87/Q88 decoding, general source serialization agreement,
-  root/O2, caller/guest execution, errors/fuel/F20/D5/backend/S2,
+  rootability proofs are supplied in §3/§4/§7. The selected R2 decoder supplies
+  exact prefix diagnostics and whole-value controls. Its ordinary canonicality
+  proof composes the actual payload and aggregate inverses with the witness,
+  request and input layouts. The generic Q87/Q88 decoder, source serialization
+  agreement, transport from successful decoding to request-root support,
+  request-root computation and O2, caller/guest execution, errors/fuel/F20/D5/backend/S2,
   source-host agreement and resource/security/cost/readiness obligations remain open.
   Other owners' X16 execution/hint migration remains separate, as recorded below.
 
@@ -1615,7 +1616,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **O2** has no fixture and no reachable spec path; L-root is unproved (open, DECISIONS §3 O2). If a future SSZ type made `hash_tree_root` partial (e.g. a resource limit), the constructor would be needed.
 - **O12 candidates (DISC-001, unresolved).** DISC-001 owns the historical host measurements and their input/environment qualifications; DISC-006 owns the payload-transaction exception-catching phase. Secured deep trie-node chains remain subject to Q90/EthCommit C13/C17. Raw within-node RLP nesting is not bounded by that path check, but the recorded 33,330/33,331-depth nodes exceed the normal guest's per-node ByteList[1024] admission limit. They cannot demonstrate a guest divergence through that entrypoint. Witness headers are also byte-limited at SSZ admission; raw header probes likewise require that boundary to be checked before assigning a guest phase. Other admitted cross-node/DAG or host-resource cases remain separate investigations. A guest-level discrepancy requires an input admitted by the actual schema and observation of the complete guest path.
 - **Input size envelope.** Transactions, the BAL bytes and the progressive lists are unbounded in SSZ; the largest fixture input is 8.4 MB. There is no stated maximum input, memory or cycle envelope; `EthBase`'s `Envelope` record does not yet cover the guest.
-- **SSZ progressive types.** Correctness of `ProgressiveContainer`/progressive-list decoding and merkleization rests on `eth-remerkleable` 0.1.31 (EIP-7495/EIP-7916 as implemented there). EthCodec implements progressive merkleization, roots and forward encoding (Q75, Q79, Q80); progressive decoding is specified (Q88) but unimplemented, and no independent reference beyond `eth-remerkleable` 0.1.31 is pinned.
+- **SSZ progressive types.** Correctness of `ProgressiveContainer`/progressive-list decoding and merkleization rests on `eth-remerkleable` 0.1.31 (EIP-7495/EIP-7916 as implemented there). EthCodec implements progressive merkleization, roots and forward encoding (Q75, Q79, Q80); the selected input decoder reads the actual progressive types. The generic decoder and complete source and host correspondence remain open under Q88. No independent reference beyond `eth-remerkleable` 0.1.31 is pinned.
 - **`payloadHeader` totality** is inferred: EELS catches any exception there, and the spec asserts none can occur on decoded values. Needs a line-by-line check of `Header` field constructors (e.g. `Uint`/`U256` widening, `Bytes8`).
 - **Order of `legacyDecode`.** `_payload_transaction_to_block_transaction` asserts the decoded type is legacy; after `is_valid_versioned_hashes` succeeds this is believed dead [I]; unproved.
 - **Input hint retirement.** CONTRACT §2/O5 and P1 retire this module's L-hint-equivalence obligation. This supplies no sender-recovery proof or backend/security theorem; the other owners' migration remains X16 work.
@@ -1677,12 +1678,14 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
+- **Field handoff:** connect the concrete EthField carriers and arithmetic to the supplied
+  Mathlib field. Establish nonsingularity for the concrete curves.
+- **Group operations:** prove the remaining commuting equations in §7 and apply the generic
+  negation and doubling equations to the concrete curves, including the P-256 handoff.
 - **Group orders:** `#E(Fq)` for BN254 G1, secp256k1, P-256, and the twist orders for G2 have
   **no known proof strategy** in Mathlib (no point counting, no CM theory). Every "cofactor 1" or
   "subgroup check redundant" law is therefore conditional. Computation-only facts
   (`r • G = 0`) are provable.
-- **General-`a` formulas** for P-256 are not yet defined in `EthCurve`, so their proofs have no
-  target.
 - **ECDSA over Mathlib** is not formalised anywhere we know of; `Ecdsa.verifies` must be written.
 - **SSWU/isogeny correctness** requires checking the isogeny polynomials (RFC 9380 Appendix E);
   plausible by computation in `Polynomial (ZMod q)` but unestimated.

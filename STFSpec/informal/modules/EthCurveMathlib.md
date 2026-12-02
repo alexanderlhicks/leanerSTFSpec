@@ -1,6 +1,6 @@
 # `EthCurveMathlib`: curve operations are the elliptic-curve group law; ECDSA correctness
 
-*Status: informal specification, draft; unimplemented. Date: 2026-11-05. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. The supplied-field point interpretation, negation and doubling are proved. Date: 2026-12-02. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: gate: [REVIEW §3](../REVIEW.md) · decisions: D7, D12, D15, D26, P4 · questions: Q44, Q45.*
 
 ## 1. Purpose
@@ -44,15 +44,35 @@ RFC 9380).
 No executable tests. Kernel-checked facts that are also computations (generator on curve,
 `r • G = 0` for each generator, `decompress (compress G) = G`) are proved by `decide`-free
 evaluation (`norm_num`/`reduce_mod_char` style, as cryptography-specs `G1Order.lean` does) [V].
-Build with `--wfail`; declaration check.
+For the generic point interpretation, check the public negation law from a separate importing
+module. Check a finite point whose `z` differs from one and a zero-`z` triple with noncanonical
+coordinates. For doubling, use a separate importing module to check a finite point whose `z`
+differs from one, a finite point whose double is infinity, and the all-zero raw infinity. Build with
+`--wfail` and run declaration checking and kernel replay.
 
 ## 5. Interface
 
+The implemented interface is in `STFSpec.Curve`. The point map takes a supplied
+Mathlib field and its decidable equality.
+
 ```lean
-def Curve.toMathlib (W : EthCurve.Weierstrass F) : WeierstrassCurve (ZModOrField F)
-def Proj.toPoint (P : Proj F) (h : Valid P) : (W.toMathlib).Point
+def Curve.toMathlib {F : Type} [Zero F] (curve : Weierstrass F) : WeierstrassCurve F
+def Proj.toPoint {F : Type} [Field F] [DecidableEq F] (point : Proj F)
+    (curve : Weierstrass F) (discriminant : (Curve.toMathlib curve).Δ ≠ 0)
+    (onCurve : Proj.isOnCurve curve point = true) : (Curve.toMathlib curve).toAffine.Point
+```
+
+`Proj.toPoint_neg` equates the image of `point.neg` to the negation of the image
+of `point` under the same premises. The theorem supplies validity of `point.neg`.
+`Proj.toPoint_double` takes the same arguments. It equates the image of
+`Proj.double curve point` to the sum of the image of `point` with itself.
+It supplies validity of the doubled point.
+
+The remaining signatures are schematic.
+
+```lean
 theorem toPoint_add (hP hQ) : toPoint (add P Q) = toPoint P + toPoint Q
-theorem toPoint_double, toPoint_neg, toPoint_mulNat : toPoint (mulNat P n) = n • toPoint P
+theorem toPoint_mulNat : toPoint (mulNat P n) = n • toPoint P
 theorem toPoint_msm : toPoint (msm c hc l) = (l.map fun (P, m) => m.toNat • toPoint P).sum  -- every c ≥ 1
 theorem inSubgroup_iff : inSubgroup r P ↔ r • toPoint P = 0
 theorem generator_order : addOrderOf (toPoint gen) = r            -- per curve
@@ -72,12 +92,19 @@ theorem p256_verify_iff : P256.verify r s x y e = .ok () ↔ Ecdsa.verifies p256
 
 None new. Models: Mathlib Weierstrass points; `Ecdsa.verifies` as a predicate on the model
 (defined here, following FIPS 186-5 §6.4.2, with `e = int(hash)` and no truncation for 256-bit
-orders). Abstraction: `Proj.toPoint` under `Valid` (the `EthCurve` invariant).
+orders). Abstraction: `Proj.toPoint` under the public `Proj.isOnCurve` predicate (see §5).
 
 ## 7. Contract and laws
 
-- [C] Group-law commuting equations for `add`, `double`, `neg`, `mulNat`, `msm`; invariant
-  preservation (`Valid (add P Q)`).
+- [C] `Curve.toMathlib` supplies coefficients `(0, 0, 0, a, b)`. `Proj.toPoint` uses
+  `Proj.toAffine` with the field inverse. It maps infinity to the group identity and
+  uses the nonzero discriminant to certify each finite image.
+- [C] `Proj.toPoint_neg` and `Proj.toPoint_double` are proved over the supplied field.
+  For finite inputs, the raw Q122 result is the Mathlib doubling triple scaled by `z²`.
+  Mathlib's scaling and addition laws give validity and the affine sum. For zero `z`,
+  Q122 also returns zero `z`. The images on both sides are the group identity.
+- [C] The commuting equations for `add`, `mulNat` and `msm`, and validity preservation
+  for addition, remain open.
 - [C] `inSubgroup` meaning; `generator_order`.
 - [C] Codec: `decompress` total, inverse of compression on valid points, rejects exactly the
   cases of `EthCurve` R9; `x = 0` points rejected by flags are exactly order-3 points
@@ -126,12 +153,14 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
+- **Field handoff:** connect the concrete EthField carriers and arithmetic to the supplied
+  Mathlib field. Establish nonsingularity for the concrete curves.
+- **Group operations:** prove the remaining commuting equations in §7 and apply the generic
+  negation and doubling equations to the concrete curves, including the P-256 handoff.
 - **Group orders:** `#E(Fq)` for BN254 G1, secp256k1, P-256, and the twist orders for G2 have
   **no known proof strategy** in Mathlib (no point counting, no CM theory). Every "cofactor 1" or
   "subgroup check redundant" law is therefore conditional. Computation-only facts
   (`r • G = 0`) are provable.
-- **General-`a` formulas** for P-256 are not yet defined in `EthCurve`, so their proofs have no
-  target.
 - **ECDSA over Mathlib** is not formalised anywhere we know of; `Ecdsa.verifies` must be written.
 - **SSWU/isogeny correctness** requires checking the isogeny polynomials (RFC 9380 Appendix E);
   plausible by computation in `Polynomial (ZMod q)` but unestimated.
