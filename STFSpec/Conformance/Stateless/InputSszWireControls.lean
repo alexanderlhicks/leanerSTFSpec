@@ -9,7 +9,7 @@ import STFSpec.Stateless
 
 Library `EthConformance`. Checked complete mathematical inputs, whole models and
 both reconstruction paths precede comparison of all 385957 independent wire bytes.
-All support and transport declarations are private.
+Private decoder guards use selected complete wire cases through the Stateless facade.
 Spec guidance: `STFSpec/informal/modules/EthStateless.md` §§3/4/7.
 -/
 
@@ -7495,5 +7495,51 @@ private def wire47 : List Nat :=
 #guard check input45 wire45
 #guard check input46 wire46
 #guard check input47 wire47
+
+
+private def decodeMatches (raw : Input) (expected : List Nat) : Bool :=
+  match input? raw, Payload.bytes? expected with
+  | some (_, value), some body =>
+    match deserializeStatelessInput (schemaIdBytes ++ body) with
+    | .ok input => observe input == raw && Payload.sameValue (schema.toValue input) value
+    | .error _ => false
+  | _, _ => false
+
+private def missingSchema (wire : ByteArray) : Bool :=
+  match deserializeStatelessInput wire with
+  | .error .missingSchemaId => true
+  | _ => false
+
+private def unsupportedSchema (wire : ByteArray) (expected : UInt16) : Bool :=
+  match deserializeStatelessInput wire with
+  | .error (.unsupportedSchema id) => id == expected
+  | _ => false
+
+private def bodyFailed (body : ByteArray) : Bool :=
+  match deserializeStatelessInput (schemaIdBytes ++ body) with
+  | .error (.ssz _) => true
+  | _ => false
+
+#guard missingSchema ⟨#[]⟩
+#guard missingSchema ⟨#[21]⟩
+#guard unsupportedSchema ⟨#[1, 21]⟩ 0x0115
+#guard unsupportedSchema ⟨#[255, 255, 0]⟩ 0xffff
+#guard match Payload.bytes? wire0 with
+  | some body => unsupportedSchema (⟨#[21, 2]⟩ ++ body) 0x1502
+  | none => false
+#guard bodyFailed ⟨#[]⟩
+#guard bodyFailed ⟨#[16, 0, 0, 0]⟩
+#guard match Payload.bytes? (17 :: wire0.drop 1) with
+  | some body => bodyFailed body
+  | none => false
+
+#guard decodeMatches input0 wire0
+#guard decodeMatches input1 wire1
+#guard decodeMatches input20 wire20
+#guard decodeMatches input28 wire28
+#guard decodeMatches input30 wire30
+#guard decodeMatches input40 wire40
+#guard decodeMatches input45 wire45
+#guard decodeMatches input47 wire47
 
 end STFSpec.Conformance.Stateless.InputSszWireControls

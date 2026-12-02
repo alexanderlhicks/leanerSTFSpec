@@ -2,7 +2,7 @@
 | `stateless.py:144–166`, `src/ethereum/utils/ssz.py:174–253` | `input_request_serializable`, `input_request_logical_bound`, `input_request_encoded_bound` | actual input Serializable projects request Serializable and strict 16+R<2^32; encoded form accepts any support proof for that actual request | public support equation, actual later witness start and existing strict-boundary/final-tail controls |
 # `EthStateless`: the stateless guest (bytes → bytes), payload validation and header chain
 
-*Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer and zero sentinel supplied; guest unimplemented. Date: 2026-11-20. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer, zero sentinel and selected input decoder and its canonicality proof supplied; guest unimplemented. Date: 2026-12-02. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F4, F13, F14, F18, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D13, D14, D18, D19 · questions: B12 (Q4), Q5, Q6/Q20, Q80, Q81, Q87, Q88, O2, O13.*
 
 Source references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** marks a claim checked by reading the pinned source or by running the pinned EELS or the pinned fixtures (environment and reproduction: [REVIEW §2](../REVIEW.md)); **[I]** marks an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -80,7 +80,7 @@ The payload's BAL bytes are only hashed at this level; `execute_block` compares 
 | `forks/amsterdam/stateless.py::verify_stateless_new_payload` | 255 | `verifyStatelessNewPayload{,Checked}` | R5 |
 | `forks/amsterdam/stateless_guest.py::serialize_stateless_output` | 19–23 | `serializeStatelessOutput` (`STFSpec/Stateless/Output.lean`) | supplied on every raw carrier value; §7 complete layout/size/injectivity laws; §4 whole-byte controls |
 | `forks/amsterdam/stateless_guest.py::_default_failed_stateless_output` | 41–50 | `zeroSentinel` (`STFSpec/Stateless/Output.lean`) | supplied; §7 complete field and byte equations; §4 controls |
-| `forks/amsterdam/stateless_guest.py::deserialize_stateless_input` | 26–38 | `deserializeStatelessInput` | open |
+| `forks/amsterdam/stateless_guest.py::deserialize_stateless_input` | 26–38 | `deserializeStatelessInput` (`STFSpec/Stateless/InputDecode.lean`) | R2 prefix diagnostics and selected typed body runtime; §4 complete controls and §7 canonicality in both directions |
 | `forks/amsterdam/stateless_guest.py::run_stateless_guest` | 53–64 | `runStatelessGuest{,Checked}` | open |
 | `forks/amsterdam/execution_engine/new_payload.py::is_valid_block_hash` | 23 | `isValidBlockHash` | |
 | `forks/amsterdam/execution_engine/new_payload.py::is_valid_versioned_hashes` | 45 | `isValidVersionedHashes` | |
@@ -478,9 +478,20 @@ Each recursively emitted child start retains its own bound below 2^32. There is 
 final witness/end cap or root-count premise; schema-ID bytes are outside this body
 and do not shift its offset origin. Private structural support reflection proves an
 ordinary equality with the complete public Codec support equation. This supplies
-mathematical serialization only; Q88 decoding, root/O2, source reflection/coercion/
-backing/cache/host correspondence, admission, guest/security/resources and C1–C4
-remain separate. Source correspondence here is static: no EELS algorithm executes.
+mathematical serialization. The selected input decoder uses the same actual
+types. Source reflection, coercion, backing, cache and host correspondence, root/O2,
+guest, security, resources and C1–C4 remain separate.
+
+**Selected input decoder.** `InputDecode.lean` checks the Fork-owned two-byte
+schema identifier before reading the selected body. It returns the observed
+big-endian UInt16 on an unsupported identifier and wraps each selected body
+rejection with `DecodeError.ssz`. The body reads the 16-byte input head and its
+exact request, witness and chain ID fields. The request reader checks the 44-byte head
+and preserves the ordered versioned hashes and the exact parent root. The payload and
+execution-request aggregate use their actual schema adapters. The witness
+checks its declared limits and preserves the complete ordered byte lists.
+The shared variable-list framer checks extents before slicing and keeps empty and repeated members. Only the
+selected `StatelessInput` schema is dispatched here (Q88).
 
 
 **Private encoding-size foundation.** `InputSszCallerProofs.lean` supplies a local
@@ -844,6 +855,16 @@ Compilation executes these interpreted guards; declaration audit and kernel repl
 inspect the declarations. These finite controls close no source/native/fixture/guest,
 general decoder/root, host-resource, security, cost or readiness obligation.
 
+**Selected input decoder controls.** `InputSszWireControls.lean` calls
+`deserializeStatelessInput` through the public Stateless facade. Eight selected
+wire cases compare every typed field and the complete value model. The cases
+include zero scalars and empty lists, a maximum chain ID, repeated witness and
+transaction members, repeated withdrawals, all five request arrays and ordered
+versioned hashes. The rejection controls check the exact missing and observed
+unsupported identifiers, the precedence of the identifier over a valid body and
+the `ssz` wrapper for a missing, truncated or shifted selected body. The body
+tags remain open under Q88.
+
 **EEST fixture areas.** Every guest record (67,685 at this pin, in `blockchain_tests` and `blockchain_tests_engine`; `reference.toml`) passes through this library. Areas that target it specifically (`STFSpec/informal/eest-fixture-index.txt`): `blockchain_tests/for_amsterdam/amsterdam/eip8025_optional_proofs` (96 files), in particular `stateless_input_bytes/` (the zero-sentinel records: at v21.0.0 these were 9, empty input, 1-byte input, schema only, wrong fork byte `0x16`, wrong revision `0x02`, truncated body, trailing garbage, invalid first offset, shifted offsets [V, v21.0.0]; at this pin there are 10 per format, without trailing garbage and with two witness-header SSZ limit cases, EthCodec §4), `witness_validation_headers/` (non-contiguous chain, missing parent header, empty headers, missing oldest BLOCKHASH ancestor, malformed RLP header), `witness_headers/`, `witness_validation_chain_id/`, `stateless_input_versioned_hashes/`, `witness_validation_state/`, `witness_validation_codes/`; and the transition directory `for_bpo2toamsterdamattime15k/*` (previous-fork parent header). Payload conversion is exercised by `prague/eip7685_general_purpose_el_requests`, `eip6110_deposits`, `eip7002_*`, `eip7251_*`, `amsterdam/eip8282_builder_execution_requests`, `cancun/eip4844_blobs` (versioned hashes) and `amsterdam/eip7928_block_level_access_lists` (BAL bytes and hash).
 
 Corpus facts relevant here [V, v21.0.0; not recomputed at this pin, §10]: 27,822 records succeed, 1,199 fail with schema `0x1501`, 9 are the zero sentinel; the largest input is 8,396,936 bytes; one record has an empty header list; 28,975 of 29,030 records carry exactly one witness header.
@@ -899,14 +920,14 @@ All in namespace `STFSpec.Stateless`; public unless marked.
 complete `Array ByteArray` values without bounds, validation, decoded `Header`,
 database or hashing dependency. The five wire-limit aliases below are supplied
 from Fork-owned values (F8). The actual dictionaries are supplied
-below, including StatelessInput; raw byte decoding remains prospective.
+below, including StatelessInput. The selected byte decoder is supplied under R2.
 The complete `ProtocolFork` carrier and forward observer below are supplied with
 the exact mapping in §3; the five selected schema declarations are supplied under F8 (§3/§7).
 
 The five request-item structures below are supplied with exactly the ordered field
 types in §3. They add no defaults, proof fields, derived instances or validation.
 The aggregate `ExecutionRequests` below is supplied with exactly the five independent
-Array fields. Its actual Q81 dictionary is supplied below. Byte decoding remains prospective.
+Array fields. Its actual Q81 dictionary is supplied below. The selected input decoder uses that dictionary.
 The nineteen-field `ExecutionPayload` and four-field `NewPayloadRequest` below are
 supplied by `Payload.lean` exactly as written, using existing Base types, actual
 `Block.Withdrawal` and actual `ExecutionRequests`. Their actual dictionaries are supplied below.
@@ -1543,7 +1564,15 @@ to any request.
 - [R] **L-decode-phase**: `deserializeStatelessInput input = .error e → runStatelessGuest input = serialize zeroSentinel`.
 - [R] **L-fields**: `deserializeStatelessInput input = .ok x →` the output decodes to a result with `root = computeNewPayloadRequestRoot x`, `chainId = x.chainId`, `schemaId = 0x1501`. So the non-validity fields depend only on the decoded input (the property verifiers rely on).
 - [R] **L-valid**: `successfulValidation = true ↔` `validateHeaders` succeeds with non-empty headers and `executeNewPayloadRequest` over the witness backend succeeds. Stated as an equation on `classify`, this is the top-level seam equation.
-- [C] **L-decode-canonical**: `deserializeStatelessInput b = .ok x ↔ b = schemaIdBytes ++ encode x ∧ x.WF` (from `EthCodec` SSZ laws; Q88 fixes the success domain, and every rejection is O1 whatever its `SszError` tag).
+- [C] **L-decode-canonical**, discharged for the selected schema. The private
+  theorem `deserializeStatelessInput_ok_iff` says that
+  `deserializeStatelessInput b = .ok x` exactly when the actual input schema
+  provides a `Serializable` proof for its value model of `x`, that model is
+  `CountRecoverable`, and `b` equals `schemaIdBytes` followed by the exact
+  `Ssz.encode` of that model. Both directions use the actual payload, request,
+  witness and input models. Count recovery holds for every value of this input
+  schema. The canonicality proof concerns the Lean model. Pinned source-class
+  and host correspondence remain separate under Q88.
 - [C] **L-output-codec**: `serializeStatelessOutput` is injective, and the host-side decoder (`EthConformance`) is its left inverse.
 - [C] **L-headers**: `validateHeaders hs = .ok (ds, bh) → ds.size = hs.size ∧ bh = hs.map keccak256 ∧ ∀ i, 0 < i → ds[i].parentHash = bh[i-1]`, and conversely on success of every decode; error precedence as in R4.
 - [C] **L-requests**: `encodeExecutionRequests` emits one blob per non-empty list, strictly ascending type bytes `0x00…0x04` (`forks/amsterdam/requests.py:71–100`, owned by `EthBlock` [V]), each body a concatenation of fixed-size items; `decodeExecutionRequests ∘ encodeExecutionRequests = .ok` (`EthConformance`).
@@ -1595,13 +1624,13 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   in §3–§7. The five selected schema declarations and private bounded transport
   from the Fork-owned raw tag are supplied there under F8. The direction remains
   Stateless → Fork, without a public inverse or a change to the nominal carrier.
-  Raw decoding/admission, guest execution and root/resource/readiness obligations
-  remain open.
+  The selected decoder consumes these identifiers and supplies complete wire
+  canonicality. Root computation, guest execution and resource obligations remain open.
 
 - **Implemented raw execution witness.** The exact three-field carrier and private
   complete facade clients/finite controls are supplied in §3–§7. The actual witness SSZ dictionary and exactly its three Q81 certificates are supplied
-  in §3/§5/§7, with complete private controls in §4. Input wire
-  admission, RLP/header validation, database construction,
+  in §3/§5/§7, with complete private controls in §4. The selected decoder
+  consumes the wire limits. RLP/header validation, database construction,
   hashing and guest composition remain unimplemented. The five size-limit aliases
   are supplied under F8 (§3/§5), without implementing those consumers. Input hint retirement follows CONTRACT §2/O5 and P1, as recorded below. This carrier
   closes no input, guest, resource or readiness gate.
@@ -1611,9 +1640,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   clients and whole finite controls in §4. Their five actual Q81 dictionaries and
   fifteen ordinary descriptor/adapter certificates are supplied in §3/§5/§7, with
   private actual Serializable, CountRecoverable and whole-wire clients/controls
-  in §4. Root support, Q88 raw decoding, request wire constants,
-  `encodeExecutionRequests`, roots and payload/input/guest composition remain
-  unimplemented. Source class/reflection/cache/coercion/backing and host agreement
+  in §4. The selected input decoder reads these SSZ request items. Root support,
+  generic Q88 decoding, request wire constants, `encodeExecutionRequests`, roots and
+  payload/guest composition remain open. Source class/reflection/cache/coercion/backing and host agreement
   remain separate. No runtime admission, protocol validation, resource, security,
   cost or readiness obligation is discharged by these raw carriers.
 
@@ -1621,8 +1650,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   arbitrary complete facade clients/finite controls are supplied in §3–§7. Its
   actual aggregate Q81 dictionary and three certificates, with private Q80 support,
   count recovery and full-wire controls, are supplied in §3/§4/§5/§7. Root support
-  and source-decoder correspondence remain separate. Request wire constants/encoding,
-  roots and payload/request/input/guest composition remain unimplemented. No admission,
+  and complete source-decoder correspondence remain separate. Request wire
+  constants/encoding, roots and payload validation/guest composition remain unimplemented. No admission,
   effect, resource, security, cost or readiness gate is discharged by this raw carrier.
 
 - **Implemented raw payload/request carriers.** The exact nineteen-field
@@ -1633,9 +1662,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   The actual NewPayloadRequest dictionary and its three Q81 certificates are supplied
   in §3/§5/§7, with private complete clients/count/layout and 96-case whole-wire
   controls in §4. General Q80 source refinement,
-  Q88 raw decoding, root support/O2, block/header adapters and validation,
-  request encoding, F20/D5, input/guest/errors/fuel/S2/security and resources/costs
-  remain separate. Static source-field correspondence supplies no source runtime,
+  generic Q88 decoding, root support/O2, block/header adapters and validation,
+  request encoding,
+  F20/D5, guest/errors/fuel/S2/security and resources/costs remain separate. Static source-field correspondence supplies no source runtime,
   backing/coercion/cache/host or guest agreement; O12 remains with its owner.
   No execution, resource, security, cost or readiness gate closes.
 
@@ -1650,8 +1679,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   encoded-size laws, fixed classifications and inherited child/member support are
   supplied in §3/§4/§7, together with raw count/leaf bounds, their operation-local
   encoded forms, actual input-to-request support and the strict later witness-start
-  bound. Decoded support and input-to-Rootable bridges remain open. Q87/Q88 decoding,
-  general source serialization agreement, root/O2, caller/guest execution, errors/fuel/F20/D5/backend/S2,
+  bound. The selected R2 decoder supplies the exact prefix diagnostics and
+  whole-value controls. Its ordinary canonicality proof composes the actual
+  payload and aggregate inverses with the witness, request and input layouts.
+  The generic Q87/Q88 decoder, source serialization agreement, the request-root
+  bridge and O2, caller/guest execution, errors/fuel/F20/D5/backend/S2,
   source-host agreement and resource/security/cost/readiness obligations remain open.
   Other owners' X16 execution/hint migration remains separate, as recorded below.
 
@@ -1668,7 +1700,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **O2** has no fixture and no reachable spec path; L-root is unproved (open, DECISIONS §3 O2). If a future SSZ type made `hash_tree_root` partial (e.g. a resource limit), the constructor would be needed.
 - **O12 candidates (DISC-001, unresolved).** DISC-001 owns the historical host measurements and their input/environment qualifications; DISC-006 owns the payload-transaction exception-catching phase. Secured deep trie-node chains remain subject to Q90/EthCommit C13/C17. Raw within-node RLP nesting is not bounded by that path check, but the recorded 33,330/33,331-depth nodes exceed the normal guest's per-node ByteList[1024] admission limit. They cannot demonstrate a guest divergence through that entrypoint. Witness headers are also byte-limited at SSZ admission; raw header probes likewise require that boundary to be checked before assigning a guest phase. Other admitted cross-node/DAG or host-resource cases remain separate investigations. A guest-level discrepancy requires an input admitted by the actual schema and observation of the complete guest path.
 - **Input size envelope.** Transactions, the BAL bytes and the progressive lists are unbounded in SSZ; the largest fixture input is 8.4 MB. There is no stated maximum input, memory or cycle envelope; `EthBase`'s `Envelope` record does not yet cover the guest.
-- **SSZ progressive types.** Correctness of `ProgressiveContainer`/progressive-list decoding and merkleization rests on `eth-remerkleable` 0.1.31 (EIP-7495/EIP-7916 as implemented there). EthCodec implements progressive merkleization, roots and forward encoding (Q75, Q79, Q80); progressive decoding is specified (Q88) but unimplemented, and no independent reference beyond `eth-remerkleable` 0.1.31 is pinned.
+- **SSZ progressive types.** Correctness of `ProgressiveContainer`/progressive-list decoding and merkleization rests on `eth-remerkleable` 0.1.31 (EIP-7495/EIP-7916 as implemented there). EthCodec implements progressive merkleization, roots and forward encoding (Q75, Q79, Q80); the selected input decoder reads the actual progressive types. The generic decoder and complete source and host correspondence remain open under Q88. No independent reference beyond `eth-remerkleable` 0.1.31 is pinned.
 - **`payloadHeader` totality** is inferred: EELS catches any exception there, and the spec asserts none can occur on decoded values. Needs a line-by-line check of `Header` field constructors (e.g. `Uint`/`U256` widening, `Bytes8`).
 - **Order of `legacyDecode`.** `_payload_transaction_to_block_transaction` asserts the decoded type is legacy; after `is_valid_versioned_hashes` succeeds this is believed dead [I]; unproved.
 - **Input hint retirement.** CONTRACT §2/O5 and P1 retire this module's L-hint-equivalence obligation. This supplies no sender-recovery proof or backend/security theorem; the other owners' migration remains X16 work.

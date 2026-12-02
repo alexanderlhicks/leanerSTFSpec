@@ -1510,13 +1510,13 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   in §3–§7. The five selected schema declarations and private bounded transport
   from the Fork-owned raw tag are supplied there under F8. The direction remains
   Stateless → Fork, without a public inverse or a change to the nominal carrier.
-  Raw decoding/admission, guest execution and root/resource/readiness obligations
-  remain open.
+  The selected decoder consumes these identifiers and supplies complete wire
+  canonicality. Root computation, guest execution and resource obligations remain open.
 
 - **Implemented raw execution witness.** The exact three-field carrier and private
   complete facade clients/finite controls are supplied in §3–§7. The actual witness SSZ dictionary and exactly its three Q81 certificates are supplied
-  in §3/§5/§7, with complete private controls in §4. Input wire
-  admission, RLP/header validation, database construction,
+  in §3/§5/§7, with complete private controls in §4. The selected decoder
+  consumes the wire limits. RLP/header validation, database construction,
   hashing and guest composition remain unimplemented. The five size-limit aliases
   are supplied under F8 (§3/§5), without implementing those consumers. Input hint retirement follows CONTRACT §2/O5 and P1, as recorded below. This carrier
   closes no input, guest, resource or readiness gate.
@@ -1526,9 +1526,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   clients and whole finite controls in §4. Their five actual Q81 dictionaries and
   fifteen ordinary descriptor/adapter certificates are supplied in §3/§5/§7, with
   private actual Serializable, CountRecoverable and whole-wire clients/controls
-  in §4. Root support, Q88 raw decoding, request wire constants,
-  `encodeExecutionRequests`, roots and payload/input/guest composition remain
-  unimplemented. Source class/reflection/cache/coercion/backing and host agreement
+  in §4. The selected input decoder reads these SSZ request items. Root support,
+  generic Q88 decoding, request wire constants, `encodeExecutionRequests`, roots and
+  payload/guest composition remain open. Source class/reflection/cache/coercion/backing and host agreement
   remain separate. No runtime admission, protocol validation, resource, security,
   cost or readiness obligation is discharged by these raw carriers.
 
@@ -1536,8 +1536,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   arbitrary complete facade clients/finite controls are supplied in §3–§7. Its
   actual aggregate Q81 dictionary and three certificates, with private Q80 support,
   count recovery and full-wire controls, are supplied in §3/§4/§5/§7. Root support
-  and source-decoder correspondence remain separate. Request wire constants/encoding,
-  roots and payload/request/input/guest composition remain unimplemented. No admission,
+  and complete source-decoder correspondence remain separate. Request wire
+  constants/encoding, roots and payload validation/guest composition remain unimplemented. No admission,
   effect, resource, security, cost or readiness gate is discharged by this raw carrier.
 
 - **Implemented raw payload/request carriers.** The exact nineteen-field
@@ -1548,9 +1548,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   The actual NewPayloadRequest dictionary and its three Q81 certificates are supplied
   in §3/§5/§7, with private complete clients/count/layout and 96-case whole-wire
   controls in §4. General Q80 source refinement,
-  Q88 raw decoding, root support/O2, block/header adapters and validation,
-  request encoding, F20/D5, input/guest/errors/fuel/S2/security and resources/costs
-  remain separate. Static source-field correspondence supplies no source runtime,
+  generic Q88 decoding, root support/O2, block/header adapters and validation,
+  request encoding,
+  F20/D5, guest/errors/fuel/S2/security and resources/costs remain separate. Static source-field correspondence supplies no source runtime,
   backing/coercion/cache/host or guest agreement; O12 remains with its owner.
   No execution, resource, security, cost or readiness gate closes.
 
@@ -1565,8 +1565,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   encoded-size laws, fixed classifications and inherited child/member support are
   supplied in §3/§4/§7, together with raw count/leaf bounds, their operation-local
   encoded forms, actual input-to-request support and the strict later witness-start
-  bound. Decoded support and input-to-Rootable bridges remain open. Q87/Q88 decoding,
-  general source serialization agreement, root/O2, caller/guest execution, errors/fuel/F20/D5/backend/S2,
+  bound. The selected R2 decoder supplies the exact prefix diagnostics and
+  whole-value controls. Its ordinary canonicality proof composes the actual
+  payload and aggregate inverses with the witness, request and input layouts.
+  The generic Q87/Q88 decoder, source serialization agreement, the request-root
+  bridge and O2, caller/guest execution, errors/fuel/F20/D5/backend/S2,
   source-host agreement and resource/security/cost/readiness obligations remain open.
   Other owners' X16 execution/hint migration remains separate, as recorded below.
 
@@ -1583,7 +1586,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **O2** has no fixture and no reachable spec path; L-root is unproved (open, DECISIONS §3 O2). If a future SSZ type made `hash_tree_root` partial (e.g. a resource limit), the constructor would be needed.
 - **O12 candidates (DISC-001, unresolved).** DISC-001 owns the historical host measurements and their input/environment qualifications; DISC-006 owns the payload-transaction exception-catching phase. Secured deep trie-node chains remain subject to Q90/EthCommit C13/C17. Raw within-node RLP nesting is not bounded by that path check, but the recorded 33,330/33,331-depth nodes exceed the normal guest's per-node ByteList[1024] admission limit. They cannot demonstrate a guest divergence through that entrypoint. Witness headers are also byte-limited at SSZ admission; raw header probes likewise require that boundary to be checked before assigning a guest phase. Other admitted cross-node/DAG or host-resource cases remain separate investigations. A guest-level discrepancy requires an input admitted by the actual schema and observation of the complete guest path.
 - **Input size envelope.** Transactions, the BAL bytes and the progressive lists are unbounded in SSZ; the largest fixture input is 8.4 MB. There is no stated maximum input, memory or cycle envelope; `EthBase`'s `Envelope` record does not yet cover the guest.
-- **SSZ progressive types.** Correctness of `ProgressiveContainer`/progressive-list decoding and merkleization rests on `eth-remerkleable` 0.1.31 (EIP-7495/EIP-7916 as implemented there). EthCodec implements progressive merkleization, roots and forward encoding (Q75, Q79, Q80); progressive decoding is specified (Q88) but unimplemented, and no independent reference beyond `eth-remerkleable` 0.1.31 is pinned.
+- **SSZ progressive types.** Correctness of `ProgressiveContainer`/progressive-list decoding and merkleization rests on `eth-remerkleable` 0.1.31 (EIP-7495/EIP-7916 as implemented there). EthCodec implements progressive merkleization, roots and forward encoding (Q75, Q79, Q80); the selected input decoder reads the actual progressive types. The generic decoder and complete source and host correspondence remain open under Q88. No independent reference beyond `eth-remerkleable` 0.1.31 is pinned.
 - **`payloadHeader` totality** is inferred: EELS catches any exception there, and the spec asserts none can occur on decoded values. Needs a line-by-line check of `Header` field constructors (e.g. `Uint`/`U256` widening, `Bytes8`).
 - **Order of `legacyDecode`.** `_payload_transaction_to_block_transaction` asserts the decoded type is legacy; after `is_valid_versioned_hashes` succeeds this is believed dead [I]; unproved.
 - **Input hint retirement.** CONTRACT §2/O5 and P1 retire this module's L-hint-equivalence obligation. This supplies no sender-recovery proof or backend/security theorem; the other owners' migration remains X16 work.
