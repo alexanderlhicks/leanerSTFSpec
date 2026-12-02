@@ -100,6 +100,40 @@ theorem double_eq {F : Type} [OfNat F 2] [OfNat F 3] [OfNat F 4] [OfNat F 8]
       let ss := s * s
       ⟨2 * h * s, w * (4 * b - h) - 8 * point.y * point.y * ss, 8 * s * ss⟩ := rfl
 
+/-- Interpret zero `z` as affine infinity. On a finite triple, use
+one supplied inverse for both coordinate products (Q124). -/
+def toAffine {F : Type} [OfNat F 0] [DecidableEq F] [Mul F]
+    (inv0 : F → F) (point : Proj F) : Affine F :=
+  if point.isInfinity then .infinity else
+    let iz := inv0 point.z
+    .point (point.x * iz) (point.y * iz)
+
+/-- Project normalized coordinates, with the zero pair at infinity (Q124).
+See py-ecc `optimized_bn128/optimized_curve.py:146–150` and
+`optimized_bls12_381/optimized_curve.py:154–158`. -/
+def toXY {F : Type} [OfNat F 0] [DecidableEq F] [Mul F]
+    (inv0 : F → F) (point : Proj F) : F × F :=
+  match toAffine inv0 point with
+  | .infinity => (0, 0)
+  | .point x y => (x, y)
+
+/-- The complete affine result follows from the raw third coordinate. -/
+theorem toAffine_eq {F : Type} [OfNat F 0] [DecidableEq F] [Mul F]
+    (inv0 : F → F) (point : Proj F) :
+    Proj.toAffine inv0 point =
+      if point.z = 0 then .infinity else
+        let iz := inv0 point.z
+        .point (point.x * iz) (point.y * iz) := by
+  simp only [toAffine, isInfinity_iff]
+
+/-- The coordinate pair is the complete projection of the affine result. -/
+theorem toXY_eq {F : Type} [OfNat F 0] [DecidableEq F] [Mul F]
+    (inv0 : F → F) (point : Proj F) :
+    Proj.toXY inv0 point =
+      match Proj.toAffine inv0 point with
+      | .infinity => (0, 0)
+      | .point x y => (x, y) := rfl
+
 end Proj
 
 end STFSpec.Curve

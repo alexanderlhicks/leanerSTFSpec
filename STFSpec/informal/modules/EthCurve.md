@@ -1,6 +1,6 @@
 # `EthCurve`: elliptic-curve groups, ECDSA, hash-to-curve maps and point codecs
 
-*Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates, raw negation and raw doubling are supplied. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates, raw negation, raw doubling and raw normalization are supplied. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: Montgomery backend results in `EthField` §6 and D6 · interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D25, D26 · questions: B13/Q41, Q44, Q45, Q122, Q124.*
 
 Tags: **[V]** verified by reading pinned source or running the pinned dependency (`esvenv`,
@@ -225,11 +225,11 @@ and its source refinement remain open.
   `cryptography.hazmat.backends.default_backend`, `cryptography.exceptions.InvalidSignature` and
   `Crypto.Util.asn1.DerSequence` (R11), specified by FIPS 186-5 on the reachable domain.
 
-### Planned raw projective normalization
+### Supplied raw projective normalization
 
-| Source or model requirement | Planned Lean declarations | Complete local behavior |
+| Source or model requirement | Lean declarations | Complete local behavior |
 |---|---|---|
-| R2, Q124, py-ecc 8.0.0 `optimized_bn128/optimized_curve.py:146–150`, `optimized_bls12_381/optimized_curve.py:154–158` and `fields/optimized_field_elements.py:127–142,305–323,352–375` | `Proj.toAffine`, `Proj.toXY` and their two §7 laws | Zero `z` selects the distinct infinity variant or zero coordinate pair. On a finite triple, use one supplied inverse and the two ordered products. |
+| R2, Q124, py-ecc 8.0.0 `optimized_bn128/optimized_curve.py:146–150`, `optimized_bls12_381/optimized_curve.py:154–158` and `fields/optimized_field_elements.py:127–142,305–323,352–375` | `Proj.toAffine`, `Proj.toXY` and their two §7 laws in `Curve/Point.lean` | Zero `z` selects the distinct infinity variant or zero coordinate pair. On a finite triple, use one supplied inverse and the two ordered products. |
 
 ## 4. Tests
 
@@ -272,12 +272,13 @@ and its source refinement remain open.
   their normalized coordinates against pinned cryptography's affine
   observations, as scoped in §7.
 
-- **Planned normalization controls (Q124).** Compare complete pairs in
-  both source modes over both BN254 and BLS12-381 field widths.
-  Check canonical and asymmetric zero-`z` representatives, finite
-  zero pairs, valid scaled and negated generators, and raw finite
-  triples. Ordinary clients check the exact laws and use the existing
-  reference provider with its named zero bound locally (§7).
+- **Normalization controls (Q124).** Private clients of the Curve facade
+  derive the two complete zero and finite results from the public laws.
+  Interpreted controls include a supplied inverse, an asymmetric
+  zero-`z` triple and a finite zero pair. The pinned comparison covers
+  40 complete normalized pairs in each source mode over BN254 and
+  BLS12-381 in G1 and G2. The separate ordinary reference-provider
+  client binds its named zero locally (§7).
 
 - **EEST fixture areas:** `byzantium/eip196_ec_add_mul` (6 files), `byzantium/eip197_ec_pairing`
   (11, including `ecpairing_fuzzed/invalid_g2_subgroup.json`), `prague/eip2537_bls_12_381_precompiles`
@@ -333,7 +334,7 @@ def toAffine {F : Type} [OfNat F 0] [DecidableEq F] [Mul F]
     (inv0 : F → F) (point : Proj F) : Affine F
 def toXY {F : Type} [OfNat F 0] [DecidableEq F] [Mul F]
     (inv0 : F → F) (point : Proj F) : F × F
--- Q124, planned. See §7 for both complete result equations.
+-- Q124, supplied. See §7 for both complete result equations.
 def neg {F : Type} [Neg F] : Proj F → Proj F               -- supplied
 def double {F : Type} [OfNat F 2] [OfNat F 3] [OfNat F 4] [OfNat F 8]
     [Add F] [Sub F] [Mul F] (curve : Weierstrass F) (point : Proj F) : Proj F
@@ -471,11 +472,10 @@ specialization and its cost on the actual providers remain open.
 The separate P-256 comparison observes affine doubles from pinned
 `cryptography` on valid scalar-derived points. It compares normalized
 results from the Q122 polynomial, whose raw triples come from the
-polynomial itself. This finite evidence leaves normalization, valid
-point preservation, the R4 group-law proof and P-256 verification
-open.
+polynomial itself. Valid point preservation, the R4 group-law proof and P-256
+verification remain open.
 
-**Raw normalization (Q124, planned).** Each operation accepts every
+**Raw normalization (Q124, supplied).** Each operation accepts every
 supplied triple and total inverse. Use the existing infinity predicate
 to select the zero-`z` branch. At zero, return the infinity variant
 for `toAffine` and the zero pair for `toXY`. On nonzero `z`, bind the supplied
@@ -604,8 +604,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   normalization, subgroup checks and the remaining group operations are
   open. Negation and on-curve checking still need their affine proofs.
 
-- **Raw projective normalization (Q124).** Supply the §5 operations,
-  both §7 laws and the complete source controls. The actual provider
+- **Raw projective normalization (Q124).** The §5 operations, both §7
+  laws and the controls in §4 are supplied. The actual provider
   bridges, affine group interpretation and measured cost remain open.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.

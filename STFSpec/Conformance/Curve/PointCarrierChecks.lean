@@ -173,4 +173,31 @@ private theorem double_zero_coefficient {F : Type}
 #guard coordinates (Proj.double (⟨3, 5⟩ : Weierstrass Int) ⟨2, 1, 0⟩) == (0, -1728, 0)
 #guard coordinates (Proj.double (⟨3, 5⟩ : Weierstrass Int) ⟨0, 0, 0⟩) == (0, 0, 0)
 
+section Normalization
+
+variable {F : Type} [OfNat F 0] [DecidableEq F] [Mul F]
+
+private theorem normalize_zero (inv0 : F → F) (point : Proj F) (zero : point.z = 0) :
+    Proj.toAffine inv0 point = .infinity ∧ Proj.toXY inv0 point = (0, 0) := by
+  constructor
+  · rw [Proj.toAffine_eq, ite_eq_left zero]
+  · rw [Proj.toXY_eq, Proj.toAffine_eq, ite_eq_left zero]
+
+private theorem normalize_finite (inv0 : F → F) (point : Proj F) (nonzero : point.z ≠ 0) :
+    Proj.toAffine inv0 point = .point (point.x * inv0 point.z) (point.y * inv0 point.z) ∧
+      Proj.toXY inv0 point = (point.x * inv0 point.z, point.y * inv0 point.z) := by
+  constructor
+  · rw [Proj.toAffine_eq, ite_eq_right nonzero]
+  · rw [Proj.toXY_eq, Proj.toAffine_eq, ite_eq_right nonzero]
+
+end Normalization
+
+private def probeInverse (z : Int) : Int := z + 7
+
+#guard affineView (Proj.toAffine probeInverse ⟨19, 23, 0⟩) == none
+#guard Proj.toXY probeInverse ⟨19, 23, 0⟩ == (0, 0)
+#guard affineView (Proj.toAffine probeInverse ⟨3, -5, 2⟩) == some (27, -45)
+#guard Proj.toXY probeInverse ⟨3, -5, 2⟩ == (27, -45)
+#guard affineView (Proj.toAffine probeInverse ⟨0, 0, 1⟩) == some (0, 0)
+
 end STFSpec.Conformance.Curve
