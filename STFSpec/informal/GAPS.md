@@ -1554,7 +1554,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   fifteen ordinary descriptor/adapter certificates are supplied in §3/§5/§7, with
   private actual Serializable, CountRecoverable and whole-wire clients/controls
   in §4. The selected input decoder reads these SSZ request items. Root support,
-  generic Q88 decoding, request wire constants, `encodeExecutionRequests`, roots and
+  generic Q88 decoding, request wire constants, roots and
   payload/guest composition remain open. Source class/reflection/cache/coercion/backing and host agreement
   remain separate. No runtime admission, protocol validation, resource, security,
   cost or readiness obligation is discharged by these raw carriers.
@@ -1564,8 +1564,13 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   actual aggregate Q81 dictionary and three certificates, with private Q80 support,
   count recovery and full-wire controls, are supplied in §3/§4/§5/§7. Root support
   and complete source-decoder correspondence remain separate. Request wire
-  constants/encoding, roots and payload validation/guest composition remain unimplemented. No admission,
+  constants, roots and payload validation/guest composition remain unimplemented. No admission,
   effect, resource, security, cost or readiness gate is discharged by this raw carrier.
+
+- **Execution request group encoding.** Sections 3–5 and 7 supply the public
+  group encoder, its private complete byte model, and full-group controls.
+  The inverse parser, payload header and guest integration, and measured cost
+  remain open.
 
 - **Implemented raw payload/request carriers.** The exact nineteen-field
   ExecutionPayload and four-field NewPayloadRequest over actual provider types,

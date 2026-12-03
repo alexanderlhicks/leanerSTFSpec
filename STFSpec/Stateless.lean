@@ -4,6 +4,7 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 
 import STFSpec.Stateless.ExecutionRequests
 import STFSpec.Stateless.ExecutionRequestsSsz
+import STFSpec.Stateless.ExecutionRequestsWire
 import STFSpec.Stateless.ExecutionWitness
 import STFSpec.Stateless.ExecutionWitnessSsz
 import STFSpec.Stateless.Input

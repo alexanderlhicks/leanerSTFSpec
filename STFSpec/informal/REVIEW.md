@@ -846,6 +846,14 @@ controls, are supplied there. Raw decoding, root support, source-host
 agreement and payload/input/guest composition remain open in
 EthStateless §10. No execution, resource, security, cost or readiness gate closes.
 
+EthStateless §§3–5 and 7 supplies `encodeExecutionRequests` through the
+Stateless facade. EELS `execution_engine/requests.py:148–170` specifies
+ordered nonempty groups of complete fixed items. The ordinary byte model and
+facade controls cover the tag order and whole group bytes, including repeated
+items. Selected pinned records and constructed controls supply the source
+checks in EthStateless §4. The inverse parser, payload header and guest
+integration, and cost measurements remain open.
+
 EthBlock §§3–5 and 7 supply the raw transaction access entry. Private facade
 clients verify its constructor, projections, reconstruction and independent
 field updates. Two interpreted controls compare every address and slot byte,
