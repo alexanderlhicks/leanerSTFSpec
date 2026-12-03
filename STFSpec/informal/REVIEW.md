@@ -679,6 +679,10 @@ readiness result follows.
 |---|---|---|
 | Decode the stateless result | EELS `stateless_host.py:41–43` at the pin. `deserializeStatelessOutput` in `STFSpec/Conformance/Stateless/OutputDecode.lean`. | EthConformance §4 compares all decoded fields, re-encoded bytes and malformed inputs. Its §7 proves the output clause of L-host-inverse. |
 
+| Supplied payload diagnostic | Source and Lean declaration | Focused evidence |
+|---|---|---|
+| Nominal payload errors | EELS `execution_engine/new_payload.py:55–67,104–115` and `execution_engine/validation_helpers.py:88–97` at the pin. EthStateless §§3 and 5 map these sites to the four `PayloadError` constructors in `STFSpec/Stateless/PayloadError.lean`. | `PayloadErrorControls.lean` checks constructor order, both cases of the optional indexed diagnostic and the complete payloads through the Stateless facade. |
+
 | Supplied VM operation or diagnostic | Source and Lean entry | Focused evidence |
 |---|---|---|
 | Authorization creation fault | Q121 maps the reached normal Python assertion in EELS `vm/eoa_delegation.py:281` to the planned Runner check. `STFSpec/Vm/Core/VmFault.lean` supplies its nominal result. | EthVmCore §§3–5 and 7 and EthBlock §4 record exhaustive nominal and existing checked transport controls. The reached action and caller proof remain open. |
@@ -826,6 +830,11 @@ establish CountRecoverable and exact 44-byte outer head/emitted starts; ordinary
 support proofs and complete 96-case/365636-byte mathematical controls remain separate
 from source-host agreement, Q88 raw decoding, roots and guest/resource/readiness.
 The remaining obligations stay with EthStateless §10.
+
+EthStateless §§3–5 and 7 supplies `PayloadError` for the eventual R7 payload
+caller. The carrier uses EthBlock's complete `TxDecodeError`. The enclosing
+order, attachment and routing of diagnostics, legacy-decode reachability proof,
+and payload and guest execution remain open under EthStateless §10.
 
 EthStateless §3/§4/§5/§7 owns the five supplied nominal raw execution-request item
 carriers, with all 17 independent Base fields and their identity models. Private
