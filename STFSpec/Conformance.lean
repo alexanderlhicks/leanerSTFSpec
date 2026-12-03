@@ -500,6 +500,7 @@ import STFSpec.Conformance.Block.SystemAddrsCallerProofs
 import STFSpec.Conformance.Fork.AmsterdamTxParamsGuards
 import STFSpec.Conformance.Fork.AmsterdamSystemAddrsGuards
 
+import STFSpec.Conformance.Precompiles.AddressControls
 import STFSpec.Conformance.Precompiles.KzgVersionedHashCallerProofs
 import STFSpec.Conformance.Precompiles.KzgVersionedHashGuards
 import STFSpec.Conformance.Precompiles.IdentityControls
