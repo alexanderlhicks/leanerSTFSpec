@@ -12,6 +12,7 @@ import STFSpec.Stateless.InputSsz
 import STFSpec.Stateless.NewPayloadSsz
 import STFSpec.Stateless.Output
 import STFSpec.Stateless.Payload
+import STFSpec.Stateless.PayloadError
 import STFSpec.Stateless.PayloadSsz
 import STFSpec.Stateless.ProtocolFork
 import STFSpec.Stateless.RequestItemSsz
