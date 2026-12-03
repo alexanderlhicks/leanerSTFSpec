@@ -35,6 +35,8 @@ private theorem exact_suffix (code : Bytes) (address : Address) :
   getDelegatedCodeAddress_eq_some_iff code address
 
 #guard EOA_DELEGATION_MARKER.toList == [0xef, 0x01, 0x00]
+#guard (EOA_DELEGATION_MARKER_LENGTH : Nat) == 3
+#guard (EOA_DELEGATED_CODE_LENGTH : Nat) == 23
 #guard observe Bytes.empty == (false, none)
 #guard observe (Bytes.ofList [0xef]) == (false, none)
 #guard observe (Bytes.ofList [0xef, 0x01]) == (false, none)

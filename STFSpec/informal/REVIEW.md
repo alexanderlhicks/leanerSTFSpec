@@ -472,11 +472,12 @@ equation gives exact potential debit and strict local G2 progress at a
 positive selected price. Bounded source and native controls exercise that
 handoff. Composed resource, dispatch and trace gates remain open.
 
-EthVmInstructions §§3/4/5/7 supplies R-DEL-1 designator recognition and
-address extraction. The complete byte laws give the exact length, prefix
-and suffix used at the caller handoff. The standalone controls compare
-both observers on the public facade and check the bounded native work on
-rejections. Sender-check integration remains open.
+EthVmInstructions §§3/4/5/7 supplies R-DEL-1 designator recognition,
+address extraction and both length constants. The complete byte laws give
+the exact length, prefix and suffix used at the caller handoff. The
+standalone controls check the two constants and compare both observers on
+the public facade. The native controls check bounded work on rejections.
+Sender-check integration remains open.
 
 EthVmInstructions §§3–5 and §7 supply the R-DEL-3 resolver from EELS
 `src/ethereum/forks/amsterdam/vm/eoa_delegation.py:84–109`. The generic law
