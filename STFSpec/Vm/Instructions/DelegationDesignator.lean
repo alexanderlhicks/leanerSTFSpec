@@ -18,8 +18,11 @@ open STFSpec.Base
 /-- The three-byte prefix in EELS `src/ethereum/forks/amsterdam/vm/eoa_delegation.py:36`. -/
 def EOA_DELEGATION_MARKER : Bytes := Bytes.ofList [0xef, 0x01, 0x00]
 
-private def EOA_DELEGATION_MARKER_LENGTH : Nat := EOA_DELEGATION_MARKER.size
-private def EOA_DELEGATED_CODE_LENGTH : Nat := 23
+/-- The length of the marker in EELS `src/ethereum/forks/amsterdam/vm/eoa_delegation.py:37`. -/
+def EOA_DELEGATION_MARKER_LENGTH : Nat := EOA_DELEGATION_MARKER.size
+
+/-- The complete designator length in EELS `src/ethereum/forks/amsterdam/vm/eoa_delegation.py:38`. -/
+def EOA_DELEGATED_CODE_LENGTH : Nat := 23
 
 private theorem code_index {code : Bytes} (length : code.size = EOA_DELEGATED_CODE_LENGTH)
     (i : Nat) (index : i < 3) : i < code.size := by

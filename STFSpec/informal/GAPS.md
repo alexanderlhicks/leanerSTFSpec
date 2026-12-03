@@ -1143,9 +1143,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   run and State equations, exact bytes, Id accounting and bounded controls.
   Related source traces, dispatcher integration, composed resources and
   guest execution remain open.
-- **R-DEL-1 designator functions supplied.** §§3/4/5/7 own the marker,
-  recognition, address extraction, complete byte laws and bounded controls.
-  Public length exports and the composed caller obligations remain open.
+- **R-DEL-1 designator operations supplied.** §§3/4/5/7 own the marker,
+  both length constants, recognition, address extraction, complete byte laws
+  and bounded controls. The composed caller obligations remain open.
 
 - **R-DEL-3 delegation resolver supplied.** §§3/4/5/7 cover the two ordered
   State reads, their error layer, selected execution payment and warmth, and
