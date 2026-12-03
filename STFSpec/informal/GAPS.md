@@ -233,6 +233,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthCurve`](modules/EthCurve.md)
 
+- **Signature error carrier.** Sections 3–5 supply the four nullary
+  constructors and facade controls. Concrete recovery and verification,
+  the concrete field aliases and caller outcome routing remain open.
+
 - **Raw curve data and operations.** `Weierstrass`, `Affine`, `Proj`,
   projective construction, raw negation, raw doubling and both projective
   predicates are supplied in §§3–5 and 7. R6 supplies the raw subgroup test.

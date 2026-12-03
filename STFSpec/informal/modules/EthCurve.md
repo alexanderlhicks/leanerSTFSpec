@@ -1,6 +1,6 @@
 # `EthCurve`: elliptic-curve groups, ECDSA, hash-to-curve maps and point codecs
 
-*Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates, raw negation, doubling, addition, normalization, natural scalar multiplication and the raw subgroup test are supplied. Date: 2026-12-02. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates, raw negation, doubling, addition, normalization, natural scalar multiplication, the raw subgroup test and the signature error carrier are supplied. Date: 2026-12-03. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: Montgomery backend results in `EthField` §6 and D6 · interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D25, D26 · questions: B13/Q41, Q44, Q45, Q122, Q123, Q124, Q127.*
 
 Tags: **[V]** verified by reading pinned source or running the pinned dependency (`esvenv`,
@@ -253,7 +253,22 @@ and its source refinement remain open.
 |---|---|---|
 | R2, Q124, py-ecc 8.0.0 `optimized_bn128/optimized_curve.py:146–150`, `optimized_bls12_381/optimized_curve.py:154–158` and `fields/optimized_field_elements.py:127–142,305–323,352–375` | `Proj.toAffine`, `Proj.toXY` and their two §7 laws in `Curve/Point.lean` | Zero `z` selects the distinct infinity variant or zero coordinate pair. On a finite triple, use one supplied inverse and the two ordered products. |
 
+### Supplied signature error carrier
+
+`Curve/SignatureError.lean` supplies the four nullary §5 constructors through
+the Curve facade. The recovery wrapper reports `InvalidSignatureError` at the
+curve test and converts the dependency's `ValueError` to the same exception
+(`crypto/elliptic_curve.py:47–56,66–74`). The P-256 wrapper constructs the key
+before its verification handler and converts `InvalidSignature` raised by
+verification to `InvalidSignatureError` (`crypto/elliptic_curve.py:123–131`).
+R10 and R11 govern the future producers and their caller mappings.
+
 ## 4. Tests
+
+- **Signature error carrier.** `Conformance/Curve/SignatureErrorControls.lean`
+  imports the Curve facade. Four guards exercise the distinct nullary
+  constructors. A private ordinary proof checks their order against the
+  constructor recursor.
 
 - **Raw curve carriers.** `Conformance/Curve/PointCarrierChecks.lean`
   checks the exact constructors, arbitrary whole-field projections and
@@ -436,8 +451,10 @@ def Bls12381.G1.decompress : ByteArray → Except CompressError Bls12381.G1Proj 
 def Bls12381.G2.decompress : ByteArray → Except CompressError Bls12381.G2Proj  -- 96 bytes
 def Bls12381.G1.keyValidate (b : ByteArray) : Bool                             -- R9
 
--- ECDSA
+-- Supplied ECDSA result carrier.
 inductive SignatureError | notOnCurve | malformed | recoveredInfinity | invalid
+
+-- Planned ECDSA operations.
 def Secp256k1.b : Secp256k1.Fq
 def Secp256k1.recover (r s : U256) (v : Bool) (msgHash : Hash32)
     : Except SignatureError Bytes64                      -- X‖Y (R10)
@@ -738,6 +755,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   decide the recovery/verification basis.
 
 ## 10. Gaps
+
+- **Signature error carrier.** Sections 3–5 supply the four nullary
+  constructors and facade controls. Concrete recovery and verification,
+  the concrete field aliases and caller outcome routing remain open.
 
 - **Raw curve data and operations.** `Weierstrass`, `Affine`, `Proj`,
   projective construction, raw negation, raw doubling and both projective
