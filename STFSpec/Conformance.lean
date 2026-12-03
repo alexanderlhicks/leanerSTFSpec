@@ -214,6 +214,7 @@ import STFSpec.Conformance.Hash.Blake2CompressionGuards
 import STFSpec.Conformance.Hash.Blake2CompressionCallerProofs
 import STFSpec.Conformance.Hash.KeccakQueryGuards
 import STFSpec.Conformance.Curve.PointCarrierChecks
+import STFSpec.Conformance.Curve.SignatureErrorControls
 import STFSpec.Conformance.Hash.KeccakQueryCallerProofs
 import STFSpec.Conformance.Hash.PackedKeccakGuards
 import STFSpec.Conformance.Hash.PackedKeccakCallerProofs
