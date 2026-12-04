@@ -1,6 +1,6 @@
 # `EthPrecompiles`: the Amsterdam precompiled contracts
 
-*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY and BLAKE2F entries and the KZG versioned-hash helper are supplied. Date: 2026-11-24. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F and ECRECOVER entries and the KZG versioned-hash helper are supplied. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F3, F9, F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D4, D5, D6, D7, D12, D14, D15, D17, D18, D21 · questions: B8/Q43, B13/Q40–Q42, Q19, Q46, Q73, Q83.*
 
 Tags: **[V]** verified by reading the pinned source (or running the pinned dependency);
@@ -86,7 +86,9 @@ exceptional halt; `⌈n⌉₃₂ := ⌈len(data)/32⌉`.
 
 ### 2.3 Details
 
-**ECRECOVER** (`ecrecover.py:26–64`) [V]. Charge 3000 (`:40`). Read `h = data[0:32]`,
+**ECRECOVER** (`ecrecover.py:26–64`, supplied) [V at `59c1473d`]. Charge
+`cfg.costs.precompileEcrecover` before reading the input. Amsterdam sets it to
+3000 (`:40`). Read `h = data[0:32]`,
 `v = data[32:64]`, `r = data[64:96]`, `s = data[96:128]` with zero padding (`:43–47`). Return
 empty unless `v ∈ {27, 28}` (the full 32-byte word, so `v = 27 + 2^8` fails), `0 < r < n`,
 `0 < s < n` (`:49–54`); high `s` is accepted. Call `EthCurve.Secp256k1.recover r s (v = 28) h`;
@@ -250,7 +252,7 @@ a shared lower owner for the tag remains open.
 | `forks/amsterdam/vm/precompiled_contracts/__init__.py::BLS12_MAP_FP2_TO_G2_ADDRESS` | 54 | `bls12MapFp2ToG2Address` | `0x11` |
 | `forks/amsterdam/vm/precompiled_contracts/__init__.py::P256VERIFY_ADDRESS` | 55 | `p256verifyAddress` | `0x100` |
 | `forks/amsterdam/vm/precompiled_contracts/mapping.py::PRE_COMPILED_CONTRACTS` | 59 | `preCompiledContracts : List (Address × Precompile)`, `lookup`, `addresses` | installed by `EthFork` |
-| `forks/amsterdam/vm/precompiled_contracts/ecrecover.py::ecrecover` | 26 | `ecrecover : Precompile` | |
+| `forks/amsterdam/vm/precompiled_contracts/ecrecover.py::ecrecover` | 26–64 | `ecrecover (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/Ecrecover.lean` | Supplied. Charges before padded reads and recovery. Only a recovered key reaches the D5 query. |
 | `forks/amsterdam/vm/precompiled_contracts/sha256.py::sha256` | 25 | `sha256 (cfg : VmConfig) : PrecompileFn m` | Supplied. Charges through Core and returns the complete EthHash digest. Q46 supplies the source domain. |
 | `forks/amsterdam/vm/precompiled_contracts/ripemd160.py::ripemd160` | 26 | `ripemd160 (cfg : VmConfig) : PrecompileFn m` | Supplied. Charges through Core, then pads the complete EthHash digest with 12 leading zero bytes. Host correspondence uses Q19 and DISC-005. |
 | `forks/amsterdam/vm/precompiled_contracts/identity.py::identity` | 23 | `identity (cfg : VmConfig) : PrecompileFn m` | Supplied. Charges through Core and returns the original bytes. |
@@ -372,6 +374,21 @@ fixture areas below still govern guest replay.
   (Python harness calling the functions with a stub `Evm`), and against evmone/revm precompile
   suites; disagreements are settled by fixtures or pinned EELS.
 
+**Supplied ECRECOVER controls.**
+`STFSpec/Conformance/Precompiles/EcrecoverControls.lean` checks the complete
+query input, every output byte, all six meter fields and the nominal halt
+through the facade. Cases cover denial, configured prices, full-word
+parity admission, both scalar bounds, high s, two recovery failures,
+right padding of a short input and an ignored nonempty suffix. The
+effectful controls use a supplied digest with distinct bytes, and the
+concrete Id control checks the resulting address under Keccak.
+
+The focused differential exercises 60 direct pinned-source calls and
+221 distinct input and meter pairs observed in the pinned EEST fixture
+replay. It compares all returned meter fields, output bytes and complete
+query arguments. The fixture replay is scoped to the reached standalone
+entry and its nominal halt.
+
 **Supplied SHA256 controls.** `STFSpec/Conformance/Precompiles/Sha256Controls.lean`
 checks complete output bytes, all six meter fields and the nominal halt
 through the public facade. It covers empty input, gas word boundaries at
@@ -480,9 +497,10 @@ def identity {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : Pr
 def sha256 {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
 def ripemd160 {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
 def blake2f {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
+def ecrecover {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
 
 -- remaining precompile entries
-def ecrecover modexp altBn128Add altBn128Mul
+def modexp altBn128Add altBn128Mul
     altBn128PairingCheck pointEvaluation bls12G1Add bls12G1Msm bls12G2Add
     bls12G2Msm bls12Pairing bls12MapFpToG1 bls12MapFp2ToG2 p256verify (cfg : VmConfig) : Precompile m
 def ecrecoverSpec … p256verifySpec (cfg : VmConfig) : PrecompileSpec m   -- normal forms (public, for proofs)
@@ -564,6 +582,19 @@ subgroup checks; pairings. These dominate guest runtime on precompile-heavy fixt
 
 ## 7. Contract and laws
 
+**Supplied standalone ECRECOVER laws.** Private equations state the three
+actions for every supplied Monad and `KeccakQuery`. Execution shortage
+returns `pure (.halt .outOfGas)` before parsing. A paid rejection
+returns `pure` of the complete paid meter and empty bytes. A paid
+recovery issues one query on the complete 64-byte key and returns the
+same paid meter with twelve zero bytes followed by the last twenty
+digest bytes. The parsing proof fixes the four padded 32-byte windows.
+For a fixed meter and query interface, the complete action depends on the
+padded 128-byte input prefix and the selected execution price. At Id, the
+successful outputs have
+size zero or 32. The private Q83 factorization under `LawfulMonad`
+retains the query and carries the complete `MeterOk` certificate.
+
 **Supplied standalone IDENTITY laws** (private ordinary Lean theorems).
 For every input, `ceil32 data.size / 32 = (data.size + 31) / 32`, so the
 configured base and per-word price determine the exact Nat tariff. When the meter
@@ -636,8 +667,8 @@ head before taking its quote.
 Per precompile operation (the raw helper is separate):
 - [C] **Frame law.** At `m := Id`: `p data g = .ok g' out → chargeGas g c = .ok g'` for the
   precompile's `c`. For general `m`, state the stronger charge relation through Core's
-  action-factorization predicate `SatisfiesM` (Q83); constructing its witness and
-  erasure equality remains an obligation. Only `gas_left` changes
+  action-factorization predicate `SatisfiesM` (Q83). ECRECOVER supplies
+  its private witness and erasure equality for lawful monads. Only `gas_left` changes
   (no state gas, refund or other field) [V: all files call only `charge_gas`]. At Id
   this implies `EthVmCore`'s `meter_law`; a generic factorization for each relation
   still needs its own witness/erasure proof. Supports the runner's potential Φ
@@ -732,8 +763,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 ## 10. Gaps
 
 - **Supplied slices:** §§3–5 and §7 describe the two Kzg operations and their
-  complete byte-result law, and the standalone SHA256, RIPEMD160, IDENTITY and BLAKE2F
-  entries and their local laws. MODEXP's three Nat pricing helpers and
+  complete byte-result law, and the standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F
+  and ECRECOVER entries and their local laws. MODEXP's three Nat pricing helpers and
   minimum-charge law are supplied. Its descriptor checks, exponent-head
   read, payment, exponentiation and output remain open. Normal forms,
   table installation, runner settlement and guest integration remain open. The 917-source and 926 interpreted/native Kzg
