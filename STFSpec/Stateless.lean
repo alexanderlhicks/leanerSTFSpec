@@ -6,6 +6,7 @@ import STFSpec.Stateless.ExecutionRequests
 import STFSpec.Stateless.ExecutionRequestsSsz
 import STFSpec.Stateless.ExecutionWitness
 import STFSpec.Stateless.ExecutionWitnessSsz
+import STFSpec.Stateless.GuestOutcome
 import STFSpec.Stateless.Input
 import STFSpec.Stateless.InputDecode
 import STFSpec.Stateless.InputSsz
@@ -41,7 +42,8 @@ and their three Q81 certificates each are supplied
 separately from serialization/root support, decoding and guest composition.
 Selected schema identifiers use Fork-owned values and a private bounded nominal transport.
 The concrete output record, serializer and zero sentinel have complete layout, size
-and injectivity laws under the spec guidance document §§3/7. Guest execution and
-input decoding remains open.
+and injectivity laws under the spec guidance document §§3/7. The guest outcome
+carriers project to that record. Decoder and guest execution status are recorded
+in EthStateless §3 and §10.
 Spec guidance: `STFSpec/informal/modules/EthStateless.md`.
 -/

@@ -1527,6 +1527,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthStateless`](modules/EthStateless.md)
 
+- **Guest outcome projection.** `HeaderError`, `StatelessError`, `GuestOutcome`
+  and the result projection are supplied (§§3–5 and 7). The header decoder and
+  chain validation, error routing, classifier and checked guest composition
+  remain open. R3 and the O2 and O11 obligations remain separate.
+
 - **R7 payload errors and versioned hashes.** The nominal `PayloadError` carrier
   and the Boolean with its private whole-sequence law are supplied (§§3–5 and 7).
   Producer and adapter integration, the enclosing order, outcome routing and
