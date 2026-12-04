@@ -368,8 +368,8 @@ EELS `src/ethereum/forks/amsterdam/vm/instructions/environment.py:330–361` at 
 | `forks/amsterdam/vm/instructions/system.py::*` | 66–1023 | `genericCreate`, `create`, `create2`, `return_`, `GenericCall` (→ `CallRequest`), `genericCall`, `call`, `callcode`, `selfdestruct`, `delegatecall`, `staticcall`, `revert`, plus `resumeAfterCall`, `resumeAfterCreate` | the EELS functions are split at the dispatch point (§2.5–2.6) |
 | `forks/amsterdam/vm/__init__.py::CALL_SUCCESS` | 39 | `CALL_SUCCESS : U256 := 1` | |
 | `forks/amsterdam/vm/eoa_delegation.py::EOA_DELEGATION_MARKER` | 36 | `EOA_DELEGATION_MARKER` (supplied) | The complete byte sequence `0xEF0100`. |
-| `forks/amsterdam/vm/eoa_delegation.py::EOA_DELEGATION_MARKER_LENGTH` | 37 | constant 3 | |
-| `forks/amsterdam/vm/eoa_delegation.py::EOA_DELEGATED_CODE_LENGTH` | 38 | constant 23 | |
+| `forks/amsterdam/vm/eoa_delegation.py::EOA_DELEGATION_MARKER_LENGTH` | 37 | `EOA_DELEGATION_MARKER_LENGTH` (supplied) | The size of `EOA_DELEGATION_MARKER`, 3 bytes. |
+| `forks/amsterdam/vm/eoa_delegation.py::EOA_DELEGATED_CODE_LENGTH` | 38 | `EOA_DELEGATED_CODE_LENGTH` (supplied) | The complete designator length, 23 bytes. |
 | `forks/amsterdam/vm/eoa_delegation.py::is_valid_delegation` | 42–61 | `isValidDelegation` (supplied) | Exact length and prefix test. EthBlock's EIP-3607 sender check and the runner are prospective consumers. |
 | `forks/amsterdam/vm/eoa_delegation.py::get_delegated_code_address` | 64–81 | `getDelegatedCodeAddress` (supplied) | Exact address suffix on the valid branch. |
 | `forks/amsterdam/vm/eoa_delegation.py::resolve_delegated_code_address` | 84–109 | `resolveDelegatedCodeAddress` (supplied below) | The runner's `createEvm` still needs to consume the address, flag, meter and warmth. |
@@ -1504,11 +1504,12 @@ within existing capacity, newly allocated growth and paid provider failures.
 **Supplied EIP-7702 designator controls.**
 `STFSpec/Conformance/Vm/Instructions/DelegationDesignatorControls.lean`
 uses both ordinary laws through the public facade. The guards cover the exact
-marker, wrong bytes at each prefix position, short and long inputs, and
-complete address bytes including leading zeros and a marker inside the
-suffix. Direct-source comparisons in both pinned Python modes exercise
-every possible byte at each marker position, the nearby lengths and every
-suffix position. Interpreted and optimized native runs compare the complete
+marker and both length constants, wrong bytes at each prefix position, short
+and long inputs, and complete address bytes including leading zeros and a
+marker inside the suffix. Direct observations in both pinned Python modes
+confirm the two lengths. The source comparisons also exercise every possible
+byte at each marker position, the nearby lengths and every suffix position.
+Interpreted and optimized native runs compare the complete
 recognition and address results. Native access controls check the bounded
 prefix reads and show that rejected inputs, including long packed sequences,
 reach neither suffix copy nor address decoding.
@@ -2252,13 +2253,13 @@ def genericCall …                    -- internal, return FrameExit
 
 -- Supplied EIP-7702 designator and resolution interface
 def EOA_DELEGATION_MARKER : Bytes
+def EOA_DELEGATION_MARKER_LENGTH : Nat
+def EOA_DELEGATED_CODE_LENGTH : Nat
 def isValidDelegation : Bytes → Bool
 def getDelegatedCodeAddress : Bytes → Option Address
 def resolveDelegatedCodeAddress (costs : GasCosts) (g : GasMeter) (warm : AddrSet) (a : Address) : VmM m (Except ExceptionalHalt (Address × Bool × GasMeter × AddrSet))
 
 -- Prospective EIP-7702 declarations
-def EOA_DELEGATION_MARKER_LENGTH : Nat
-def EOA_DELEGATED_CODE_LENGTH : Nat
 def calculateDelegationCost (f : Frame) (a : Address) : VmM m (Bool × Address × Nat)
 def CALL_SUCCESS : U256
 
@@ -4522,9 +4523,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   run and State equations, exact bytes, Id accounting and bounded controls.
   Related source traces, dispatcher integration, composed resources and
   guest execution remain open.
-- **R-DEL-1 designator functions supplied.** §§3/4/5/7 own the marker,
-  recognition, address extraction, complete byte laws and bounded controls.
-  Public length exports and the composed caller obligations remain open.
+- **R-DEL-1 designator operations supplied.** §§3/4/5/7 own the marker,
+  both length constants, recognition, address extraction, complete byte laws
+  and bounded controls. The composed caller obligations remain open.
 
 - **R-DEL-3 delegation resolver supplied.** §§3/4/5/7 cover the two ordered
   State reads, their error layer, selected execution payment and warmth, and

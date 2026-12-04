@@ -5,10 +5,10 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 import STFSpec.Field
 
 /-!
-# Quadratic coefficient and componentwise operation checks
+# Quadratic coefficient and operation checks
 
-Check the complete raw coefficients, dictionary and three componentwise
-operations through the Field facade. Spec guidance `STFSpec/informal/modules/EthField.md` §§4 and 7.
+Check both raw coefficients, the dictionary and the supplied operations through
+the Field facade. Spec guidance `STFSpec/informal/modules/EthField.md` §§4 and 7.
 -/
 
 namespace STFSpec.Conformance.Field
@@ -337,5 +337,38 @@ private def multiplyResult {p : Nat} [FieldModulus p] (beta : Nat)
     (2, 1)
     (2, 14) ==
     (0, 0)
+
+private def conjSignature : ∀ F : Type, (d : QuadNonResidue F) → Neg F → @Fp2 F d → @Fp2 F d :=
+  @Fp2.conj
+
+private theorem conjugate_pair {F : Type} [QuadNonResidue F] [Neg F] (value : Fp2 F) :
+    value.conj = ⟨value.c0, -value.c1⟩ := rfl
+
+private def rawConjugate (beta : String) : String × String :=
+  letI : QuadNonResidue String := ⟨beta⟩
+  letI : Neg String := ⟨fun value => "neg(" ++ value ++ ")"⟩
+  let value : Fp2 String := ⟨"real", "imaginary"⟩
+  let result := value.conj
+  (result.c0, result.c1)
+
+#guard rawConjugate "beta" == ("real", "neg(imaginary)")
+#guard rawConjugate "other" == ("real", "neg(imaginary)")
+
+private def conjugateResult {p : Nat} [FieldModulus p] (real imaginary : Nat) : Nat × Nat :=
+  letI : QuadNonResidue (PrimeFieldRef p) := ⟨PrimeFieldRef.neg PrimeFieldRef.one⟩
+  let value : Fp2 (PrimeFieldRef p) := ⟨PrimeFieldRef.ofNat real, PrimeFieldRef.ofNat imaginary⟩
+  coefficients value.conj
+
+#guard conjugateResult (p := Bn254.q) 0 0 == (0, 0)
+#guard conjugateResult (p := Bn254.q) 1 0 == (1, 0)
+#guard conjugateResult (p := Bn254.q) 0 1 == (0, Bn254.q - 1)
+#guard conjugateResult (p := Bn254.q) 7 19 == (7, Bn254.q - 19)
+#guard conjugateResult (p := Bn254.q) (Bn254.q - 1) (Bn254.q - 1) == (Bn254.q - 1, 1)
+
+#guard conjugateResult (p := Bls12381.q) 0 0 == (0, 0)
+#guard conjugateResult (p := Bls12381.q) 1 0 == (1, 0)
+#guard conjugateResult (p := Bls12381.q) 0 1 == (0, Bls12381.q - 1)
+#guard conjugateResult (p := Bls12381.q) 7 19 == (7, Bls12381.q - 19)
+#guard conjugateResult (p := Bls12381.q) (Bls12381.q - 1) (Bls12381.q - 1) == (Bls12381.q - 1, 1)
 
 end STFSpec.Conformance.Field

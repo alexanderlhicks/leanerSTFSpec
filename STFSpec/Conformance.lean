@@ -50,6 +50,7 @@ import STFSpec.Conformance.Stateless.OutputCallerProofs
 import STFSpec.Conformance.Stateless.OutputDecodeGuards
 import STFSpec.Conformance.Stateless.OutputGuards
 import STFSpec.Conformance.Stateless.PayloadCallerProofs
+import STFSpec.Conformance.Stateless.PayloadErrorControls
 import STFSpec.Conformance.Stateless.PayloadGuards
 import STFSpec.Conformance.Stateless.ProtocolForkCallerProofs
 import STFSpec.Conformance.Stateless.ProtocolForkGuards
@@ -214,6 +215,7 @@ import STFSpec.Conformance.Hash.Blake2CompressionGuards
 import STFSpec.Conformance.Hash.Blake2CompressionCallerProofs
 import STFSpec.Conformance.Hash.KeccakQueryGuards
 import STFSpec.Conformance.Curve.PointCarrierChecks
+import STFSpec.Conformance.Curve.SignatureErrorControls
 import STFSpec.Conformance.Hash.KeccakQueryCallerProofs
 import STFSpec.Conformance.Hash.PackedKeccakGuards
 import STFSpec.Conformance.Hash.PackedKeccakCallerProofs
@@ -500,6 +502,7 @@ import STFSpec.Conformance.Block.SystemAddrsCallerProofs
 import STFSpec.Conformance.Fork.AmsterdamTxParamsGuards
 import STFSpec.Conformance.Fork.AmsterdamSystemAddrsGuards
 
+import STFSpec.Conformance.Precompiles.AddressControls
 import STFSpec.Conformance.Precompiles.KzgVersionedHashCallerProofs
 import STFSpec.Conformance.Precompiles.KzgVersionedHashGuards
 import STFSpec.Conformance.Precompiles.IdentityControls

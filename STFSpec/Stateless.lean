@@ -4,6 +4,7 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 
 import STFSpec.Stateless.ExecutionRequests
 import STFSpec.Stateless.ExecutionRequestsSsz
+import STFSpec.Stateless.ExecutionRequestsWire
 import STFSpec.Stateless.ExecutionWitness
 import STFSpec.Stateless.ExecutionWitnessSsz
 import STFSpec.Stateless.Input
@@ -12,6 +13,7 @@ import STFSpec.Stateless.InputSsz
 import STFSpec.Stateless.NewPayloadSsz
 import STFSpec.Stateless.Output
 import STFSpec.Stateless.Payload
+import STFSpec.Stateless.PayloadError
 import STFSpec.Stateless.PayloadSsz
 import STFSpec.Stateless.ProtocolFork
 import STFSpec.Stateless.RequestItemSsz
@@ -40,7 +42,9 @@ and their three Q81 certificates each are supplied
 separately from serialization/root support, decoding and guest composition.
 Selected schema identifiers use Fork-owned values and a private bounded nominal transport.
 The concrete output record, serializer and zero sentinel have complete layout, size
-and injectivity laws under the spec guidance document §§3/7. Guest execution and
-input decoding remains open.
+and injectivity laws under the spec guidance document §§3/7.
+`deserializeStatelessInput` implements the selected input decoder and has a private
+canonicality theorem in both directions. Request-root transport and guest
+execution remain open.
 Spec guidance: `STFSpec/informal/modules/EthStateless.md`.
 -/

@@ -1,6 +1,6 @@
 # `EthStateless`: the stateless guest (bytes → bytes), payload validation and header chain
 
-*Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer, zero sentinel, selected input decoder with its canonicality proof, and R7 ordered versioned-hash guard supplied. Guest execution remains open. Date: 2026-12-02. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer, zero sentinel, selected input decoder with its canonicality proof, execution request group encoder, R7 ordered versioned-hash guard and nominal payload error carrier supplied. Guest execution remains open. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F4, F13, F14, F18, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D13, D14, D18, D19 · questions: B12 (Q4), Q5, Q6/Q20, Q80, Q81, Q87, Q88, O2, O13.*
 
 Source references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** marks a claim checked by reading the pinned source or by running the pinned EELS or the pinned fixtures (environment and reproduction: [REVIEW §2](../REVIEW.md)); **[I]** marks an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -16,7 +16,7 @@ Source references are to `src/ethereum/forks/amsterdam/` unless another path is 
 **R2. Input decoding (O1).** `deserializeStatelessInput` must follow `stateless_guest.py:26–38` [V], in order:
 1. fewer than 2 bytes → `DecodeError.missingSchemaId`;
 2. the first two bytes read **big-endian** must equal `STATELESS_INPUT_SCHEMA_ID = (ProtocolFork.Amsterdam = 0x15) << 8 | 0x01 = 0x1501` (`stateless.py:129–138`), else `unsupportedSchema id`;
-3. the rest must be the **canonical** SSZ encoding of `StatelessInput`. `SszContainer.decode_bytes` (`utils/ssz.py:133–141` [V]) decodes with remerkleable and then rejects any input whose re-encoding differs ("offset gaps and … bytes unread"). Offset gaps, noncanonical offset shifts, bytes left unread by the schema, oversize items and oversize lists fail here. Bytes read as part of an in-bounds final dynamic field belong to the decoded value when its exact re-encoding matches the input. The spec's SSZ decoder (owned by `EthCodec`) must accept exactly the canonical encodings; `EthStateless` requires the law `decode b = .ok x ↔ encode x = b` (with `x` satisfying the type limits).
+3. the rest must be the **canonical** SSZ encoding of `StatelessInput`. `SszContainer.decode_bytes` (`utils/ssz.py:133–141` [V]) decodes with remerkleable and then rejects any input whose re-encoding differs ("offset gaps and … bytes unread"). Offset gaps, noncanonical offset shifts, bytes left unread by the schema, oversize items and oversize lists fail here. Bytes read as part of an in-bounds final dynamic field belong to the decoded value when its exact re-encoding matches the input. The selected decoder satisfies the canonical success equivalence in §7. EthCodec owns the generic decoder under Q88.
 
 Limits that must be enforced by decoding, not later: witness state nodes ≤ `MAX_BYTES_PER_WITNESS_NODE = 2^10` bytes each; codes ≤ `MAX_BYTES_PER_CODE = 2^16`; headers ≤ `MAX_BYTES_PER_HEADER = 2^10` each and at most `MAX_WITNESS_HEADERS = 256` of them (`ssz_list(256)`); `extra_data` ≤ `MAX_EXTRA_DATA_BYTES = 32` (`execution_engine/types.py:33, 62`). The `state`, `codes`, `versioned_hashes`, `transactions`, `withdrawals`, `block_access_list` and all request lists are **progressive lists** (EIP-7916 shape) with no length limit, and each transaction is a `progressive_byte_list` with no size limit (`types.py:65–72` [V]). `ExecutionPayload` and `ExecutionRequests` are **progressive containers** (`ProgressiveSszContainer`, all fields active; `utils/ssz.py:245–246` [V]); the other containers are ordinary SSZ containers. Any failure maps to the zero sentinel.
 
@@ -93,7 +93,19 @@ The payload's BAL bytes are only hashed at this level; `execute_block` compares 
 | `forks/amsterdam/execution_engine/requests.py::BuilderDepositRequest` | 77 | `BuilderDepositRequest` (`STFSpec/Stateless/RequestItems.lean`) | supplied raw carrier; exact constructor/projection domain and private clients below |
 | `forks/amsterdam/execution_engine/requests.py::BuilderExitRequest` | 89 | `BuilderExitRequest` (`STFSpec/Stateless/RequestItems.lean`) | supplied raw carrier; exact constructor/projection domain and private clients below |
 | `forks/amsterdam/execution_engine/requests.py::ExecutionRequests` | 99 | `ExecutionRequests` (`STFSpec/Stateless/ExecutionRequests.lean`) | supplied unrestricted five-array carrier; actual Q81 dictionary and certificates below |
-| `forks/amsterdam/execution_engine/requests.py::encode_execution_requests` | 148 | `encodeExecutionRequests` | empty lists omitted, ascending type |
+| `forks/amsterdam/execution_engine/requests.py::encode_execution_requests` | 148–170 | `encodeExecutionRequests` (supplied) | One tag followed by the complete fixed SSZ items in each nonempty group, in ascending tag order. |
+
+**Supplied nominal payload errors.** `STFSpec/Stateless/PayloadError.lean`
+defines the four §5 constructors and exports them through `STFSpec.Stateless`.
+EthBlock owns the complete `Block.TxDecodeError` carried by the two decode diagnostics.
+The transaction indices and optional cause are Lean diagnostic payloads.
+
+| Pinned EELS site | Lean constructor | Complete payload |
+|---|---|---|
+| `execution_engine/new_payload.py:104–105` | `PayloadError.emptyTransaction` | Supplied transaction index |
+| `execution_engine/new_payload.py:107–112` | `PayloadError.invalidBlockHash` | None |
+| `execution_engine/new_payload.py:55–67,114–115` | `PayloadError.invalidVersionedHashes` | Optional pair of transaction index and complete Block decode error. The source guard returns a Boolean. |
+| `execution_engine/validation_helpers.py:88–97` | `PayloadError.legacyDecode` | Supplied transaction index and complete Block decode error. The separate legacy conversion decodes and asserts the resulting transaction type. |
 
 **Supplied wire-limit aliases.** `STFSpec/Stateless/WireLimits.lean` exports the
 five §5 `Nat` aliases through `STFSpec.Stateless`. Their bodies are exactly the
@@ -187,8 +199,8 @@ Static source reading establishes this field correspondence. Python reflection,
 mutable/frozen dataclass behaviour, annotation enforcement, cached SSZ views and
 source-host execution agreement remain separate. The raw carriers supply no BLS,
 credential-prefix, builder-eligibility, balance or index-relation admission. The five actual Q81 dictionaries/certificates, private operation-support clients
-and aggregate schema are supplied independently below. Wire constants/engine
-encoding, raw decoding, roots and payload/input/guest composition remain open (§10).
+and aggregate schema are supplied independently below. Request wire constants,
+raw decoding, roots and payload/input/guest composition remain open (§10).
 
 **Supplied raw execution requests.** `STFSpec/Stateless/ExecutionRequests.lean`,
 exported by `STFSpec.Stateless`, supplies exactly the §5 five-array structure.
@@ -206,6 +218,16 @@ count cap, normalization, cryptographic check or amount conversion. Static readi
 establishes field correspondence; source reflection, class/cache/coercion/backing
 and host agreement remain separate. No schema, codec, helper, derived instance or
 authored public law is supplied by this carrier.
+
+**Supplied execution request group encoder.** `ExecutionRequestsWire.lean`
+supplies `encodeExecutionRequests` through `STFSpec.Stateless`. The output
+follows `execution_engine/requests.py:148–170`. It omits empty arrays and emits
+nonempty groups in tag order `0x00` through `0x04`. Each group starts with its
+tag and concatenates the complete fixed item encodings in array order, including
+duplicates. The five item layouts have widths 192, 76, 116, 184 and 68 bytes,
+respectively, from their existing fields. The group format adds one tag byte.
+Private equations compare the packed fold and complete group list with ordered
+byte concatenation. The inverse parser and payload integration remain open.
 
 **Supplied raw payload and request.** `STFSpec/Stateless/Payload.lean`, exported
 by `STFSpec.Stateless`, supplies exactly the two nominal structures in §5.
@@ -879,6 +901,24 @@ unsupported identifiers, the precedence of the identifier over a valid body and
 the `ssz` wrapper for a missing, truncated or shifted selected body. The body
 tags remain open under Q88.
 
+**Payload error controls.** `PayloadErrorControls.lean` checks the four
+constructors through the Stateless facade. Private ordinary equations check
+the constructor order and retain arbitrary indices and complete decode errors.
+Eight guards check all four tags, absence and presence of the optional cause,
+indices above 64 bits, an unsupported byte, the empty and reserved-byte tags,
+and two nested RLP diagnostics with their complete strings. These controls
+exercise the carrier. Runtime rejection order stays with R7.
+
+**Execution request group controls.** `RequestItemSszWireControls.lean` uses
+the Stateless facade and the actual per-item SSZ dictionaries. Its singleton
+equations connect each group body to the complete SSZ item. Complete group
+guards cover empty input, each tag alone, every tag together, gaps, and
+ordered multiple and repeated items. Focused source comparisons check sixteen
+selected pinned fixture records and five constructed cases in both Python
+modes. These compare complete group bytes across all five tags, including
+withdrawal and consolidation groups. The fixture controls also check the
+resulting requests hash.
+
 **EEST fixture areas.** Every guest record (67,685 at this pin, in `blockchain_tests` and `blockchain_tests_engine`; `reference.toml`) passes through this library. Areas that target it specifically (`STFSpec/informal/eest-fixture-index.txt`): `blockchain_tests/for_amsterdam/amsterdam/eip8025_optional_proofs` (96 files), in particular `stateless_input_bytes/` (the zero-sentinel records: at v21.0.0 these were 9, empty input, 1-byte input, schema only, wrong fork byte `0x16`, wrong revision `0x02`, truncated body, trailing garbage, invalid first offset, shifted offsets [V, v21.0.0]; at this pin there are 10 per format, without trailing garbage and with two witness-header SSZ limit cases, EthCodec §4), `witness_validation_headers/` (non-contiguous chain, missing parent header, empty headers, missing oldest BLOCKHASH ancestor, malformed RLP header), `witness_headers/`, `witness_validation_chain_id/`, `stateless_input_versioned_hashes/`, `witness_validation_state/`, `witness_validation_codes/`; and the transition directory `for_bpo2toamsterdamattime15k/*` (previous-fork parent header). Payload conversion is exercised by `prague/eip7685_general_purpose_el_requests`, `eip6110_deposits`, `eip7002_*`, `eip7251_*`, `amsterdam/eip8282_builder_execution_requests`, `cancun/eip4844_blobs` (versioned hashes) and `amsterdam/eip7928_block_level_access_lists` (BAL bytes and hash).
 
 Corpus facts relevant here [V, v21.0.0; not recomputed at this pin, §10]: 27,822 records succeed, 1,199 fail with schema `0x1501`, 9 are the zero sentinel; the largest input is 8,396,936 bytes; one record has an empty header list; 28,975 of 29,030 records carry exactly one witness header.
@@ -1004,9 +1044,10 @@ abbrev AnyHeader := ParentHeader
 inductive DecodeError | missingSchemaId | unsupportedSchema (id : UInt16) | ssz (e : SszError)
 inductive HeaderError | tooMany (n : Nat) | undecodable (i : Nat) (amsterdam prev : RlpError)
   | notContiguous (i : Nat)
+-- Supplied nominal payload diagnostics in constructor order.
 inductive PayloadError | emptyTransaction (i : Nat) | invalidBlockHash
-  | invalidVersionedHashes (cause : Option (Nat × TxDecodeError))
-  | legacyDecode (i : Nat) (e : TxDecodeError)           -- dead after invalidVersionedHashes [I]
+  | invalidVersionedHashes (cause : Option (Nat × Block.TxDecodeError))
+  | legacyDecode (i : Nat) (e : Block.TxDecodeError)
 inductive StatelessError | headers (e : HeaderError) | missingParentHeader
   | payload (e : PayloadError) | block (e : BlockError)  -- BlockError (EthBlock) embeds WitnessError (O4) and the O13 fault constructors; CONTRACT O5 is retired
 -- InternalError and CheckedResult are imported from EthVmRunner, never redeclared here.
@@ -1024,7 +1065,7 @@ def zeroSentinel : StatelessValidationResult                                    
 def computeNewPayloadRequestRoot : StatelessInput → Hash32                              -- public, total
 def decodeHeader : ByteArray → Except (RlpError × RlpError) AnyHeader                   -- internal
 def validateHeaders : Array ByteArray → m (Except HeaderError (Array AnyHeader × Array Hash32)) -- public; hashes queried
-def encodeExecutionRequests : ExecutionRequests → Array ByteArray                       -- public
+def encodeExecutionRequests : ExecutionRequests → Array ByteArray                       -- supplied, public
 def payloadHeader (consts : HashConsts) : ExecutionPayload → Hash32 → ExecutionRequests → m Header            -- internal, total; trie roots queried
 def payloadTransactionToBlockTransaction : ByteArray → Except TxDecodeError BlockTx     -- internal
 def payloadBlock (consts : HashConsts) : ExecutionPayload → Hash32 → ExecutionRequests → m (Except PayloadError Block) -- internal
@@ -1208,7 +1249,7 @@ Use `ParentHeader` from `EthBlock` for the Amsterdam/BPO5 sum; `AnyHeader` above
 | Type | Representation | Model | Abstraction | Invariant | Persistence | Complexity |
 |---|---|---|---|---|---|---|
 | `ProtocolFork` | 21 nullary constructors | the complete §3 historical inventory | explicit `toIndex : ProtocolFork → UInt8` | none beyond the constructor domain | immutable value | O(1) construction/observation |
-| `ExecutionWitness` | three `Array ByteArray` | ordered triple of complete finite byte-array lists | identity, including order/duplicates/empty members | none on the raw carrier; the actual schema has exactly the §5 payload bounds | immutable value; later DB builders consume the raw preimages | O(1) construction/projection; adapters O(total member count), retaining byte payloads; decoding and DB building unimplemented |
+| `ExecutionWitness` | three `Array ByteArray` | ordered triple of complete finite byte-array lists | identity, including order/duplicates/empty members | none on the raw carrier; the actual schema has exactly the §5 payload bounds | immutable value; later DB builders consume the raw preimages | O(1) construction/projection; adapters O(total member count), retaining byte payloads. R2 reads the nested witness. Standalone decoding and DB building remain open |
 | five raw request items | five nominal structures over existing Base fields (§5) | ordered tuple of whole fields | identity; public complete byte/unsigned observations | none beyond each Base field domain | immutable values | O(1) construction/projection/update at fixed field counts; no byte traversal |
 | `ExecutionRequests` | five independent typed Arrays (§5) | ordered tuple of complete item lists | identity, retaining order/duplicates/empty arrays | none beyond each raw item domain | immutable record | O(1) construction/projection/update at five fields; no traversal or list conversion |
 | `ExecutionPayload`, `NewPayloadRequest` | nominal nineteen-/four-field structures (§5) | ordered tuple of all whole fields | identity; complete byte/word/ordered nested observations | none beyond existing field domains | immutable records; read-only payloads may be shared | O(1) structural field work at fixed field counts; no byte/member traversal; allocation, retention and discarded-payload reclamation remain unmeasured (C1–C4, ARCHITECTURE §5.0) |
@@ -1217,7 +1258,8 @@ Use `ParentHeader` from `EthBlock` for the Amsterdam/BPO5 sum; `AnyHeader` above
 | `NewPayloadRequest` SSZ adapters | ordinary four-member value (§5) | whole actual child models and ordered hash bytes | public provider models/inversion certificates and Base checked constructors | composed actual child wire validity | immutable bytes and arrays retained | O(payload transactions + withdrawals + hashes + request items) traversal plus fixed-field conversions; allocation/retention/reclamation unmeasured (C1–C4) |
 | `StatelessInput` | nominal three-field structure over actual request/witness/Base.U64 providers | ordered tuple of all three whole fields | identity, preserving all nested bytes/words/ordered arrays | none beyond provider domains | immutable record; read-only payloads may be shared | O(1) structural field work at three fields; no byte/member traversal; allocation, retention and discarded-payload reclamation remain unmeasured (C1–C4, ARCHITECTURE §5.0) |
 | `StatelessInput` SSZ adapters | ordinary three-member value (§5) | complete actual request/witness models and unsigned chain ID | actual public provider models/inversion certificates and checked Base constructor | composed actual child wire validity | immutable payloads retained | O(request adapter work + witness member count); no additional member-byte copy; allocation/retention/reclamation unmeasured (C1–C4) |
-| prospective input decoding and roots | the supplied SSZ dictionaries above | the SSZ value | prospective SSZ `decode`; `hash_tree_root` through the supplied generic `SszSchema.hashTreeRoot`, with `Rootable` support for the actual inputs open (encoding is supplied above) | prospective decode admission (`WF`): witness bounds, payload `extraData.size ≤ maxExtraDataBytes` and other schema obligations | immutable after decode | prospective decode O(input); `hash_tree_root` O(size) SHA-256 compressions |
+| selected input decoder | the supplied input SSZ dictionary | the complete schema-prefixed SSZ wire | `deserializeStatelessInput` | canonical wire admission under R2 and §7 | immutable decoded value | C1–C4 costs remain open |
+| prospective input roots | the supplied SSZ dictionaries above | the SSZ value | `SszSchema.hashTreeRoot` | `Rootable` support for the actual inputs remains open | immutable value | `hash_tree_root` O(size) SHA-256 compressions |
 | `StatelessValidationResult` | structure | 4-tuple | `serialize` = fixed 43-byte layout (LE `chainId`, LE `schemaId`, boolean byte) | none | value | O(1) |
 | `GuestOutcome` | inductive | the O-row plus fields | `toResult` | `valid`/`invalid` only carry `schemaId = 0x1501` implicitly | value | O(1) |
 | header chain result | `Array AnyHeader × Array Hash32` | a list of headers with hashes | `hashes[i] = keccak(raw[i])` | contiguity (R4) | linear-only | O(Σ header bytes) keccak |
@@ -1226,6 +1268,12 @@ Use `ParentHeader` from `EthBlock` for the Amsterdam/BPO5 sum; `AnyHeader` above
 Widths: `blockNumber`, `gasLimit`, `gasUsed` are `Uint` in EELS but SSZ `uint64` (`types.py:57–62`); `timestamp` is `U256` with SSZ `uint(64)`; `baseFeePerGas` is SSZ `uint256`. The spec stores the SSZ width and widens explicitly where `Header` needs `Uint`/`U256`; a decoded value is always in range, so no check is lost [V: SSZ decoding rejects values outside the declared field widths]. Consequently the NUMBER, GASLIMIT and BASEFEE `U256` conversions in the VM cannot overflow; only BLOBBASEFEE (computed, not decoded) can (O13).
 
 ## 7. Contract and laws
+
+**Supplied nominal payload error contract.** Each §5 constructor retains its
+complete supplied payload. In particular, `invalidVersionedHashes` retains
+either absence or the complete indexed decode error, and `legacyDecode`
+retains its index and error. The private §4 clients check these constructor
+equations. R7 and CONTRACT §4 govern the future producers and outcome routing.
 
 The supplied `ProtocolFork` carrier admits all and only the 21 §3 identifiers.
 Its explicit `toIndex` match is the legible executable reference. Private facade
@@ -1252,8 +1300,9 @@ exactly the §5 types. For arbitrary arrays, construction retains all three comp
 values, reconstruction returns the original record and updating any one field retains
 the other two. Private facade clients discharge these equations directly, without
 additional admission or a public law family. The raw model has no wire-size, nonempty,
-RLP, header-chain, database or hash invariant. The separate actual schema is certified below; decoding and guest composition remain
-open, and no execution or refinement theorem follows.
+RLP, header-chain, database or hash invariant. The separate actual schema is
+certified below. R2 decodes the nested witness. Standalone witness decoding,
+guest composition, execution and refinement remain open.
 
 **Supplied raw stateless input contract.** The §5 constructor accepts the three
 arbitrary complete independent provider values in source order. Reconstruction
@@ -1263,8 +1312,9 @@ clients prove these equations by ordinary structure operations and public provid
 laws. The identity model has no wire-size, validity or consistency premise, effect
 or failure; it adds no authored public law family. Its SSZ dictionary and
 certificates are supplied below. The private root-support client covers the embedded
-request. The prospective whole-input WF, decoding, request-root computation, guest
-composition and backend/security/resource gates remain open (§10).
+request. R2 supplies decoding and canonicality for the whole input. Whole-input
+`WF` transport, request-root computation, guest composition and the backend,
+security and resource gates remain open (§10).
 
 
 **Private encoding-size laws.** In `InputSszCallerProofs.lean`, let `L(t,v)` denote
@@ -1607,7 +1657,13 @@ to any request.
   and host correspondence remain separate under Q88.
 - [C] **L-output-codec**: `serializeStatelessOutput` is injective, and the host-side decoder (`EthConformance`) is its left inverse.
 - [C] **L-headers**: `validateHeaders hs = .ok (ds, bh) → ds.size = hs.size ∧ bh = hs.map keccak256 ∧ ∀ i, 0 < i → ds[i].parentHash = bh[i-1]`, and conversely on success of every decode; error precedence as in R4.
-- [C] **L-requests**: `encodeExecutionRequests` emits one blob per non-empty list, strictly ascending type bytes `0x00…0x04` (`forks/amsterdam/requests.py:71–100`, owned by `EthBlock` [V]), each body a concatenation of fixed-size items; `decodeExecutionRequests ∘ encodeExecutionRequests = .ok` (`EthConformance`).
+- [C] **L-requests**: `encodeExecutionRequests` supplies one blob per nonempty
+  array, with tags `0x00` through `0x04` in ascending order and bodies formed by
+  concatenating the fixed item bytes in their original order
+  (`execution_engine/requests.py:148–170`). The private fold and group model laws
+  give the complete byte sequence. The inverse
+  `decodeExecutionRequests ∘ encodeExecutionRequests = .ok` (`EthConformance`)
+  remains open.
 - [C] **L-payload-header**: `isValidBlockHash consts p pbr rq = (keccak256 (rlp (payloadHeader consts p pbr rq)) == p.blockHash)`.
 - [C] **L-versioned** (supplied): `isValidVersionedHashes req = true ↔`
   every raw transaction decodes with the EthBlock envelope decoder and the
@@ -1646,9 +1702,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **D14** (accepted): this module is where the O-table becomes constructors, including the enumerated O13 faults. Local choices: O2 is represented by a totality theorem, not a constructor (open: prove it, DECISIONS §3 O2); every payload-transaction decode failure is attributed to `invalidVersionedHashes` because that is where EELS first consumes it.
 - **D5** (provisional, broad): every keccak here goes through `KeccakQuery`: the header-chain hashes (R4), the block-hash check (`isValidBlockHash`), the transactions/withdrawals trie roots in `payloadHeader`, the BAL hash and the witness DB builds (F18). See `EthSecurity`.
-- **Q88** (accepted): the SSZ decoder accepts exactly the canonical encodings of
-  Serializable, CountRecoverable values, with unordered rejection tags. `decodeInput`
-  is its first implementation; every rejection is O1.
+- **Q88**. The selected `deserializeStatelessInput` supplies the exact canonical
+  success domain (§7). CONTRACT O1 governs guest routing of each rejection.
+  Generic `Ssz.decode` remains open (EthCodec §10).
 - **D13** (runner shape): fuel is internal to the runner; fuel exhaustion reaches this module only as `InternalError` in `CheckedT` (O11).
 - **D8**, **D19** (witness errors, eager decoding): consumed through `BlockError.witness`.
 - **D3** (Amsterdam only): the previous-fork header is the one place a second fork's type appears; it is decoded only, never executed.
@@ -1658,10 +1714,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 ## 10. Gaps
 
-- **R7 versioned hashes.** The Boolean and private whole-sequence law are
-  supplied (§3/§4/§7). The enclosing order, diagnostic routing and payload
-  execution remain open. Optimized-source agreement at the reserved envelope
-  tag and the O12 host obligations remain separate (DISC-001/006).
+- **R7 payload errors and versioned hashes.** The nominal `PayloadError` carrier
+  and the Boolean with its private whole-sequence law are supplied (§§3–5 and 7).
+  Producer and adapter integration, the enclosing order, outcome routing and
+  payload execution remain open. Optimized-source agreement at the reserved
+  envelope tag and the O12 host obligations remain separate (DISC-001/006).
 
 - **Implemented protocol fork metadata.** The complete 21-constructor carrier,
   total forward tag observation and private complete facade proofs/guards are supplied
@@ -1685,7 +1742,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   fifteen ordinary descriptor/adapter certificates are supplied in §3/§5/§7, with
   private actual Serializable, CountRecoverable and whole-wire clients/controls
   in §4. The selected input decoder reads these SSZ request items. Root support,
-  generic Q88 decoding, request wire constants, `encodeExecutionRequests`, roots and
+  generic Q88 decoding, request wire constants, roots and
   payload/guest composition remain open. Source class/reflection/cache/coercion/backing and host agreement
   remain separate. No runtime admission, protocol validation, resource, security,
   cost or readiness obligation is discharged by these raw carriers.
@@ -1695,8 +1752,13 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   actual aggregate Q81 dictionary and three certificates, with private Q80 support,
   count recovery and full-wire controls, are supplied in §3/§4/§5/§7. Root support
   and complete source-decoder correspondence remain separate. Request wire
-  constants/encoding, roots and payload validation/guest composition remain unimplemented. No admission,
+  constants, roots and payload validation/guest composition remain unimplemented. No admission,
   effect, resource, security, cost or readiness gate is discharged by this raw carrier.
+
+- **Execution request group encoding.** Sections 3–5 and 7 supply the public
+  group encoder, its private complete byte model, and full-group controls.
+  The inverse parser, payload header and guest integration, and measured cost
+  remain open.
 
 - **Implemented raw payload/request carriers.** The exact nineteen-field
   ExecutionPayload and four-field NewPayloadRequest over actual provider types,

@@ -14023,4 +14023,115 @@ private def case680 : Option Bool := do
     (.container [.bytes bytes0541, .bytes bytes1309, .bytes bytes1310]) bytes1311)
 #guard case680 == some true
 
+private theorem u64_le_wire (value : U64) :
+    value.toLeBytes8.toBytes.toList = digits value.toNat := by
+  simp only [U64.toLeBytes8, FixedBytes.toBytes_ofLeNat, Bytes.toList_generate, digits]
+  apply List.map_congr_left
+  intro i _
+  apply UInt8.toNat_inj.mp
+  simp only [UInt8.toNat_ofNat', Nat.shiftRight_eq_div_pow]
+  have pow_eq : (256 : Nat) ^ i = 2 ^ (8 * i) := by rw [Nat.pow_mul]
+  change value.toNat / 2 ^ (8 * i) % 256 = value.toNat / 256 ^ i % 256 % 256
+  rw [pow_eq, Nat.mod_mod]
+
+private def depositSsz (item : DepositRequest) : ByteArray :=
+  SszSchema.encodeBytes (s := DepositRequest.schema) item (DepositRequest.supported item)
+
+private def withdrawalSsz (item : WithdrawalRequest) : ByteArray :=
+  SszSchema.encodeBytes (s := WithdrawalRequest.schema) item (WithdrawalRequest.supported item)
+
+private def consolidationSsz (item : ConsolidationRequest) : ByteArray :=
+  SszSchema.encodeBytes (s := ConsolidationRequest.schema) item (ConsolidationRequest.supported item)
+
+private def builderDepositSsz (item : BuilderDepositRequest) : ByteArray :=
+  SszSchema.encodeBytes (s := BuilderDepositRequest.schema) item (BuilderDepositRequest.supported item)
+
+private def builderExitSsz (item : BuilderExitRequest) : ByteArray :=
+  SszSchema.encodeBytes (s := BuilderExitRequest.schema) item (BuilderExitRequest.supported item)
+
+private def groupsWire (requests : ExecutionRequests) : List (List UInt8) :=
+  (encodeExecutionRequests requests).toList.map (fun bytes => bytes.data.toList)
+
+private theorem deposit_group_wire (item : DepositRequest) :
+    groupsWire ⟨#[item], #[], #[], #[], #[]⟩ = [0 :: (depositSsz item).data.toList] := by
+  change [(ByteArray.mk #[0] ++ (item.pubkey.toBytes.toByteArray ++
+    item.withdrawalCredentials.toBytes.toByteArray ++ item.amount.toLeBytes8.toBytes.toByteArray ++
+    item.signature.toBytes.toByteArray ++ item.index.toLeBytes8.toBytes.toByteArray)).data.toList] = _
+  simp only [depositSsz, DepositRequest.whole_wire, ByteArray.toList_data_append,
+    Bytes.toList_toByteArray, u64_le_wire, List.append_assoc, List.cons_append, List.nil_append]
+
+private theorem withdrawal_group_wire (item : WithdrawalRequest) :
+    groupsWire ⟨#[], #[item], #[], #[], #[]⟩ = [1 :: (withdrawalSsz item).data.toList] := by
+  change [(ByteArray.mk #[1] ++ (item.sourceAddress.toBytes.toByteArray ++
+    item.validatorPubkey.toBytes.toByteArray ++ item.amount.toLeBytes8.toBytes.toByteArray)).data.toList] = _
+  simp only [withdrawalSsz, WithdrawalRequest.whole_wire, ByteArray.toList_data_append,
+    Bytes.toList_toByteArray, u64_le_wire, List.append_assoc, List.cons_append, List.nil_append]
+
+private theorem consolidation_group_wire (item : ConsolidationRequest) :
+    groupsWire ⟨#[], #[], #[item], #[], #[]⟩ = [2 :: (consolidationSsz item).data.toList] := by
+  change [(ByteArray.mk #[2] ++ (item.sourceAddress.toBytes.toByteArray ++
+    item.sourcePubkey.toBytes.toByteArray ++ item.targetPubkey.toBytes.toByteArray)).data.toList] = _
+  simp only [consolidationSsz, ConsolidationRequest.whole_wire, ByteArray.toList_data_append,
+    Bytes.toList_toByteArray, List.append_assoc, List.cons_append, List.nil_append]
+
+private theorem builder_deposit_group_wire (item : BuilderDepositRequest) :
+    groupsWire ⟨#[], #[], #[], #[item], #[]⟩ = [3 :: (builderDepositSsz item).data.toList] := by
+  change [(ByteArray.mk #[3] ++ (item.pubkey.toBytes.toByteArray ++
+    item.withdrawalCredentials.toBytes.toByteArray ++ item.amount.toLeBytes8.toBytes.toByteArray ++
+    item.signature.toBytes.toByteArray)).data.toList] = _
+  simp only [builderDepositSsz, BuilderDepositRequest.whole_wire, ByteArray.toList_data_append,
+    Bytes.toList_toByteArray, u64_le_wire, List.append_assoc, List.cons_append, List.nil_append]
+
+private theorem builder_exit_group_wire (item : BuilderExitRequest) :
+    groupsWire ⟨#[], #[], #[], #[], #[item]⟩ = [4 :: (builderExitSsz item).data.toList] := by
+  change [(ByteArray.mk #[4] ++ (item.sourceAddress.toBytes.toByteArray ++
+    item.pubkey.toBytes.toByteArray)).data.toList] = _
+  simp only [builderExitSsz, BuilderExitRequest.whole_wire, ByteArray.toList_data_append,
+    Bytes.toList_toByteArray, List.cons_append, List.nil_append]
+
+private def groupReference (tag : UInt8) (items : List ByteArray) : List UInt8 :=
+  tag :: (items.map (fun bytes => bytes.data.toList)).flatten
+
+private def fieldPattern (width seed : Nat) : Bytes :=
+  Bytes.ofList ((List.range width).map (fun i => UInt8.ofNat (seed + 17 * i)))
+
+private def fieldFixed {width : Nat} (seed : Nat) : Option (FixedBytes width) :=
+  FixedBytes.ofBytes? (fieldPattern width seed)
+
+private def fieldAddress (seed : Nat) : Option Address :=
+  Address.ofBytes? (fieldPattern 20 seed)
+
+private def groupControls : Option (List Bool) := do
+  let deposit : DepositRequest := ⟨← fieldFixed 9, ← fieldFixed 10, U64.ofNat 0x0102030405060708,
+    ← fieldFixed 11, U64.ofNat 0xA1B2C3D4E5F60718⟩
+  let withdrawA : WithdrawalRequest := ⟨← fieldAddress 23, ← fieldFixed 24, U64.ofNat 0x8877665544332211⟩
+  let withdrawB : WithdrawalRequest := ⟨← fieldAddress 75, ← fieldFixed 76, U64.ofNat 0x0123456789ABCDEF⟩
+  let consolidateA : ConsolidationRequest := ⟨← fieldAddress 12, ← fieldFixed 13, ← fieldFixed 14⟩
+  let consolidateB : ConsolidationRequest := ⟨← fieldAddress 41, ← fieldFixed 42, ← fieldFixed 43⟩
+  let builderDeposit : BuilderDepositRequest := ⟨← fieldFixed 57, ← fieldFixed 58,
+    U64.ofNat 0xFE01020304050607, ← fieldFixed 59⟩
+  let builderExit : BuilderExitRequest := ⟨← fieldAddress 209, ← fieldFixed 210⟩
+  let deposits := groupReference 0 [depositSsz deposit]
+  let withdrawals := groupReference 1 [withdrawalSsz withdrawA]
+  let consolidations := groupReference 2 [consolidationSsz consolidateA]
+  let builderDeposits := groupReference 3 [builderDepositSsz builderDeposit]
+  let builderExits := groupReference 4 [builderExitSsz builderExit]
+  let duplicateWithdrawals := groupReference 1
+    [withdrawalSsz withdrawA, withdrawalSsz withdrawB, withdrawalSsz withdrawA]
+  let twoConsolidations := groupReference 2 [consolidationSsz consolidateA, consolidationSsz consolidateB]
+  return [groupsWire ⟨#[], #[], #[], #[], #[]⟩ == [],
+     groupsWire ⟨#[deposit], #[], #[], #[], #[]⟩ == [deposits],
+     groupsWire ⟨#[], #[withdrawA], #[], #[], #[]⟩ == [withdrawals],
+     groupsWire ⟨#[], #[], #[consolidateA], #[], #[]⟩ == [consolidations],
+     groupsWire ⟨#[], #[], #[], #[builderDeposit], #[]⟩ == [builderDeposits],
+     groupsWire ⟨#[], #[], #[], #[], #[builderExit]⟩ == [builderExits],
+     groupsWire ⟨#[deposit], #[withdrawA], #[consolidateA], #[builderDeposit], #[builderExit]⟩ ==
+       [deposits, withdrawals, consolidations, builderDeposits, builderExits],
+     groupsWire ⟨#[], #[withdrawA, withdrawB, withdrawA], #[], #[], #[builderExit]⟩ ==
+       [duplicateWithdrawals, builderExits],
+     groupsWire ⟨#[], #[], #[consolidateA, consolidateB], #[builderDeposit], #[]⟩ ==
+       [twoConsolidations, builderDeposits]]
+
+#guard groupControls == some (List.replicate 9 true)
+
 end STFSpec.Conformance.Stateless.RequestItemSszWireControls
