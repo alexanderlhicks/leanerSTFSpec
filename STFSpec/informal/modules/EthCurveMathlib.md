@@ -1,7 +1,7 @@
 # `EthCurveMathlib`: curve operations are the elliptic-curve group law; ECDSA correctness
 
-*Status: informal specification, draft. The supplied-field point interpretation, negation, doubling and addition are proved. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: gate: [REVIEW §3](../REVIEW.md) · decisions: D7, D12, D15, D26, P4 · questions: Q44, Q45.*
+*Status: informal specification, draft. The supplied-field point interpretation, negation, doubling, addition and natural scalar multiplication are proved. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Navigation: gate: [REVIEW §3](../REVIEW.md) · decisions: D7, D12, D15, D26, P4 · questions: Q44, Q45, Q127.*
 
 ## 1. Purpose
 
@@ -45,6 +45,11 @@ sum through `WeierstrassCurve.Projective.Point.toAffine_add`. The pinned
 Mathlib projective formulas supply the comparison scale and the addition
 cases (`Projective/Formula.lean:505,565,635,753` and `Projective/Point.lean:185–268,452–492`).
 
+EthCurve §3 maps the pinned py-ecc scalar recurrence to Q127.
+`Proj.toPoint_mulNat` in `STFSpecMathlib/STFSpecMathlib/Curve/Model.lean`
+uses the complete `Proj.mulNat_eq` and the supplied doubling and addition
+proofs to interpret every natural scalar in the affine group.
+
 ## 4. Tests
 
 No executable tests. Kernel-checked facts that are also computations (generator on curve,
@@ -70,6 +75,23 @@ for each pair below. It uses `p = (4, 6, 2)`.
 | `p`, `(8, -12, 4)` | `(1, 1, 0)` | infinity |
 | `p`, `(5, 0, 5)` | `(-60000, 150000, -10000)` | `(6, -15)` |
 
+For Q127, a separate client imports `STFSpecMathlib.Curve` and extracts
+the result validity proof from the complete dependent equality. The rational
+curve has coefficients `(0, 1)`. The client checks every coordinate of
+the raw result and the affine image. The points are `p = (2, 3, 1)`,
+`i = (7, -19, 0)` and `t = (-1, 0, 1)`.
+
+| Point | Scalar | Raw result | Affine image |
+|---|---|---|---|
+| `p` | 0 | `(1, 1, 0)` | infinity |
+| `p` | 1 | `p` | `(2, 3)` |
+| `p` | 2 | `(0, 216, 216)` | `(0, 1)` |
+| `p` | 3 | `(-17414258688, 0, 17414258688)` | `(-1, 0)` |
+| `p` | 6 | `(1, 1, 0)` | infinity |
+| `i` | 1 | `i` | infinity |
+| `i` | 3 | `(0, -3176523, 0)` | infinity |
+| `t` | 2 | `(0, -27, 0)` | infinity |
+
 ## 5. Interface
 
 The implemented interface is in `STFSpec.Curve`. The point map takes a supplied
@@ -91,11 +113,14 @@ It supplies validity of the doubled point.
 right points, and each point's `Proj.isOnCurve` proof. It supplies validity
 of `Proj.add curve left right` and equates its image to the sum of the two
 input images.
+`Proj.toPoint_mulNat` takes the curve, its nonzero discriminant, the
+point, its `Proj.isOnCurve` proof and a natural scalar. It supplies
+validity of `Proj.mulNat curve point scalar` and equates its image to
+`scalar • point.toPoint curve discriminant onCurve`.
 
 The remaining signatures are schematic.
 
 ```lean
-theorem toPoint_mulNat : toPoint (mulNat P n) = n • toPoint P
 theorem toPoint_msm : toPoint (msm c hc l) = (l.map fun (P, m) => m.toNat • toPoint P).sum  -- every c ≥ 1
 theorem inSubgroup_iff : inSubgroup r P ↔ r • toPoint P = 0
 theorem generator_order : addOrderOf (toPoint gen) = r            -- per curve
@@ -133,7 +158,15 @@ orders). Abstraction: `Proj.toPoint` under the public `Proj.isOnCurve` predicate
   the raw result is Mathlib's projective addition triple scaled by `-(z₁ * z₂)²`.
   This factor is nonzero and preserves the affine image. The proof also gives
   validity of the result in every case.
-- [C] The commuting equations for `mulNat` and `msm` remain open.
+- [C] `Proj.toPoint_mulNat` proves the Q127 group equation for every
+  natural scalar under the supplied-field premises in §5. Strong
+  induction supplies validity and the affine image together. At zero,
+  the image of canonical infinity is the group identity. At one, use
+  the original triple. For larger scalars, interpret the recursive
+  half on the doubled point and use its image directly at even scalars.
+  At odd scalars, add the original point on the right. The private
+  induction argument gives the output validity to the public theorem.
+- [C] The commuting equation for `msm` remains open.
 - [C] `inSubgroup` meaning; `generator_order`.
 - [C] Codec: `decompress` total, inverse of compression on valid points, rejects exactly the
   cases of `EthCurve` R9; `x = 0` points rejected by flags are exactly order-3 points
@@ -184,8 +217,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Field handoff:** connect the concrete EthField carriers and arithmetic to the supplied
   Mathlib field. Establish nonsingularity for the concrete curves.
-- **Group operations:** prove the remaining commuting equations in §7 and apply the generic
-  negation, doubling and addition equations to the concrete curves, including the P-256 handoff.
+- **Group operations:** prove the remaining commuting equations in §7 and apply the
+  generic negation, doubling, addition and scalar equations to the concrete curves,
+  including the P-256 handoff.
 - **Group orders:** `#E(Fq)` for BN254 G1, secp256k1, P-256, and the twist orders for G2 have
   **no known proof strategy** in Mathlib (no point counting, no CM theory). Every "cofactor 1" or
   "subgroup check redundant" law is therefore conditional. Computation-only facts

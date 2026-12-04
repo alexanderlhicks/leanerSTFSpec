@@ -335,4 +335,65 @@ theorem toPoint_add (curve : Weierstrass F) (disc : (toMathlib curve).Δ ≠ 0)
       toAffine_smul _ (neg_ne_zero.mpr (pow_ne_zero 2 (mul_ne_zero leftZero rightZero))).isUnit,
       add_of_not_equiv (not_equiv_of_X_ne equalX)]
 
+private noncomputable def affineImage (curve : Weierstrass F) (point : Proj F) :
+    (toMathlib curve).toAffine.Point :=
+  WeierstrassCurve.Projective.Point.toAffine (toMathlib curve).toProjective (coords point)
+
+private theorem mulNat_valid_and_image (curve : Weierstrass F) (disc : (toMathlib curve).Δ ≠ 0)
+    (point : Proj F) (valid : isOnCurve curve point = true) (n : Nat) :
+    isOnCurve curve (Proj.mulNat curve point n) = true ∧
+      affineImage curve (Proj.mulNat curve point n) = n • affineImage curve point := by
+  induction n using Nat.strongRecOn generalizing point with
+  | ind n ih =>
+    rw [Proj.mulNat_eq]
+    by_cases zero : n = 0
+    · subst n
+      simp only [ite_true, zero_nsmul]
+      refine ⟨by simp [Proj.isOnCurve_eq, Proj.infinity], ?_⟩
+      exact WeierstrassCurve.Projective.Point.toAffine_of_Z_eq_zero rfl
+    by_cases one : n = 1
+    · subst n
+      simp [valid]
+    simp only [ite_eq_right zero, ite_eq_right one]
+    let doubled := Proj.double curve point
+    let half := Proj.mulNat curve doubled (n / 2)
+    have smaller : n / 2 < n := by omega
+    have validDouble := double_valid curve disc point valid
+    obtain ⟨validHalf, halfLaw⟩ := ih (n / 2) smaller doubled validDouble
+    have doubleLaw : affineImage curve doubled = affineImage curve point + affineImage curve point := by
+      simpa only [affineImage, toPoint_eq_projective_toAffine] using
+        toPoint_double point curve disc valid
+    have halfValue : affineImage curve half = (n / 2 * 2) • affineImage curve point := by
+      calc
+        affineImage curve half = (n / 2) • affineImage curve doubled := halfLaw
+        _ = (n / 2) • ((2 : Nat) • affineImage curve point) := by rw [doubleLaw, two_nsmul]
+        _ = (n / 2 * 2) • affineImage curve point := (mul_nsmul' _ _ _).symm
+    by_cases even : n % 2 = 0
+    · simp only [ite_eq_left even]
+      have count : n / 2 * 2 = n := by omega
+      exact ⟨validHalf, halfValue.trans (congrArg (fun amount : Nat ↦ amount • affineImage curve point) count)⟩
+    · simp only [ite_eq_right even]
+      have count : n / 2 * 2 + 1 = n := by omega
+      refine ⟨add_valid curve disc half point validHalf valid, ?_⟩
+      have addLaw : affineImage curve (Proj.add curve half point) =
+          affineImage curve half + affineImage curve point := by
+        simpa only [affineImage, toPoint_eq_projective_toAffine] using
+          toPoint_add curve disc half point validHalf valid
+      calc
+        affineImage curve (Proj.add curve half point) =
+            affineImage curve half + affineImage curve point := addLaw
+        _ = (n / 2 * 2) • affineImage curve point + (1 : Nat) • affineImage curve point := by
+          rw [halfValue, one_nsmul]
+        _ = (n / 2 * 2 + 1) • affineImage curve point := (add_nsmul _ _ _).symm
+        _ = n • affineImage curve point := by rw [count]
+
+/-- Interpret the complete natural scalar multiplication of a valid projective point.
+The result validity proof is supplied by the same induction. -/
+theorem toPoint_mulNat (curve : Weierstrass F) (disc : (toMathlib curve).Δ ≠ 0)
+    (point : Proj F) (valid : isOnCurve curve point = true) (n : Nat) :
+    (Proj.mulNat curve point n).toPoint curve disc (mulNat_valid_and_image curve disc point valid n).1 =
+      n • point.toPoint curve disc valid := by
+  simpa only [affineImage, toPoint_eq_projective_toAffine] using
+    (mulNat_valid_and_image curve disc point valid n).2
+
 end STFSpec.Curve.Proj

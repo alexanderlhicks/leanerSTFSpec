@@ -650,9 +650,9 @@ premise. The branch order and operand order follow py-ecc 8.0.0
 `optimized_bn128/optimized_curve.py:125–135` and
 `optimized_bls12_381/optimized_curve.py:133–143`. Agreement at the
 pinned fields uses the local addition and doubling correspondence
-above. The R5 valid-point group proof still needs the affine
-interpretations of addition and doubling and preservation of valid
-points. Resource adequacy and measured cost remain open.
+above. EthCurveMathlib §7 proves the R5 valid-point group equation
+over a supplied field. Concrete provider handoffs, resource adequacy
+and measured cost remain open.
 
 **Raw subgroup test (R6, supplied).** The definition applies
 `Proj.isInfinity` to `Proj.mulNat curve point order`. At order zero
@@ -753,8 +753,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Raw natural scalar multiplication (Q127).** The §5 operation and
   its sole complete raw law in §7 are supplied with the complete
-  controls in §4. The source field bridge, R5 valid-point proof,
-  resource adequacy and measured cost remain open.
+  controls in §4. EthCurveMathlib §7 proves the supplied-field equation.
+  The concrete source field bridge, resource adequacy and measured cost
+  remain open.
 
 - **Raw projective normalization (Q124).** The §5 operations, both §7
   laws and the controls in §4 are supplied. The actual provider

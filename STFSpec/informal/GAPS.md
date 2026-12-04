@@ -247,8 +247,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Raw natural scalar multiplication (Q127).** The §5 operation and
   its sole complete raw law in §7 are supplied with the complete
-  controls in §4. The source field bridge, R5 valid-point proof,
-  resource adequacy and measured cost remain open.
+  controls in §4. EthCurveMathlib §7 proves the supplied-field equation.
+  The concrete source field bridge, resource adequacy and measured cost
+  remain open.
 
 - **Raw projective normalization (Q124).** The §5 operations, both §7
   laws and the controls in §4 are supplied. The actual provider
@@ -1680,8 +1681,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Field handoff:** connect the concrete EthField carriers and arithmetic to the supplied
   Mathlib field. Establish nonsingularity for the concrete curves.
-- **Group operations:** prove the remaining commuting equations in §7 and apply the generic
-  negation, doubling and addition equations to the concrete curves, including the P-256 handoff.
+- **Group operations:** prove the remaining commuting equations in §7 and apply the
+  generic negation, doubling, addition and scalar equations to the concrete curves,
+  including the P-256 handoff.
 - **Group orders:** `#E(Fq)` for BN254 G1, secp256k1, P-256, and the twist orders for G2 have
   **no known proof strategy** in Mathlib (no point counting, no CM theory). Every "cofactor 1" or
   "subgroup check redundant" law is therefore conditional. Computation-only facts

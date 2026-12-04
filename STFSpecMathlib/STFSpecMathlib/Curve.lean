@@ -8,7 +8,8 @@ import STFSpecMathlib.Field
 /-!
 # STFSpecMathlib.Curve
 
-The short-Weierstrass model and point interpretation, with laws for negation, doubling and addition.
+The short-Weierstrass model and point interpretation, with laws for negation,
+doubling, addition and natural scalar multiplication.
 
 Library `EthCurveMathlib`.
 Spec guidance: `STFSpec/informal/modules/EthCurveMathlib.md`.
