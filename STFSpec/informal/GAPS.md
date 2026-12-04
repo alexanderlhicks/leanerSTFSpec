@@ -241,9 +241,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   the supplied-field interpretation and commuting laws.
 
 - **Raw projective addition (Q123).** The §5 operation, sole §7
-  equation and complete controls in §4 are supplied. The actual field
-  bridge, the R4 group-law proof and measured performance
-  remain open.
+  equation and complete controls in §4 are supplied. EthCurveMathlib §7
+  proves the generic R4 group equation. The concrete field handoff and
+  measured performance remain open.
 
 - **Raw natural scalar multiplication (Q127).** The §5 operation and
   its sole complete raw law in §7 are supplied with the complete
@@ -1681,7 +1681,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Field handoff:** connect the concrete EthField carriers and arithmetic to the supplied
   Mathlib field. Establish nonsingularity for the concrete curves.
 - **Group operations:** prove the remaining commuting equations in §7 and apply the generic
-  negation and doubling equations to the concrete curves, including the P-256 handoff.
+  negation, doubling and addition equations to the concrete curves, including the P-256 handoff.
 - **Group orders:** `#E(Fq)` for BN254 G1, secp256k1, P-256, and the twist orders for G2 have
   **no known proof strategy** in Mathlib (no point counting, no CM theory). Every "cofactor 1" or
   "subgroup check redundant" law is therefore conditional. Computation-only facts

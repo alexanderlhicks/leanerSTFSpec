@@ -1,6 +1,6 @@
 # `EthCurveMathlib`: curve operations are the elliptic-curve group law; ECDSA correctness
 
-*Status: informal specification, draft. The supplied-field point interpretation, negation and doubling are proved. Date: 2026-12-02. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. The supplied-field point interpretation, negation, doubling and addition are proved. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: gate: [REVIEW §3](../REVIEW.md) · decisions: D7, D12, D15, D26, P4 · questions: Q44, Q45.*
 
 ## 1. Purpose
@@ -39,6 +39,12 @@ None: this proof library claims no EELS items.
 `spec256k1` recovery and OpenSSL P-256 verification against the standards (SEC 1 v2, FIPS 186-5,
 RFC 9380).
 
+EthCurve §3 maps Q123 to the raw projective addition. `Proj.toPoint_add` in
+`STFSpecMathlib/STFSpecMathlib/Curve/Model.lean` connects that operation to the Mathlib affine
+sum through `WeierstrassCurve.Projective.Point.toAffine_add`. The pinned
+Mathlib projective formulas supply the comparison scale and the addition
+cases (`Projective/Formula.lean:505,565,635,753` and `Projective/Point.lean:185–268,452–492`).
+
 ## 4. Tests
 
 No executable tests. Kernel-checked facts that are also computations (generator on curve,
@@ -49,6 +55,20 @@ module. Check a finite point whose `z` differs from one and a zero-`z` triple wi
 coordinates. For doubling, use a separate importing module to check a finite point whose `z`
 differs from one, a finite point whose double is infinity, and the all-zero raw infinity. Build with
 `--wfail` and run declaration checking and kernel replay.
+
+For Q123, a separate client imports `STFSpecMathlib.Curve` and checks the
+complete dependent addition equation. Over the rational curve with coefficients
+`(2, -3)`, the client checks the complete raw result and complete affine sum
+for each pair below. It uses `p = (4, 6, 2)`.
+
+| Inputs | Raw result | Affine sum |
+|---|---|---|
+| `(7, 11, 0)`, `p` | `p` | `(2, 3)` |
+| `p`, `(13, 17, 0)` | `p` | `(2, 3)` |
+| `(7, 11, 0)`, `(13, 17, 0)` | `(7, 11, 0)` | infinity |
+| `p`, `(-6, -9, -3)` | `(19968, -23552, 13824)` | `(13/9, -46/27)` |
+| `p`, `(8, -12, 4)` | `(1, 1, 0)` | infinity |
+| `p`, `(5, 0, 5)` | `(-60000, 150000, -10000)` | `(6, -15)` |
 
 ## 5. Interface
 
@@ -67,11 +87,14 @@ of `point` under the same premises. The theorem supplies validity of `point.neg`
 `Proj.toPoint_double` takes the same arguments. It equates the image of
 `Proj.double curve point` to the sum of the image of `point` with itself.
 It supplies validity of the doubled point.
+`Proj.toPoint_add` takes the curve, its nonzero discriminant, the left and
+right points, and each point's `Proj.isOnCurve` proof. It supplies validity
+of `Proj.add curve left right` and equates its image to the sum of the two
+input images.
 
 The remaining signatures are schematic.
 
 ```lean
-theorem toPoint_add (hP hQ) : toPoint (add P Q) = toPoint P + toPoint Q
 theorem toPoint_mulNat : toPoint (mulNat P n) = n • toPoint P
 theorem toPoint_msm : toPoint (msm c hc l) = (l.map fun (P, m) => m.toNat • toPoint P).sum  -- every c ≥ 1
 theorem inSubgroup_iff : inSubgroup r P ↔ r • toPoint P = 0
@@ -103,8 +126,14 @@ orders). Abstraction: `Proj.toPoint` under the public `Proj.isOnCurve` predicate
   For finite inputs, the raw Q122 result is the Mathlib doubling triple scaled by `z²`.
   Mathlib's scaling and addition laws give validity and the affine sum. For zero `z`,
   Q122 also returns zero `z`. The images on both sides are the group identity.
-- [C] The commuting equations for `add`, `mulNat` and `msm`, and validity preservation
-  for addition, remain open.
+- [C] `Proj.toPoint_add` proves the Q123 addition equation over the supplied
+  field under the premises in §5. A zero third coordinate maps to the group
+  identity. Finite equality uses the doubling equation, and finite vertical
+  opposition also maps to the identity. When the cross-products for `x` differ,
+  the raw result is Mathlib's projective addition triple scaled by `-(z₁ * z₂)²`.
+  This factor is nonzero and preserves the affine image. The proof also gives
+  validity of the result in every case.
+- [C] The commuting equations for `mulNat` and `msm` remain open.
 - [C] `inSubgroup` meaning; `generator_order`.
 - [C] Codec: `decompress` total, inverse of compression on valid points, rejects exactly the
   cases of `EthCurve` R9; `x = 0` points rejected by flags are exactly order-3 points
@@ -156,7 +185,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Field handoff:** connect the concrete EthField carriers and arithmetic to the supplied
   Mathlib field. Establish nonsingularity for the concrete curves.
 - **Group operations:** prove the remaining commuting equations in §7 and apply the generic
-  negation and doubling equations to the concrete curves, including the P-256 handoff.
+  negation, doubling and addition equations to the concrete curves, including the P-256 handoff.
 - **Group orders:** `#E(Fq)` for BN254 G1, secp256k1, P-256, and the twist orders for G2 have
   **no known proof strategy** in Mathlib (no point counting, no CM theory). Every "cofactor 1" or
   "subgroup check redundant" law is therefore conditional. Computation-only facts

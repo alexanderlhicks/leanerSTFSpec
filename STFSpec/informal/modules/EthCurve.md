@@ -622,9 +622,9 @@ retain the exact grouping and use the intended field operations.
 See the pinned dependency locations in §3.
 
 Finite P-256 comparisons use `cryptography` for affine expectations.
-The formula supplies its own raw triples. The R4 group-law proof,
-valid-point preservation, source field bridges and normalization
-remain separate.
+The formula supplies its own raw triples. EthCurveMathlib §§5 and 7
+prove valid-point preservation and the R4 group equation over a supplied
+Mathlib field. The concrete field handoffs and their curve premises remain open.
 
 **Raw natural scalar multiplication (Q127, supplied).** Zero returns
 canonical infinity. One returns the original triple, including a
@@ -747,9 +747,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   the supplied-field interpretation and commuting laws.
 
 - **Raw projective addition (Q123).** The §5 operation, sole §7
-  equation and complete controls in §4 are supplied. The actual field
-  bridge, the R4 group-law proof and measured performance
-  remain open.
+  equation and complete controls in §4 are supplied. EthCurveMathlib §7
+  proves the generic R4 group equation. The concrete field handoff and
+  measured performance remain open.
 
 - **Raw natural scalar multiplication (Q127).** The §5 operation and
   its sole complete raw law in §7 are supplied with the complete
