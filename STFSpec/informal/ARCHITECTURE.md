@@ -1543,6 +1543,18 @@ with the same zero, one and halving branches.
 EthCurve §§5 and 7 own the selected signature and equation. Both
 forms still require the R5 valid-point group-law proof.
 
+**Raw P-256 key interpretation options (Q128).** DECISIONS Q128 owns
+the selection. Both options retain the public verification signature
+and the separate P256VERIFY admission checks.
+
+| Form | Raw key handling |
+|---|---|
+| A. Canonical verification boundary | Require both coordinate words to be less than the base modulus before testing the curve equation. |
+| B. Field normalization | Test the literal R3 equation and use the residues as the key coordinates. Amsterdam applies its own canonical range checks before calling the verifier. |
+
+EthCurve R3 and R11 own the selected operation, error ordering and
+arithmetic scope. EthPrecompiles owns Amsterdam admission and output.
+
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).
