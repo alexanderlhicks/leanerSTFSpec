@@ -220,4 +220,119 @@ theorem toPoint_double (point : Proj F) (curve : Weierstrass F)
     have valid := finite_nonsingular curve disc point zero onCurve
     exact WeierstrassCurve.Projective.Point.toAffine_add valid valid
 
+private theorem add_scaled (curve : Weierstrass F) (left right : Proj F)
+    (leftFinite : left.z ≠ 0) (rightFinite : right.z ≠ 0)
+    (differentX : left.x * right.z ≠ right.x * left.z)
+    (leftValid : isOnCurve curve left = true) (rightValid : isOnCurve curve right = true) :
+    coords (Proj.add curve left right) =
+      (-((left.z * right.z) ^ 2)) •
+        (toMathlib curve).toProjective.addXYZ (coords left) (coords right) := by
+  let w := (toMathlib curve).toProjective
+  have leftEq : w.Equation (coords left) :=
+    (finite_equation_iff curve left leftFinite).mpr leftValid
+  have rightEq : w.Equation (coords right) :=
+    (finite_equation_iff curve right rightFinite).mpr rightValid
+  have xEq := addX_eq' leftEq rightEq
+  have yEq := negAddY_eq' leftEq rightEq
+  have zEq := addZ_eq' leftEq rightEq
+  have negYEq (Q : Fin 3 → F) : w.negY Q = -Q 1 := by
+    simp [w, negY, toMathlib]
+  have a₁ : w.a₁ = 0 := rfl
+  have a₂ : w.a₂ = 0 := rfl
+  simp only [a₁, a₂, coords_x, coords_y, coords_z, zero_mul, sub_zero, add_zero] at xEq yEq
+  simp only [coords_x, coords_z] at zEq
+  funext i
+  fin_cases i
+  · change (Proj.add curve left right).x =
+      -((left.z * right.z) ^ 2) * w.addXYZ (coords left) (coords right) 0
+    rw [addXYZ_X]
+    simp only [Proj.add_eq, ite_eq_right leftFinite, ite_eq_right rightFinite,
+      ite_eq_right differentX.symm]
+    linear_combination xEq
+  · change (Proj.add curve left right).y =
+      -((left.z * right.z) ^ 2) * w.addXYZ (coords left) (coords right) 1
+    rw [addXYZ_Y, addY, negYEq]
+    change (Proj.add curve left right).y =
+      -((left.z * right.z) ^ 2) * -(w.negAddY (coords left) (coords right))
+    simp only [Proj.add_eq, ite_eq_right leftFinite, ite_eq_right rightFinite,
+      ite_eq_right differentX.symm]
+    linear_combination -yEq
+  · change (Proj.add curve left right).z =
+      -((left.z * right.z) ^ 2) * w.addXYZ (coords left) (coords right) 2
+    rw [addXYZ_Z]
+    simp only [Proj.add_eq, ite_eq_right leftFinite, ite_eq_right rightFinite,
+      ite_eq_right differentX.symm]
+    linear_combination (left.z * right.z) * zEq
+
+private theorem add_valid (curve : Weierstrass F) (disc : (toMathlib curve).Δ ≠ 0)
+    (left right : Proj F) (leftValid : isOnCurve curve left = true)
+    (rightValid : isOnCurve curve right = true) :
+    isOnCurve curve (Proj.add curve left right) = true := by
+  by_cases rightZero : right.z = 0
+  · simpa only [Proj.add_eq, ite_eq_left rightZero] using leftValid
+  by_cases leftZero : left.z = 0
+  · simpa only [Proj.add_eq, ite_eq_right rightZero, ite_eq_left leftZero] using rightValid
+  by_cases equalX : left.x * right.z = right.x * left.z
+  · by_cases equalY : left.y * right.z = right.y * left.z
+    · simpa only [Proj.add_eq, ite_eq_right rightZero, ite_eq_right leftZero,
+        ite_eq_left equalX.symm, ite_eq_left equalY.symm] using
+        double_valid curve disc left leftValid
+    · simp [Proj.add_eq, ite_eq_right rightZero, ite_eq_right leftZero, ite_eq_left equalX.symm,
+        ite_eq_right (Ne.symm equalY), Proj.isOnCurve_eq, Proj.infinity]
+  by_cases resultZero : (Proj.add curve left right).z = 0
+  · simp [Proj.isOnCurve_eq, resultZero]
+  let w := (toMathlib curve).toProjective
+  have leftNonsingular := finite_nonsingular curve disc left leftZero leftValid
+  have rightNonsingular := finite_nonsingular curve disc right rightZero rightValid
+  have different : ¬ coords left ≈ coords right := not_equiv_of_X_ne equalX
+  have resultNonsingular : w.Nonsingular (w.addXYZ (coords left) (coords right)) :=
+    w.add_of_not_equiv different ▸ nonsingular_add leftNonsingular rightNonsingular
+  apply (finite_equation_iff curve _ resultZero).mp
+  rw [add_scaled curve left right leftZero rightZero equalX leftValid rightValid]
+  have scaleUnit : IsUnit (-((left.z * right.z) ^ 2)) :=
+    (neg_ne_zero.mpr (pow_ne_zero 2 (mul_ne_zero leftZero rightZero))).isUnit
+  exact (equation_smul _ scaleUnit).mpr resultNonsingular.left
+
+/-- Projective addition corresponds to addition in the Mathlib affine group. -/
+theorem toPoint_add (curve : Weierstrass F) (disc : (toMathlib curve).Δ ≠ 0)
+    (left right : Proj F) (leftValid : isOnCurve curve left = true)
+    (rightValid : isOnCurve curve right = true) :
+    (Proj.add curve left right).toPoint curve disc
+      (add_valid curve disc left right leftValid rightValid) =
+      left.toPoint curve disc leftValid + right.toPoint curve disc rightValid := by
+  simp only [toPoint_eq_projective_toAffine]
+  by_cases rightZero : right.z = 0
+  · rw [toAffine_of_Z_eq_zero (show coords right 2 = 0 from rightZero), add_zero]
+    simp only [Proj.add_eq, ite_eq_left rightZero]
+  by_cases leftZero : left.z = 0
+  · rw [toAffine_of_Z_eq_zero (show coords left 2 = 0 from leftZero), zero_add]
+    simp only [Proj.add_eq, ite_eq_right rightZero, ite_eq_left leftZero]
+  have leftNonsingular := finite_nonsingular curve disc left leftZero leftValid
+  have rightNonsingular := finite_nonsingular curve disc right rightZero rightValid
+  rw [← WeierstrassCurve.Projective.Point.toAffine_add leftNonsingular rightNonsingular]
+  by_cases equalX : left.x * right.z = right.x * left.z
+  · by_cases equalY : left.y * right.z = right.y * left.z
+    · have equiv : coords left ≈ coords right :=
+        equiv_of_X_eq_of_Y_eq (show coords left 2 ≠ 0 from leftZero)
+          (show coords right 2 ≠ 0 from rightZero) equalX equalY
+      rw [add_of_equiv equiv]
+      simp only [Proj.add_eq, ite_eq_right rightZero, ite_eq_right leftZero,
+        ite_eq_left equalX.symm, ite_eq_left equalY.symm]
+      rw [double_scaled curve left leftZero leftValid,
+        toAffine_smul _ (pow_ne_zero 2 leftZero).isUnit]
+    · have opposite := add_of_Y_ne leftNonsingular.left rightNonsingular.left
+        (show coords left 2 ≠ 0 from leftZero) (show coords right 2 ≠ 0 from rightZero)
+        equalX equalY
+      rw [opposite]
+      simp only [Proj.add_eq, ite_eq_right rightZero, ite_eq_right leftZero,
+        ite_eq_left equalX.symm, ite_eq_right (Ne.symm equalY)]
+      have sumZZero :
+          (addU (coords left) (coords right) • (![0, 1, 0] : Fin 3 → F)) 2 = 0 :=
+        mul_zero (addU (coords left) (coords right))
+      rw [toAffine_of_Z_eq_zero (show coords (Proj.infinity : Proj F) 2 = 0 from rfl),
+        toAffine_of_Z_eq_zero sumZZero]
+  · rw [add_scaled curve left right leftZero rightZero equalX leftValid rightValid,
+      toAffine_smul _ (neg_ne_zero.mpr (pow_ne_zero 2 (mul_ne_zero leftZero rightZero))).isUnit,
+      add_of_not_equiv (not_equiv_of_X_ne equalX)]
+
 end STFSpec.Curve.Proj
