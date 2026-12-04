@@ -111,6 +111,7 @@ import STFSpec.Conformance.Vm.Instructions.MemoryCopyControls
 import STFSpec.Conformance.Vm.Instructions.LogOpcodeControls
 import STFSpec.Conformance.Vm.Instructions.CreateChildContextControls
 import STFSpec.Conformance.Vm.Instructions.CallChildContextControls
+import STFSpec.Conformance.Vm.Instructions.CallControls
 import STFSpec.Conformance.Vm.Instructions.CreateControls
 import STFSpec.Conformance.Vm.Instructions.CreateResumeControls
 import STFSpec.Conformance.Vm.Instructions.FeeWordControls

@@ -428,8 +428,9 @@ lake build STFSpec.Conformance.Vm.Core.ContextCallerProofs STFSpec.Conformance.V
 ```
 
 EthVmInstructions §7 supplies the immutable CALL and CREATE contexts and their
-local F8 inheritance equations. The actual CALL request producer, createEvm,
-RunnerEnv assembly, Fork→Block→Runner address transport, nested child transport,
+local F8 inheritance equations. Its standalone CALL supplies the indexed
+request. The other CALL-family producers, createEvm, RunnerEnv assembly,
+Fork→Block→Runner address transport, nested child transport,
 producer emission and world/handler/control/parent integration remain open.
 The remaining obligations also include F20 lifetime, the runner settlement
 producer proof (F11), G1–G7, C1–C4 and VM/guest/EEST/readiness.
@@ -851,7 +852,8 @@ remain open. No helper charges gas, allocates code or checks an init size limit.
 Core laws, without a new API or global meter/configuration invariant. This is the
 numeric prefix of CALL, conditional on the exact successful operations and supplied
 returns.
-The source effects and failure ordering of an actual handler are not implemented.
+EthVmInstructions §7 owns the standalone handler. Its composition with
+these numeric laws and the whole source relation remain open.
 
 | EELS source at pin | Private Lean client | Exact domain/effect/law/control entry |
 |---|---|---|
@@ -3740,9 +3742,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   execution-only bounded-return consequences, with fifty-five complete six-stage/
   six-field successes and two shortages. Whole-field return/credit equations,
   a supplied child-phi bridge and a ChildSettled-alone countermodel are private.
-  No reservoir bound enters phi accounting. This supplies no actual CALL handler
-  or child semantics. Source ZERO coherence, actual access/
-  failure/effect ordering, saved grants/config identity and reachability, child
+  No reservoir bound enters phi accounting. EthVmInstructions §7 owns the
+  standalone handler. Source ZERO coherence, the effect-order refinement,
+  numeric-law composition, saved grants/config identity and reachability, child
   returned-potential bound, runner incorporation/settlement/step/loop, the F11
   producer proof, B11/D5/S2, G2–G7, source/default/host agreement, resources,
   security and guest/readiness remain open.
