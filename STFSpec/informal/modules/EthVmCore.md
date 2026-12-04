@@ -428,8 +428,8 @@ lake build STFSpec.Conformance.Vm.Core.ContextCallerProofs STFSpec.Conformance.V
 ```
 
 EthVmInstructions §7 supplies the immutable CALL and CREATE contexts and their
-local F8 inheritance equations. Its standalone CALL supplies the indexed
-request. The other CALL-family producers, createEvm, RunnerEnv assembly,
+local F8 inheritance equations. Its standalone CALL-family handlers supply
+the indexed request. createEvm, RunnerEnv assembly,
 Fork→Block→Runner address transport, nested child transport,
 producer emission and world/handler/control/parent integration remain open.
 The remaining obligations also include F20 lifetime, the runner settlement
