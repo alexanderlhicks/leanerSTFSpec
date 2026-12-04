@@ -56,14 +56,11 @@ def wire(rows):
 class FrameFixture:
     def __init__(self, rows):
         self.rows = rows
-        self.lines = [json.dumps(row) + "\n" for row in rows]
 
-    def replace(self, index, row):
-        lines = self.lines.copy()
-        lines[index] = json.dumps(row) + "\n"
-        return "".join(lines)
+    def check_row(self, index, row):
+        module.exact(module._decode_frame_line(json.dumps(row)), self.rows[index])
 
-    def with_value(self, index, path, value):
+    def check_value(self, index, path, value):
         row = self.rows[index].copy()
         if len(path) > 1:
             # The expected rows share a world dictionary between both world fields.
@@ -73,7 +70,7 @@ class FrameFixture:
         for key in path[:-1]:
             target = target[key]
         target[path[-1]] = value
-        return self.replace(index, row)
+        self.check_row(index, row)
 
 
 class ArithmeticParserTests(unittest.TestCase):
@@ -86,11 +83,11 @@ class ArithmeticParserTests(unittest.TestCase):
         fixture = FrameFixture(rows)
         for key in rows[0]["before"]:
             with self.subTest(key=key), self.assertRaises(module.FrameError):
-                module.compare_frames(fixture.with_value(0, ("before", key), None))
+                fixture.check_value(0, ("before", key), None)
         for path in [("case",), ("after", "pc"), ("after", "meter"),
                      ("error",), ("tag",), ("cost",), ("otherCost",), ("phiAfter",), ("worldAfter", "storageProviderSample")]:
             with self.subTest(path=path), self.assertRaises(module.FrameError):
-                module.compare_frames(fixture.with_value(0, path, None))
+                fixture.check_value(0, path, None)
 
     def test_reject_bool_as_integer_and_float(self):
         fixture = FrameFixture(module.expected_frames())
@@ -98,9 +95,9 @@ class ArithmeticParserTests(unittest.TestCase):
                      ("worldBefore", "blockAccountOrder")]:
             for value in [False, 0.0]:
                 with self.subTest(path=path, value=value), self.assertRaises(module.FrameError):
-                    module.compare_frames(fixture.with_value(0, path, value))
+                    fixture.check_value(0, path, value)
         with self.assertRaises(module.FrameError):
-            module.compare_frames(fixture.with_value(0, ("after", "meter", 0), False))
+            fixture.check_value(0, ("after", "meter", 0), False)
 
     def test_reject_wrong_results_with_valid_shapes(self):
         rows = module.expected_frames()
@@ -108,7 +105,7 @@ class ArithmeticParserTests(unittest.TestCase):
 
         def reject(index, changed):
             with self.subTest(case=index), self.assertRaises(module.FrameError):
-                module.compare_frames(fixture.replace(index, changed))
+                fixture.check_row(index, changed)
 
         for error in ["stackUnderflow", "outOfGas"]:
             i = next(i for i, r in enumerate(rows) if r["error"] == error and r["before"]["stack"])
@@ -156,9 +153,13 @@ class ArithmeticParserTests(unittest.TestCase):
         rows = module.expected_frames()
         fixture = FrameFixture(rows)
 
-        def reject(index, data):
+        def reject_value(index, path, value):
+            with self.subTest(case=index, path=path), self.assertRaises(module.FrameError):
+                fixture.check_value(index, path, value)
+
+        def reject_row(index, row):
             with self.subTest(case=index), self.assertRaises(module.FrameError):
-                module.compare_frames(data)
+                fixture.check_row(index, row)
 
         def result(op, words, tag="continue"):
             return next(i for i, r in enumerate(rows) if r["op"] == op and
@@ -171,7 +172,7 @@ class ArithmeticParserTests(unittest.TestCase):
                                     ([2**255, modulus - 1], [2**255 - 1, 0])]:
             i = result("sdiv", words)
             for value in alternatives:
-                reject(i, fixture.with_value(i, ("after", "stack", 0), value % modulus))
+                reject_value(i, ("after", "stack", 0), value % modulus)
         # Remainder follows the dividend sign, independently of the divisor sign.
         for words, alternatives in [([modulus - 7, 2], [1]),
                                     ([7, modulus - 2], [-1, 7]),
@@ -179,19 +180,19 @@ class ArithmeticParserTests(unittest.TestCase):
                                     ([2**255, 3], [1, 2])]:
             i = result("smod", words)
             for value in alternatives:
-                reject(i, fixture.with_value(i, ("after", "stack", 0), value % modulus))
+                reject_value(i, ("after", "stack", 0), value % modulus)
         for words, value in [([modulus - 1, 0], modulus - 1),
                              ([modulus - 1, 2**255], modulus - 1),
                              ([2, 7], 1), ([2**255, 3], 1)]:
             i = result("mod", words)
-            reject(i, fixture.with_value(i, ("after", "stack", 0), value))
+            reject_value(i, ("after", "stack", 0), value)
         for op in ["sdiv", "mod", "smod"]:
             i = result(op, [2**255, 0, 17], "halt")
             bad = copy.deepcopy(rows[i])
             bad["tag"], bad["error"] = "continue", None
             bad["after"]["stack"].insert(0, 0)
             bad["after"]["pc"] += 1
-            reject(i, fixture.replace(i, bad))
+            reject_row(i, bad)
             i = result(op, [7, 2])
             for amount in [1, rows[i]["veryLow"], rows[i]["otherCost"]]:
                 bad = copy.deepcopy(rows[i])
@@ -202,11 +203,11 @@ class ArithmeticParserTests(unittest.TestCase):
                 else:
                     bad["after"]["meter"][0] = rows[i]["before"]["meter"][0] - amount
                 bad["phiAfter"] = bad["after"]["meter"][0] + 16
-                reject(i, fixture.replace(i, bad))
+                reject_row(i, bad)
             for key in rows[i]["after"]:
-                reject(i, fixture.with_value(i, ("after", key), None))
+                reject_value(i, ("after", key), None)
             for key in rows[i]["worldAfter"]:
-                reject(i, fixture.with_value(i, ("worldAfter", key), None))
+                reject_value(i, ("worldAfter", key), None)
 
     def test_signextend_controls(self):
         rows = module.expected_frames()
@@ -218,7 +219,7 @@ class ArithmeticParserTests(unittest.TestCase):
                         r["before"]["stack"][:len(words)] == words)
         def reject(i, path, value):
             with self.subTest(case=i, path=path, value=value), self.assertRaises(module.FrameError):
-                module.compare_frames(fixture.with_value(i, path, value))
+                fixture.check_value(i, path, value)
         # Each retained sign boundary distinguishes masking, a wrong sign bit and shift substitutes.
         for k in range(32):
             threshold = 2**(8*k + 7)
@@ -268,7 +269,7 @@ class ArithmeticParserTests(unittest.TestCase):
                 bad["after"]["meter"][0] = rows[i]["before"]["meter"][0] - amount
             bad["phiAfter"] = bad["after"]["meter"][0] + 16
             with self.subTest(amount=amount), self.assertRaises(module.FrameError):
-                module.compare_frames(fixture.replace(i, bad))
+                fixture.check_row(i, bad)
         valid = wire(rows)
         for bad in [wire(rows[:400] + rows[401:]), wire(rows + [rows[-1]]),
                     wire(rows[:400] + rows[400:][::-1]),
@@ -283,7 +284,7 @@ class ArithmeticParserTests(unittest.TestCase):
         modulus = 2**256
         def reject(i, path, value):
             with self.subTest(case=i, path=path), self.assertRaises(module.FrameError):
-                module.compare_frames(fixture.with_value(i, path, value))
+                fixture.check_value(i, path, value)
         for op in ["addmod", "mulmod"]:
             selected = [(i, r) for i, r in enumerate(rows) if r["op"] == op]
             # All three failed-pop residual stacks and charge precedence are observable.
@@ -342,7 +343,7 @@ class ArithmeticParserTests(unittest.TestCase):
                     bad["after"]["meter"][0] = r["before"]["meter"][0] - amount
                 bad["phiAfter"] = bad["after"]["meter"][0] + 16
                 with self.subTest(op=op, amount=amount), self.assertRaises(module.FrameError):
-                    module.compare_frames(fixture.replace(i, bad))
+                    fixture.check_row(i, bad)
         valid = wire(rows)
         for bad in [wire(rows[:627] + rows[628:]), wire(rows + [rows[-1]]),
                     wire(rows[:627] + rows[627:][::-1]),
@@ -358,7 +359,7 @@ class ArithmeticParserTests(unittest.TestCase):
         def reject(i, changed):
             self.assertNotEqual(changed, rows[i])
             with self.subTest(case=i), self.assertRaises(module.FrameError):
-                module.compare_frames(fixture.replace(i, changed))
+                fixture.check_row(i, changed)
         def charged(r, amount):
             wrong = copy.deepcopy(r)
             wrong["after"] = copy.deepcopy(r["before"])
@@ -421,7 +422,7 @@ class ArithmeticParserTests(unittest.TestCase):
         i=next(i for i,r in enumerate(rows) if r["op"] == "exp" and r["tag"] == "continue")
         def reject(path,value):
             with self.subTest(path=path,value=value), self.assertRaises(module.FrameError):
-                module.compare_frames(fixture.with_value(i, path, value))
+                fixture.check_value(i, path, value)
         for section in ["before","after"]:
             for key in rows[i][section]: reject((section,key),None)
         for section in ["worldBefore","worldAfter"]:
@@ -442,9 +443,9 @@ class ArithmeticParserTests(unittest.TestCase):
             bad = rows[i].copy()
             del bad[key]
             with self.assertRaises(module.FrameError):
-                module.compare_frames(fixture.replace(i, bad))
+                fixture.check_row(i, bad)
         with self.assertRaises(module.FrameError):
-            module.compare_frames(fixture.with_value(i, ("cost",), 10))
+            fixture.check_value(i, ("cost",), 10)
         valid=wire(rows)
         for bad in [wire(rows[:843]+rows[844:]),wire(rows+[rows[-1]]),
                     wire(rows[:843]+rows[843:][::-1]),
