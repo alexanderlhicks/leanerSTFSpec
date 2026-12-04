@@ -1,6 +1,6 @@
 # `EthCurve`: elliptic-curve groups, ECDSA, hash-to-curve maps and point codecs
 
-*Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates, raw negation, doubling, addition, normalization, natural scalar multiplication, the raw subgroup test and the signature error carrier are supplied. Date: 2026-12-03. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates, raw negation, doubling, addition, normalization, natural scalar multiplication, the raw subgroup test, the signature error carrier and secp256k1 recovery are supplied. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: Montgomery backend results in `EthField` §6 and D6 · interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D25, D26 · questions: B13/Q41, Q44, Q45, Q122, Q123, Q124, Q127.*
 
 Tags: **[V]** verified by reading pinned source or running the pinned dependency (`esvenv`,
@@ -112,24 +112,27 @@ would fail the subgroup check anyway [I], so the ZCash-spec and `py_ecc` reading
 input. `G2.decompress` (96 bytes, `decompress_G2`) is needed only to decode the fixed trusted-setup
 constant (`EthPairing`), so it may be replaced by a checked constant.
 
-**R10. `secp256k1Recover r s v msgHash`** (`:26–76`) must return the 64-byte `X‖Y` of the
-recovered key, or `SignatureError`, exactly as EELS + `spec256k1` 0.2.3:
-1. reject if `(r³ + 7)^((p−1)/2) mod p ≠ 1`, computed on `U256` with Python `pow` (`:47–56`);
-2. build `r‖s‖v` (65 bytes, `:58–64`); `v > 255` raises an *uncaught* `ValueError` at `:64`, but
-   every caller passes `v ∈ {0, 1}` (`ecrecover.py:49–57`, `transactions.py:892–937`,
-   `vm/eoa_delegation.py:133–151`) [V], so the spec takes `v : Bool`;
-3. `spec256k1` (Rust `secp256k1` 0.30.0 over `secp256k1-sys` 0.10.1, i.e. libsecp256k1, per the
-   wheel SBOM [V]) recovers `Q = r⁻¹(s·R − e·G)` with `R = (r, y)`, `y` of parity `v`,
-   `e = msgHash mod n`. Observed [V, empirical]: `r = 0`, `s = 0`, `r ≥ n`, `s ≥ n` → error
-   ("malformed signature"); high `s` accepted (recovers the same key with flipped parity); `v = 2, 3`
-   → error for ordinary `r`; recovery id `≥ 4` → error; a non-32-byte message → error. Not
-   observed but required: `Q = ∞` → error (EELS comment `:66–68`) [I: libsecp256k1 source not
-   read];
-4. `ValueError` from `spec256k1` becomes `InvalidSignatureError` (`:69–74`).
+**R10. `Secp256k1.recover r s v msgHash`** (`:26–76`, supplied) returns the
+64-byte `X‖Y` of the recovered key or a `SignatureError`, in source order.
 
-Callers enforce `0 < r < n`, `0 < s < n` (and `s ≤ n/2` for transactions and authorizations),
-so on the reachable domain R10 is SEC 1 v2 §4.1.6 with recovery id `v`. Low-`s` is **not**
-checked here (ecrecover accepts high `s`).
+1. Return `.notOnCurve` if `(r³ + 7)^((p−1)/2) mod p ≠ 1` (`:47–56`).
+2. Return `.malformed` if either scalar is zero or at least `n`. EELS passes
+   the 65-byte `r‖s‖v` and a 32-byte digest to `spec256k1` (`:58–74`). The
+   compact parser rejects scalar overflow and the recovery routine rejects
+   zero scalars. The Lean `Bool` parity supplies recovery ID 0 or 1, as
+   passed by the callers.
+3. Use the point `R = (r, y)` with `y` of parity `v` and the SEC 2 generator
+   `G`. Reduce `e = msgHash mod n`, then compute `u₁ = −e/r mod n` and
+   `u₂ = s/r mod n`. Recover `Q = u₂·R + u₁·G`. Return `.recoveredInfinity`
+   at infinity. Otherwise return the two canonical 32-byte coordinates in
+   big-endian order. The pinned library's `ValueError` becomes
+   `InvalidSignatureError` in EELS (`:66–76`).
+
+The checked source comprises `spec256k1` 0.2.3 `src/public_key.rs:28–48`
+and the recovery code in the bundled Rust `secp256k1-sys` 0.10.1
+`src/modules/recovery/main_impl.h:38–57,87–120,137–155`. These releases
+match the pinned wheel SBOM. The direct operation accepts high `s` in range.
+Transaction and authorization callers additionally require `s ≤ n/2`.
 
 **R11. `secp256r1Verify r s x y msgHash`** (`:93–131`) must succeed iff FIPS 186-5 ECDSA
 verification with the pre-hashed 32-byte digest succeeds: `e = msgHash` as an integer (no
@@ -152,7 +155,7 @@ Scalar multiplication and cofactor clearing recurse structurally on the scalar's
 | `crypto/elliptic_curve.py::SECP256K1B` | 17 | `Secp256k1.b : Secp256k1.Fq := 7` | |
 | `crypto/elliptic_curve.py::SECP256K1P` | 18 | `Secp256k1.p` (in `EthField`, re-exported) | modulus lives in `EthField` |
 | `crypto/elliptic_curve.py::SECP256K1N` | 21 | `Secp256k1.n` (re-exported) | used by ecrecover and tx checks |
-| `crypto/elliptic_curve.py::secp256k1_recover` | 26 | `Secp256k1.recover : U256 → U256 → Bool → Hash32 → Except SignatureError Bytes64` | R10; `v : Bool` by caller precondition |
+| `crypto/elliptic_curve.py::secp256k1_recover` | 26–76 | `Secp256k1.recover : U256 → U256 → Bool → Hash32 → Except SignatureError Bytes64` in `Curve/Secp256k1Recovery.lean` | Supplied R10 operation with source-order Euler and scalar checks, reduced scalar combination and fixed-width finite output. |
 | `crypto/elliptic_curve.py::SECP256R1N` | 79 | `P256.n` (re-exported) | |
 | `crypto/elliptic_curve.py::SECP256R1P` | 82 | `P256.p` (re-exported) | |
 | `crypto/elliptic_curve.py::SECP256R1A` | 85 | `P256.a : P256.Fq` | `= p − 3` |
@@ -261,7 +264,8 @@ curve test and converts the dependency's `ValueError` to the same exception
 (`crypto/elliptic_curve.py:47–56,66–74`). The P-256 wrapper constructs the key
 before its verification handler and converts `InvalidSignature` raised by
 verification to `InvalidSignatureError` (`crypto/elliptic_curve.py:123–131`).
-R10 and R11 govern the future producers and their caller mappings.
+R10 governs the supplied direct recovery operation. R11 owns the planned
+verification operation. The callers own the mappings of either result.
 
 ## 4. Tests
 
@@ -269,6 +273,14 @@ R10 and R11 govern the future producers and their caller mappings.
   imports the Curve facade. Four guards exercise the distinct nullary
   constructors. A private ordinary proof checks their order against the
   constructor recursor.
+
+- **Direct secp256k1 recovery.** `Conformance/Curve/Secp256k1RecoveryControls.lean`
+  compares all 64 bytes of six recovered keys through the Curve facade.
+  It covers both parities with zero and maximal digests, the high-s parity
+  counterpart, and explicit Euler, malformed scalar and infinity rejections.
+  The pinned normal and optimized Python comparisons cover the eleven
+  direct calls and preserve the complete successful keys. An additional
+  Lean control checks Euler precedence when both `r` and `s` would reject.
 
 - **Raw curve carriers.** `Conformance/Curve/PointCarrierChecks.lean`
   checks the exact constructors, arbitrary whole-field projections and
@@ -454,10 +466,12 @@ def Bls12381.G1.keyValidate (b : ByteArray) : Bool                             -
 -- Supplied ECDSA result carrier.
 inductive SignatureError | notOnCurve | malformed | recoveredInfinity | invalid
 
--- Planned ECDSA operations.
-def Secp256k1.b : Secp256k1.Fq
+-- Supplied direct recovery.
 def Secp256k1.recover (r s : U256) (v : Bool) (msgHash : Hash32)
     : Except SignatureError Bytes64                      -- X‖Y (R10)
+
+-- Planned ECDSA parameters and P-256 operations.
+def Secp256k1.b : Secp256k1.Fq
 def P256.a P256.b : P256.Fq
 def P256.curve : Weierstrass P256.Fq
 def P256.isOnCurve (x y : U256) : Bool                   -- R3, literal formula
@@ -485,6 +499,15 @@ triples (D7 "projective internally"). cryptography-specs uses Jacobian coordinat
 representation replacement: only `toAffine`-commuting equations are re-proved.
 
 ## 7. Contract and laws
+
+**Direct secp256k1 recovery (supplied).** R10 applies to the complete
+typed signature and digest domain. The reference uses the existing
+residue operations over `p` and `n`, the raw curve operations and the
+fixed-width byte model. Private proofs check the source Euler equation,
+the word bound of its input, the square and requested parity of the
+selected ordinate, and the numeric encoding of both 32-byte coordinates.
+The concrete field interpretation, group correctness and recovery
+completeness are separate obligations below.
 
 **Raw carrier laws (supplied).** Constructing a coefficient record or
 projective triple stores each field independently. Reconstructing from
@@ -756,9 +779,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 ## 10. Gaps
 
-- **Signature error carrier.** Sections 3–5 supply the four nullary
-  constructors and facade controls. Concrete recovery and verification,
-  the concrete field aliases and caller outcome routing remain open.
+- **ECDSA operations.** Sections 3–5 supply the signature error carrier
+  and direct secp256k1 recovery with complete bounded controls. Concrete
+  mathematical recovery, P-256 verification, public concrete field aliases,
+  executable cost measurements and caller outcome routing remain open.
 
 - **Raw curve data and operations.** `Weierstrass`, `Affine`, `Proj`,
   projective construction, raw negation, raw doubling and both projective
@@ -784,9 +808,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **API alignment** (§8): the dependency now reaches `EthCurve`; recovery uses `Bool` parity and `Bytes64`, with explicit conversions in the block and runner adapters.
-- **libsecp256k1 and OpenSSL not read.** R10's "infinity result → error" and "e reduced mod n",
-  and all of R11's verification steps, are inferred from standards and a handful of empirical
-  probes, not from the pinned binaries' sources. `spec256k1` ships only a compiled `.so`.
+- **P-256 verification basis.** R11's verification steps are inferred from
+  standards and bounded probes. The OpenSSL correspondence remains open.
 - **Raw projective doubling (Q122).** The §5 operation and sole ordinary
   §7 equation are supplied. Section 4 checks the complete pinned
   zero-coefficient triples. EthCurveMathlib §7 proves the group equation over a supplied field.

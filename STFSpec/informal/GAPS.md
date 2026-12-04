@@ -233,9 +233,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthCurve`](modules/EthCurve.md)
 
-- **Signature error carrier.** Sections 3–5 supply the four nullary
-  constructors and facade controls. Concrete recovery and verification,
-  the concrete field aliases and caller outcome routing remain open.
+- **ECDSA operations.** Sections 3–5 supply the signature error carrier
+  and direct secp256k1 recovery with complete bounded controls. Concrete
+  mathematical recovery, P-256 verification, public concrete field aliases,
+  executable cost measurements and caller outcome routing remain open.
 
 - **Raw curve data and operations.** `Weierstrass`, `Affine`, `Proj`,
   projective construction, raw negation, raw doubling and both projective
@@ -261,9 +262,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **API alignment** (§8): the dependency now reaches `EthCurve`; recovery uses `Bool` parity and `Bytes64`, with explicit conversions in the block and runner adapters.
-- **libsecp256k1 and OpenSSL not read.** R10's "infinity result → error" and "e reduced mod n",
-  and all of R11's verification steps, are inferred from standards and a handful of empirical
-  probes, not from the pinned binaries' sources. `spec256k1` ships only a compiled `.so`.
+- **P-256 verification basis.** R11's verification steps are inferred from
+  standards and bounded probes. The OpenSSL correspondence remains open.
 - **Raw projective doubling (Q122).** The §5 operation and sole ordinary
   §7 equation are supplied. Section 4 checks the complete pinned
   zero-coefficient triples. EthCurveMathlib §7 proves the group equation over a supplied field.
