@@ -993,9 +993,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   execution-only bounded-return consequences, with fifty-five complete six-stage/
   six-field successes and two shortages. Whole-field return/credit equations,
   a supplied child-phi bridge and a ChildSettled-alone countermodel are private.
-  No reservoir bound enters phi accounting. This supplies no actual CALL handler
-  or child semantics. Source ZERO coherence, actual access/
-  failure/effect ordering, saved grants/config identity and reachability, child
+  No reservoir bound enters phi accounting. EthVmInstructions §7 owns the
+  standalone handler. Source ZERO coherence, the effect-order refinement,
+  numeric-law composition, saved grants/config identity and reachability, child
   returned-potential bound, runner incorporation/settlement/step/loop, the F11
   producer proof, B11/D5/S2, G2–G7, source/default/host agreement, resources,
   security and guest/readiness remain open.
@@ -1066,8 +1066,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Opcode bytes supplied; dispatch open:** §3 owns the exact 153-member enum, total conversions, two discharged ordinary laws and complete literal byte controls. `opImplementation`, `step`, invalid-opcode halting and the remaining handlers and laws are open. The handler contracts own the `swapN` argument interpretation. Q108 guides CALL staticness. EthVmRunner §7 owns settlement proof production (F11). Source-runtime, composed resource, fuel and guest obligations remain open.
 
 - **Raw request carriers supplied.** Section 3 owns the exact `CreateRequest`
-  and `CallRequest` types and their facade controls. CALL request producers,
-  CALL resume and child-outcome producers remain open.
+  and `CallRequest` types and their facade controls. The other CALL-family
+  producers, CALL resume and child-outcome producers remain open.
+- **Standalone CALL handler supplied.** Sections 3, 4 and 7 own the local
+  action, private early-exit equations and bounded source controls. Dispatch,
+  whole source and trace refinement, nested execution, settlement, the
+  composed gas and resource proofs, and the guest gates remain open.
 - **Supplied CALL child context (Q108).** The constructor, sole complete law
   and private controls are in §§3–5 and 7. Source producer agreement, runner
   integration and nested execution remain open.
