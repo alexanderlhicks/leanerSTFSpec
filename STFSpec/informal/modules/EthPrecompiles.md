@@ -1,6 +1,6 @@
 # `EthPrecompiles`: the Amsterdam precompiled contracts
 
-*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY and BLAKE2F entries and the KZG versioned-hash helper are supplied. Date: 2026-11-24. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY and BLAKE2F entries and the KZG versioned-hash helper are supplied. The address identifiers are supplied. Date: 2026-12-02. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F3, F9, F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D4, D5, D6, D7, D12, D14, D15, D17, D18, D21 · questions: B8/Q43, B13/Q40–Q42, Q19, Q46, Q73, Q83.*
 
 Tags: **[V]** verified by reading the pinned source (or running the pinned dependency);
@@ -231,24 +231,24 @@ a shared lower owner for the tag remains open.
 
 | EELS item | Line | Spec declaration | Notes |
 |---|---|---|---|
-| `forks/amsterdam/vm/precompiled_contracts/__init__.py::ECRECOVER_ADDRESS` | 38 | `ecrecoverAddress : Address` | `0x01` |
-| `forks/amsterdam/vm/precompiled_contracts/__init__.py::SHA256_ADDRESS` | 39 | `sha256Address` | `0x02` |
-| `forks/amsterdam/vm/precompiled_contracts/__init__.py::RIPEMD160_ADDRESS` | 40 | `ripemd160Address` | `0x03` |
-| `forks/amsterdam/vm/precompiled_contracts/__init__.py::IDENTITY_ADDRESS` | 41 | `identityAddress` | `0x04` |
-| `forks/amsterdam/vm/precompiled_contracts/__init__.py::MODEXP_ADDRESS` | 42 | `modexpAddress` | `0x05` |
-| `forks/amsterdam/vm/precompiled_contracts/__init__.py::ALT_BN128_ADD_ADDRESS` | 43 | `altBn128AddAddress` | `0x06` |
-| `forks/amsterdam/vm/precompiled_contracts/__init__.py::ALT_BN128_MUL_ADDRESS` | 44 | `altBn128MulAddress` | `0x07` |
-| `forks/amsterdam/vm/precompiled_contracts/__init__.py::ALT_BN128_PAIRING_CHECK_ADDRESS` | 45 | `altBn128PairingCheckAddress` | `0x08` |
-| `forks/amsterdam/vm/precompiled_contracts/__init__.py::BLAKE2F_ADDRESS` | 46 | `blake2fAddress` | `0x09` |
-| `forks/amsterdam/vm/precompiled_contracts/__init__.py::POINT_EVALUATION_ADDRESS` | 47 | `pointEvaluationAddress` | `0x0a` |
-| `forks/amsterdam/vm/precompiled_contracts/__init__.py::BLS12_G1_ADD_ADDRESS` | 48 | `bls12G1AddAddress` | `0x0b` |
-| `forks/amsterdam/vm/precompiled_contracts/__init__.py::BLS12_G1_MSM_ADDRESS` | 49 | `bls12G1MsmAddress` | `0x0c` |
-| `forks/amsterdam/vm/precompiled_contracts/__init__.py::BLS12_G2_ADD_ADDRESS` | 50 | `bls12G2AddAddress` | `0x0d` |
-| `forks/amsterdam/vm/precompiled_contracts/__init__.py::BLS12_G2_MSM_ADDRESS` | 51 | `bls12G2MsmAddress` | `0x0e` |
-| `forks/amsterdam/vm/precompiled_contracts/__init__.py::BLS12_PAIRING_ADDRESS` | 52 | `bls12PairingAddress` | `0x0f` |
-| `forks/amsterdam/vm/precompiled_contracts/__init__.py::BLS12_MAP_FP_TO_G1_ADDRESS` | 53 | `bls12MapFpToG1Address` | `0x10` |
-| `forks/amsterdam/vm/precompiled_contracts/__init__.py::BLS12_MAP_FP2_TO_G2_ADDRESS` | 54 | `bls12MapFp2ToG2Address` | `0x11` |
-| `forks/amsterdam/vm/precompiled_contracts/__init__.py::P256VERIFY_ADDRESS` | 55 | `p256verifyAddress` | `0x100` |
+| `forks/amsterdam/vm/precompiled_contracts/__init__.py::ECRECOVER_ADDRESS` | 38 | `ecrecoverAddress : Address` | `0x01`. Supplied. |
+| `forks/amsterdam/vm/precompiled_contracts/__init__.py::SHA256_ADDRESS` | 39 | `sha256Address` | `0x02`. Supplied. |
+| `forks/amsterdam/vm/precompiled_contracts/__init__.py::RIPEMD160_ADDRESS` | 40 | `ripemd160Address` | `0x03`. Supplied. |
+| `forks/amsterdam/vm/precompiled_contracts/__init__.py::IDENTITY_ADDRESS` | 41 | `identityAddress` | `0x04`. Supplied. |
+| `forks/amsterdam/vm/precompiled_contracts/__init__.py::MODEXP_ADDRESS` | 42 | `modexpAddress` | `0x05`. Supplied. |
+| `forks/amsterdam/vm/precompiled_contracts/__init__.py::ALT_BN128_ADD_ADDRESS` | 43 | `altBn128AddAddress` | `0x06`. Supplied. |
+| `forks/amsterdam/vm/precompiled_contracts/__init__.py::ALT_BN128_MUL_ADDRESS` | 44 | `altBn128MulAddress` | `0x07`. Supplied. |
+| `forks/amsterdam/vm/precompiled_contracts/__init__.py::ALT_BN128_PAIRING_CHECK_ADDRESS` | 45 | `altBn128PairingCheckAddress` | `0x08`. Supplied. |
+| `forks/amsterdam/vm/precompiled_contracts/__init__.py::BLAKE2F_ADDRESS` | 46 | `blake2fAddress` | `0x09`. Supplied. |
+| `forks/amsterdam/vm/precompiled_contracts/__init__.py::POINT_EVALUATION_ADDRESS` | 47 | `pointEvaluationAddress` | `0x0a`. Supplied. |
+| `forks/amsterdam/vm/precompiled_contracts/__init__.py::BLS12_G1_ADD_ADDRESS` | 48 | `bls12G1AddAddress` | `0x0b`. Supplied. |
+| `forks/amsterdam/vm/precompiled_contracts/__init__.py::BLS12_G1_MSM_ADDRESS` | 49 | `bls12G1MsmAddress` | `0x0c`. Supplied. |
+| `forks/amsterdam/vm/precompiled_contracts/__init__.py::BLS12_G2_ADD_ADDRESS` | 50 | `bls12G2AddAddress` | `0x0d`. Supplied. |
+| `forks/amsterdam/vm/precompiled_contracts/__init__.py::BLS12_G2_MSM_ADDRESS` | 51 | `bls12G2MsmAddress` | `0x0e`. Supplied. |
+| `forks/amsterdam/vm/precompiled_contracts/__init__.py::BLS12_PAIRING_ADDRESS` | 52 | `bls12PairingAddress` | `0x0f`. Supplied. |
+| `forks/amsterdam/vm/precompiled_contracts/__init__.py::BLS12_MAP_FP_TO_G1_ADDRESS` | 53 | `bls12MapFpToG1Address` | `0x10`. Supplied. |
+| `forks/amsterdam/vm/precompiled_contracts/__init__.py::BLS12_MAP_FP2_TO_G2_ADDRESS` | 54 | `bls12MapFp2ToG2Address` | `0x11`. Supplied. |
+| `forks/amsterdam/vm/precompiled_contracts/__init__.py::P256VERIFY_ADDRESS` | 55 | `p256verifyAddress` | `0x100`. Supplied. |
 | `forks/amsterdam/vm/precompiled_contracts/mapping.py::PRE_COMPILED_CONTRACTS` | 59 | `preCompiledContracts : List (Address × Precompile)`, `lookup`, `addresses` | installed by `EthFork` |
 | `forks/amsterdam/vm/precompiled_contracts/ecrecover.py::ecrecover` | 26 | `ecrecover : Precompile` | |
 | `forks/amsterdam/vm/precompiled_contracts/sha256.py::sha256` | 25 | `sha256 (cfg : VmConfig) : PrecompileFn m` | Supplied. Charges through Core and returns the complete EthHash digest. Q46 supplies the source domain. |
@@ -298,6 +298,11 @@ a shared lower owner for the tag remains open.
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_pairing.py::bls12_pairing` | 25 | `bls12Pairing : Precompile` | |
 | `forks/amsterdam/vm/precompiled_contracts/p256verify.py::p256verify` | 31 | `p256verify : Precompile` | |
 
+The 18 identifiers live in `STFSpec/Precompiles/Addresses.lean` and are
+available through `STFSpec.Precompiles`. Each uses `Address.ofNat` and has
+the complete 20-byte big-endian value from EELS
+`forks/amsterdam/vm/precompiled_contracts/__init__.py:38–55` at `59c1473d`.
+
 **External semantics.** Specified here: `hashlib.sha256` and `hashlib.new("ripemd160")`
 (delegated to `EthHash` functions with KATs; the host-OpenSSL dependence is a discrepancy
 candidate, §10); `ethereum_types.numeric.{U256, Uint, ulen}` and `ethereum_types.bytes.{Bytes,
@@ -320,6 +325,11 @@ returns the nominal Core out-of-gas halt. The grouped §5 binders stay in place,
 entry makes no Keccak query. Section 7 describes the private exact laws.
 
 ## 4. Tests
+
+**Address identifier controls.**
+`STFSpec/Conformance/Precompiles/AddressControls.lean` checks all 18 complete
+20-byte values through the facade in EELS declaration order. The P-256
+identifier has the final bytes `01 00`.
 
 **Standalone IDENTITY controls.**
 `STFSpec/Conformance/Precompiles/IdentityControls.lean` checks the actual facade with
@@ -468,8 +478,10 @@ structure PrecompileSpec (m : Type → Type) where
   run      : ByteArray → m (Except ExceptionalHalt ByteArray)
 def PrecompileSpec.toPrecompile : PrecompileSpec m → Precompile m
 
--- addresses and table
-def ecrecoverAddress … p256verifyAddress : Address      -- 18 constants
+-- Supplied address identifiers listed in §3.
+def ecrecoverAddress … p256verifyAddress : Address
+
+-- Planned table interface.
 def preCompiledContracts (cfg : VmConfig) : List (Address × Precompile m)
 def lookup (cfg : VmConfig) : Address → Option (Precompile m)
 def addresses : AddrSet                                  -- for pre-warming; equals the lookup domain
@@ -735,8 +747,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   complete byte-result law, and the standalone SHA256, RIPEMD160, IDENTITY and BLAKE2F
   entries and their local laws. MODEXP's three Nat pricing helpers and
   minimum-charge law are supplied. Its descriptor checks, exponent-head
-  read, payment, exponentiation and output remain open. Normal forms,
-  table installation, runner settlement and guest integration remain open. The 917-source and 926 interpreted/native Kzg
+  read, payment, exponentiation and output remain open. The 18 address
+  identifiers are supplied (§§3–5). Normal forms, active-set selection,
+  table installation, runner settlement and guest integration remain open.
+  The 917-source and 926 interpreted/native Kzg
   comparisons and the standalone controls leave the host, security and resource
   gates open.
 
