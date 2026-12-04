@@ -1,6 +1,6 @@
 # `EthCurveMathlib`: curve operations are the elliptic-curve group law; ECDSA correctness
 
-*Status: informal specification, draft. The supplied-field point interpretation, negation, doubling, addition and natural scalar multiplication are proved. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. The supplied-field point interpretation, negation, doubling, addition, natural scalar multiplication and raw subgroup test correspondence are proved. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: gate: [REVIEW §3](../REVIEW.md) · decisions: D7, D12, D15, D26, P4 · questions: Q44, Q45, Q127.*
 
 ## 1. Purpose
@@ -50,6 +50,11 @@ EthCurve §3 maps the pinned py-ecc scalar recurrence to Q127.
 uses the complete `Proj.mulNat_eq` and the supplied doubling and addition
 proofs to interpret every natural scalar in the affine group.
 
+EthCurve §3 maps the BN254 and BLS12-381 multiplication and infinity tests
+to R6. `Proj.inSubgroup_iff` in `STFSpecMathlib/STFSpecMathlib/Curve/Model.lean`
+interprets the raw Boolean test as annihilation by the supplied natural
+multiplier in the affine group.
+
 ## 4. Tests
 
 No executable tests. Kernel-checked facts that are also computations (generator on curve,
@@ -92,6 +97,19 @@ the raw result and the affine image. The points are `p = (2, 3, 1)`,
 | `i` | 3 | `(0, -3176523, 0)` | infinity |
 | `t` | 2 | `(0, -27, 0)` | infinity |
 
+For R6, a separate `STFSpecMathlib.Curve` client checks the complete
+equivalence. In the field of seven elements, use the curve with
+coefficients `(1, 1)`, the point `p = (0, 3, 3)` of exact additive order
+five, and the noncanonical infinity `i = (2, 4, 0)`. Check both the raw
+Boolean and whether the group multiple equals zero.
+
+| Point | Multiplier | Raw result | Group multiple equals zero |
+|---|---|---|---|
+| `p` | 0 | `true` | yes |
+| `p` | 3 | `false` | no |
+| `p` | 5 | `true` | yes |
+| `i` | 1 | `true` | yes |
+
 ## 5. Interface
 
 The implemented interface is in `STFSpec.Curve`. The point map takes a supplied
@@ -117,12 +135,14 @@ input images.
 point, its `Proj.isOnCurve` proof and a natural scalar. It supplies
 validity of `Proj.mulNat curve point scalar` and equates its image to
 `scalar • point.toPoint curve discriminant onCurve`.
+`Proj.inSubgroup_iff` takes the same arguments. It equates
+`Proj.inSubgroup curve scalar point = true` with
+`scalar • point.toPoint curve discriminant onCurve = 0`.
 
 The remaining signatures are schematic.
 
 ```lean
 theorem toPoint_msm : toPoint (msm c hc l) = (l.map fun (P, m) => m.toNat • toPoint P).sum  -- every c ≥ 1
-theorem inSubgroup_iff : inSubgroup r P ↔ r • toPoint P = 0
 theorem generator_order : addOrderOf (toPoint gen) = r            -- per curve
 theorem cofactor_one_bn254 : ∀ P : (Bn254 G1 curve).Point, r • P = 0   -- GAP: needs #E = r
 theorem toXY_eq_zero_iff : toXY P = (0, 0) ↔ toPoint P = 0             -- BN254, BLS12-381
@@ -166,8 +186,12 @@ orders). Abstraction: `Proj.toPoint` under the public `Proj.isOnCurve` predicate
   half on the doubled point and use its image directly at even scalars.
   At odd scalars, add the original point on the right. The private
   induction argument gives the output validity to the public theorem.
+- [C] `Proj.inSubgroup_iff` proves the R6 equivalence under the same
+  supplied-field premises. The scalar theorem gives validity of the
+  product. Its affine image is zero exactly when its third coordinate
+  is zero, which is the condition tested by the raw Boolean.
 - [C] The commuting equation for `msm` remains open.
-- [C] `inSubgroup` meaning; `generator_order`.
+- [C] `generator_order` remains open for the concrete curves.
 - [C] Codec: `decompress` total, inverse of compression on valid points, rejects exactly the
   cases of `EthCurve` R9; `x = 0` points rejected by flags are exactly order-3 points
   (hence the agreement claim in `EthCurve` R9).
@@ -189,7 +213,7 @@ orders). Abstraction: `Proj.toPoint` under the public `Proj.isOnCurve` predicate
 
 **Argument.** Normalise a valid projective point to the affine model, mapping z=0 to infinity. This identifies equivalent coordinates without demanding equality of representations. Case analysis of public add/double/neg equations proves preservation of this map; scalar-bit induction proves multiplication correspondence. Transfer the group laws through these equations rather than unfolding limbs or coordinates in callers. A prime claimed order and a nonzero generator with rG=0 establish that generator's order; they do not establish the entire curve's point count or every cofactor claim. Mapping proofs additionally show the exact SSWU/isogeny sign and then the once-cleared subgroup property. Signature completeness is restricted to the documented recovery-compatible domain.
 
-**Open obligations.** Finish concrete formula bridges, point counting/subgroup certificates, compression and mapping correspondence, and ECDSA library acceptance/error alignment. Subgroup membership tested by multiplication is executable; its identification with the advertised prime-order subgroup still requires the mathematical group facts.
+**Open obligations.** Finish concrete formula bridges, point counting/subgroup certificates, compression and mapping correspondence, and ECDSA library acceptance/error alignment. Identifying the points annihilated by the supplied multiplier with a concrete prime-order subgroup requires the corresponding group facts.
 
 See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [REVIEW](../REVIEW.md) for implementation gates. This is a conditional informal argument, not a completed Lean proof.
 
@@ -218,8 +242,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Field handoff:** connect the concrete EthField carriers and arithmetic to the supplied
   Mathlib field. Establish nonsingularity for the concrete curves.
 - **Group operations:** prove the remaining commuting equations in §7 and apply the
-  generic negation, doubling, addition and scalar equations to the concrete curves,
-  including the P-256 handoff.
+  supplied-field negation, doubling, addition, scalar and subgroup laws to their
+  concrete curve callers, including the P-256 group operation handoff.
 - **Group orders:** `#E(Fq)` for BN254 G1, secp256k1, P-256, and the twist orders for G2 have
   **no known proof strategy** in Mathlib (no point counting, no CM theory). Every "cofactor 1" or
   "subgroup check redundant" law is therefore conditional. Computation-only facts

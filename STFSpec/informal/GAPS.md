@@ -236,9 +236,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Raw curve data and operations.** `Weierstrass`, `Affine`, `Proj`,
   projective construction, raw negation, raw doubling and both projective
   predicates are supplied in §§3–5 and 7. R6 supplies the raw subgroup test.
-  Named curve parameters and instances, subgroup caller admission and the
-  remaining raw group operations are open. EthCurveMathlib §§5 and 7 own
-  the supplied-field interpretation and commuting laws.
+  EthCurveMathlib §§5 and 7 prove its supplied-field equivalence and own
+  the commuting laws. Named curve parameters and instances, concrete
+  subgroup admission and the remaining raw group operations are open.
 
 - **Raw projective addition (Q123).** The §5 operation, sole §7
   equation and complete controls in §4 are supplied. EthCurveMathlib §7
@@ -1682,8 +1682,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Field handoff:** connect the concrete EthField carriers and arithmetic to the supplied
   Mathlib field. Establish nonsingularity for the concrete curves.
 - **Group operations:** prove the remaining commuting equations in §7 and apply the
-  generic negation, doubling, addition and scalar equations to the concrete curves,
-  including the P-256 handoff.
+  supplied-field negation, doubling, addition, scalar and subgroup laws to their
+  concrete curve callers, including the P-256 group operation handoff.
 - **Group orders:** `#E(Fq)` for BN254 G1, secp256k1, P-256, and the twist orders for G2 have
   **no known proof strategy** in Mathlib (no point counting, no CM theory). Every "cofactor 1" or
   "subgroup check redundant" law is therefore conditional. Computation-only facts

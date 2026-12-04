@@ -396,4 +396,25 @@ theorem toPoint_mulNat (curve : Weierstrass F) (disc : (toMathlib curve).Δ ≠ 
   simpa only [affineImage, toPoint_eq_projective_toAffine] using
     (mulNat_valid_and_image curve disc point valid n).2
 
+private theorem toPoint_eq_zero_iff (curve : Weierstrass F) (disc : (toMathlib curve).Δ ≠ 0)
+    (point : Proj F) (valid : isOnCurve curve point = true) :
+    point.toPoint curve disc valid = 0 ↔ point.z = 0 := by
+  rw [toPoint_eq_projective_toAffine]
+  by_cases zero : point.z = 0
+  · rw [toAffine_of_Z_eq_zero (show coords point 2 = 0 from zero)]
+    simp [zero]
+  · rw [toAffine_of_Z_ne_zero (finite_nonsingular curve disc point zero valid)
+      (show coords point 2 ≠ 0 from zero)]
+    simp [zero]
+
+/-- The raw subgroup test succeeds exactly when the supplied natural multiplier
+sends the interpreted point to the Mathlib group identity. -/
+theorem inSubgroup_iff (curve : Weierstrass F) (disc : (toMathlib curve).Δ ≠ 0)
+    (point : Proj F) (valid : isOnCurve curve point = true) (order : Nat) :
+    Proj.inSubgroup curve order point = true ↔ order • point.toPoint curve disc valid = 0 := by
+  change (Proj.mulNat curve point order).isInfinity = true ↔ _
+  rw [Proj.isInfinity_iff, ← toPoint_eq_zero_iff curve disc
+    (Proj.mulNat curve point order) (mulNat_valid_and_image curve disc point valid order).1,
+    toPoint_mulNat curve disc point valid order]
+
 end STFSpec.Curve.Proj
