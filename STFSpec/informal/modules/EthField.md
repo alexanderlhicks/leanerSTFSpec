@@ -1,6 +1,6 @@
 # `EthField`: prime fields, extension towers and modular arithmetic
 
-*Status: informal specification, draft; reference carrier, basic residue arithmetic, natural powers, canonical sign, checked byte decoding, graph-specified inverse, reference division, eight natural moduli and raw quadratic coefficients, componentwise addition, subtraction and negation, and Q126 multiplication supplied. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Reference carrier, basic residue arithmetic, natural powers, canonical sign, checked byte decoding, exact-width reference byte encoding, graph-specified inverse, reference division, eight natural moduli and raw quadratic coefficients, componentwise addition, subtraction and negation, and Q126 multiplication are supplied. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: Montgomery backend results in §6 and D6 · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D15, D18, D21, D25, D26 · questions: Q39, Q45, Q86, Q89, Q126.*
 
 Tags used below: **[V]** verified by reading the pinned source or running the pinned dependency
@@ -323,9 +323,25 @@ Private facade-only `ReferenceDecodeCallerProofs.lean` derives complete rejectio
 successful original-value/range, equality for identical positional Nats, empty/all-zero
 canonical zero, leading-zero preservation and metadata irrelevance of `Option.map toNat`.
 Clients use public laws without unfolding foreign semantic definitions or inspecting
-carrier projections. Differently parameterized carriers are never equated. Q89 fixes
-the encoder's domain (a local value-fit proof); the encoder and its paired
-roundtrip/size laws remain unimplemented.
+carrier projections. Differently parameterized carriers are never equated.
+
+### Supplied exact-width natural-reference byte encoder (Q89)
+
+`STFSpec/Field/ReferenceEncode.lean` supplies the exact-width R8 encoder and
+its three ordinary laws through the Field facade. The domain is a proof
+that the actual canonical value fits the selected width. The encoder reads the
+canonical natural and applies the Base minimal big-endian encoding and left
+zero padding. The checked decoder accepts the complete result and returns the
+original value for every admitted width.
+
+| Source / contract | Lean declaration | Domain and result | Ordinary laws / controls / status |
+|---|---|---|---|
+| R8 and Q89. EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/alt_bn128.py:162–165,190–193` uses each 32-byte coordinate. `src/ethereum/forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py:389–391,569–570` uses each 64-byte coefficient. | `PrimeFieldRef.toBytesBE (w : Nat) (a : PrimeFieldRef p) (h : a.toNat < 256 ^ w) : ByteArray` | All individually fitting values at any finite width. Left zeros supply exactly the missing bytes. Width zero admits zero and produces empty bytes. | `toBytesBE_eq`, `size_toBytesBE` and `ofBytesBE?_toBytesBE`. Complete finite controls in §4. **Discharged** as the generic reference helper. |
+
+The source width correspondence assumes canonical coordinates already
+obtained by the caller. The other admitted widths have the same generic
+mathematical encoding. Point normalization, component order and complete
+precompile output remain caller obligations.
 
 ### Supplied graph-specified natural-reference inverse
 
@@ -434,6 +450,14 @@ covers same-carrier FQ2 multiplication. The source also accepts an
 integer scalar and some mixed-class operands.
 
 ## 4. Tests
+
+`ReferenceEncodeGuards.lean` checks the complete output bytes and checked
+decoder result on nine inputs through the Field facade, each under three
+square-root metadata choices. The controls cover empty zero, positive-width
+zero, leading padding, the transition from 255 to 256, individually sufficient
+width for a larger modulus, 32-byte BN254 coordinates and a 64-byte BLS12-381
+coefficient. The pinned Python comparison checks the same 139 bytes per mode
+over the nine inputs.
 
 `QuadraticCarrierChecks.lean` checks both constructor types and the
 complete coefficient projection and reconstruction through the Field
@@ -742,7 +766,7 @@ def isZero : PrimeFieldRef p → Bool
 def pow : PrimeFieldRef p → Nat → PrimeFieldRef p
 def sgn0 : PrimeFieldRef p → Bool  -- canonical toNat parity; ordinary sgn0_eq in §7
 def ofBytesBE? : ByteArray → Option (PrimeFieldRef p)  -- checked, any finite length
-def toBytesBE (w : Nat) (a : PrimeFieldRef p) (h : a.toNat < 256 ^ w) : ByteArray  -- prospective, Q89
+def toBytesBE (w : Nat) (a : PrimeFieldRef p) (h : a.toNat < 256 ^ w) : ByteArray  -- supplied, Q89
 def inv0 (a : PrimeFieldRef p) : PrimeFieldRef p  -- complete Inv0Model in §7
 def div (a b : PrimeFieldRef p) : PrimeFieldRef p := mul a (inv0 b)
 -- ordinary complete toNat_div observer in §7; all binders {p : Nat} [FieldModulus p]
@@ -1037,7 +1061,14 @@ representation:
 - [C] `inv0 0 = 0`; for prime `p` and `a ≠ 0`, `a * inv0 a = 1` (EthFieldMathlib §5 supplies the eight modulus primality facts. The operation bridge remains open).
 - [C] `sqrt? a = some s → s * s = a`; for prime `p ≡ 3 mod 4`, `sqrt? a = none ↔ ¬ isSquare a ∧ a ≠ 0`.
 - [C] `legendre` equals Python's `pow(a, (p−1)/2, p)` read as `{0, 1, p−1} ↦ {0, 1, −1}`.
-- [C] Q89: for every admitted call `h : a.toNat < 256 ^ w`, `toBytesBE w a h = ((Uint.toBeBytes a.toNat).leftPadZero w).toByteArray` (`toBytesBE_eq`; the bytes do not depend on the proof), `(toBytesBE w a h).size = w` (`size_toBytesBE`) and `ofBytesBE? (toBytesBE w a h) = some a` (`ofBytesBE?_toBytesBE`). A uniform modulus bound `p ≤ 256 ^ w` discharges `h` for every canonical value (`a.toNat < p`); value `0` at width `0` is admitted and gives the empty array.
+- [C] Q89 (supplied for `PrimeFieldRef`). For every admitted call
+  `h : a.toNat < 256 ^ w`, the encoder returns
+  `((Uint.toBeBytes a.toNat).leftPadZero w).toByteArray` (`toBytesBE_eq`),
+  has size `w` (`size_toBytesBE`) and
+  `ofBytesBE? (toBytesBE w a h) = some a` (`ofBytesBE?_toBytesBE`).
+  The bytes are independent of the proof. A uniform modulus bound
+  `p ≤ 256 ^ w` discharges `h` for all canonical values. The zero value
+  admits width zero and gives the empty array.
 - [C] Extension fields: componentwise laws for `add`/`sub`/`neg`; `mul` law against the
   polynomial model; `Fp12.toFlat` is a ring isomorphism onto `py_ecc`'s flat representation (R4).
 - [T] every definition total by structural recursion, with exactly the Q86 natural-reference
@@ -1140,12 +1171,13 @@ open.
   operations/six laws/three instance families and basic add/sub/neg/mul/isZero, five
   observer laws and four delegating operator instances, plus natural pow/toNat_pow and
   its delegating HPow instance, plus canonical sgn0/sgn0_eq and checked
-  ofBytesBE?/ofBytesBE?_eq_some_iff, plus the Q86 graph-specified inverse inv0 with its
+  ofBytesBE?/ofBytesBE?_eq_some_iff, the Q89 exact-width byte encoder and its
+  three ordinary laws, and the Q86 graph-specified inverse inv0 with its
   five PrimeFieldRef laws and two EuclideanCoefficient graph laws, plus reference
   div/toNat_div/direct Div (exactly three authored declarations, preserving every
   zero/nonunit result); private controls and clients cover those slices. The eight exact
   R1 natural moduli are supplied separately; concrete-field instances/aliases,
-  convenience aliases, the Q89 byte encoder with its three laws, powMod,
+  convenience aliases, powMod,
   executable/tower inverse, Euler/sqrt, towers, executable PrimeField/Montgomery and
   their bridges remain unimplemented. EthFieldMathlib §5 supplies the eight
   modulus primality facts. The tower certificates, D6 source choice, replacement

@@ -1,6 +1,6 @@
 # Informal specification review and implementation gates
 
-*Status: live implementation gates. Dated findings retained. Date: 2026-12-01.*
+*Status: live implementation gates. Dated findings retained. Date: 2026-12-04.*
 
 **Structure.** §1–§2 are a dated record of the review of 2026-09-28; do not update them except to mark supersession. §3–§5 are **live**: the per-module gates and the implementation contract, kept current. §6 is a dated readiness assessment (2026-11-04); replace it, rather than patching it, when readiness changes. §7 (acceptance criteria) is **live**.
 
@@ -65,7 +65,7 @@ Every row is required before claiming that module's corresponding refinement, in
 |---|---|
 | EthBase | Q54’s functional Bytes order/export provider, public-only clients and source/compiled ordering cases are supplied by EthBase §3; actual consumer/replacement/C1–C4 costs remain open. Q51 table-support and Q84 canonical Address/Bytes32 functional seams are supplied by EthBase §3; actual observation-set construction/distribution/ownership/C1–C4 remain open; concrete NodeDB/adversarial-distribution cost evidence and fixed-byte representation gates remain open. Taylor's positive-denominator totality/two zero-value laws and bounded controls are supplied by EthBase §3/§7; DISC-002 practical feasibility remains open. Enumerate checked integer operations and failure sites; specify Envelope's role. |
 | EthHash | Prove padding/round/byte correspondence; fix RIPEMD capability policy (DISC-005); monad-parametric interfaces with `Id` specialisation and lift instances (D5; DECISIONS F1, F15). |
-| EthField | The reference-only carrier, basic residue arithmetic, natural powers, canonical sign, checked byte decoding, Q86 graph-specified inverse and reference division, their observer laws/delegating instances, eight exact Nat modulus constants and private facade clients and controls are supplied by EthField §§3 and 7. Those sections also supply the raw quadratic carrier, the three componentwise operations and the Q126 direct product with its complete law. EthFieldMathlib §5 supplies the eight modulus primality facts. Certify tower irreducibility; qualify sqrt choices and encoding widths; finish public equations; complete the Montgomery backend's `sub`/`neg` and `W12` laws, observers and inversion (D6). |
+| EthField | The reference-only carrier, basic residue arithmetic, natural powers, canonical sign, checked byte decoding, Q89 exact-width byte encoding, Q86 graph-specified inverse and reference division, their observer laws/delegating instances, eight exact Nat modulus constants and private facade clients and controls are supplied by EthField §§3 and 7. Those sections also supply the raw quadratic carrier, the three componentwise operations and the Q126 direct product with its complete law. EthFieldMathlib §5 supplies the eight modulus primality facts. Certify tower irreducibility; qualify sqrt choices and encoding widths; finish public equations; complete the Montgomery backend's `sub`/`neg` and `W12` laws, observers and inversion (D6). |
 | EthCurve | EthCurve §§3–5 and 7 supplies the raw coefficient and point carriers, projective construction, predicates, raw negation and the Q122 raw doubling operation and equation. Q123 supplies raw addition and Q127 supplies raw natural scalar multiplication, each with a complete raw equation. Q124 supplies raw normalization and both complete laws. R6 supplies the raw subgroup test. Prove the field and affine-model handoffs and R4 and R5 agreement on valid points (EthCurve §7). Establish the remaining group formulas. Prove exact SSWU/sign/once-clearing adapters. Specify the recovery-compatible domain and dependency rejection behaviour. |
 | EthPairing | Pin literal default Miller algorithms; establish concrete bilinearity/nondegeneracy before convention replacement; separate KZG completeness from binding. |
 | EthCodec | Q87 local count recovery and its complete ordinary constructor law are supplied (EthCodec §3/§7). Instantiate the remaining schemas; prove both inverse directions and strict acceptance; complete the raw decoder; establish actual rootable/encodable domains, progressive lengths and host-depth policy. |
@@ -1039,7 +1039,12 @@ rejection/range/zero/leading-zero/positional/metadata clients. Its 762 literal r
 distinct inputs), each checked under three metadata choices, are in tree; its finite
 interpreted/native comparisons of the same rows are out of tree. Original typed KZG/BLS
 results retain assertion-mode and exact-width correspondence premises; EthField §3/§4/§7
-owns these claims and limits. The separate Q86 inverse leaf supplies the ten authored
+owns these claims and limits. The Q89 reference encoder and its three ordinary laws in
+`STFSpec/Field/ReferenceEncode.lean` supply exact-width encoding and the checked decoder
+round trip on every individually fitting input. `ReferenceEncodeGuards.lean` checks the
+whole output and round trip under three metadata choices. EthField §§3–4 record the
+32-byte BN254 and 64-byte BLS12-381 source widths and controls. Point output and
+resource measurements remain open. The separate Q86 inverse leaf supplies the ten authored
 public declarations and two finite graph constructors owned by EthField §5/§7, with
 ordinary totality, uniqueness, complete executable/model, range, zero and local gcd-unit
 proofs. Private facade-only clients and all 2,055 in-tree complete controls retain every

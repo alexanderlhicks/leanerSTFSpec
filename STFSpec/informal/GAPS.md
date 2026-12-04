@@ -187,12 +187,13 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   operations/six laws/three instance families and basic add/sub/neg/mul/isZero, five
   observer laws and four delegating operator instances, plus natural pow/toNat_pow and
   its delegating HPow instance, plus canonical sgn0/sgn0_eq and checked
-  ofBytesBE?/ofBytesBE?_eq_some_iff, plus the Q86 graph-specified inverse inv0 with its
+  ofBytesBE?/ofBytesBE?_eq_some_iff, the Q89 exact-width byte encoder and its
+  three ordinary laws, and the Q86 graph-specified inverse inv0 with its
   five PrimeFieldRef laws and two EuclideanCoefficient graph laws, plus reference
   div/toNat_div/direct Div (exactly three authored declarations, preserving every
   zero/nonunit result); private controls and clients cover those slices. The eight exact
   R1 natural moduli are supplied separately; concrete-field instances/aliases,
-  convenience aliases, the Q89 byte encoder with its three laws, powMod,
+  convenience aliases, powMod,
   executable/tower inverse, Euler/sqrt, towers, executable PrimeField/Montgomery and
   their bridges remain unimplemented. EthFieldMathlib §5 supplies the eight
   modulus primality facts. The tower certificates, D6 source choice, replacement
