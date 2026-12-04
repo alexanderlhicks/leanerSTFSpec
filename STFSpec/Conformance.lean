@@ -46,6 +46,7 @@ import STFSpec.Conformance.Stateless.InputGuards
 import STFSpec.Conformance.Stateless.InputSszCallerProofs
 import STFSpec.Conformance.Stateless.InputSszControls
 import STFSpec.Conformance.Stateless.InputSszWireControls
+import STFSpec.Conformance.Stateless.GuestOutcomeControls
 import STFSpec.Conformance.Stateless.OutputCallerProofs
 import STFSpec.Conformance.Stateless.OutputDecodeGuards
 import STFSpec.Conformance.Stateless.OutputGuards

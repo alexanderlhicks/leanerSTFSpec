@@ -682,6 +682,7 @@ readiness result follows.
 | Supplied payload diagnostic | Source and Lean declaration | Focused evidence |
 |---|---|---|
 | Nominal payload errors | EELS `execution_engine/new_payload.py:55–67,104–115` and `execution_engine/validation_helpers.py:88–97` at the pin. EthStateless §§3 and 5 map these sites to the four `PayloadError` constructors in `STFSpec/Stateless/PayloadError.lean`. | `PayloadErrorControls.lean` checks constructor order, both cases of the optional indexed diagnostic and the complete payloads through the Stateless facade. |
+| Guest outcome carriers and result projection | EELS `stateless.py:219–252,266–302` and `stateless_guest.py:53–64` at the pin. `HeaderError`, `StatelessError`, `GuestOutcome` and `GuestOutcome.toResult` in `STFSpec/Stateless/GuestOutcome.lean`. | `GuestOutcomeControls.lean` checks the three eliminators, diagnostic payloads, complete field projections and all 43 serialized result bytes. |
 
 | Supplied VM operation or diagnostic | Source and Lean entry | Focused evidence |
 |---|---|---|
