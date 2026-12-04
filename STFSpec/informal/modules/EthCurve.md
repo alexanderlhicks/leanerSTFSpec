@@ -53,7 +53,10 @@ Q124 specifies both raw operations and their finite inverse use in §7.
 
 **R3. On-curve predicate.** `isOnCurve P = true` if `Z = 0`, else `Y²Z = X³ + aXZ² + bZ³` (a = 0 for these py_ecc instances)
 (`optimized_curve.py:65–69`) [V]. For P-256 the affine check is the literal Python formula of
-`is_on_curve_secp256r1` (`:134–169`), on `U256` inputs already known to be `< p`.
+`is_on_curve_secp256r1` (`:134–169`). It interprets both `U256` words as
+natural numbers and compares the two sides modulo the base-field modulus.
+Q128 uses this equation on all raw words. Amsterdam separately checks
+both coordinate bounds before calling it.
 
 **R4. Group law.** `add`, `double`, `neg` must, on points satisfying R3, agree with the elliptic
 curve group law under `toAffine` (R2's infinity convention). `py_ecc`'s `add` handles `P = Q`
@@ -134,16 +137,26 @@ and the recovery code in the bundled Rust `secp256k1-sys` 0.10.1
 match the pinned wheel SBOM. The direct operation accepts high `s` in range.
 Transaction and authorization callers additionally require `s ≤ n/2`.
 
-**R11. `secp256r1Verify r s x y msgHash`** (`:93–131`) must succeed iff FIPS 186-5 ECDSA
-verification with the pre-hashed 32-byte digest succeeds: `e = msgHash` as an integer (no
-truncation: `n` has 256 bits), `w = s⁻¹ mod n`, `R = (e·w)·G + (r·w)·Q`, reject `R = ∞`, accept iff
-`R.x mod n = r` [I: OpenSSL behaviour via `cryptography` 45.0.7, not read; the "mod n" comparison
-is exercised by `osaka/eip7951_p256verify_precompiles/p256verify/modular_comparison.json`]. The
-DER encoding of `(r, s)` by `pycryptodome` `DerSequence` (`:123`) and key construction
-(`:125–126`) are transport only. `EllipticCurvePublicNumbers.public_key` raises `ValueError` for
-off-curve points *outside* the `try` (`:125–131`) [I]; `p256verify` prechecks the range, the
-point at infinity and the curve equation (`p256verify.py:63–83`) [V], so that path is unreachable
-from EELS.
+**R11. `secp256r1Verify r s x y msgHash`** (`:93–131`, Q128).
+Test the R3 equation on the two words. Return `.notOnCurve` when it is
+false. Otherwise interpret the field residues as the affine public key
+`Q`. Check `0 < r < n` and `0 < s < n`. Read the pre-hashed bytes as the
+integer `e`. The order has 256 bits, so the digest width needs no bit
+truncation. Compute `w = s⁻¹ mod n`, then evaluate
+`R = ((e·w) mod n)·G + ((r·w) mod n)·Q`. Return `.ok ()` when `R` is
+finite and `R.x mod n = r`. A scalar failure, infinite result or failed
+comparison returns `.invalid`.
+
+The pinned wrapper DER-encodes the unsigned scalars and imports the raw
+public key before signature verification (`:117–131`) [V]. The locked
+cryptography 45.0.7 affine setter uses the OpenSSL 3.5.2 field reduction
+and curve check. Failure at the affine setter maps to `ValueError`
+before the wrapper's verification `try`. The signature path uses the
+pre-hashed digest and the finite x-coordinate comparison modulo n. The
+pinned controls exercise a verification sum whose x coordinate is at least n.
+The raw host controls also exercise lifts of either coordinate. The
+Amsterdam precompile's scalar, coordinate, infinity and curve checks
+precede this raw call (`p256verify.py:63–86`). [cryptography import](https://github.com/pyca/cryptography/blob/f52a3e14965fa16d03813d3ac78cd050d607794a/src/rust/src/backend/ec.rs#L481-L507) [OpenSSL reduction](https://github.com/openssl/openssl/blob/0893a62353583343eb712adef6debdfbe597c227/crypto/ec/ecp_smpl.c#L391-L406) [OpenSSL verification](https://github.com/openssl/openssl/blob/0893a62353583343eb712adef6debdfbe597c227/crypto/ec/ecdsa_ossl.c#L482-L546)
 
 **R12. Totality.** Every function is total; no `partial`, no panicking `get!`, no FFI.
 Scalar multiplication and cofactor clearing recurse structurally on the scalar's bits.
@@ -160,7 +173,7 @@ Scalar multiplication and cofactor clearing recurse structurally on the scalar's
 | `crypto/elliptic_curve.py::SECP256R1P` | 82 | `P256.p` (re-exported) | |
 | `crypto/elliptic_curve.py::SECP256R1A` | 85 | `P256.a : P256.Fq` | `= p − 3` |
 | `crypto/elliptic_curve.py::SECP256R1B` | 88 | `P256.b : P256.Fq` | |
-| `crypto/elliptic_curve.py::secp256r1_verify` | 93 | `P256.verify : U256 → U256 → U256 → U256 → Hash32 → Except SignatureError Unit` | R11 |
+| `crypto/elliptic_curve.py::secp256r1_verify` | 93 | `P256.verify : U256 → U256 → U256 → U256 → Hash32 → Except SignatureError Unit` | Q128 and R11 specify normalized key interpretation and key-first diagnostics. |
 | `crypto/elliptic_curve.py::is_on_curve_secp256r1` | 134 | `P256.isOnCurve : U256 → U256 → Bool` | R3 |
 | `crypto/kzg.py::FQ` | 22 | `Bls12381.G1Proj` | EELS names a *point* type `FQ` (a triple of `FQ`) |
 | `crypto/kzg.py::FQ2` | 25 | `Bls12381.G2Proj` | likewise |
@@ -808,8 +821,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **API alignment** (§8): the dependency now reaches `EthCurve`; recovery uses `Bool` parity and `Bytes64`, with explicit conversions in the block and runner adapters.
-- **P-256 verification basis.** R11's verification steps are inferred from
-  standards and bounded probes. The OpenSSL correspondence remains open.
+- **P-256 verification (Q128).** The raw coordinate policy and ordered
+  diagnostics are specified in R3 and R11. Implementation, the group
+  correspondence, cross-build host coverage and measured costs remain
+  open.
 - **Raw projective doubling (Q122).** The §5 operation and sole ordinary
   §7 equation are supplied. Section 4 checks the complete pinned
   zero-coefficient triples. EthCurveMathlib §7 proves the group equation over a supplied field.

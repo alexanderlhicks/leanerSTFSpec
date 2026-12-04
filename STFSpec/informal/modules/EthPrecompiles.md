@@ -52,8 +52,9 @@ correctness through the Mathlib partners (ii), and cryptographic-security statem
   position of a check relative to the charge is unobservable [I, relies on the previous point];
   the gas *amount* on success paths is observable exactly.
 - **Padding.** `buffer_read(data, start, size)` returns `data[start:start+size]` right-padded
-  with zeros to `size` (`vm/memory.py:63–83`) [V]. Precompiles that use it (ECRECOVER, MODEXP,
-  ECADD, ECMUL, P256VERIFY) therefore read short input as zero-extended and ignore excess input.
+  with zeros to `size` (`vm/memory.py:63–83`) [V]. ECRECOVER, MODEXP,
+  ECADD and ECMUL use their padded input windows. P256VERIFY checks the
+  complete input length before reading its words.
 - **Arithmetic types.** Lengths and word counts are `Uint` (unbounded); `ceil32(len)//32` is
   `⌈len/32⌉` (`utils/numeric.py`); gas values are `ExecutionGas` (`Nat` in the spec, never
   wrapping).
@@ -189,7 +190,10 @@ U256(BLS_MODULUS).to_be_bytes32()` (`:69–72`).
 **P256VERIFY** (`p256verify.py:31–90`) [V], EIP-7951. Charge 6900 **first** (`:44`); then
 `len ≠ 160` → empty (`:46–47`). Read `h, r, s, qx, qy` (32 bytes each, `:50–59`). Empty unless
 `0 < r < n`, `0 < s < n`, `qx < p`, `qy < p`, `(qx, qy) ≠ (0, 0)`, on curve (`:63–83`), and
-`EthCurve.P256.verify` succeeds (`:85–88`). Output `0³¹‖01` (`:90`).
+`EthCurve.P256.verify` succeeds (`:85–88`). The coordinate bounds apply
+before Q128's raw verifier. On success write `0³¹‖01` (`:90`). A paid
+rejection retains the current output, initially empty in the reached
+frame (`vm/interpreter.py:229–230`).
 
 **R-total.** Every function is total on all byte inputs and all gas values; no Python exception
 other than `ExceptionalHalt` is reachable from these files on EELS's own paths [I: checked by

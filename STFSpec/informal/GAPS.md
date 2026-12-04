@@ -262,8 +262,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **API alignment** (§8): the dependency now reaches `EthCurve`; recovery uses `Bool` parity and `Bytes64`, with explicit conversions in the block and runner adapters.
-- **P-256 verification basis.** R11's verification steps are inferred from
-  standards and bounded probes. The OpenSSL correspondence remains open.
+- **P-256 verification (Q128).** The raw coordinate policy and ordered
+  diagnostics are specified in R3 and R11. Implementation, the group
+  correspondence, cross-build host coverage and measured costs remain
+  open.
 - **Raw projective doubling (Q122).** The §5 operation and sole ordinary
   §7 equation are supplied. Section 4 checks the complete pinned
   zero-coefficient triples. EthCurveMathlib §7 proves the group equation over a supplied field.
