@@ -658,8 +658,9 @@ and measured cost remain open.
 `Proj.isInfinity` to `Proj.mulNat curve point order`. At order zero
 the scalar result is canonical infinity. At order one the Boolean result
 is the infinity test on the supplied point. The precompile callers
-establish curve membership. The mathematical subgroup claim uses the
-valid-point interpretation and the group premises below.
+establish curve membership. `Proj.inSubgroup_iff` proves the supplied-field
+equivalence to annihilation by the multiplier (EthCurveMathlib §7).
+Concrete subgroup claims also require the group premises below.
 
 The commuting equations below assume the invariant and apply to
 each curve instance. Both `toAffine` and `toXY` use the selected
@@ -669,7 +670,9 @@ field's inverse.
   `toAffine (Proj.add W P Q) = toAffine P + toAffine Q`; invariant preserved by all three (cf.
   cryptography-specs `Proofs/Bls/G1Group.lean` `toPoint_add`, `valid_add` for Jacobian G1 [V]).
 - [C] `toAffine (Proj.mulNat W P n) = n • toAffine P`; `toAffine (msm l) = Σ (m • toAffine P)`.
-- [C] `inSubgroup r P ↔ r • toAffine P = 0`; with `r` prime, `↔ toAffine P ∈ ⟨G⟩` given `#E = h·r`
+- [C] `inSubgroup r P ↔ r • toAffine P = 0` under the supplied-field
+  premises in EthCurveMathlib §5. With `r` prime, the equivalence to
+  membership in `⟨G⟩` uses a generator of order `r`, `#E = h·r`,
   and `r ∤ h` [I: needs group orders].
 - [C] `toXY P = (0, 0)` iff `P` is infinity, for BN254 and BLS12-381 (because `(0, 0)` is not on
   those curves) — needed by the EVM decoders' "all-zero means infinity" rule.
@@ -742,9 +745,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Raw curve data and operations.** `Weierstrass`, `Affine`, `Proj`,
   projective construction, raw negation, raw doubling and both projective
   predicates are supplied in §§3–5 and 7. R6 supplies the raw subgroup test.
-  Named curve parameters and instances, subgroup caller admission and the
-  remaining raw group operations are open. EthCurveMathlib §§5 and 7 own
-  the supplied-field interpretation and commuting laws.
+  EthCurveMathlib §§5 and 7 prove its supplied-field equivalence and own
+  the commuting laws. Named curve parameters and instances, concrete
+  subgroup admission and the remaining raw group operations are open.
 
 - **Raw projective addition (Q123).** The §5 operation, sole §7
   equation and complete controls in §4 are supplied. EthCurveMathlib §7
