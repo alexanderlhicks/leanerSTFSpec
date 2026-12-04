@@ -13,10 +13,10 @@ import STFSpec.Vm.Instructions.DelegationDesignator
 import STFSpec.Vm.Instructions.Handler
 
 /-!
-# CALL
+# CALL family
 
-Library `EthVmInstructions`. Price and prepare a standalone CALL through
-its first exit or child request. Spec guidance in
+Library `EthVmInstructions`. Price and prepare each CALL-family opcode
+through its first exit or child request. Spec guidance in
 `STFSpec/informal/modules/EthVmInstructions.md` §§2.6 and 7.
 -/
 
@@ -25,7 +25,7 @@ open STFSpec.Base STFSpec.State STFSpec.Vm.Core
 
 private structure CallOperands where
   requestedGas : U256
-  recipient : Address
+  target : Address
   value : U256
   inputOffset : U256
   inputSize : U256
@@ -46,12 +46,9 @@ private theorem roomAfterPop (stack remaining : Stack) (word : U256)
   change remaining.toList.length < 1024
   omega
 
-private def popCallOperands (stack : Stack) :
+private def popMemoryOperands (stack : Stack) (gas to value : U256) :
     Except (Stack × ExceptionalHalt) (CallOperands × {s : Stack // s.size < STACK_DEPTH_LIMIT}) := do
-  let (gas, s) ← popOperand stack
-  let (to, s) ← popOperand s
-  let (value, s) ← popOperand s
-  let (inputOffset, s) ← popOperand s
+  let (inputOffset, s) ← popOperand stack
   let (inputSize, s) ← popOperand s
   let (outputOffset, s) ← popOperand s
   match popped : s.pop with
@@ -59,6 +56,19 @@ private def popCallOperands (stack : Stack) :
   | .ok (outputSize, remaining) =>
     .ok (⟨gas, Address.ofU256Masked to, value, inputOffset, inputSize, outputOffset, outputSize⟩,
       ⟨remaining, roomAfterPop s remaining outputSize popped⟩)
+
+private def popCallOperands (stack : Stack) :
+    Except (Stack × ExceptionalHalt) (CallOperands × {s : Stack // s.size < STACK_DEPTH_LIMIT}) := do
+  let (gas, s) ← popOperand stack
+  let (to, s) ← popOperand s
+  let (value, s) ← popOperand s
+  popMemoryOperands s gas to value
+
+private def popSixOperands (stack : Stack) :
+    Except (Stack × ExceptionalHalt) (CallOperands × {s : Stack // s.size < STACK_DEPTH_LIMIT}) := do
+  let (gas, s) ← popOperand stack
+  let (to, s) ← popOperand s
+  popMemoryOperands s gas to U256.zero
 
 private structure CallMemory (memory : Memory) (operands : CallOperands) where
   extent : ExtendMemory
@@ -72,12 +82,20 @@ private def quoteMemory (cfg : VmConfig) (memory : Memory) (operands : CallOpera
   ⟨calculateGasExtendMemory cfg memory windows, calculateGasExtendMemory_aligned cfg memory windows,
     calculateGasExtendMemory_covers cfg memory windows operands.inputOffset operands.inputSize (by simp [windows])⟩
 
+private theorem expandedInputCovered {memory : Memory} {operands : CallOperands}
+    (quote : CallMemory memory operands) :
+    operands.inputSize.toNat = 0 ∨ operands.inputOffset.toNat + operands.inputSize.toNat ≤
+      (memory.expand quote.extent.expandBy quote.aligned).size := by
+  rw [← Memory.length_toBytes, Memory.toBytes_expand, List.length_append,
+    Memory.length_toBytes, List.length_replicate]
+  exact quote.inputCovered
+
 private structure CallCode where
   address : Address
   delegated : Bool
   bytes : ByteArray
   accessedAddresses : AddrSet
-  price : Nat
+  extraCost : Nat
 
 private abbrev CallCodeResult := Except (Frame × ExceptionalHalt) CallCode
 
@@ -93,9 +111,9 @@ private def readAccountCode {m : Type → Type} [Monad m] (address : Address) : 
   liftState (getCode account.codeHash)
 
 private def finishCode {m : Type → Type} [Monad m] (frame : Frame) (address : Address)
-    (delegated : Bool) (price : Nat) : VmM m CallCodeResult := do
+    (delegated : Bool) (extraCost : Nat) : VmM m CallCodeResult := do
   let code ← readAccountCode address
-  pure (.ok ⟨address, delegated, code, frame.accessedAddresses, price⟩)
+  pure (.ok ⟨address, delegated, code, frame.accessedAddresses, extraCost⟩)
 
 private def quoteCode {m : Type → Type} [Monad m] (cfg : VmConfig) (frame : Frame)
     (recipient : Address) (memoryCost transferCost : Nat) : VmM m CallCodeResult :=
@@ -106,12 +124,12 @@ private def quoteCode {m : Type → Type} [Monad m] (cfg : VmConfig) (frame : Fr
     let warmed := warmAccount frame recipient
     let code ← readAccountCode recipient
     match getDelegatedCodeAddress (Bytes.ofByteArray code) with
-    | none => finishCode warmed recipient false (extra + memoryCost)
+    | none => finishCode warmed recipient false extra
     | some delegate =>
-      let price := extra + accountAccessPrice cfg warmed delegate + memoryCost
-      match checkGas warmed.gasMeter price with
+      let delegatedExtra := extra + accountAccessPrice cfg warmed delegate
+      match checkGas warmed.gasMeter (delegatedExtra + memoryCost) with
       | .error error => pure (.error (warmed, error))
-      | .ok () => finishCode (warmAccount warmed delegate) delegate true price
+      | .ok () => finishCode (warmAccount warmed delegate) delegate true delegatedExtra
 
 private def pushZero (stack : Stack) (room : stack.size < STACK_DEPTH_LIMIT) : Stack :=
   match pushed : stack.push U256.zero with
@@ -128,6 +146,39 @@ private def denyChild (ctx : FrameCtx) (parent : Frame) (grant reservoir : Nat) 
   let meter := if charged then creditStateGasRefund restored (newAccountPrice ctx.config) else restored
   .continue { parent with gasMeter := meter, stack := pushZero parent.stack room, pc := parent.pc + 1 }
 
+private structure ChildCall where
+  value : U256
+  caller : Address
+  recipient : Address
+  shouldTransferValue : Bool
+  isStatic : Bool
+
+private def preflight (ctx : FrameCtx) (parent : Frame) (operands : CallOperands)
+    (code : CallCode) (child : ChildCall) (grant reservoir : Nat) (charged insufficient : Bool)
+    (covered : operands.inputSize.toNat = 0 ∨
+      operands.inputOffset.toNat + operands.inputSize.toNat ≤ parent.memory.size)
+    (room : parent.stack.size < STACK_DEPTH_LIMIT) : StepResult ctx :=
+  let suspended := { parent with returnData := Bytes.empty }
+  if admitted : ctx.depth < STACK_DEPTH_LIMIT ∧ insufficient = false then
+    let request : CallRequest :=
+      { gas := grant
+        stateGasReservoir := reservoir
+        value := child.value
+        caller := child.caller
+        to := child.recipient
+        codeAddress := code.address
+        shouldTransferValue := child.shouldTransferValue
+        isStatic := child.isStatic
+        disablePrecompiles := code.delegated
+        newAccountCharged := charged
+        callData := parent.memory.readBytes operands.inputOffset.toNat operands.inputSize.toNat covered
+        code := Bytes.ofByteArray code.bytes
+        outOffset := operands.outputOffset
+        outSize := operands.outputSize }
+    .call suspended request admitted.1 room
+  else
+    denyChild ctx suspended grant reservoir charged room
+
 private def forwardCall {m : Type → Type} [Monad m] (ctx : FrameCtx) (parent : Frame)
     (operands : CallOperands) (memory : CallMemory parent.memory operands) (code : CallCode)
     (charged : Bool) (room : parent.stack.size < STACK_DEPTH_LIMIT) : VmM m (StepResult ctx) := do
@@ -139,42 +190,19 @@ private def forwardCall {m : Type → Type} [Monad m] (ctx : FrameCtx) (parent :
     let (reservoir, drained) := drainStateGasReservoir forwarded
     let expanded := parent.memory.expand memory.extent.expandBy memory.aligned
     let sender ← liftState (getAccount ctx.currentTarget)
-    let suspended := { parent with gasMeter := drained, memory := expanded, returnData := Bytes.empty }
-    if admitted : ctx.depth < STACK_DEPTH_LIMIT ∧ ¬sender.balance.toNat < operands.value.toNat then
-      have covered : operands.inputSize.toNat = 0 ∨
-          operands.inputOffset.toNat + operands.inputSize.toNat ≤ expanded.size := by
-        dsimp only [expanded]
-        rw [← Memory.length_toBytes, Memory.toBytes_expand, List.length_append,
-          Memory.length_toBytes, List.length_replicate]
-        exact memory.inputCovered
-      let request : CallRequest :=
-        { gas := grant.subCall
-          stateGasReservoir := reservoir
-          value := operands.value
-          caller := ctx.currentTarget
-          to := operands.recipient
-          codeAddress := code.address
-          shouldTransferValue := true
-          isStatic := false
-          disablePrecompiles := code.delegated
-          newAccountCharged := charged
-          callData := expanded.readBytes operands.inputOffset.toNat operands.inputSize.toNat covered
-          code := Bytes.ofByteArray code.bytes
-          outOffset := operands.outputOffset
-          outSize := operands.outputSize }
-      pure (.call suspended request admitted.1 room)
-    else
-      pure (denyChild ctx suspended grant.subCall reservoir charged room)
+    pure (preflight ctx { parent with gasMeter := drained, memory := expanded } operands code
+      ⟨operands.value, ctx.currentTarget, operands.target, true, false⟩ grant.subCall reservoir charged
+      (decide (sender.balance.toNat < operands.value.toNat)) (expandedInputCovered memory) room)
 
 private def payCall {m : Type → Type} [Monad m] (ctx : FrameCtx) (parent : Frame)
     (operands : CallOperands) (memory : CallMemory parent.memory operands) (code : CallCode)
     (room : parent.stack.size < STACK_DEPTH_LIMIT) : VmM m (StepResult ctx) := do
   let warmed := { parent with accessedAddresses := code.accessedAddresses }
-  match chargeGas parent.gasMeter code.price with
+  match chargeGas parent.gasMeter (code.extraCost + memory.extent.cost) with
   | .error error => pure (.halt warmed error)
   | .ok executionMeter =>
     let charged ← if operands.value = U256.zero then pure false else do
-      let alive ← liftState (isAccountAlive operands.recipient)
+      let alive ← liftState (isAccountAlive operands.target)
       pure (!alive)
     let paid := if charged then chargeStateGas executionMeter (newAccountPrice ctx.config)
       else .ok executionMeter
@@ -187,7 +215,7 @@ private def callAfterPop {m : Type → Type} [Monad m] (ctx : FrameCtx) (frame :
     VmM m (StepResult ctx) := do
   let memory := quoteMemory ctx.config frame.memory operands
   let transfer := if operands.value = U256.zero then ctx.config.costs.zero else ctx.config.costs.callValue
-  match ← quoteCode ctx.config frame operands.recipient memory.extent.cost transfer with
+  match ← quoteCode ctx.config frame operands.target memory.extent.cost transfer with
   | .error (halted, error) => pure (.halt halted error)
   | .ok code => payCall ctx frame operands memory code room
 
@@ -201,6 +229,82 @@ def call {m : Type → Type} [Monad m] : Handler m := fun ctx frame =>
     if ctx.isStatic && decide (operands.value ≠ U256.zero) then
       pure (.halt popped .writeInStaticContext)
     else callAfterPop ctx popped operands remaining.property
+
+private inductive LinkedCall
+  | callcode
+  | delegatecall
+  | staticcall
+
+private def LinkedCall.pop (kind : LinkedCall) (stack : Stack) :
+    Except (Stack × ExceptionalHalt) (CallOperands × {s : Stack // s.size < STACK_DEPTH_LIMIT}) :=
+  match kind with
+  | .callcode => popCallOperands stack
+  | .delegatecall | .staticcall => popSixOperands stack
+
+private def LinkedCall.child (kind : LinkedCall) (ctx : FrameCtx) (operands : CallOperands) : ChildCall :=
+  match kind with
+  | .callcode => ⟨operands.value, ctx.currentTarget, ctx.currentTarget, true, false⟩
+  | .delegatecall => ⟨ctx.value, ctx.caller, ctx.currentTarget, false, false⟩
+  | .staticcall => ⟨U256.zero, ctx.currentTarget, operands.target, true, true⟩
+
+private def linkedAfterPop {m : Type → Type} [Monad m] (kind : LinkedCall)
+    (ctx : FrameCtx) (parent : Frame) (operands : CallOperands)
+    (room : parent.stack.size < STACK_DEPTH_LIMIT) : VmM m (StepResult ctx) := do
+  let cfg := ctx.config
+  let memory := quoteMemory cfg parent.memory operands
+  let transfer := match kind with
+    | .callcode => if operands.value = U256.zero then cfg.costs.zero else cfg.costs.callValue
+    | .delegatecall | .staticcall => 0
+  match ← quoteCode cfg parent operands.target memory.extent.cost transfer with
+  | .error (halted, fault) => pure (.halt halted fault)
+  | .ok code =>
+    let warmed := { parent with accessedAddresses := code.accessedAddresses }
+    let grant := calculateMessageCallGas cfg operands.value operands.requestedGas.toNat
+      parent.gasMeter.gasLeft memory.extent.cost code.extraCost cfg.costs.callStipend
+    match chargeGas parent.gasMeter (grant.cost + memory.extent.cost) with
+    | .error fault => pure (.halt warmed fault)
+    | .ok paid =>
+      let (reservoir, drained) := drainStateGasReservoir paid
+      let expanded := parent.memory.expand memory.extent.expandBy memory.aligned
+      let finish (insufficient : Bool) :=
+        preflight ctx { warmed with gasMeter := drained, memory := expanded } operands code
+          (kind.child ctx operands) grant.subCall reservoir false insufficient
+          (expandedInputCovered memory) room
+      match kind with
+      | .callcode => do
+        let sender ← liftState (getAccount ctx.currentTarget)
+        pure (finish (decide (sender.balance.toNat < operands.value.toNat)))
+      | .delegatecall | .staticcall => pure (finish false)
+
+private def linkedHandler {m : Type → Type} [Monad m] (kind : LinkedCall) : Handler m :=
+  fun ctx frame =>
+    match kind.pop frame.stack with
+    | .error (stack, fault) => pure (.halt { frame with stack } fault)
+    | .ok (operands, remaining) =>
+      linkedAfterPop kind ctx { frame with stack := remaining.val } operands remaining.property
+
+/-- Prepare a self-call using the selected code and explicit value.
+EELS `src/ethereum/forks/amsterdam/vm/instructions/system.py:592–704`. -/
+def callcode {m : Type → Type} [Monad m] : Handler m :=
+  linkedHandler .callcode
+
+/-- Prepare a child with the parent's caller and value and without a value transfer.
+EELS `src/ethereum/forks/amsterdam/vm/instructions/system.py:781–882`. -/
+def delegatecall {m : Type → Type} [Monad m] : Handler m :=
+  linkedHandler .delegatecall
+
+/-- Prepare a static child at the selected address with zero value.
+EELS `src/ethereum/forks/amsterdam/vm/instructions/system.py:884–985`. -/
+def staticcall {m : Type → Type} [Monad m] : Handler m :=
+  linkedHandler .staticcall
+
+private theorem linked_popFailure {m : Type → Type} [Monad m] (kind : LinkedCall)
+    (ctx : FrameCtx) (frame : Frame) (world : VmWorld m) (remaining : Stack)
+    (fault : ExceptionalHalt) (popped : kind.pop frame.stack = .error (remaining, fault)) :
+    ((linkedHandler kind ctx frame).run world).run =
+      pure (.ok (.halt { frame with stack := remaining } fault, world)) := by
+  rw [linkedHandler, popped]
+  rfl
 
 private theorem call_popFailure {m : Type → Type} [Monad m] (ctx : FrameCtx) (frame : Frame)
     (world : VmWorld m) (remaining : Stack) (error : ExceptionalHalt)

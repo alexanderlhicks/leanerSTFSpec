@@ -1066,10 +1066,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Opcode bytes supplied; dispatch open:** §3 owns the exact 153-member enum, total conversions, two discharged ordinary laws and complete literal byte controls. `opImplementation`, `step`, invalid-opcode halting and the remaining handlers and laws are open. The handler contracts own the `swapN` argument interpretation. Q108 guides CALL staticness. EthVmRunner §7 owns settlement proof production (F11). Source-runtime, composed resource, fuel and guest obligations remain open.
 
 - **Raw request carriers supplied.** Section 3 owns the exact `CreateRequest`
-  and `CallRequest` types and their facade controls. The other CALL-family
-  producers, CALL resume and child-outcome producers remain open.
-- **Standalone CALL handler supplied.** Sections 3, 4 and 7 own the local
-  action, private early-exit equations and bounded source controls. Dispatch,
+  and `CallRequest` types and their facade controls. CALL resume
+  and child-outcome producers remain open.
+- **Standalone CALL-family handlers supplied.** Sections 3, 4 and 7 own
+  the local actions, private early-exit equations and bounded source controls. Dispatch,
   whole source and trace refinement, nested execution, settlement, the
   composed gas and resource proofs, and the guest gates remain open.
 - **Supplied CALL child context (Q108).** The constructor, sole complete law

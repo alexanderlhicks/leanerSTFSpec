@@ -9,9 +9,9 @@ import STFSpec.State.TransactionInitialization
 import STFSpec.Vm.Instructions
 
 /-!
-# Standalone CALL controls
+# Standalone CALL-family controls
 
-Library `EthConformance`. Observe the public handler through its immediate
+Library `EthConformance`. Observe each public handler through its immediate
 exit or exact child request. Spec guidance in
 `STFSpec/informal/modules/EthVmInstructions.md` §§2.6 and 4.
 -/
@@ -31,9 +31,18 @@ private inductive RecipientCode where
   | delegate
   | selfDelegate
 
+private inductive CallOpcode
+  | call
+  | callcode
+  | delegatecall
+  | staticcall
+
 private structure Scenario where
+  opcode : CallOpcode := .call
   gas : Nat := 20000
   value : Nat := 0
+  contextValue : Nat := 0
+  zeroSeed : Nat := 0
   isStatic : Bool := false
   supplied : Nat := 7
   highRecipient : Bool := false
@@ -43,6 +52,7 @@ private structure Scenario where
   warm : List Nat := []
   depthLimit : Bool := false
   failSender : Bool := false
+  failRead : Option Nat := none
 
 private def address := Address.ofNat
 private def digest (n : Nat) := Hash32.ofBytes32 (FixedBytes.ofNat n)
@@ -55,8 +65,11 @@ private def ordinary : Bytes := Bytes.ofList [0x60, 0x01]
 
 private def provider (s : Scenario) : PreState TraceM where
   getAccount? a := do
+    let ordinal := (← get).length + 1
     modify (· ++ [.account a.toNat])
-    if a = address 7 then
+    if s.failRead = some ordinal then
+      pure (.error (.missing (.node (digest a.toNat))))
+    else if a = address 7 then
       pure (.ok (if s.present then some ⟨4, U256.ofNat 5, digest 17⟩ else none))
     else if a = address 8 then
       pure (.ok (some ⟨3, U256.one, digest 19⟩))
@@ -66,8 +79,11 @@ private def provider (s : Scenario) : PreState TraceM where
       pure (.error (.missing (.node (digest a.toNat))))
   getStorage _ _ := pure (.ok U256.zero)
   getCode h := do
+    let ordinal := (← get).length + 1
     modify (· ++ [.code h.toNat])
-    if h = digest 17 then
+    if s.failRead = some ordinal then
+      pure (.error (.missing (.code h)))
+    else if h = digest 17 then
       let code := match s.code with
         | .ordinary => ordinary
         | .delegate => designator 8
@@ -80,12 +96,13 @@ private def provider (s : Scenario) : PreState TraceM where
 
 private def context (s : Scenario) : FrameCtx :=
   let code := Bytes.ofList [0xf1]
-  ⟨STFSpec.Fork.Amsterdam.vmConfig,
+  let cfg := STFSpec.Fork.Amsterdam.vmConfig
+  ⟨{ cfg with costs := { cfg.costs with zero := s.zeroSeed } },
     ⟨U64.ofNat 11, 13, #[digest 17], address 23, 29, 31, U256.ofNat 37,
       FixedBytes.ofNat 41, U64.ofNat 43, digest 47, U64.ofNat 53⟩,
     ⟨address 59, address 61, true, Bytes.empty, U256.ofNat 67, 71, 73, 79, 83,
       89, ∅, ∅, #[], #[], some 0, some (digest 97)⟩,
-    address 1, address 2, U256.zero, Bytes.empty, some (address 2), code,
+    address 1, address 2, U256.ofNat s.contextValue, Bytes.empty, some (address 2), code,
     validJumpDestinations code, if s.depthLimit then STACK_DEPTH_LIMIT else 0,
     by split <;> omega, false, s.isStatic, false, address 107⟩
 
@@ -94,8 +111,12 @@ private def entryData : List UInt8 := [112, 114, 105, 111, 114]
 
 private def frame (s : Scenario) : Frame :=
   let to := (if s.highRecipient then 2 ^ 240 else 0) + 7
-  let words := ([27, to, s.value, 30, 5, 60, 1].take s.supplied ++
-    if s.supplied = 7 then [113] else []).map U256.ofNat
+  let value := match s.opcode with
+    | .call | .callcode => [s.value]
+    | .delegatecall | .staticcall => []
+  let operands := [27, to] ++ value ++ [30, 5, 60, 1]
+  let words := (operands.take s.supplied ++
+    if operands.length ≤ s.supplied then [113] else []).map U256.ofNat
   let stack := words.reverse.foldl (fun (t : Stack) w => (t.push w).toOption.getD t) Stack.empty
   let memory := (Memory.empty.expand 32 (by decide)).write 0 (Bytes.ofList entryBytes) (by decide)
   ⟨17, stack, memory, ⟨s.gas, 77, 12, -9, 5, 3⟩, LogRope.empty, ∅, Bytes.ofList entryData,
@@ -139,9 +160,19 @@ private structure ResultView where
   codeReads : List Nat
 deriving DecidableEq
 
-private def observe (s : Scenario) : Option ResultView := do
+private def selected (opcode : CallOpcode) : Handler TraceM :=
+  match opcode with
+  | .call => call
+  | .callcode => callcode
+  | .delegatecall => delegatecall
+  | .staticcall => staticcall
+
+private def run (s : Scenario) : Except VmFault (StepResult (context s) × VmWorld TraceM) × List Read :=
   let world : VmWorld TraceM := ⟨TxState.new (BlockState.new (provider s) constants)⟩
-  let (outcome, trace) := (((call (context s) (frame s)).run world).run).run []
+  (((selected s.opcode (context s) (frame s)).run world).run).run []
+
+private def observe (s : Scenario) : Option ResultView := do
+  let (outcome, trace) := run s
   let (result, updated) ← outcome.toOption
   let (tag, parent, request) ← match result with
     | .continue parent => some ("continue", parent, none)
@@ -236,5 +267,92 @@ private def senderFaultAtDepthLimit : Bool :=
   | _ => false
 
 #guard senderFaultAtDepthLimit
+
+private def linkedRequest (grant value caller recipient codeAddress : Nat)
+    (transfer static delegated : Bool) (code : Bytes) : RequestView :=
+  ⟨grant, 77, value, caller, recipient, codeAddress, transfer, static, delegated,
+    false, [30, 31, 0, 0, 0], code.toList, 60, 1⟩
+
+private def linkedAdmitted (meter : MeterView) (warm : List Nat) (trace : List Read)
+    (accounts codes : List Nat) (request : RequestView) : ResultView :=
+  ⟨"call", 17, [113], expanded, meter, warm, [], some request, trace, accounts, codes⟩
+
+private def fault (s : Scenario) : Option (Bool × Nat × List Read) :=
+  match run s with
+  | (.error (.state (.witness (.missing (.node hash)))), trace) => some (false, hash.toNat, trace)
+  | (.error (.state (.witness (.missing (.code hash)))), trace) => some (true, hash.toNat, trace)
+  | _ => none
+
+private def childStaticness (s : Scenario) : Option Bool :=
+  match run s with
+  | (.ok (.call _ request depth _, _), _) => some (childCtxOfCall (context s) request depth).isStatic
+  | _ => none
+
+-- Linked opcodes preserve the reached pop prefix in a static parent.
+#guard (List.range 7).all fun n =>
+  observe { opcode := .callcode, supplied := n, value := 17, isStatic := true } =
+    some (early "stackUnderflow" 20000 [] [] [] [] [])
+#guard ([CallOpcode.delegatecall, CallOpcode.staticcall]).all fun opcode =>
+  (List.range 6).all fun n =>
+    observe { opcode, supplied := n, contextValue := 17, isStatic := true } =
+      some (early "stackUnderflow" 20000 [] [] [] [] [])
+
+-- CALLCODE checks the sender and transfers to itself even in a static parent.
+#guard observe { opcode := .callcode, value := 17, isStatic := true, highRecipient := true } =
+  some (linkedAdmitted (5670, 0, 12, -9, 5, 3) [7] ordinaryTrace [2, 7] [17]
+    (linkedRequest 2327 17 2 2 7 true false false ordinary))
+#guard observe { opcode := .callcode, value := 17, balance := 5 } =
+  some (denied (7997, 77, 12, -9, 5, 3) ordinaryTrace [17])
+#guard observe { opcode := .callcode, gas := 5000, depthLimit := true } =
+  some (denied (1997, 77, 12, -9, 5, 3) ordinaryTrace [17])
+#guard fault { opcode := .callcode, gas := 5000, depthLimit := true, failSender := true } =
+  some (false, 2, ordinaryTrace)
+#guard observe { opcode := .callcode, value := 17, present := false } =
+  some (linkedAdmitted (5670, 0, 12, -9, 5, 3) [7] [.account 7, .account 7, .account 2] [2, 7] []
+    (linkedRequest 2327 17 2 2 7 true false false Bytes.empty))
+
+-- The no-value handlers never read the balance. The delegate inherits the
+-- parent's value without its transfer price or the nonzero-value stipend.
+#guard observe { opcode := .delegatecall, contextValue := 17, isStatic := true, failSender := true } =
+  some (linkedAdmitted (16970, 0, 12, -9, 5, 3) [7] repeatedRead [7] [17]
+    (linkedRequest 27 17 1 2 7 false false false ordinary))
+#guard observe { opcode := .staticcall, contextValue := 17, failSender := true } =
+  some (linkedAdmitted (16970, 0, 12, -9, 5, 3) [7] repeatedRead [7] [17]
+    (linkedRequest 27 0 2 7 7 true true false ordinary))
+#guard childStaticness { opcode := .delegatecall, isStatic := true } = some true
+#guard childStaticness { opcode := .staticcall } = some true
+#guard observe { opcode := .staticcall, gas := 5000, depthLimit := true, failSender := true } =
+  some ⟨"continue", 18, [0, 113], expanded, (1997, 77, 12, -9, 5, 3), [7], [],
+    none, repeatedRead, [7], [17]⟩
+
+#guard ([CallOpcode.callcode, CallOpcode.delegatecall, CallOpcode.staticcall]).all fun opcode =>
+  observe { opcode, gas := 3002, failRead := some 1 } =
+    some (early "outOfGas" 3002 [113] [] [] [] [])
+#guard ([CallOpcode.callcode, CallOpcode.delegatecall, CallOpcode.staticcall]).all fun opcode =>
+  observe { opcode, gas := 6002, code := .delegate, failRead := some 3 } =
+    some (early "outOfGas" 6002 [113] [7] firstRead [7] [17])
+#guard fault { opcode := .delegatecall, gas := 6003, code := .delegate, failRead := some 3 } =
+  some (false, 8, firstRead ++ [.account 8])
+#guard fault { opcode := .staticcall, gas := 6003, code := .delegate, failRead := some 4 } =
+  some (true, 19, firstRead ++ [.account 8, .code 19])
+
+#guard observe { opcode := .delegatecall, gas := 6030, code := .delegate } =
+  some (linkedAdmitted (0, 0, 12, -9, 5, 3) [7, 8] (firstRead ++ [.account 8, .code 19])
+    [7, 8] [17, 19] (linkedRequest 27 0 1 2 8 false false true (designator 9)))
+#guard observe { opcode := .staticcall, gas := 3130, code := .delegate, warm := [8] } =
+  some (linkedAdmitted (0, 0, 12, -9, 5, 3) [7, 8] (firstRead ++ [.account 8, .code 19])
+    [7, 8] [17, 19] (linkedRequest 27 0 2 7 8 true true true (designator 9)))
+#guard observe { opcode := .delegatecall, gas := 3130, code := .selfDelegate } =
+  some (linkedAdmitted (0, 0, 12, -9, 5, 3) [7] repeatedRead [7] [17]
+    (linkedRequest 27 0 1 2 7 false false true (designator 7)))
+
+-- A raw nonzero ZERO seed is used by memory pricing and the grant. Only
+-- CALLCODE also uses it in the value surcharge.
+#guard observe { opcode := .delegatecall, gas := 3037, zeroSeed := 7 } =
+  some (linkedAdmitted (0, 0, 12, -9, 5, 3) [7] repeatedRead [7] [17]
+    (linkedRequest 34 0 1 2 7 false false false ordinary))
+#guard observe { opcode := .callcode, gas := 3037, zeroSeed := 7 } =
+  some (linkedAdmitted (0, 0, 12, -9, 5, 3) [7] ordinaryTrace [2, 7] [17]
+    (linkedRequest 27 0 2 2 7 true false false ordinary))
 
 end STFSpec.Conformance.Vm.Instructions.CallControls
