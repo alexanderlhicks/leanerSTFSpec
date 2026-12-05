@@ -725,9 +725,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **D21** (accepted, 2026-09-28): no `@[csimp]` and no axiom-adding tactics (`native_decide`, `bv_decide`). A fast path is either a representation replacement proved against this module's contract (D25), or an executable definition with a legible reference beside it and an ordinary equality proof (`CONTRIBUTING.md` §4).
 - Host-dependent RIPEMD-160: tracked as DISC-005 (DECISIONS Q19).
 - NEW-CRYPTO-6 (precompile gas constants): resolved by DECISIONS B8 (Q43) and F9.
-- **B13** (Q40–Q42): the pairing-as-predicate and recovery-basis decisions are scheduled, not
-  settled; they fix `EthPairing`/`EthCurve` result types used here. The cofactor boundary has a
-  working position (uncleared `mapToCurve*`, `mapFp*` wrappers clear exactly once; EthCurve R8).
+- **B13:** consume the pairing checks and KZG result in EthPairing §5 (DECISIONS Q40).
+  Q41 covers recovery and verification. Q42 covers setup representation. The cofactor working
+  position is uncleared `mapToCurve*` and one clearing in `mapFp*` (EthCurve R8).
 
 ## 10. Gaps
 

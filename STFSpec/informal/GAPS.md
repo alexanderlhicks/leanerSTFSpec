@@ -294,6 +294,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
+- **Pairing model bridge (Q40):** specify the admitted domains and exact law statements for
+  the public checks. Prove that the internal evaluator agrees with the mathematical convention
+  on those domains. Raw invalid inputs and concrete replacement proofs remain open.
+
 - **No pairing theory in Mathlib** [V: no pairing development under `AlgebraicGeometry/EllipticCurve`
   at v4.34.0]. Bilinearity and non-degeneracy of a Miller-loop pairing have **no known proof
   strategy** within current Mathlib (no divisors on curves, no Weil reciprocity). Until then,
@@ -1702,8 +1706,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   elliptic curves) [V: none found under `AlgebraicGeometry/EllipticCurve` at v4.34.0]. Proving
   bilinearity of an optimal-ate Miller loop has **no known strategy** short of building that
   theory; it may stay a hypothesis for a long time.
-- **Non-degeneracy by computation** (`pairing G2 G1 ≠ 1`) is a large kernel evaluation in `Fq12`;
-  feasibility without `native_decide` is unknown.
+- **Non-degeneracy by computation** for the generator pair is a large kernel evaluation in
+  `Fq12`. A computational result also needs the bridge to the mathematical model. Feasibility
+  without `native_decide` is unknown.
 - **`SetupConsistent`** cannot be checked from the EELS constant alone; it is a ceremony
   assumption, and EELS does not check `tauG2 ∈ G2` (EthPairing R7).
 - **`q`-SDH/KZG binding** has no Lean formalisation we know of; VCV-io lacks pairing groups
