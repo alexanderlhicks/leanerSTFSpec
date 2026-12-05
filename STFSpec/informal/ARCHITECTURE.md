@@ -1543,6 +1543,22 @@ with the same zero, one and halving branches.
 EthCurve §§5 and 7 own the selected signature and equation. Both
 forms still require the R5 valid-point group-law proof.
 
+**Shared state-gas price options (Q132).** DECISIONS Q132 owns the
+selection. All forms use the same Amsterdam products.
+
+| Form | Raw scope and source comparison |
+|---|---|
+| A. Core observers | Keep the four stored inputs and export three products with their value equations. A reached product agrees with Python when it matches the effective amount bound on the source class. |
+| B. Independent stored amounts | Add three Nat amounts to the record and extend its constructor and extensionality laws. Fork computes the pinned amounts. Raw callers can supply independently repriced amounts. |
+| C. Products in each caller | Keep the four inputs and compute each product where it is used. Each consumer establishes the same reached source equality locally. |
+
+Python binds the three products at class definition. Patching the
+rate later changes code-deposit arithmetic immediately because it
+reads that rate directly. The class amount read by another operation
+changes when its binding is updated. EthVmCore §§5 and 7 own the
+consumer-facing contract. EELS `src/ethereum/forks/amsterdam/vm/gas.py:38–59` and
+`src/ethereum/forks/amsterdam/vm/interpreter.py:369–379` at the pin.
+
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).

@@ -3721,10 +3721,10 @@ theorem sstoreCharges_eq (cfg : VmConfig) (original current new : U256)
         stateCredit := if restored ∧ original = U256.zero then some storageSet else none }
 ```
 
-The local product in this equation specifies the value. The ownership
-of shared derived prices remains a separate question. `some 0` retains
-the active credit stage even though its numeric meter effect is
-identity. The sentry uses just the access expression before either
+The local product in this equation specifies the value. EthVmCore
+Q132 owns the common storage-set observation for both uses.
+`some 0` retains the active credit stage even though its numeric meter
+effect is identity. The sentry uses just the access expression before either
 storage read can supply the complete charge result.
 
 **Supplied standalone SSTORE handler (Q102).** The private
@@ -4484,8 +4484,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **SSTORE (Q102).** §§3–5 and 7 supply the charge calculation, its
   whole-result law, and the standalone handler with private ordered
-  action equations and bounded controls. Dispatch, shared derived-price
-  ownership, reachable provider and runner relations, caller account
+  action equations and bounded controls. Dispatch, migration to the Q132
+  storage-set observer, reachable provider and runner relations, caller account
   presence, R15 reachability, O13 and G2–G7 remain open.
 
 - **Standalone SLOAD supplied.** §3/§4/§5/§7 own the handler, private
