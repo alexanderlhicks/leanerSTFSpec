@@ -262,16 +262,15 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **API alignment** (§8): the dependency now reaches `EthCurve`; recovery uses `Bool` parity and `Bytes64`, with explicit conversions in the block and runner adapters.
-- **P-256 verification (Q128).** The raw coordinate policy and ordered
-  diagnostics are specified in R3 and R11. Implementation, the group
-  correspondence, cross-build host coverage and measured costs remain
-  open.
+- **P-256 verification (Q128).** R3 and R11 supply the raw predicate
+  and verification. Group correspondence, cross-build host coverage,
+  actual caller routing and measured costs remain open.
 - **Raw projective doubling (Q122).** The §5 operation and sole ordinary
   §7 equation are supplied. Section 4 checks the complete pinned
   zero-coefficient triples. EthCurveMathlib §7 proves the group equation over a supplied field.
   Actual field integration, fixed-curve specialization and measured cost remain open.
-  The polynomial admits the P-256 coefficient. P-256 addition, the concrete group
-  handoff and verification remain open.
+  The polynomial admits the P-256 coefficient. The concrete P-256 group
+  handoff and agreement of addition on valid points remain open.
 - **Group orders unproved.** Cofactor-1 for BN254 G1 and secp256k1/P-256, `#E(Fq) = h₁·r` and
   the G2 twist orders for BLS12-381 are standard facts with no Lean proof and **no known proof
   strategy** in Mathlib (no point-counting or CM machinery). `r • G = ∞` for generators is
