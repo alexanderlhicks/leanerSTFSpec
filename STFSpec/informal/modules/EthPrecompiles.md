@@ -1,6 +1,6 @@
 # `EthPrecompiles`: the Amsterdam precompiled contracts
 
-*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, BN254 ECADD and BN254 ECMUL entries and the KZG versioned-hash helper are supplied. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD and BLS12-381 G2ADD entries and the KZG versioned-hash helper are supplied. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F3, F9, F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D4, D5, D6, D7, D12, D14, D15, D17, D18, D21 · questions: B8/Q43, B13/Q40–Q42, Q19, Q46, Q73, Q83.*
 
 Tags: **[V]** verified by reading the pinned source (or running the pinned dependency);
@@ -174,7 +174,11 @@ U256(BLS_MODULUS).to_be_bytes32()` (`:69–72`).
   Amsterdam values live in `EthFork`.
 
 **EIP-2537 operations** (`bls12_381_g1.py`, `bls12_381_g2.py`, `bls12_381_pairing.py`) [V].
-- G1ADD/G2ADD: exact length; decode two points **without** subgroup check; output the sum
+- G1ADD/G2ADD: require exactly 256 or 512 input bytes respectively before charging.
+  Charge the selected `precompileBlsG1Add` or `precompileBlsG2Add` tariff, then
+  decode the left and right points in order **without** subgroup checks.
+  An invalid length or point gives `.invalidParameter`. Denied payment
+  gives `.outOfGas`. Success returns the normalized sum in 128 or 256 bytes
   (`g1.py:39–67`, `g2.py:40–68`).
 - G1MSM/G2MSM: `k = len / pairLength`; gas `⌊k · MUL · disc(k) / 1000⌋` (`g1.py:94–103`,
   `g2.py:95–104`); decode each pair with subgroup check; output `Σ mᵢ·Pᵢ` (`g1.py:106–118`).
@@ -290,11 +294,11 @@ a shared lower owner for the tag remains open.
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::g2_to_bytes` | 573 | `Bls12.g2ToBytes` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::decode_g2_scalar_pair` | 594 | `Bls12.decodeG2ScalarPair` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py::LENGTH_PER_PAIR` | 36 | `Bls12.g1PairLength = 160` | |
-| `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py::bls12_g1_add` | 39 | `bls12G1Add : Precompile` | |
+| `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py::bls12_g1_add` | 39–67 | `bls12G1Add (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/BlsAdd.lean` | Supplied. Require 256 bytes before payment, then decode the two canonical G1 points in order and return the complete normalized sum. |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py::bls12_g1_msm` | 70 | `bls12G1Msm : Precompile` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py::bls12_map_fp_to_g1` | 121 | `bls12MapFpToG1 : Precompile` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::LENGTH_PER_PAIR` | 37 | `Bls12.g2PairLength = 288` | |
-| `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::bls12_g2_add` | 40 | `bls12G2Add : Precompile` | |
+| `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::bls12_g2_add` | 40–68 | `bls12G2Add (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/BlsAdd.lean` | Supplied. Require 512 bytes before payment, then decode the two canonical G2 points in order and return the complete normalized sum. |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::bls12_g2_msm` | 71 | `bls12G2Msm : Precompile` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::bls12_map_fp2_to_g2` | 122 | `bls12MapFp2ToG2 : Precompile` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_pairing.py::bls12_pairing` | 25 | `bls12Pairing : Precompile` | |
@@ -340,6 +344,15 @@ out-of-range coordinates, off-curve points, infinity, a short scalar, the maximu
 scalar and the selected gas prices. The separate pinned comparison covers 170
 complete caller results in normal and optimized Python modes. The private
 codec comparison includes eight raw records.
+
+**Standalone BLS12-381 addition controls.**
+`STFSpec/Conformance/Precompiles/BlsAddControls.lean` checks length before
+payment, denied charges, canonical and off-curve rejection, infinity,
+non-subgroup points, doubling, custom tariffs, complete output bytes and all
+six success meter fields. The separate pinned archive comparison covers 188
+reached addition leaves from eight golden block members. It checks all
+16,512 successful output bytes, nominal halt tags and raw meter observations
+at the payment boundary in both reference modes.
 
 - **EEST fixture areas** (`blockchain_tests`, from `STFSpec/informal/eest-fixture-index.txt`; the
   `blockchain_tests_engine` copies cover the same areas with their own guest records,
@@ -493,10 +506,12 @@ def ripemd160 {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : P
 def blake2f {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
 def altBn128Add {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
 def altBn128Mul {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
+def bls12G1Add {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
+def bls12G2Add {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
 
 -- remaining precompile entries
 def ecrecover modexp
-    altBn128PairingCheck pointEvaluation bls12G1Add bls12G1Msm bls12G2Add
+    altBn128PairingCheck pointEvaluation bls12G1Msm
     bls12G2Msm bls12Pairing bls12MapFpToG1 bls12MapFp2ToG2 p256verify (cfg : VmConfig) : Precompile m
 def ecrecoverSpec … p256verifySpec (cfg : VmConfig) : PrecompileSpec m   -- normal forms (public, for proofs)
 
@@ -636,6 +651,18 @@ byte law supplies 32 left-padded big-endian bytes of X followed by 32 of Y,
 using Q89 and `Proj.toXY`. Infinity therefore encodes to 64 zero bytes. The
 concrete field interpretation in the affine group remains open.
 
+**Supplied standalone BLS12-381 addition laws.** The private case equations
+cover wrong length, denied payment, rejection in either operand and success.
+A wrong length gives `pure (.halt .invalidParameter)` before payment. For an
+admitted length, denial gives `pure (.halt .outOfGas)` before decoding.
+After payment, the left and right canonical decoders run in order. Either
+point rejection gives `pure (.halt .invalidParameter)`. Success returns the
+complete meter with only `gasLeft` debited and the normalized sum. Q89 supplies
+the 64-byte big-endian field encoding. G1 concatenates X and Y. G2 concatenates
+X and Y with each coordinate's real coefficient first. Infinity encodes to
+all zeros. The private quadratic arithmetic uses the nonresidue −1.
+Transport of the concrete arithmetic to the Mathlib group model remains open.
+
 **Supplied raw KZG law** (ordinary Lean theorem; discharged):
 `Kzg.commitmentToVersionedHash_toBytes (commitment : ByteArray)` states
 `(commitmentToVersionedHash commitment).toBytes.toList =
@@ -757,9 +784,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Supplied slices:** §§3–5 and §7 describe the two Kzg operations and their
   complete byte-result law, and the standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F,
-  BN254 ECADD and BN254 ECMUL entries and their local laws. The public BN254
-  point adapters, concrete field interpretation, pairing entry and production cost
-  measurements remain open. MODEXP's three Nat pricing helpers and
+  BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD and BLS12-381 G2ADD entries and
+  their local laws. The public point adapters, concrete field interpretation,
+  pairing entries and production cost measurements remain open. MODEXP's three Nat pricing helpers and
   minimum-charge law are supplied. Its descriptor checks, exponent-head
   read, payment, exponentiation and output remain open. Normal forms,
   table installation, runner settlement and guest integration remain open. The 917-source and 926 interpreted/native Kzg
