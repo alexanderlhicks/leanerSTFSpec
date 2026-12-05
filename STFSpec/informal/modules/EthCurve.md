@@ -1,7 +1,7 @@
 # `EthCurve`: elliptic-curve groups, ECDSA, hash-to-curve maps and point codecs
 
-*Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates, raw negation, doubling, addition, normalization, natural scalar multiplication, the raw subgroup test, the signature error carrier and secp256k1 recovery are supplied. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: Montgomery backend results in `EthField` §6 and D6 · interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D25, D26 · questions: B13/Q41, Q44, Q45, Q122, Q123, Q124, Q127.*
+*Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates, raw negation, doubling, addition, normalization, natural scalar multiplication, the raw subgroup test, the signature error carrier, secp256k1 recovery and P-256 verification are supplied. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Navigation: Montgomery backend results in `EthField` §6 and D6 · interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D25, D26 · questions: B13/Q41, Q44, Q45, Q122, Q123, Q124, Q127, Q128.*
 
 Tags: **[V]** verified by reading pinned source or running the pinned dependency (`esvenv`,
 versions per `reference.toml`); **[I]** inference, not yet checked. Line numbers without a
@@ -137,7 +137,7 @@ and the recovery code in the bundled Rust `secp256k1-sys` 0.10.1
 match the pinned wheel SBOM. The direct operation accepts high `s` in range.
 Transaction and authorization callers additionally require `s ≤ n/2`.
 
-**R11. `secp256r1Verify r s x y msgHash`** (`:93–131`, Q128).
+**R11. `P256.verify r s x y msgHash`** (`:93–131`, Q128, supplied).
 Test the R3 equation on the two words. Return `.notOnCurve` when it is
 false. Otherwise interpret the field residues as the affine public key
 `Q`. Check `0 < r < n` and `0 < s < n`. Read the pre-hashed bytes as the
@@ -173,8 +173,8 @@ Scalar multiplication and cofactor clearing recurse structurally on the scalar's
 | `crypto/elliptic_curve.py::SECP256R1P` | 82 | `P256.p` (re-exported) | |
 | `crypto/elliptic_curve.py::SECP256R1A` | 85 | `P256.a : P256.Fq` | `= p − 3` |
 | `crypto/elliptic_curve.py::SECP256R1B` | 88 | `P256.b : P256.Fq` | |
-| `crypto/elliptic_curve.py::secp256r1_verify` | 93 | `P256.verify : U256 → U256 → U256 → U256 → Hash32 → Except SignatureError Unit` | Q128 and R11 specify normalized key interpretation and key-first diagnostics. |
-| `crypto/elliptic_curve.py::is_on_curve_secp256r1` | 134 | `P256.isOnCurve : U256 → U256 → Bool` | R3 |
+| `crypto/elliptic_curve.py::secp256r1_verify` | 93–131 | `P256.verify : U256 → U256 → U256 → U256 → Hash32 → Except SignatureError Unit` in `Curve/P256Verify.lean` | Supplied Q128 and R11 key-first verification using normalized coordinates and the finite x-coordinate comparison modulo n. |
+| `crypto/elliptic_curve.py::is_on_curve_secp256r1` | 134–169 | `P256.isOnCurve : U256 → U256 → Bool` in `Curve/P256Verify.lean` | Supplied R3 natural modular equation on all raw words. |
 | `crypto/kzg.py::FQ` | 22 | `Bls12381.G1Proj` | EELS names a *point* type `FQ` (a triple of `FQ`) |
 | `crypto/kzg.py::FQ2` | 25 | `Bls12381.G2Proj` | likewise |
 
@@ -277,8 +277,8 @@ curve test and converts the dependency's `ValueError` to the same exception
 (`crypto/elliptic_curve.py:47–56,66–74`). The P-256 wrapper constructs the key
 before its verification handler and converts `InvalidSignature` raised by
 verification to `InvalidSignatureError` (`crypto/elliptic_curve.py:123–131`).
-R10 governs the supplied direct recovery operation. R11 owns the planned
-verification operation. The callers own the mappings of either result.
+R10 and R11 govern the supplied direct recovery and verification operations.
+The callers own the mappings of either result.
 
 ## 4. Tests
 
@@ -294,6 +294,13 @@ verification operation. The callers own the mappings of either result.
   The pinned normal and optimized Python comparisons cover the eleven
   direct calls and preserve the complete successful keys. An additional
   Lean control checks Euler precedence when both `r` and `s` would reject.
+
+- **Direct P-256 verification.** `Conformance/Curve/P256VerifyControls.lean`
+  checks the complete R3 Boolean and R11 result on 17 inputs. The pinned
+  comparisons cover the three forms of coordinate lift and their canonical
+  partners, invalid-key precedence, both scalar bounds, an infinite sum,
+  and success and failure with a finite result whose x exceeds n. The
+  digest controls cover zero, n and the maximal 32-byte value.
 
 - **Raw curve carriers.** `Conformance/Curve/PointCarrierChecks.lean`
   checks the exact constructors, arbitrary whole-field projections and
@@ -483,12 +490,14 @@ inductive SignatureError | notOnCurve | malformed | recoveredInfinity | invalid
 def Secp256k1.recover (r s : U256) (v : Bool) (msgHash : Hash32)
     : Except SignatureError Bytes64                      -- X‖Y (R10)
 
--- Planned ECDSA parameters and P-256 operations.
+-- Supplied direct verification.
+def P256.isOnCurve (x y : U256) : Bool                   -- R3, literal formula
+def P256.verify (r s x y : U256) (msgHash : Hash32) : Except SignatureError Unit  -- R11
+
+-- Planned ECDSA parameters.
 def Secp256k1.b : Secp256k1.Fq
 def P256.a P256.b : P256.Fq
 def P256.curve : Weierstrass P256.Fq
-def P256.isOnCurve (x y : U256) : Bool                   -- R3, literal formula
-def P256.verify (r s x y : U256) (msgHash : Hash32) : Except SignatureError Unit  -- R11
 ```
 
 `SignatureError` is local because `ethereum/exceptions.py` (`InvalidSignatureError`) belongs to
@@ -521,6 +530,13 @@ the word bound of its input, the square and requested parity of the
 selected ordinate, and the numeric encoding of both 32-byte coordinates.
 The concrete field interpretation, group correctness and recovery
 completeness are separate obligations below.
+
+**Direct P-256 verification (supplied).** Q128 applies the literal R3
+check before selecting the key residues. The verifier uses the reference
+residue operations over p and n and the existing raw projective
+operations. Private equations check key rejection even when the scalars
+are invalid, and scalar rejection after an accepted key. The FIPS
+correspondence remains the separate mathematical law below.
 
 **Raw carrier laws (supplied).** Constructing a coefficient record or
 projective triple stores each field independently. Reconstructing from
@@ -821,16 +837,15 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **API alignment** (§8): the dependency now reaches `EthCurve`; recovery uses `Bool` parity and `Bytes64`, with explicit conversions in the block and runner adapters.
-- **P-256 verification (Q128).** The raw coordinate policy and ordered
-  diagnostics are specified in R3 and R11. Implementation, the group
-  correspondence, cross-build host coverage and measured costs remain
-  open.
+- **P-256 verification (Q128).** R3 and R11 supply the raw predicate
+  and verification. Group correspondence, cross-build host coverage,
+  actual caller routing and measured costs remain open.
 - **Raw projective doubling (Q122).** The §5 operation and sole ordinary
   §7 equation are supplied. Section 4 checks the complete pinned
   zero-coefficient triples. EthCurveMathlib §7 proves the group equation over a supplied field.
   Actual field integration, fixed-curve specialization and measured cost remain open.
-  The polynomial admits the P-256 coefficient. P-256 addition, the concrete group
-  handoff and verification remain open.
+  The polynomial admits the P-256 coefficient. The concrete P-256 group
+  handoff and agreement of addition on valid points remain open.
 - **Group orders unproved.** Cofactor-1 for BN254 G1 and secp256k1/P-256, `#E(Fq) = h₁·r` and
   the G2 twist orders for BLS12-381 are standard facts with no Lean proof and **no known proof
   strategy** in Mathlib (no point-counting or CM machinery). `r • G = ∞` for generators is
