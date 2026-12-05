@@ -1,6 +1,6 @@
 # `EthPrecompiles`: the Amsterdam precompiled contracts
 
-*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY and BLAKE2F entries and the KZG versioned-hash helper are supplied. Date: 2026-11-24. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F and P256VERIFY entries and the KZG versioned-hash helper are supplied. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F3, F9, F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D4, D5, D6, D7, D12, D14, D15, D17, D18, D21 · questions: B8/Q43, B13/Q40–Q42, Q19, Q46, Q73, Q83.*
 
 Tags: **[V]** verified by reading the pinned source (or running the pinned dependency);
@@ -300,7 +300,7 @@ a shared lower owner for the tag remains open.
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::bls12_g2_msm` | 71 | `bls12G2Msm : Precompile` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::bls12_map_fp2_to_g2` | 122 | `bls12MapFp2ToG2 : Precompile` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_pairing.py::bls12_pairing` | 25 | `bls12Pairing : Precompile` | |
-| `forks/amsterdam/vm/precompiled_contracts/p256verify.py::p256verify` | 31 | `p256verify : Precompile` | |
+| `forks/amsterdam/vm/precompiled_contracts/p256verify.py::p256verify` | 31–90 | `p256verify (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/P256Verify.lean` | Supplied charge, exact-width input, ordered checks, Q128 verification and complete output. Amsterdam selects 6,900 through configuration. |
 
 **External semantics.** Specified here: `hashlib.sha256` and `hashlib.new("ripemd160")`
 (delegated to `EthHash` functions with KATs; the host-OpenSSL dependence is a discrepancy
@@ -324,6 +324,14 @@ returns the nominal Core out-of-gas halt. The grouped §5 binders stay in place,
 entry makes no Keccak query. Section 7 describes the private exact laws.
 
 ## 4. Tests
+
+The direct P256VERIFY controls in `Conformance/Precompiles/P256VerifyControls.lean`
+check the nominal halt, all six paid meter fields and every output
+byte. They cover length 159, 160 and 161, valid and lifted key pairs,
+scalar and point rejection, infinity, selected raw prices and the
+unchanged query counter. The direct facade also reproduces 324 retained
+pinned observations across the focused caller cases, Wycheproof vectors
+and coordinate-alias pairs, including one out-of-gas halt.
 
 **Standalone IDENTITY controls.**
 `STFSpec/Conformance/Precompiles/IdentityControls.lean` checks the actual facade with
@@ -484,11 +492,12 @@ def identity {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : Pr
 def sha256 {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
 def ripemd160 {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
 def blake2f {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
+def p256verify {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
 
 -- remaining precompile entries
 def ecrecover modexp altBn128Add altBn128Mul
     altBn128PairingCheck pointEvaluation bls12G1Add bls12G1Msm bls12G2Add
-    bls12G2Msm bls12Pairing bls12MapFpToG1 bls12MapFp2ToG2 p256verify (cfg : VmConfig) : Precompile m
+    bls12G2Msm bls12Pairing bls12MapFpToG1 bls12MapFp2ToG2 (cfg : VmConfig) : Precompile m
 def ecrecoverSpec … p256verifySpec (cfg : VmConfig) : PrecompileSpec m   -- normal forms (public, for proofs)
 
 -- Q83 preserves these Monad-only sketches; no constructor strengthening is selected.
@@ -637,6 +646,15 @@ Pinned helper agreement concerns arguments that fit U256. An actual
 handler must apply its length checks and select the padded exponent
 head before taking its quote.
 
+**Supplied P256VERIFY entry.** `P256Verify.lean` uses only
+`cfg.costs.precompileP256Verify` for the gas charge. A private action
+equation gives the complete denial and paid results without a
+`LawfulMonad` premise. The body issues no query. Private proofs give the
+exact five decodes on every 160-byte input, all six checks for reaching
+Q128, the two complete output forms and empty output for paid wrong
+length. The private Q83 meter certificate uses `LawfulMonad`. Public
+normal form, installation and caller settlement remain separate.
+
 Per precompile operation (the raw helper is separate):
 - [C] **Frame law.** At `m := Id`: `p data g = .ok g' out → chargeGas g c = .ok g'` for the
   precompile's `c`. For general `m`, state the stronger charge relation through Core's
@@ -736,8 +754,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 ## 10. Gaps
 
 - **Supplied slices:** §§3–5 and §7 describe the two Kzg operations and their
-  complete byte-result law, and the standalone SHA256, RIPEMD160, IDENTITY and BLAKE2F
-  entries and their local laws. MODEXP's three Nat pricing helpers and
+  complete byte-result law, and the standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F
+  and P256VERIFY entries and their local laws. MODEXP's three Nat pricing helpers and
   minimum-charge law are supplied. Its descriptor checks, exponent-head
   read, payment, exponentiation and output remain open. Normal forms,
   table installation, runner settlement and guest integration remain open. The 917-source and 926 interpreted/native Kzg
