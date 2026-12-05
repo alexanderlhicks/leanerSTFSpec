@@ -1,7 +1,7 @@
 # `EthVmRunner`: message-call and create execution, child frames, precompile dispatch, termination
 
-*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, local precompile adapter and top-level value-transfer charge supplied. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F3, F8, F10, F11, F12, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D13, D14, D17, D22, D23, D24, D26 · questions: B11/Q28, B12/Q4, B14, F11, Q6/Q20, Q83, Q91, Q108, Q121.*
+*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, local precompile adapter and top-level value-transfer charge supplied. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Navigation: interface findings F1, F3, F8, F10, F11, F12, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D13, D14, D17, D22, D23, D24, D26 · questions: B11/Q28, B12/Q4, B14, F11, Q6/Q20, Q83, Q91, Q108, Q121, Q129.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference not yet checked by proof or execution. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -40,7 +40,22 @@ In this order:
 
 ### 2.3 EIP-7702 authorizations (`eoa_delegation.py:112–321`)
 
-- **R-AUTH-1** `recoverAuthority` (`:112–152`) rejects `y_parity ∉ {0,1}`, `r ∉ (0, N)`, `s ∉ (0, N/2]` (`N = SECP256K1N`), then recovers from `keccak256(0x05 ‖ rlp([chain_id, address, nonce]))` and returns `keccak256(pubkey)[12:32]`. Both hashes are `KeccakQuery` calls (D5), so `recoverAuthority` returns in `m`. `SET_CODE_TX_MAGIC = 0x05`. Signature recovery is reached through the direct `EthCurve` dependency (D26, accepted). The runner calls it directly; opcode handlers do not import it.
+- **R-AUTH-1** `recoverAuthority` (`:112–152` at `59c1473d`, Q129) checks
+  `y_parity ∈ {0,1}`, `0 < r < N` and `0 < s ≤ N/2` in that order
+  (`N = SECP256K1N`). The first failed check returns `.malformed` before
+  any Keccak query (`:132–138`).
+
+  After admission, query Keccak on `0x05 ‖ rlp([chain_id, address, nonce])`
+  (`:140–149`). Encode the full `U256` chain ID and `U64` nonce from the
+  authorization alongside its address. R-AUTH-2 owns chain and nonce
+  validation. `SET_CODE_TX_MAGIC = 0x05`.
+
+  Call `Secp256k1.recover r s (y_parity == 1) signingDigest` through the
+  direct EthCurve dependency (D26, `:151`). Forward a recovery error's
+  exact `SignatureError`. A recovered key triggers the second Keccak query on
+  all 64 public-key bytes without a prefix. Return bytes `[12:32]` of
+  this digest as the authority address (`:152`). Both hashes are
+  `KeccakQuery` calls in `m` (D5).
 - **R-AUTH-2** `validateAuthorization` (`:191–228`) returns `none` if `chain_id ∉ {block chain id, 0}`, `nonce ≥ 2^64 − 1`, or recovery fails; **otherwise it warms the authority first** (`:216`), then returns `none` if the authority's code is non-empty and not a designator, or its nonce differs from `auth.nonce`.
 - **R-AUTH-3** `setDelegation` (`:231–321`) first checks `te.isCreate`
   (Q121). If true, raise the payload-free outer fault
@@ -131,7 +146,7 @@ Preserve it through execution and use the internal settled result at resume
 | `forks/amsterdam/vm/interpreter.py::process_call` | 395 | `processCall`, `runFrame`, `runPrecompile` | loop becomes runFrame; :418–431 transfers then emits with ctx.systemAddress and F20 topic |
 | `forks/amsterdam/vm/eoa_delegation.py::SET_CODE_TX_MAGIC` | 35 | `SET_CODE_TX_MAGIC : Bytes := 0x05` | |
 | `forks/amsterdam/vm/eoa_delegation.py::NULL_ADDRESS` | 39 | `NULL_ADDRESS : Address := 0` | |
-| `forks/amsterdam/vm/eoa_delegation.py::recover_authority` | 112 | `recoverAuthority` | calls `EthCurve.secp256k1Recover` directly (D26, resolving NEW-VM-5) |
+| `forks/amsterdam/vm/eoa_delegation.py::recover_authority` | 112 | `recoverAuthority` | Planned. Direct `Secp256k1.recover` dependency (D26) and the ordered diagnostics and query actions of R-AUTH-1 (Q129). |
 | `forks/amsterdam/vm/eoa_delegation.py::validate_authorization` | 191 | `validateAuthorization` | |
 | `forks/amsterdam/vm/eoa_delegation.py::set_delegation` | 231 | `setDelegation` | Planned. F12's returned implication delivers the local commit proof. |
 
@@ -355,6 +370,12 @@ processCreate→processCall, including zero/self-transfer suppression. Keep chil
 success and outer revert/halt discard cases under the existing settlement contract.
 
 - **EEST fixture areas:** depth and recursion: `ported_static/stCallCreateCallCodeTest`, `stDelegatecallTestHomestead`, `stSystemOperationsTest`, `stRecursiveCreate`, `stCallCodes`; creation: `stCreateTest`, `stCreate2`, `stInitCodeTest`, `stCodeSizeLimit`, `frontier/create`, `amsterdam/eip7954_increase_max_contract_size`, `amsterdam/eip7997_deterministic_factory_contract`; top frame and authorizations: `prague/eip7702_set_code_tx` (86), `amsterdam/eip2780_reduce_intrinsic_tx_gas` (`test_top_frame_charges.py`), `amsterdam/eip8037_state_creation_gas_cost_increase` (`test_state_gas_set_code.py`, `test_state_gas_reservoir.py`, `test_state_gas_system_calls.py`, `test_state_gas_cross_frame_refund.py`), `amsterdam/eip8038_*` (`test_set_code_auth_gas.py`, `test_set_code_auth_refunds.py`), `ported_static/stEIP3607`, `stTransactionTest`; revert/halt settlement: `stRevertTest`, `stZeroCallsRevert`, `stReturnDataTest`; precompile dispatch: `frontier/precompiles`, `ported_static/stPreCompiledContracts`, `stPreCompiledContracts2`, the BLS/BN/P256/KZG/modexp/blake2 areas (`prague/eip2537_bls_12_381_precompiles`, `byzantium/eip196_ec_add_mul`, `eip197_ec_pairing`, `osaka/eip7951_p256verify_precompiles`, `istanbul/eip152_blake2`, `osaka/eip7883_modexp_gas_increase`); transfer logs at frame entry: `amsterdam/eip7708_eth_transfer_logs`; time-sensitive: `stQuadraticComplexityTest`, `stAttackTest`, `paris/security`.
+- **Authorization recovery controls (Q129, planned):** cover failing parity,
+  zero and out-of-range `r`, and zero and high `s` before any query. Cover
+  a reached curve rejection after the signing query and successful recovery
+  through both queries. Compare every preimage byte and the complete returned
+  address. Vary the full chain ID and nonce on direct inputs. Check that the
+  validator skips signature errors before warming.
 - **EELS unit tests:** none for `interpreter.py` or `eoa_delegation.py` at e1a316a0 [V]; `tests/json_loader/test_trace.py` checks only trace hooks.
 - **`core` `#guard` cases:** top-level call to a precompile; call to an EOA delegated to a precompile (runs nothing, succeeds, empty output); delegation chain of length 2 (halts with InvalidOpcode 0xEF); preparation OOG in `setDelegation` (delegations reverted, `restoreStateGasToEntry`, all gas forfeited); create transaction to a collision address; code deposit of exactly `0x10000` and `0x10001` bytes; code starting with `0xEF`; revert in init code (parent sees revert data); value transfer to self (no transfer log); `refundCounter` negative in a child that later succeeds.
 - **Adversarial:** a call chain to depth 1024 (the 1025th frame is refused by preflight, returns 0, no child); recursion with 63/64 decay to exhaustion; 10⁴ sibling calls from one parent (warm-set persistence, rope logs); inner success followed by outer revert; child halts at the first instruction; a frame with `gas_left = 0` running JUMPDEST; a test-only policy `constBudget 1` that must produce `InternalError.fuelExhausted` (and never EVM out-of-gas) to test the O11 separation.
@@ -421,7 +442,7 @@ def processTopLevelChecked (env : RunnerEnv m) (b : BudgetPolicy := phiBudget)
 
 -- EIP-7702, transaction side (public)
 def SET_CODE_TX_MAGIC : Bytes; def NULL_ADDRESS : Address
-def recoverAuthority (a : Authorization) : m (Except SignatureError Address)  -- two KeccakQuery calls; EthCurve error; invalid authorization is skipped
+def recoverAuthority (a : Authorization) : m (Except SignatureError Address)  -- Q129, R-AUTH-1
 def validateAuthorization (env : RunnerEnv m) (be : BlockEnvironment) (warmAuth : AddrSet) (a : Authorization) : VmM m (Option Address × AddrSet)
 def setDelegation {m : Type → Type} [Monad m] [KeccakQuery m]
     (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment)
@@ -564,6 +585,13 @@ has to establish the preparation-meter conditions for the actual call.
 
 **Precompile dispatch** [C]. The planned `processCall` runs `runPrecompile` after value transfer for a recognized address with `disablePrecompiles = false`. With `true` it succeeds with empty output and consumes neither the precompile nor the code. The checked-world lift and Q83 effect bridge remain open. `processCall` owns restoring the world snapshot on error. See `interpreter.py:432–436,467–468`.
 
+**Authorization recovery (Q129, planned).** R-AUTH-1 specifies the
+complete raw result and query action for each branch. The correspondence
+with `eoa_delegation.py:132–152` at `59c1473d` uses the error stage and
+the query sequence. The validator projects signature errors to `none`
+before the first warm-set insertion under R-AUTH-2 (`:211–216`). The
+proof for the actual validator must account for its State operations.
+
 **Authorizations and commit (F12).** Each successful execution charge
 preserves the reservoir, baseline and refund. Each successful state
 charge preserves the baseline and refund and decreases the reservoir
@@ -648,6 +676,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   action and its conditional success certificate. `createEvm` consumes the
   branch-local bound at commit. Prove the reached State observations
   and the actual partial-meter conditions for R-TOP-2 rollback.
+
+- **Authorization recovery (Q129):** implement R-AUTH-1 and verify the
+  complete results and query preimages of §4. Compose the raw action with
+  the chain and nonce checks, failure projection and State operations in
+  R-AUTH-2.
 
 - **Authorization creation fault (Q121):** implement and prove the first
   flag check of `setDelegation`, the empty-list bypass of `createEvm`
