@@ -3,6 +3,7 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 -/
 
 import STFSpec.Precompiles.Blake2f
+import STFSpec.Precompiles.Bn254G1
 import STFSpec.Precompiles.Identity
 import STFSpec.Precompiles.KzgVersionedHash
 import STFSpec.Precompiles.ModexpPricing
@@ -17,6 +18,7 @@ Precompiled contracts: input parsing, gas and output encoding over named crypto 
 Library `EthPrecompiles`. Its allowed dependencies are listed in `scripts/boundaries.toml`
 (see `STFSpec/informal/ARCHITECTURE.md` §3).
 The standalone SHA256, RIPEMD160, IDENTITY and BLAKE2F entries and KZG versioned-hash helper are supplied.
+The standalone BN254 ECADD and ECMUL entries are supplied.
 The three MODEXP pricing helpers and their minimum-charge law are supplied.
 Table installation and the remaining precompile entries are open.
 Spec guidance: `STFSpec/informal/modules/EthPrecompiles.md`.

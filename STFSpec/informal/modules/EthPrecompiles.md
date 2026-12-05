@@ -1,6 +1,6 @@
 # `EthPrecompiles`: the Amsterdam precompiled contracts
 
-*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY and BLAKE2F entries and the KZG versioned-hash helper are supplied. Date: 2026-11-24. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, BN254 ECADD and BN254 ECMUL entries and the KZG versioned-hash helper are supplied. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F3, F9, F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D4, D5, D6, D7, D12, D14, D15, D17, D18, D21 · questions: B8/Q43, B13/Q40–Q42, Q19, Q46, Q73, Q83.*
 
 Tags: **[V]** verified by reading the pinned source (or running the pinned dependency);
@@ -119,8 +119,10 @@ bytes already in the digest. EELS `ripemd160.py:36–51`.
    output `base^exp mod mod` as exactly `ml` big-endian bytes (`:71–73`).
 
 **BN254 codec** (`alt_bn128.py:40–137`) [V]. G1: 64 bytes, `x = [0:32]`, `y = [32:64]`
-big-endian; `x ≥ q` or `y ≥ q` → `InvalidParameter`; `(0, 0)` ↦ infinity; off-curve →
-`InvalidParameter`. **No G1 subgroup check** (cofactor 1). G2: 128 bytes in the order
+big-endian. Reject `x ≥ q` or `y ≥ q` with `InvalidParameter`. Import `(0, 0)` as the
+raw infinity `(0, 0, 0)` and set the third coordinate of every other candidate to one.
+Reject an off-curve candidate with `InvalidParameter`. The G1 decoder performs no subgroup
+check. G2: 128 bytes in the order
 `x_im, x_re, y_im, y_re` (`FQ2((x1, x0))`, `:124–125`); each `< q`; `(0,0,0,0)` ↦ infinity;
 on-curve against the twist. Encoding of results: `x‖y`, 32 bytes each, of `toXY` (infinity ↦
 64 zero bytes, `EthCurve` R2). In ECADD/ECMUL/ECPAIRING an `InvalidParameter` from decoding is
@@ -258,10 +260,10 @@ a shared lower owner for the tag remains open.
 | `forks/amsterdam/vm/precompiled_contracts/modexp.py::complexity` | 76 | `Modexp.complexity : Nat → Nat → Nat` | Supplied. Use the larger width and the eight-byte word count. |
 | `forks/amsterdam/vm/precompiled_contracts/modexp.py::iterations` | 102 | `Modexp.iterations : Nat → Nat → Nat` | Supplied. Complete zero-safe bit count and the exact term for exponent widths above 32. |
 | `forks/amsterdam/vm/precompiled_contracts/modexp.py::gas_cost` | 143 | `Modexp.gasCost : Nat → Nat → Nat → Nat → Nat` | Supplied. Multiply complexity by iterations and take the maximum with 500. |
-| `forks/amsterdam/vm/precompiled_contracts/alt_bn128.py::bytes_to_g1` | 40 | `AltBn128.bytesToG1 : ByteArray → Except ExceptionalHalt Bn254.G1Proj` | |
+| `forks/amsterdam/vm/precompiled_contracts/alt_bn128.py::bytes_to_g1` | 40–83 | Private `bytesToG1` in `STFSpec/Precompiles/Bn254G1.lean` | The standalone G1 entries use the checked field decoder and the on-curve test. The public raw adapter remains open. |
 | `forks/amsterdam/vm/precompiled_contracts/alt_bn128.py::bytes_to_g2` | 86 | `AltBn128.bytesToG2` | imaginary part first |
-| `forks/amsterdam/vm/precompiled_contracts/alt_bn128.py::alt_bn128_add` | 140 | `altBn128Add : Precompile` | |
-| `forks/amsterdam/vm/precompiled_contracts/alt_bn128.py::alt_bn128_mul` | 168 | `altBn128Mul : Precompile` | |
+| `forks/amsterdam/vm/precompiled_contracts/alt_bn128.py::alt_bn128_add` | 140–165 | `altBn128Add (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/Bn254G1.lean` | Supplied. Charge `cfg.costs.precompileEcAdd`, decode the left and right padded points in order and return the complete normalized sum. Paid point rejection gives `.outOfGas`. |
+| `forks/amsterdam/vm/precompiled_contracts/alt_bn128.py::alt_bn128_mul` | 168–193 | `altBn128Mul (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/Bn254G1.lean` | Supplied. Charge `cfg.costs.precompileEcMul`, decode the padded point, read the whole padded scalar as a natural and return the complete normalized product. Paid point rejection gives `.outOfGas`. |
 | `forks/amsterdam/vm/precompiled_contracts/alt_bn128.py::alt_bn128_pairing_check` | 196 | `altBn128PairingCheck : Precompile` | |
 | `forks/amsterdam/vm/precompiled_contracts/blake2f.py::blake2f` | 21 | `blake2f (cfg : VmConfig) : PrecompileFn m` | Supplied, total on raw inputs. Reject a wrong length, parse 213 bytes, charge through Core, then reject an invalid flag or return the whole paid meter and the 64-byte EthHash result. The four case equations and complete byte law are discharged in §7. §4 exercises every branch. Runner dispatch and halt settlement remain open. |
 | `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::FIELD_ELEMENTS_PER_BLOB` | 27 | `PointEvaluation.fieldElementsPerBlob = 4096` | |
@@ -329,6 +331,15 @@ and large tariffs. Two controls check that a supplied query counter stays unchan
 on payment and denial. The standalone differential comparison uses the pinned EELS
 body in both Python modes and both interpreted and compiled Lean facades. The EEST
 fixture areas below still govern guest replay.
+
+**Standalone BN254 controls.**
+`STFSpec/Conformance/Precompiles/Bn254G1Controls.lean` checks `altBn128Add` and
+`altBn128Mul` through the facade. The checks cover all six success meter fields,
+all 64 output bytes, short and excess inputs, both addition point failures,
+out-of-range coordinates, off-curve points, infinity, a short scalar, the maximum
+scalar and the selected gas prices. The separate pinned comparison covers 170
+complete caller results in normal and optimized Python modes. The private
+codec comparison includes eight raw records.
 
 - **EEST fixture areas** (`blockchain_tests`, from `STFSpec/informal/eest-fixture-index.txt`; the
   `blockchain_tests_engine` copies cover the same areas with their own guest records,
@@ -480,9 +491,11 @@ def identity {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : Pr
 def sha256 {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
 def ripemd160 {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
 def blake2f {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
+def altBn128Add {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
+def altBn128Mul {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
 
 -- remaining precompile entries
-def ecrecover modexp altBn128Add altBn128Mul
+def ecrecover modexp
     altBn128PairingCheck pointEvaluation bls12G1Add bls12G1Msm bls12G2Add
     bls12G2Msm bls12Pairing bls12MapFpToG1 bls12MapFp2ToG2 p256verify (cfg : VmConfig) : Precompile m
 def ecrecoverSpec … p256verifySpec (cfg : VmConfig) : PrecompileSpec m   -- normal forms (public, for proofs)
@@ -612,6 +625,17 @@ equal to the test `f == 1`. The provider accepts every UInt32 round count.
 The raw action uses Core's nominal halt. Runner settlement and practical
 resource bounds for paid inputs are separate obligations.
 
+**Supplied standalone BN254 laws.** Each entry calls Core’s execution charge
+with its selected price before decoding. Denial gives `pure (.halt .outOfGas)`.
+After payment, an invalid G1 input gives the same halt. A successful decode
+passes the raw on-curve predicate. ECADD decodes both padded points in order.
+ECMUL decodes its point before reading the complete padded natural scalar.
+On success, the action returns `pure` of the meter with precisely the selected
+price debited from `gasLeft` and the normalized operation result. The private
+byte law supplies 32 left-padded big-endian bytes of X followed by 32 of Y,
+using Q89 and `Proj.toXY`. Infinity therefore encodes to 64 zero bytes. The
+concrete field interpretation in the affine group remains open.
+
 **Supplied raw KZG law** (ordinary Lean theorem; discharged):
 `Kzg.commitmentToVersionedHash_toBytes (commitment : ByteArray)` states
 `(commitmentToVersionedHash commitment).toBytes.toList =
@@ -732,8 +756,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 ## 10. Gaps
 
 - **Supplied slices:** §§3–5 and §7 describe the two Kzg operations and their
-  complete byte-result law, and the standalone SHA256, RIPEMD160, IDENTITY and BLAKE2F
-  entries and their local laws. MODEXP's three Nat pricing helpers and
+  complete byte-result law, and the standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F,
+  BN254 ECADD and BN254 ECMUL entries and their local laws. The public BN254
+  point adapters, concrete field interpretation, pairing entry and production cost
+  measurements remain open. MODEXP's three Nat pricing helpers and
   minimum-charge law are supplied. Its descriptor checks, exponent-head
   read, payment, exponentiation and output remain open. Normal forms,
   table installation, runner settlement and guest integration remain open. The 917-source and 926 interpreted/native Kzg
