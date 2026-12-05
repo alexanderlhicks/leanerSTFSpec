@@ -1543,6 +1543,21 @@ with the same zero, one and halving branches.
 EthCurve §§5 and 7 own the selected signature and equation. Both
 forms still require the R5 valid-point group-law proof.
 
+**SELFDESTRUCT execution-charge seed options (Q131).** DECISIONS Q131 owns the
+selection. Both options use the opcode base and selected access price for the
+early affordability check. After the beneficiary access and creation test,
+a creating sweep uses the configured account-write charge at the final
+execution payment. The state charge follows execution payment.
+
+| Option | Ordinary final execution payment | Source-agreement premise |
+|---|---|---|
+| A. Configured ZERO | Base and access price plus `ctx.config.costs.zero` | The reached source seed equals the configured value. |
+| B. Literal zero | Base and access price | The reached source seed equals zero. |
+
+Both options give the same result at the pinned Amsterdam ZERO. EthVmInstructions
+§§2.7 and 7 own the raw handler rule and local laws. Creation state-price ownership
+is specified separately.
+
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).

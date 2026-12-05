@@ -1103,6 +1103,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **F8 address inheritance and SELFDESTRUCT:** The Q108 local CALL context is supplied. Composed inheritance through nested execution and actual SELFDESTRUCT emission remain unimplemented. Require complete logs under independently varied nonliteral address and topic, zero balance, unequal/equal beneficiary and existing gas/static/state-fault ordering. Preserve revert/halt log discard through the runner.
 
+- **SELFDESTRUCT execution charge (Q131).** Implement the ordered handler and
+  its local charge and effect laws. Compare the raw seed cases in §4 and the
+  pinned source. Creation state-price ownership is specified separately.
+
 - **SSTORE (Q102).** §§3–5 and 7 supply the charge calculation, its
   whole-result law, and the standalone handler with private ordered
   action equations and bounded controls. Dispatch, shared derived-price
