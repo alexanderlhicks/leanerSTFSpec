@@ -311,8 +311,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   is not a measurement and predates the Montgomery backend
   (`EthField` §6); no pairing has been timed on `Wide8`/`W12`. EIP-2537, EIP-197 and point-evaluation fixtures may dominate
   conformance runtime (the number of pairings in the corpus has not been counted).
-- **Setup assumptions** (R7) are unstated upstream: EELS never checks `[τ]G2 ∈ G2` or consistency
-  with the G1 setup; KZG completeness needs both.
+- **Setup certificate and assumptions** (R7, Q42). Supply the selected carrier's fixed-point
+  certificate and exact source comparison, and connect its subgroup check to the mathematical
+  G2 group. KZG completeness also needs the independent `SetupConsistent` ceremony hypothesis
+  relating the point to the G1 setup. The policy for a separate ceremony transcript check
+  remains open.
 - **KZG binding proof**: the `q`-SDH reduction is not formalised anywhere we know of in Lean;
   VCV-io has no KZG or pairing-group definitions [V: grep of VCV-io at `f5119c6`]. The statement is
   `EthSecurity`'s (DECISIONS Q44).
