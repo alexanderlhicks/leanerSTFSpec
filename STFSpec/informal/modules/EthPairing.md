@@ -1,6 +1,6 @@
 # `EthPairing`: BN254 and BLS12-381 pairings, pairing checks and KZG verification
 
-*Status: informal specification, draft; unimplemented. Date: 2026-11-05. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft; unimplemented. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D21 · questions: B13/Q40/Q42, Q39, Q44, Q45.*
 
 Tags: **[V]** verified against pinned source or by running the pinned dependency; **[I]**
@@ -18,8 +18,8 @@ multi-pairing **check** "the product of pairings equals one" used by ECPAIRING (
 BLS12_PAIRING_CHECK (EIP-2537), and single-point KZG proof verification (`verify_kzg_proof`,
 EIP-4844) with its input validation. It is layer L0 (ARCHITECTURE §2), the top of the crypto
 stack, used only by `EthPrecompiles`. Per the isolation rule (ARCHITECTURE §5.2) no opcode proof depends on it.
-Its public contract is a **predicate**: callers observe pairings only through `pairingCheck` and
-`verifyKzgProof`, which lets the internal pairing algorithm change freely (R3).
+The public checks and KZG verification expose the pairing predicate in R3 (DECISIONS Q40).
+A replacement must establish the same Boolean contract on the admitted inputs.
 
 ## 2. Requirements
 
@@ -35,7 +35,7 @@ interface; Miller loop over `|x| = 0xd201000000010000` (binary, no `−1` digits
 lines, no conjugation for the negative sign of `x`); `f = f_num / f_den`; final exponentiation by
 the easy part (`p⁶ − 1`, `p² + 1` via Frobenius tables) and then `^((q⁴ − q² + 1)/r)`. Because the
 sign of `x` is ignored, `py_ecc`'s value may be the inverse of the textbook optimal ate pairing
-[I]; R3 makes this unobservable.
+[I]. Applying the R3 replacement argument requires the concrete relationship to be proved.
 
 **R3. Observability and admissible pairings.** The EVM observes pairings **only** through:
 - ECPAIRING: `∏ᵢ pairing(Qᵢ, Pᵢ) = 1` (each factor fully reduced, `alt_bn128.py:220–237`) [V];
@@ -48,10 +48,10 @@ Every point reaching these checks is in the order-`r` subgroups G1 and G2 (subgr
 generators; the setup constant, R7). If `e` and `e'` are non-degenerate bilinear maps
 `G1 × G2 → μ_r` with `G1`, `G2` cyclic of prime order `r`, then `e' = e^c` for some `c` coprime to
 `r` [I: standard; to be proved in `EthPairingMathlib`], so `∏ e'(Pᵢ, Qᵢ) = 1 ↔ ∏ e(Pᵢ, Qᵢ) = 1`.
-**Subject to Q40 and after proving these premises for both the reference and replacement, the spec may use a different non-degenerate bilinear pairing** (for example
-cryptography-specs' tower-based optimal ate, or a version with the sign fix), provided the
-pairing-check functions are stated and proved as predicates. Reproducing `py_ecc`'s exact `Fq12`
-values is *not* required, but it is useful for differential debugging.
+An implementation may use another pairing convention once its product check is proved equal to
+this model on the admitted inputs (DECISIONS Q40). The proof can use the fixed-power relation or
+establish the bilinearity and nondegeneracy premises for the reference and replacement on the
+same groups. Exact field values remain useful in local differential checks.
 
 **R4. Infinity.** A pair with either point at infinity contributes `1` (R1, R2). The empty input
 is handled by the caller (ECPAIRING accepts it and returns 1; EIP-2537 rejects it before
@@ -126,8 +126,8 @@ the scalar-field items are in `EthField`; the point-type aliases are in `EthCurv
 - **EELS unit tests:** none for pairings or KZG at e1a316a0 [V].
 - **`core` `#guard` cases** (F16: a `#guard` or `decide` cannot evaluate a term that reaches a `sorry` leaf, so each guard runs only once the pairing and curve operations it reaches are implemented):
   - typical: `pairingCheck [(G1, G2), (−G1, G2)] = true`; `pairingCheck [(G1, G2)] = false`
-    (non-degeneracy sample); `e(aP, bQ) = e(P, Q)^{ab}` for small `a, b`; the go-kzg vectors
-    and the EIP-2537 `pairing_check_bls.json`/`fail-pairing_check_bls.json` vectors;
+    (non-degeneracy sample); local model checks of `e(aP, bQ) = e(P, Q)^{ab}` for small `a, b`;
+    the go-kzg vectors and the EIP-2537 `pairing_check_bls.json`/`fail-pairing_check_bls.json` vectors;
   - edge: empty list; pairs with infinity on either side; all pairs infinity; KZG with
     commitment `= proof = ∞`, `y = 0`, any `z` (the zero polynomial; must be `true`);
     `z = r − 1`, `y = 0`; `tauG2` equals the decompressed setup bytes;
@@ -142,25 +142,17 @@ the scalar-field items are in `EthField`; the point-type aliases are in `EthCurv
 
 ## 5. Interface
 
-Public unless marked internal. Namespaces `STFSpec.Pairing.*`.
+Public declarations in `STFSpec.Pairing.*`. The two-pair BLS12-381 check is a standalone
+Boolean operation (DECISIONS Q40).
 
 ```lean
 namespace Bn254
-def millerLoop : G2Proj → G1Proj → Fq12                 -- internal
-def finalExponentiate : Fq12 → Fq12                      -- executable: easy part + hard part (§6)
-def finalExponentiateReference : Fq12 → Fq12             -- legible reference: f ^ ((q^12 - 1) / r)
-def pairing (Q : G2Proj) (P : G1Proj) : Fq12             -- 1 if either is infinity
-def pairingCheck : List (G1Proj × G2Proj) → Bool         -- ∏ pairing Qᵢ Pᵢ = 1 (empty → true)
+def pairingCheck : List (G1Proj × G2Proj) → Bool
 end Bn254
 
 namespace Bls12381
-def millerLoop : G2Proj → G1Proj → Fq12                 -- internal
-def finalExponentiate : Fq12 → Fq12                      -- executable: easy part + hard part (§6)
-def finalExponentiateReference : Fq12 → Fq12             -- legible reference: plain power
-def pairingReference (Q : G2Proj) (P : G1Proj) : Fq12    -- exact value, for raw-value consumers
-def pairing (Q : G2Proj) (P : G1Proj) : Fq12
 def pairingCheck : List (G1Proj × G2Proj) → Bool
-def pairingCheckMiller (a b : G1Proj × G2Proj) : Bool    -- EELS kzg.pairing_check shape
+def pairingCheckMiller (a b : G1Proj × G2Proj) : Bool
 end Bls12381
 
 namespace Kzg
@@ -187,6 +179,10 @@ end Kzg
 `EthField`. Storing the decoded point in `KZGCommitment` avoids EELS's second decompression
 (`pubkey_to_G1` at `:168`, `:174`); the invariant makes this unobservable.
 
+Miller loops, final exponentiation and full pairing values stay internal. This includes the
+legible field-valued reference operations used for proofs and differential checks. The KZG
+result, errors and separate validation order follow R5–R8.
+
 ## 6. Data structures
 
 | Type | Representation | Model | Abstraction | Invariant | Persistence | Complexity |
@@ -204,23 +200,29 @@ as the legible reference. `@[csimp]` is banned.
 **Domain and observation contracts.**
 - **Zero.** `f = 0` lies outside the multiplicative group, and so outside the cyclotomic subgroup. The executable handles it explicitly *before* the easy part: `finalExponentiate 0 = 0`, matching the reference (`0^e = 0` for `e > 0`). The two-part algorithm (inversion, cyclotomic squaring) is applied only to `f ≠ 0`. Valid pairing inputs never produce a zero Miller-loop output [I], but the function must be total and correct on every `Fq12`.
 - **Target subgroup.** For `f ≠ 0`, the reference result lies in `μ_r = {x | x^r = 1}`, since `(f^((q¹²−1)/r))^r = f^(q¹²−1) = 1`. The predicate argument below relies on that membership.
-- **Raw pairing values.** Consumers that need the *value* of a pairing, as opposed to the check "the product equals one", use `pairingReference`/`finalExponentiateReference`, which are always exact. The executable `pairing`/`finalExponentiate` are guaranteed only as the applicability conditions state.
+- **Exact reference values.** Local proofs and differential checks can compare complete field
+  values of the internal reference and executable. Consumer laws use the public Boolean checks
+  and the mathematical model in §7.
 
 **Applicability conditions** (implementer to verify against the cited papers):
 1. **Cyclotomic squaring** is valid only on elements of the cyclotomic subgroup, that is, *after* the easy part. It must never be applied to a raw Miller-loop output.
 2. **Exact or a fixed power.** Some published hard-part chains compute a fixed power `c` of the exact result to avoid a division in the exponent decomposition; check which the chosen chain does. If it is a power, `c` must be a **single constant, independent of the input**, with `gcd(c, r) = 1`.
    - **Exact:** the refinement obligation [F] is executable = reference.
-   - **Fixed power:** the executable is *not* equal to the reference. It is a proposed replacement, subject to Q40, because the working public contract is the pairing-*check* predicate (R3: "the product equals one"; NEW-CRYPTO-3, DECISIONS B13). The obligation is then that the predicate agrees, via `x^c = 1 ↔ x = 1` in a group of order `r` when `gcd(c, r) = 1`. Any consumer of raw pairing values must use the reference.
+   - **Fixed power:** prove that the executable yields the same fixed power of the reference
+     for every admitted target value. In the order-`r` subgroup, `x^c = 1 ↔ x = 1` when
+     `gcd(c, r) = 1`. This gives the Boolean agreement required by Q40 once the concrete
+     reference bridge and subgroup premises hold.
 3. **Performance** is to be confirmed by measurement, including allocation and tower conversions, with no checksum inside the timed loop ([REVIEW §7](../REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks) C1–C4), not by the algorithm's name alone.
 
 ## 7. Contract and laws
 
-- [C] `pairingCheck l = true ↔ ∏_{(P,Q) ∈ l} pairing Q P = 1` (definition), and
-  `pairingCheckMiller a b = pairingCheck [a, b]` (final exponentiation is a monoid
-  homomorphism).
-- [C] **Bilinearity and non-degeneracy** of `pairing` on `G1 × G2` (in `EthPairingMathlib`):
-  `pairing (b • Q) (a • P) = pairing Q P ^ (a·b)` and `pairing Q₀ P₀ ≠ 1` for the generators;
-  `pairing Q P ^ r = 1`.
+- [C] On admitted inputs, `pairingCheck l` is true exactly when the product of the
+  mathematical model pairings is one. The two-pair BLS12-381 check agrees with the list check
+  on `[a, b]` using the multiplicative law of final exponentiation. The executable-to-model
+  bridge must prove both concrete results.
+- [C] **Bilinearity and non-degeneracy** of the mathematical pairing model `e` on `G1 × G2`
+  (in `EthPairingMathlib`) establish `e(a • P, b • Q) = e(P, Q) ^ (a·b)`,
+  `e(P₀, Q₀) ≠ 1` for generators, and `e(P, Q) ^ r = 1`.
 - [C] **Predicate independence** (R3): for any other non-degenerate bilinear `e'`, the two
   `pairingCheck`s agree on subgroup inputs. This is the law that lets the implementation be
   replaced (ARCHITECTURE §4, replacement procedure) and lets consumers state pairing results without naming
@@ -242,7 +244,9 @@ permutation, under removing pairs with infinity, and under `(P, Q), (−P, Q) �
 
 ### Informal correctness argument
 
-**Claim.** The default pairing/KZG implementation reproduces the pinned algorithms and their accepted byte-level inputs. Replacing its pairing convention preserves the product-equals-one predicate only under the additional pairing laws below.
+**Claim.** The pairing and KZG checks must reproduce the pinned Boolean results on admitted
+inputs. A concrete algorithm needs the source bridge below. A change of pairing convention
+needs the stated relationship on the source groups.
 
 **Premises.** Valid curve/subgroup inputs, EthField and EthCurve laws, exact Miller-loop constants/twists, and, for convention independence, bilinearity and nondegeneracy on the same cyclic prime-order groups.
 
@@ -275,9 +279,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **D12** (accepted): (ii) bilinearity/KZG completeness in `EthPairingMathlib`; (iii) the KZG binding statement in `EthSecurity` (DECISIONS Q44).
 - **D18** (accepted), **D21** (accepted): plain-power final exponentiation is kept only as the legible
   reference; it is not performance-appropriate as the executable definition. The executable
-  definition is the easy/hard-part algorithm. Exact chains require equality to the reference; a fixed-power replacement requires Q40 to be settled and its predicate equivalence proved (§6).
-- **Open: pairing contract as a predicate** (R3; NEW-CRYPTO-3, DECISIONS B13/Q40): scheduled, not
-  settled. B13 recommends the predicate, and this spec is written to it.
+  definition is the easy/hard-part algorithm. Exact chains require equality to the reference.
+  A fixed-power replacement needs the concrete predicate proof in §6 (DECISIONS Q40).
 - **Open: trusted-setup provenance** (NEW-CRYPTO-5, DECISIONS B13/Q42): scheduled, not settled. R7's
   pinned constant, `#guard`-checked against the EELS bytes, is the working choice; the alternative
   is a check against the ceremony transcript (cryptography-specs `Kzg/TrustedSetupData.lean`).
@@ -286,6 +289,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 ## 10. Gaps
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
+
+- **Pairing model bridge (Q40):** specify the admitted domains and exact law statements for
+  the public checks. Prove that the internal evaluator agrees with the mathematical convention
+  on those domains. Raw invalid inputs and concrete replacement proofs remain open.
 
 - **No pairing theory in Mathlib** [V: no pairing development under `AlgebraicGeometry/EllipticCurve`
   at v4.34.0]. Bilinearity and non-degeneracy of a Miller-loop pairing have **no known proof

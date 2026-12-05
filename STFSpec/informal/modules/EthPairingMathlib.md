@@ -1,6 +1,6 @@
 # `EthPairingMathlib`: pairing laws and KZG correctness
 
-*Status: informal specification, draft; unimplemented. Date: 2026-11-05. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft; unimplemented. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: gate: [REVIEW §3](../REVIEW.md) · decisions: D12, D15, D18, P4 · questions: B13/Q40, Q44, Q45.*
 
 ## 1. Purpose
@@ -14,12 +14,13 @@ belongs to `EthSecurity` (DECISIONS Q44), stated over the models defined here.
 
 ## 2. Requirements
 
-- Laws are stated over `EthPairing`'s public functions (`pairing`, `pairingCheck`,
-  `verifyKzgProof`) and `EthCurveMathlib`'s point model; the Miller loop is not exposed to
-  callers.
-- **Bilinearity/non-degeneracy** may enter first as an explicit hypothesis
-  (`IsNondegBilinear (pairing)`), so that downstream theorems are conditional and honest about it
-  (CONTRIBUTING §4: conditional theorems list their hypotheses and the bridge that discharges each).
+- State consumer laws over `EthPairing`'s public Boolean checks and `verifyKzgProof`, using
+  `EthCurveMathlib`'s point model. State value laws on mathematical pairing and exponentiation
+  models (DECISIONS Q40). The pairing owner must connect the actual internal executable to
+  the model on the admitted inputs.
+- **Bilinearity and non-degeneracy** may enter first as an explicit hypothesis
+  `IsNondegBilinear e` on the mathematical pairing model. List the hypotheses and the required
+  bridge for conditional theorems (CONTRIBUTING §4).
 - No axioms; no `native_decide`.
 
 ## 3. EELS source map
@@ -35,20 +36,15 @@ None: this proof library claims no EELS items.
 
 ## 4. Tests
 
-No executable tests. Computational facts (`pairing G2 G1 ^ r = 1`, `pairing G2 G1 ≠ 1`, the
-trusted-setup constant decompresses to a curve point) are proved by evaluation if feasible, else
-left as `#guard`s in the core with a stated gap. Build with `--wfail`; declaration check.
+No executable tests. Computational facts about the internal pairing evaluated at the
+source generators and the decoded setup point can be proved by evaluation if feasible.
+The pairing owner can keep local `#guard`s with a stated gap where the proofs remain open.
+Build with `--wfail` and run the declaration check.
 
 ## 5. Interface
 
 ```lean
 def IsNondegBilinear (e : G1 → G2 → μ r) : Prop
-theorem finalExp_mul : finalExponentiate (a * b) = finalExponentiate a * finalExponentiate b
-theorem pairingCheck_iff : pairingCheck l ↔ (l.map fun (P, Q) => pairing Q P).prod = 1
-theorem pairingCheckMiller_eq : pairingCheckMiller a b = pairingCheck [a, b]
-theorem pairing_pow_r : (pairing Q P) ^ r = 1                 -- on subgroup inputs
-theorem bn254_pairing_nondegBilinear : IsNondegBilinear Bn254.pairing        -- GAP (hypothesis first)
-theorem bls12381_pairing_nondegBilinear : IsNondegBilinear Bls12381.pairing  -- GAP
 theorem check_independent (he he' : IsNondegBilinear e, e') (hl : ∀ x ∈ l, InSubgroups x) :
     check e l ↔ check e' l
 theorem verifyKzgProof_iff : verifyKzgProof c z y π = .ok b ↔ Valid… ∧ (b ↔ e (C - y•G1) G2 = e π (tauG2 - z•G2))
@@ -56,6 +52,13 @@ theorem kzg_complete (hsetup : SetupConsistent τ) (p : Polynomial Fr) (z) :
     verifyKzgProof (commit p) z (p.eval z) (prove p z) = .ok true
 -- (iii) statements (q-SDH, KZG evaluation binding) are EthSecurity's (DECISIONS Q44)
 ```
+
+The planned `finalExp_mul` law describes mathematical exponentiation. `pairingCheck_iff`
+relates each public list check to the product of model pairings on the admitted domain.
+`pairingCheckMiller_eq` relates the public two-pair check to the list check on the same admitted
+pairs. `pairing_pow_r`, `bn254_pairing_nondegBilinear` and `bls12381_pairing_nondegBilinear`
+refer to the mathematical models. The concrete executable-to-model proof and exact public
+statements of these laws remain open.
 
 ## 6. Data structures
 
@@ -65,8 +68,9 @@ setup (G1 powers and `tauG2` share `τ`).
 
 ## 7. Contract and laws
 
-- [C] `finalExp_mul`, `pairingCheck_iff`, `pairingCheckMiller_eq`: elementary, no pairing theory
-  needed.
+- [C] `finalExp_mul` and the mathematical two-pair product identity follow from the exponent
+  laws. Applying them to `pairingCheck_iff` and `pairingCheckMiller_eq` requires the concrete
+  executable-to-model bridge for the checks.
 - [C] `check_independent`: from bilinearity and non-degeneracy of both maps on cyclic groups of
   prime order (`e' = e^c`, `c` a unit mod `r`). This is the theorem that licenses the
   replacement of the pairing algorithm (EthPairing R3).
@@ -106,7 +110,6 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   domain) [V: file names] but no pairing bilinearity; reuse needs the toolchain and
   `native_decide` issues resolved (DECISIONS Q45).
 - **D18**: none directly.
-- **Open:** pairing contract as a predicate (NEW-CRYPTO-3): DECISIONS B13 (Q40), scheduled, not settled; this library is written to the predicate B13 recommends.
 - Owner of the (iii) statements (NEW-CRYPTO-7): resolved, DECISIONS Q44 (`EthSecurity`).
 
 ## 10. Gaps
@@ -117,8 +120,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   elliptic curves) [V: none found under `AlgebraicGeometry/EllipticCurve` at v4.34.0]. Proving
   bilinearity of an optimal-ate Miller loop has **no known strategy** short of building that
   theory; it may stay a hypothesis for a long time.
-- **Non-degeneracy by computation** (`pairing G2 G1 ≠ 1`) is a large kernel evaluation in `Fq12`;
-  feasibility without `native_decide` is unknown.
+- **Non-degeneracy by computation** for the generator pair is a large kernel evaluation in
+  `Fq12`. A computational result also needs the bridge to the mathematical model. Feasibility
+  without `native_decide` is unknown.
 - **`SetupConsistent`** cannot be checked from the EELS constant alone; it is a ceremony
   assumption, and EELS does not check `tauG2 ∈ G2` (EthPairing R7).
 - **`q`-SDH/KZG binding** has no Lean formalisation we know of; VCV-io lacks pairing groups
