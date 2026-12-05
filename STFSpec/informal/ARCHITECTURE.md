@@ -1543,6 +1543,21 @@ with the same zero, one and halving branches.
 EthCurve §§5 and 7 own the selected signature and equation. Both
 forms still require the R5 valid-point group-law proof.
 
+**Raw MSIZE conversion options (Q130).** DECISIONS Q130 owns the
+selection. EthVmInstructions §§2 and 7 own the handler and the local
+source boundary. The pinned source charges before it constructs the
+word from the bytearray length and attempts the stack push.
+
+| Option | Consequence for raw calls |
+|---|---|
+| M1. Total modular word | Keep the ordinary handler. After payment, convert the memory size with `U256.ofNat`. At size `2^256`, a frame with room pushes zero and a full stack gives the paid stack-overflow result. |
+| M2. Total checked conversion | Keep the ordinary handler and report a distinct paid conversion fault at an oversized memory length. The fault precedes the push, including on a full stack. |
+| M3. Local width proof | Require a fitting memory size at entry. Dispatch must supply the proof or give raw inputs outside the proof domain a separate completion. |
+
+All three give the same result at fitting sizes. The successful length
+of the source bytearray fits U256 on the authenticated reference host.
+The raw Lean memory model also admits sizes at and above the word bound.
+
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).

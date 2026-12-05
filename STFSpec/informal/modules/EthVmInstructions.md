@@ -1,7 +1,7 @@
 # `EthVmInstructions`: one handler per opcode, `StepResult`, child requests and resume operations
 
 *Status: informal specification, draft. Section 3 records the supplied operations and local laws. Date: 2026-11-30. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F8, F10, F11, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D13, D14, D17, D18, D26, D27 · questions: B7/Q24, B8/Q1, B14/Q23, Q91, Q92, Q93, Q94, Q95, Q102, Q107, Q108, Q109, F11.*
+*Navigation: interface findings F1, F8, F10, F11, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D13, D14, D17, D18, D26, D27 · questions: B7/Q24, B8/Q1, B14/Q23, Q91, Q92, Q93, Q94, Q95, Q102, Q107, Q108, Q109, Q130, F11.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise; `I/` abbreviates `instructions/`. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -143,7 +143,7 @@ execution gas. Every frame result retains the original world.
 | 56 | JUMP | `I/control_flow.py:45` | d → | 8 | `d ∉ jumpdests` → `InvalidJumpDestError` (after charge) |
 | 57 | JUMPI | `:70` | d c → | 10 | `c = 0` → `pc+1` (d not checked); else as JUMP |
 | 58 | PC | `:101` | → pc | 2 | After payment check the entry PC and push its word (Q95). |
-| 59 | MSIZE | `I/memory.py:119` | → \|mem\| | 2 | always a multiple of 32 |
+| 59 | MSIZE | `I/memory.py:119` | → \|mem\| | 2 | Charge, then push the modular word for the aligned memory size (Q130). |
 | 5A | GAS | `I/control_flow.py:125` | → gas_left | 2 | After payment check the paid execution balance and push its word (Q95). |
 | 5B | JUMPDEST | `:149` | – | 1 | |
 | 5C | TLOAD | `I/storage.py:164` | k → v | 100 | transient storage (EIP-1153) |
@@ -183,6 +183,14 @@ fitting cast, full-stack halt returns the complete paid frame and world.
 Success pushes the word, increments the Nat PC by one and preserves
 the rest of the paid frame and the supplied world. EELS
 `I/control_flow.py:101–122,125–146` at `59c1473d`.
+
+**Raw MSIZE (Q130).** Charge `ctx.config.costs.opcodeMsize`, then
+apply `U256.ofNat` to the complete `frame.memory.size`. A charge denial
+halts out of gas with the entry frame. A full stack after payment halts
+for stack overflow with the paid frame. Success pushes the word and
+advances the Nat PC by one. Every result preserves memory and the
+supplied world. EELS `I/memory.py:119–139` and
+`src/ethereum/forks/amsterdam/vm/stack.py:115–131` at `59c1473d`.
 
 **Raw NUMBER and GASLIMIT (Q109).** NUMBER pays
 `ctx.config.costs.opcodeNumber` and selects `ctx.blockEnv.number`.
@@ -360,7 +368,7 @@ EELS `src/ethereum/forks/amsterdam/vm/instructions/environment.py:330–361` at 
 | `forks/amsterdam/vm/instructions/memory.py::mstore` | 26–54 | `mstore` (supplied) | Two pops, paid 32-byte big-endian write, PC + 1 |
 | `forks/amsterdam/vm/instructions/memory.py::mstore8` | 57–86 | `mstore8` (supplied) | Two pops, paid low-byte write, PC + 1 |
 | `forks/amsterdam/vm/instructions/memory.py::mload` | 89–116 | `mload` (supplied) | Offset pop, paid 32-byte big-endian read and push, PC + 1 |
-| `forks/amsterdam/vm/instructions/memory.py::msize` | 119 | `msize` | Unimplemented |
+| `forks/amsterdam/vm/instructions/memory.py::msize` | 119–139 | `msize` | Planned standalone handler and local laws (Q130, §§2 and 7). |
 | `forks/amsterdam/vm/instructions/memory.py::mcopy` | 142 | `mcopy` | Standalone two-window snapshot copy with local action and accounting laws (§§3–5 and §7). |
 | `forks/amsterdam/vm/instructions/storage.py::*` | 37–216 | `sload` and `sstore` (supplied below), `tload` (supplied below), `tstore` (supplied below) | |
 | `forks/amsterdam/vm/instructions/control_flow.py::*` | 22–171 | `stop`, `jump`, `jumpi`, `pc`, `gasLeft`, `jumpdest` | The supplied standalone handlers and local contracts are recorded below. |
@@ -2010,6 +2018,13 @@ The native controls check charge before conversion, and conversion before
 the push on success, with exclusive and retained stacks. The symbolic law
 at size `2^256` uses the Base word model.
 
+**MSIZE controls (Q130), planned.** Compare complete returns against the
+pinned source on empty and nonempty memories with distinct entry PC,
+stack, and meter values. Include denial, a full paid stack, and a
+successful push. Check the selected raw tariff, the unchanged memory and
+world, and the complete stack and meter. Use a symbolic boundary check
+for the word at size `2^256`.
+
 **PC and GAS controls (Q95).** `PcGasWordControls.lean` checks denial,
 paid cast failure, a fitting paid full stack and a fitting success with
 independent prices and meter fields. The controls include the last fitting
@@ -2239,6 +2254,9 @@ def calldatasize {m : Type → Type} [Monad m] : Handler m
 def codesize {m : Type → Type} [Monad m] : Handler m
 def returndatasize {m : Type → Type} [Monad m] : Handler m
 
+-- Planned standalone MSIZE handler (Q130).
+def msize {m : Type → Type} [Monad m] : Handler m
+
 -- Supplied CREATE and CREATE2 handlers.
 def create {m : Type → Type} [Monad m] [KeccakQuery m] : Handler m
 def create2 {m : Type → Type} [Monad m] [KeccakQuery m] : Handler m
@@ -2246,7 +2264,7 @@ def create2 {m : Type → Type} [Monad m] [KeccakQuery m] : Handler m
 -- Supplied standalone EXTCODESIZE (Q107).
 def extcodesize {m : Type → Type} [Monad m] : Handler m
 
--- blobBaseFee, msize, call, callcode, delegatecall, staticcall,
+-- blobBaseFee, call, callcode, delegatecall, staticcall,
 -- selfdestruct : Handler m
 def genericCall …                    -- internal, return FrameExit
 
@@ -4253,6 +4271,24 @@ advertised length can raise inside `len` before the U256 constructor.
 That proxy lies outside the source byte-field type. Practical host
 resource behavior belongs to CONTRACT O12.
 
+**MSIZE local laws (Q130)** [C], planned. Use the complete Q94 run and
+accounting equations with the MSIZE tariff and memory size. For every
+supplied world, denial returns `.outOfGas` with the whole entry frame.
+Payment on a full stack returns `.stackOverflow` with the entry frame
+except for the execution gas debit. Payment with space returns a
+continuation with that debit, the modular word prepended to the complete
+entry stack and the PC incremented by one. Each result preserves the
+world. The Id continuation decreases meter potential by the exact price,
+and a positive price gives strict local progress.
+
+The word's natural value equals the full memory size when the size is
+less than `2^256`. At size `2^256` the word is zero, and the ordinary
+paid push rules still apply. The fitting premise belongs to exact-size
+and pinned-source agreement. The handler and its run laws cover every
+raw memory. On the authenticated 64-bit CPython host, successful
+bytearray lengths are at most `2^63 - 1`. Production caller width and
+execution bounds are separate proof obligations (§10).
+
 **PC and GAS local laws (Q95)** [C], supplied by private ordinary laws in
 `PcGasWords.lean`. Denial gives the complete
 entry frame and world regardless of the selected word's range. Payment with
@@ -4405,6 +4441,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Q107** settles the raw EXTCODESIZE word and payment/read order (§§2.10 and 7).
 - **Q108** settles where the CALL child combines the static flags (§§2.6 and 7).
 - **Q109** settles the raw NUMBER and GASLIMIT conversions (§§2 and 7).
+- **Q130** settles the raw MSIZE word (§§2 and 7).
 - **F11** (adopted): the internal non-top runner return carries the
   `ChildSettled` proof (EthVmRunner §7). The actual producer remains open.
 
@@ -4425,8 +4462,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   progress and O12 remain open.
 
 - **Bounded context words.** §§3/4/7 own the nine standalone handlers and
-  their local laws and controls. The scalar operations and caller bounds for MSIZE, NUMBER, GASLIMIT, Q93
-  and Q95 have separate obligations.
+  their local laws and controls. The scalar operations and caller bounds
+  for NUMBER, GASLIMIT, Q93 and Q95 have separate obligations.
   Source context assembly, dispatch, trace, settlement, composed gas
   progress and guest execution remain open.
 
@@ -4434,8 +4471,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   SWAPN and EXCHANGE have local run and accounting laws (§7)
   and the §4 facade controls. The full paid source correspondence and its
   fetch premise (§7) still need proofs.
-  The MSIZE scalar cast, R25 observation order, dispatch, whole trace,
-  O13 classification and guest composition retain their own obligations.
+  R25 observation order, dispatch, whole trace, O13 classification and
+  guest composition retain their own obligations.
 
 - **RETURN and REVERT supplied.** §§3/4/5/7 own the two Q92
   handlers, the eight ordinary local laws and bounded raw and pinned
@@ -4563,6 +4600,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Byte-size handlers supplied (Q94).** §§2–5 and §7 cover the three
   standalone entries, local laws and controls. Actual caller field
   relations, dispatch and proof of the pinned source relation remain open.
+- **Standalone MSIZE (Q130).** Implement the handler, local laws and
+  bounded controls in §§2–5 and 7. Prove the pinned source relation,
+  dispatcher and production caller bounds, trace correspondence and
+  composed progress.
 - **Standalone EXTCODESIZE supplied (Q107).** Sections 3–5 and 7 cover
   the ordered handler, private equations and bounded source and facade
   controls. Dispatch, trace correspondence and composed execution remain open.

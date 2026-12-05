@@ -1046,8 +1046,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   progress and O12 remain open.
 
 - **Bounded context words.** §§3/4/7 own the nine standalone handlers and
-  their local laws and controls. The scalar operations and caller bounds for MSIZE, NUMBER, GASLIMIT, Q93
-  and Q95 have separate obligations.
+  their local laws and controls. The scalar operations and caller bounds
+  for NUMBER, GASLIMIT, Q93 and Q95 have separate obligations.
   Source context assembly, dispatch, trace, settlement, composed gas
   progress and guest execution remain open.
 
@@ -1055,8 +1055,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   SWAPN and EXCHANGE have local run and accounting laws (§7)
   and the §4 facade controls. The full paid source correspondence and its
   fetch premise (§7) still need proofs.
-  The MSIZE scalar cast, R25 observation order, dispatch, whole trace,
-  O13 classification and guest composition retain their own obligations.
+  R25 observation order, dispatch, whole trace, O13 classification and
+  guest composition retain their own obligations.
 
 - **RETURN and REVERT supplied.** §§3/4/5/7 own the two Q92
   handlers, the eight ordinary local laws and bounded raw and pinned
@@ -1184,6 +1184,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Byte-size handlers supplied (Q94).** §§2–5 and §7 cover the three
   standalone entries, local laws and controls. Actual caller field
   relations, dispatch and proof of the pinned source relation remain open.
+- **Standalone MSIZE (Q130).** Implement the handler, local laws and
+  bounded controls in §§2–5 and 7. Prove the pinned source relation,
+  dispatcher and production caller bounds, trace correspondence and
+  composed progress.
 - **Standalone EXTCODESIZE supplied (Q107).** Sections 3–5 and 7 cover
   the ordered handler, private equations and bounded source and facade
   controls. Dispatch, trace correspondence and composed execution remain open.
