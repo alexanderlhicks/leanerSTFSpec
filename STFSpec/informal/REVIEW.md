@@ -1765,9 +1765,11 @@ It consumes the actual Block Withdrawal dictionary and certificates. Callers ret
 the extra-data-valid forward premise and the single WT-and-success reverse premise.
 Private complete clients/count recovery and 129 independent whole-wire controls are
 owned by §4; operation support and source parser/backing/host domains stay separate.
-NewPayloadRequest/input decoding, roots/O2, validation, guest and resource/
-security/readiness obligations remain open. This handoff adds no public helper,
-decoder policy, guest outcome or completed integration gate.
+The selected R2 decoder reads the nested payload and request. Its canonicality
+proof uses their actual schema models (EthStateless §§3 and 7). The standalone
+decoder interfaces, success-to-request `Rootable` bridge, request-root
+computation, validation, guest O1/O2 routing and resource, security and
+readiness gates remain open.
 
 ## 5. Blocking obligations and proposed ownership
 

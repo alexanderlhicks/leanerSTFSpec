@@ -3090,12 +3090,12 @@ payload typing and raw pack controls alone discharge none of those obligations.
   Every other input returns `.error e` for some `e : SszError`. Which tag a rejected
   input returns, and the order of the guards, are not part of the contract: every
   decode failure on the guest path is O1 (CONTRACT §4), so no diagnostic is
-  observable in the guest output. On a schema with no fixed-zero-width list element
-  (the guest's `StatelessInput` among them), CountRecoverable is expected to hold for
-  every Serializable value, so the success set is the whole canonical encoder image.
-  This is unproved; the guest-schema decoder's proof must discharge it. Elsewhere
-  this law rejects the count-ambiguous fixed-zero-width list encodings, as the
-  pinned dependency does.
+  observable in the guest output. EthStateless §7 proves `CountRecoverable`
+  for every value of the actual `StatelessInput` schema. The selected decoder
+  therefore accepts the whole canonical encoder image after the schema prefix.
+  The analogous implication for general schemas without fixed-zero-width list
+  elements remains open. On schemas with count-ambiguous fixed-zero-width
+  list encodings, the Q88 contract rejects them, as the pinned dependency does.
 - [T] Q79 supplies the raw root operation, ordinary constructor law and actual-value termination on C. Actual-source refinement and O2 freedom still require every successfully decoded guest request to preserve its schema/values and inhabit that domain, with local class/host premises; S5 alone does not establish this.
 - [C] Progressive contents-tree refinement is supplied by Q75 above. Q76 supplies the local length mix-in. Q77 supplies the local activity mix-in; Q79 supplies the raw enclosing root law; actual schema/source refinement remains separate. Q74 owns the ordinary physical helper.
 **Generic schema forward laws (Q81), discharged.** The two complete ordinary
@@ -3194,13 +3194,13 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   supplies the actual ExecutionWitness, ExecutionPayload, five request-item,
   ExecutionRequests, NewPayloadRequest and StatelessInput instances, and EthBlock
   §3/§5/§7 the actual Withdrawal instance, each with its three certificates.
-  Source/decoder/guest bridges remain open in §10.
+  EthStateless §7 records the selected input decoder and its success equivalence.
+  Source correspondence, generic decoding and guest bridges remain open in §10.
 
-- **Q88** owns the decoder's success domain and diagnostics: exactly the canonical
-  encodings of CountRecoverable values succeed, and rejection returns some `SszError`
-  with no tag assignment or order in the contract. The first implementation decodes the
-  guest schema (EthStateless `decodeInput`); the generic decoder completion follows the
-  same contract. B (empty representatives) and C (zero-limit extension) are not selected.
+- **Q88** owns the generic decoder success domain and rejection diagnostics.
+  EthStateless `deserializeStatelessInput` supplies selected input decoding and
+  its complete success equivalence (EthStateless §7). Generic `Ssz.decode`
+  and its corresponding proof remain open (§10).
 
 - **Q80** owns the forward serialization disposition; §5/§7 owns exactly its
   four-declaration contract. §3/§4 records its supplied code/proofs/controls;

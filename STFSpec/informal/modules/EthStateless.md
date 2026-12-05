@@ -1418,8 +1418,9 @@ supplies the extra-data limit. The earlier encoded-size bounds supply every
 count and byte-length premise. `input_request_rootable_of_serializable` derives
 the same support for `a.newPayloadRequest` from the actual full input's
 `Serializable` proof alone: the later witness start is below 2^32, so the request
-encoding fits the uint256 length domain. Root computation and the successful
-decoder's proof of actual `Serializable` remain separate.
+encoding fits the uint256 length domain. L-decode-canonical supplies the
+actual `Serializable` witness on decoder success. Connecting that witness to
+request `Rootable` and computing the request root remain open.
 
 **Supplied raw payload/request contract.** Each §5 constructor accepts all
 nineteen/four arbitrary independent raw fields with their exact types and order,
@@ -1443,7 +1444,8 @@ The private facade clients in §4 prove these equations and public Array convers
 recovery. No count, wire-size, nonempty, validity, sorting or deduplication premise
 is required. Ordinary generated structure support suffices, without an authored
 public law family. The actual aggregate schema and private operation-support clients
-are supplied below. Roots, raw decoding and guest composition remain separate (§10).
+are supplied below. R2 reads the nested aggregate in a selected input.
+Standalone decoding, roots and guest composition remain open (§10).
 
 
 **Supplied stateless input certificates (Q81).** With
