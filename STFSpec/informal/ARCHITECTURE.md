@@ -1543,6 +1543,21 @@ with the same zero, one and halving branches.
 EthCurve §§5 and 7 own the selected signature and equation. Both
 forms still require the R5 valid-point group-law proof.
 
+**Direct authorization recovery diagnostic options (Q129).** DECISIONS
+Q129 owns the selection. Both options retain the signature, ordered input
+checks and Keccak calls in EthVmRunner R-AUTH-1. The validator treats every
+signature rejection according to R-AUTH-2.
+
+| Form | Failed input check | Reached curve recovery failure |
+|---|---|---|
+| A. Preserve staged diagnostics | Return `.malformed`. | Forward the exact curve error. |
+| B. Uniform authorization rejection | Return `.invalid`. | Return `.invalid`. |
+
+A lets direct callers distinguish failed admission from reached curve
+recovery. B gives direct callers a single tag even if the curve provider
+refines its diagnostics. Both produce the same result after the validator
+projects signature errors to `none`.
+
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).
