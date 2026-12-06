@@ -1004,9 +1004,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Raw VM configuration data is supplied:** §3/§5/§7 own the exact four-Nat StateGasCosts, three-Nat VmLimits and complete three-record-field VmConfig, six discharged ordinary ext/eta laws and generic public-only constructor/law/selected-charge clients. F8 specialization and actual Fork, frame and target consistency remain open. Q63 supplies memory pricing separately.
 
-- **State-gas amount callers (Q132).** Migrate the affected charge,
-  credit and reservoir sites to the supplied §5 observers. Establish
-  the reached comparisons with the effective Python bindings.
+- **State-gas amount callers (Q132).** The standalone CREATE and CREATE2
+  debit and failed-creation credit use the new-account observer
+  (EthVmInstructions §7). Migrate the remaining charge, credit and
+  reservoir sites to the §5 observers. Establish the reached comparisons
+  with the effective Python bindings.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
@@ -1086,7 +1088,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   must still assemble it with the mutable child frame and execute the child.
 
 - **CREATE and CREATE2 resume supplied.** Sections 3, 4 and 7 own the
-  operation, local laws and frame controls. Runner integration must pass
+  operation, local laws and frame controls. The debit and failed-creation
+  credit use the Q132 new-account observer. Runner integration must pass
   the settled child and prove the source address relation and composed G2.
 
 - **Mutable child frame initialization supplied:** §3/§4/§7 cover both inline

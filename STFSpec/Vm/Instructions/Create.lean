@@ -42,7 +42,7 @@ private def followCreate {m : Type → Type} [Monad m]
   let warmed := { parent with accessedAddresses := parent.accessedAddresses.insert destination }
   let alive ← liftState (isAccountAlive destination)
   let charged := !alive
-  let price := ctx.config.stateCosts.bytesPerNewAccount * ctx.config.stateCosts.costPerStateByte
+  let price := ctx.config.stateCosts.newAccount
   let chargedMeter := if charged then chargeStateGas parent.gasMeter price
     else .ok parent.gasMeter
   match chargedMeter with
@@ -381,8 +381,7 @@ private theorem followCreate_run {m : Type → Type} [Monad m]
       | .ok (alive, afterAlive) =>
         let warmed :=
           { parent with accessedAddresses := parent.accessedAddresses.insert destination }
-        let price :=
-          ctx.config.stateCosts.bytesPerNewAccount * ctx.config.stateCosts.costPerStateByte
+        let price := ctx.config.stateCosts.newAccount
         match (if !alive then chargeStateGas parent.gasMeter price else .ok parent.gasMeter) with
         | .error error => pure (.ok (.halt warmed error, afterAlive))
         | .ok meter =>
@@ -519,7 +518,7 @@ private theorem followCreate_retainedPhi {ctx : FrameCtx} (entry : Frame)
   unfold followCreate at observed
   obtain ⟨alive, afterAlive, _, reached⟩ :=
     result_of_bind (liftState (isAccountAlive destination)) _ initial final result observed
-  let price := ctx.config.stateCosts.bytesPerNewAccount * ctx.config.stateCosts.costPerStateByte
+  let price := ctx.config.stateCosts.newAccount
   cases paid : (if !alive then chargeStateGas entry.gasMeter price else .ok entry.gasMeter) with
   | error error =>
     have halted : ((pure (.halt (ctx := ctx)
