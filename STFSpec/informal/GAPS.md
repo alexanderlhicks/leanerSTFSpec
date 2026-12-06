@@ -311,6 +311,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   is not a measurement and predates the Montgomery backend
   (`EthField` §6); no pairing has been timed on `Wide8`/`W12`. EIP-2537, EIP-197 and point-evaluation fixtures may dominate
   conformance runtime (the number of pairings in the corpus has not been counted).
+- **KZG G1 validation (R6).** The two wire widths and canonical infinity bytes are supplied.
+  The validators, decoded commitment and proof types, and caller checks remain open.
 - **Setup certificate and assumptions** (R7, Q42). The fixed source bytes are supplied.
   Supply the fixed-point certificate and exact source comparison for the selected carrier.
   Connect its subgroup check to the mathematical G2 group. KZG completeness also needs the

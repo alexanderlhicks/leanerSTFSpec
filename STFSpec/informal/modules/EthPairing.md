@@ -1,6 +1,6 @@
 # `EthPairing`: BN254 and BLS12-381 pairings, pairing checks and KZG verification
 
-*Status: informal specification, draft; KZG setup bytes supplied. Date: 2026-12-05. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft; KZG G1 wire constants and setup bytes supplied. Date: 2026-12-06. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D21 · questions: B13/Q40/Q42, Q39, Q44, Q45.*
 
 Tags: **[V]** verified against pinned source or by running the pinned dependency; **[I]**
@@ -100,9 +100,9 @@ where EELS raises, `.ok false` where the pairing check fails.
 |---|---|---|---|
 | `crypto/kzg.py::KZGCommitment` | 30 | `Kzg.KZGCommitment` (validated: bytes + decoded point) | EELS type is unvalidated `Bytes48`; validation by R6 |
 | `crypto/kzg.py::KZGProof` | 36 | `Kzg.KZGProof` | as above |
-| `crypto/kzg.py::BYTES_PER_COMMITMENT` | 55 | `Kzg.bytesPerCommitment = 48` | |
-| `crypto/kzg.py::BYTES_PER_PROOF` | 56 | `Kzg.bytesPerProof = 48` | |
-| `crypto/kzg.py::G1_POINT_AT_INFINITY` | 58 | `Kzg.g1PointAtInfinity : ByteArray` | `0xc0 ‖ 0⁴⁷` |
+| `crypto/kzg.py::BYTES_PER_COMMITMENT` | 55 | `Kzg.bytesPerCommitment : Nat` | Supplied, 48 bytes |
+| `crypto/kzg.py::BYTES_PER_PROOF` | 56 | `Kzg.bytesPerProof : Nat` | Supplied, 48 bytes |
+| `crypto/kzg.py::G1_POINT_AT_INFINITY` | 58 | `Kzg.g1PointAtInfinity : ByteArray` | Supplied, `0xc0 ‖ 0⁴⁷` |
 | `crypto/kzg.py::KZG_SETUP_G2_MONOMIAL_1` | 62 | `Kzg.setupG2Monomial1Bytes`, `Kzg.tauG2 : Bls12381.G2Proj` | R7 |
 | `crypto/kzg.py::validate_kzg_g1` | 77 | `Kzg.validateKzgG1 : ByteArray → Except KzgError Bls12381.G1Proj` | R6 |
 | `crypto/kzg.py::bytes_to_kzg_commitment` | 88 | `Kzg.bytesToKzgCommitment` | |
@@ -110,6 +110,10 @@ where EELS raises, `.ok false` where the pairing check fails.
 | `crypto/kzg.py::pairing_check` | 115 | `Bls12381.pairingCheckMiller : (G1Proj × G2Proj) → (G1Proj × G2Proj) → Bool` | one final exponentiation |
 | `crypto/kzg.py::verify_kzg_proof` | 127 | `Kzg.verifyKzgProof : ByteArray → ByteArray → ByteArray → ByteArray → Except KzgError Bool` | R5 |
 | `crypto/kzg.py::verify_kzg_proof_impl` | 152 | `Kzg.verifyKzgProofImpl : KZGCommitment → Bls12381.Fr → Bls12381.Fr → KZGProof → Bool` | |
+
+The three G1 wire constants are closed definitions in
+[`KzgG1Constants.lean`](../../Pairing/KzgG1Constants.lean). They take no inputs and have no
+effects or failure paths. They do not perform R6 validation.
 
 The supplied `Kzg.setupG2Monomial1Bytes : ByteArray` is a closed constant in
 [`KzgSetup.lean`](../../Pairing/KzgSetup.lean). It gives all 96 pinned bytes in source order.
@@ -147,6 +151,8 @@ the scalar-field items are in `EthField`; the point-type aliases are in `EthCurv
   - edge: empty list; pairs with infinity on either side; all pairs infinity; KZG with
     commitment `= proof = ∞`, `y = 0`, any `z` (the zero polynomial; must be `true`);
     `z = r − 1`, `y = 0`;
+  - G1 wire constants (R6): `KzgG1ConstantsControls` checks both prescribed widths and
+    the complete 48-byte infinity encoding through the public facade;
   - fixed setup bytes (R7): `KzgSetupBytesControls` checks the exact width and all pinned bytes
     through the public facade;
   - fixed setup point (R7): compare exact recompression and all six canonical projective
@@ -327,6 +333,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   is not a measurement and predates the Montgomery backend
   (`EthField` §6); no pairing has been timed on `Wide8`/`W12`. EIP-2537, EIP-197 and point-evaluation fixtures may dominate
   conformance runtime (the number of pairings in the corpus has not been counted).
+- **KZG G1 validation (R6).** The two wire widths and canonical infinity bytes are supplied.
+  The validators, decoded commitment and proof types, and caller checks remain open.
 - **Setup certificate and assumptions** (R7, Q42). The fixed source bytes are supplied.
   Supply the fixed-point certificate and exact source comparison for the selected carrier.
   Connect its subgroup check to the mathematical G2 group. KZG completeness also needs the
