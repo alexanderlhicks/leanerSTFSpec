@@ -1,6 +1,6 @@
 # `EthField`: prime fields, extension towers and modular arithmetic
 
-*Status: informal specification, draft; reference carrier, basic residue arithmetic, natural powers, canonical sign, checked byte decoding, graph-specified inverse, reference division, eight natural moduli and raw quadratic coefficients, componentwise addition, subtraction and negation, and Q126 multiplication supplied. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft; reference carrier, basic residue arithmetic, natural powers, canonical sign, checked byte decoding, graph-specified inverse, reference division, eight natural moduli and raw quadratic coefficients, componentwise addition, subtraction and negation, conjugation, and Q126 multiplication supplied. Date: 2026-12-02. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: Montgomery backend results in §6 and D6 · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D15, D18, D21, D25, D26 · questions: Q39, Q45, Q86, Q89, Q126.*
 
 Tags used below: **[V]** verified by reading the pinned source or running the pinned dependency
@@ -433,6 +433,12 @@ chosen canonical residue provider and `beta = −1`. The comparison
 covers same-carrier FQ2 multiplication. The source also accepts an
 integer scalar and some mixed-class operands.
 
+### Supplied quadratic conjugation
+
+| Model requirement | Lean declaration | Complete local behavior |
+|---|---|---|
+| R4 coefficient model, conjugation sends `i` to `−i` | `Fp2.conj` in `Field/Quadratic.lean`, exported by the Field facade | Keep the real coefficient and apply the supplied base negation to the imaginary coefficient. The result uses the same dictionary. |
+
 ## 4. Tests
 
 `QuadraticCarrierChecks.lean` checks both constructor types and the
@@ -458,6 +464,12 @@ Python modes supply the same rows. The raw expression provider
 checks factor order and grouping with only addition and
 multiplication. Import leaves quadratic multiplication instance
 search unchanged. Compiled production cost remains open.
+
+The conjugation checks in `QuadraticCarrierChecks.lean` verify the exact
+signature and complete pair through the Field facade. An expression-valued
+negation checks both coefficients under two different `beta` values. The
+BN254 and BLS12-381 reference controls check zero, both basis positions, an
+asymmetric pair and maximum residues.
 
 Private facade-only `ModuliCallerProofs.lean` checks all eight exact `Nat` types and
 complete literal equalities by ordinary reflexivity. `ModuliGuards.lean` compares
@@ -812,6 +824,8 @@ namespace Fp2
 def add {F : Type} [QuadNonResidue F] [Add F] : Fp2 F → Fp2 F → Fp2 F
 def sub {F : Type} [QuadNonResidue F] [Sub F] : Fp2 F → Fp2 F → Fp2 F
 def neg {F : Type} [QuadNonResidue F] [Neg F] : Fp2 F → Fp2 F
+-- Supplied conjugation.
+def conj {F : Type} [QuadNonResidue F] [Neg F] : Fp2 F → Fp2 F
 -- Supplied Q126 multiplication.
 def mul {F : Type} [QuadNonResidue F] [Add F] [Mul F]
     (a b : Fp2 F) : Fp2 F
@@ -824,7 +838,7 @@ theorem mul_eq {F : Type} [QuadNonResidue F] [Add F] [Mul F]
 
 -- Planned remaining quadratic operations.
 def sq : Fp2 F → Fp2 F
-def conj inv0 : Fp2 F → Fp2 F
+def inv0 : Fp2 F → Fp2 F
 def mulByFp : F → Fp2 F → Fp2 F
 def pow : Fp2 F → Nat → Fp2 F
 def sgn0 : Fp2 F → Bool                        -- RFC 9380
@@ -937,6 +951,11 @@ a query or failure. The callable function leaves inference
 unchanged. Field algebra and source correspondence need the
 appropriate provider laws. A provider-specific replacement must
 refine this result before it can use a different formula.
+
+**Supplied quadratic conjugation.** The operation returns `(c0, −c1)`
+for every supplied base negation. It leaves the dictionary's `beta` unread
+and supplies a pure, total result. The complete pair equation in §4 is
+private. Frobenius and its field-model agreement remain separate.
 
 **Supplied reference-only laws (discharged).** In namespace `PrimeFieldRef`, with
 `{p : Nat} [FieldModulus p]`, the carrier, arithmetic, power, sign and decoder slices supply
@@ -1164,8 +1183,8 @@ open.
   until fixed; the prototype uses Fermat inversion.
 - **Remaining quadratic operations and instances are open.** Sections 3–5
   and 7 supply the raw quadratic dictionary, coefficient carrier and
-  componentwise addition, subtraction and negation, plus Q126
-  multiplication and its complete law. Concrete dictionaries, the
+  componentwise addition, subtraction and negation, plus conjugation and Q126
+  multiplication with its complete law. Concrete dictionaries, the
   remaining operations and model laws, and irreducibility for the
   selected fields remain open.
 - **Tower isomorphism unproved and untested** (R4): the explicit map between `py_ecc`'s flat

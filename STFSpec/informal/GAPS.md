@@ -211,8 +211,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   until fixed; the prototype uses Fermat inversion.
 - **Remaining quadratic operations and instances are open.** Sections 3–5
   and 7 supply the raw quadratic dictionary, coefficient carrier and
-  componentwise addition, subtraction and negation, plus Q126
-  multiplication and its complete law. Concrete dictionaries, the
+  componentwise addition, subtraction and negation, plus conjugation and Q126
+  multiplication with its complete law. Concrete dictionaries, the
   remaining operations and model laws, and irreducibility for the
   selected fields remain open.
 - **Tower isomorphism unproved and untested** (R4): the explicit map between `py_ecc`'s flat
@@ -232,6 +232,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   through `EthPairing`.
 
 ### [`EthCurve`](modules/EthCurve.md)
+
+- **Signature error carrier.** Sections 3–5 supply the four nullary
+  constructors and facade controls. Concrete recovery and verification,
+  the concrete field aliases and caller outcome routing remain open.
 
 - **Raw curve data and operations.** `Weierstrass`, `Affine`, `Proj`,
   projective construction, raw negation, raw doubling and both projective
@@ -1143,9 +1147,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   run and State equations, exact bytes, Id accounting and bounded controls.
   Related source traces, dispatcher integration, composed resources and
   guest execution remain open.
-- **R-DEL-1 designator functions supplied.** §§3/4/5/7 own the marker,
-  recognition, address extraction, complete byte laws and bounded controls.
-  Public length exports and the composed caller obligations remain open.
+- **R-DEL-1 designator operations supplied.** §§3/4/5/7 own the marker,
+  both length constants, recognition, address extraction, complete byte laws
+  and bounded controls. The composed caller obligations remain open.
 
 - **R-DEL-3 delegation resolver supplied.** §§3/4/5/7 cover the two ordered
   State reads, their error layer, selected execution payment and warmth, and
@@ -1212,8 +1216,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   complete byte-result law, and the standalone SHA256, RIPEMD160, IDENTITY and BLAKE2F
   entries and their local laws. MODEXP's three Nat pricing helpers and
   minimum-charge law are supplied. Its descriptor checks, exponent-head
-  read, payment, exponentiation and output remain open. Normal forms,
-  table installation, runner settlement and guest integration remain open. The 917-source and 926 interpreted/native Kzg
+  read, payment, exponentiation and output remain open. The 18 address
+  identifiers are supplied (§§3–5). Normal forms, active-set selection,
+  table installation, runner settlement and guest integration remain open.
+  The 917-source and 926 interpreted/native Kzg
   comparisons and the standalone controls leave the host, security and resource
   gates open.
 
@@ -1511,8 +1517,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
-- **Input schema identifiers:** the five Fork-owned constants and private complete facade controls are supplied (§3). EthStateless §3/§7 supplies the selected nominal transport and aliases. Decoder/admission, guest and resource obligations remain open.
-- **Input wire limits:** the five Fork-owned values and private complete facade controls are supplied (§3). The actual input schemas and their Q81 certifications are supplied in EthStateless, with the Withdrawal member schema in EthBlock; Q88 guest-first decoding and header validation remain EthStateless obligations.
+- **Input schema identifiers.** The five Fork-owned constants and private complete facade controls are supplied (§3). EthStateless §§3 and 7 supplies the nominal transport and aliases. The selected R2 decoder checks the selected identifier. Guest and resource obligations remain open.
+- **Input wire limits.** The five Fork-owned values and private complete facade controls are supplied (§3). The selected R2 decoder reads these members. Its canonicality proof uses the actual schemas owned by EthStateless and the Withdrawal member schema owned by EthBlock. Header validation and guest routing remain EthStateless obligations.
 - **Block parameters:** complete R-F1 data, the actual private subtraction operands and all five quantity controls are supplied (§3); raw construction remains unrestricted in EthBlock. Size/base-fee consumers, division safety, full BlockConfig/WF/coherence and index adequacy remain open.
 - **System address assembly (F8):** the concrete R-F2 value and complete private twenty-byte/budget controls are supplied (§3). Selected config assembly, use of the supplied raw projection at actual runner entries, context and child transport, and both producer refinements remain open. Require all twenty literal bytes, complete output logs and independently varied synthetic address/topic controls at consumer owners; the raw SystemAddrs provider and unchanged implemented VmConfig values do not discharge these obligations.
 - **Transaction parameters:** complete R-F3 data and private full-field controls are supplied (§3); raw construction remains unrestricted in EthBlock. Admission/intrinsic costing, full BlockConfig/WF and blob-budget specialization remain open.
@@ -1527,10 +1533,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthStateless`](modules/EthStateless.md)
 
-- **R7 versioned hashes.** The Boolean and private whole-sequence law are
-  supplied (§3/§4/§7). The enclosing order, diagnostic routing and payload
-  execution remain open. Optimized-source agreement at the reserved envelope
-  tag and the O12 host obligations remain separate (DISC-001/006).
+- **R7 payload errors and versioned hashes.** The nominal `PayloadError` carrier
+  and the Boolean with its private whole-sequence law are supplied (§§3–5 and 7).
+  Producer and adapter integration, the enclosing order, outcome routing and
+  payload execution remain open. Optimized-source agreement at the reserved
+  envelope tag and the O12 host obligations remain separate (DISC-001/006).
 
 - **Implemented protocol fork metadata.** The complete 21-constructor carrier,
   total forward tag observation and private complete facade proofs/guards are supplied
@@ -1554,7 +1561,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   fifteen ordinary descriptor/adapter certificates are supplied in §3/§5/§7, with
   private actual Serializable, CountRecoverable and whole-wire clients/controls
   in §4. The selected input decoder reads these SSZ request items. Root support,
-  generic Q88 decoding, request wire constants, `encodeExecutionRequests`, roots and
+  generic Q88 decoding, request wire constants, roots and
   payload/guest composition remain open. Source class/reflection/cache/coercion/backing and host agreement
   remain separate. No runtime admission, protocol validation, resource, security,
   cost or readiness obligation is discharged by these raw carriers.
@@ -1564,8 +1571,13 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   actual aggregate Q81 dictionary and three certificates, with private Q80 support,
   count recovery and full-wire controls, are supplied in §3/§4/§5/§7. Root support
   and complete source-decoder correspondence remain separate. Request wire
-  constants/encoding, roots and payload validation/guest composition remain unimplemented. No admission,
+  constants, roots and payload validation/guest composition remain unimplemented. No admission,
   effect, resource, security, cost or readiness gate is discharged by this raw carrier.
+
+- **Execution request group encoding.** Sections 3–5 and 7 supply the public
+  group encoder, its private complete byte model, and full-group controls.
+  The inverse parser, payload header and guest integration, and measured cost
+  remain open.
 
 - **Implemented raw payload/request carriers.** The exact nineteen-field
   ExecutionPayload and four-field NewPayloadRequest over actual provider types,
