@@ -1301,9 +1301,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   branch-local bound at commit. Prove the reached State observations
   and the actual partial-meter conditions for R-TOP-2 rollback.
 
-- **Authorization validation (Q129):** compose the supplied R-AUTH-1
-  action with the chain and nonce checks, failure projection and State
-  operations in R-AUTH-2.
+- **Authorization validation in the runner:** compose R-AUTH-2 with
+  `setDelegation` and its checked caller. Prove the reached State
+  observations and retained authority set through that composition.
 
 - **Authorization creation fault (Q121):** implement and prove the first
   flag check of `setDelegation`, the empty-list bypass of `createEvm`

@@ -11,6 +11,7 @@ import STFSpec.Vm.Runner.Output
 import STFSpec.Vm.Runner.RunPrecompile
 import STFSpec.Vm.Runner.ChargeValueTransfer
 import STFSpec.Vm.Runner.RecoverAuthority
+import STFSpec.Vm.Runner.ValidateAuthorization
 
 /-!
 # STFSpec.Vm.Runner
@@ -21,7 +22,7 @@ Library `EthVmRunner`. Its allowed dependencies are listed in `scripts/boundarie
 (see `STFSpec/informal/ARCHITECTURE.md` §3). The facade exports budget and entry-kind
 vocabulary, raw `RunnerEnv`, output records, child outcome conversion, checked control
 carriers, the F14 VM adapter, the internal precompile adapter, the top-level
-value-transfer charge and raw authorization recovery. Recursive execution and
-fuel guarantees remain open.
+value-transfer charge, authorization recovery and authorization validation.
+Recursive execution and fuel guarantees remain open.
 Spec guidance: `STFSpec/informal/modules/EthVmRunner.md`.
 -/
