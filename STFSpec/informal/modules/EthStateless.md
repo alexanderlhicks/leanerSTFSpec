@@ -914,6 +914,16 @@ unsupported identifiers, the precedence of the identifier over a valid body and
 the `ssz` wrapper for a missing, truncated or shifted selected body. The body
 tags remain open under Q88.
 
+**Pinned O1 controls.** `InputRejectionGoldenControls.lean` checks the complete
+input SHA-256 of each of the eight malformed inputs in the pinned
+`invalid_stateless_input_bytes_are_rejected.json` member. It runs the public
+input decoder, checks the missing schema ID, exact unsupported identifier or
+SSZ failure, and compares all 43 output bytes after projecting the actual
+error through `GuestOutcome.toResult` and `serializeStatelessOutput`. A schema
+repair on the shared body checks parser admission only. These controls do not
+run the Lean guest, classify inner SSZ errors or cover the archived header-limit
+cases.
+
 **Payload error controls.** `PayloadErrorControls.lean` checks the four
 constructors through the Stateless facade. Private ordinary equations check
 the constructor order and retain arbitrary indices and complete decode errors.
