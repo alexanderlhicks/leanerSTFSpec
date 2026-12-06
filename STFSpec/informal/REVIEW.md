@@ -1228,14 +1228,13 @@ six ordinary ext/eta laws and private generic constructor/projection/law clients
 Selected cfg.costs.opcodeAdd congruence retains the complete existing chargeGas
 result on the same meter, with arbitrary unused stateCosts/limits; public
 success/error laws retain every meter field and the exclusive shortage result.
-There are no defaults/instances/proof fields/factory/WF/extra amount observations,
-new Stack or literal-depth behavior, source-value imports, runtime mirror suite,
-native data protocol or pricing operations. Remaining StateGasCosts representation
-work concerns the three amount-provider observations and their generic versus
-specialization equations; it does not unsupply the four-input data carrier.
-Actual EthFork values and configuration, F8 limits, consumers/frame/target
-consistency, actual pricing callers, ordering/resource/C1–C4 and VM/guest
-gates remain open.
+The Q132 state-gas observers are supplied in `STFSpec/Vm/Core/Config.lean`.
+The [EthVmCore source map](modules/EthVmCore.md#state-gas-amount-interface-q132)
+binds `NEW_ACCOUNT`, `STORAGE_SET` and `AUTH_BASE` to their observers and
+ordinary product equations. `ConfigCallerProofs.lean` checks the complete
+three amounts for Amsterdam and separately supplied inputs. The record
+keeps its four stored fields. Caller migration, effective source binding
+coherence, and F8 frame and target consistency remain open.
 
 The raw GasCosts data seam is owned by
 [EthVmCore §3/§5/§7](modules/EthVmCore.md#3-eels-source-map): the complete class

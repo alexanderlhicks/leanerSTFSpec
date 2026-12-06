@@ -777,10 +777,15 @@ their corresponding claims.
 
 ### State-gas amount interface (Q132)
 
-Sections 5 and 7 specify the three pure observers that correspond to
-`NEW_ACCOUNT`, `STORAGE_SET` and `AUTH_BASE`. Their inputs are the
-existing four Nat fields. Provider implementation and migration remain
-open. EELS `src/ethereum/forks/amsterdam/vm/gas.py:47–59` at the pin.
+`Config.lean` supplies the three pure observers and the product equations
+of §§5 and 7. Each product uses the four-field record and Base's
+`StateGasPerByte.charge`.
+
+| EELS source at the pin | Lean observer and equation |
+|---|---|
+| `src/ethereum/forks/amsterdam/vm/gas.py:54–56` | `StateGasCosts.newAccount`, `StateGasCosts.newAccount_eq` |
+| `src/ethereum/forks/amsterdam/vm/gas.py:51–53` | `StateGasCosts.storageSet`, `StateGasCosts.storageSet_eq` |
+| `src/ethereum/forks/amsterdam/vm/gas.py:57–59` | `StateGasCosts.authBase`, `StateGasCosts.authBase_eq` |
 
 CREATE and CALL use the new-account amount at their reached charge or
 credit sites. SELFDESTRUCT creation and authorization use it for the
@@ -1586,6 +1591,11 @@ uv run --no-project --python 3.12 python -B -O scripts/test_transaction_gas_allo
 ```
 
 ## 4. Tests
+
+- **State-gas amounts (Q132).** `ConfigCallerProofs.lean` uses the Core
+  facade and all three product laws for arbitrary four-field records.
+  Complete amount triples cover Amsterdam, a supplied schedule, a zero
+  rate, and zero counts with a storage charge of `2^301`.
 
 - **Block gas capacity (Q110).** `BlockGasCapacityControls.lean` checks
   the complete result through the Core facade on all three subtraction
@@ -3788,11 +3798,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Raw VM configuration data is supplied:** §3/§5/§7 own the exact four-Nat StateGasCosts, three-Nat VmLimits and complete three-record-field VmConfig, six discharged ordinary ext/eta laws and generic public-only constructor/law/selected-charge clients. F8 specialization and actual Fork, frame and target consistency remain open. Q63 supplies memory pricing separately.
 
-- **State-gas amounts (Q132):** Implement the three §5 observers and
-  §7 value laws. Check the Amsterdam specialization and migrate the
-  affected charge, credit and reservoir callers to the common
-  observations. Establish the reached source comparisons with the
-  effective Python bindings.
+- **State-gas amount callers (Q132).** Migrate the affected charge,
+  credit and reservoir sites to the supplied §5 observers. Establish
+  the reached comparisons with the effective Python bindings.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 

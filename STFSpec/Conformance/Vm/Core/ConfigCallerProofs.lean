@@ -2,14 +2,15 @@
 Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 -/
 
+import STFSpec.Fork.Amsterdam
 import STFSpec.Vm.Core
 
 /-!
 # Public raw VM-configuration clients
 
 Library `EthConformance`. Every client is private.
-Construct all supplied fields, consume all six public laws, and retain complete
-selected chargeGas results without a premise on unused state costs or limits.
+Construct all supplied fields, use the public configuration laws and check
+the selected execution and state charges.
 Spec guidance: `STFSpec/informal/modules/EthVmCore.md` §§3/5/7.
 -/
 
@@ -25,6 +26,29 @@ private theorem supplied_state_constructor_eta (r n s a : Nat) :
   constructor
   · rfl
   · exact StateGasCosts.eta _
+
+private theorem state_prices_of_constructor (rate newBytes storageBytes authBytes : Nat) :
+    let prices := StateGasCosts.mk rate newBytes storageBytes authBytes
+    (prices.newAccount, prices.storageSet, prices.authBase) =
+      (newBytes * rate, storageBytes * rate, authBytes * rate) := by
+  dsimp only
+  rw [StateGasCosts.newAccount_eq, StateGasCosts.storageSet_eq, StateGasCosts.authBase_eq]
+
+#guard
+  let prices := STFSpec.Fork.Amsterdam.stateGasCosts
+  (prices.newAccount, prices.storageSet, prices.authBase) == (183600, 97920, 35190)
+
+#guard
+  let prices := StateGasCosts.mk 11 7 5 3
+  (prices.newAccount, prices.storageSet, prices.authBase) == (77, 55, 33)
+
+#guard
+  let prices := StateGasCosts.mk 0 7 5 3
+  (prices.newAccount, prices.storageSet, prices.authBase) == (0, 0, 0)
+
+#guard
+  let prices := StateGasCosts.mk 2 0 (2 ^ 300) 0
+  (prices.newAccount, prices.storageSet, prices.authBase) == (0, 2 ^ 301, 0)
 
 private theorem supplied_limits_constructor_eta (d c i : Nat) :
     let limits := VmLimits.mk d c i
