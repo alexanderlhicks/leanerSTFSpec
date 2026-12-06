@@ -1191,7 +1191,10 @@ separate obligations.
 - **Receipt production (R-PT).** `ReceiptProductionControls.lean` checks the
   complete action through the Block facade. The interpreted controls cover all
   five transaction variants, success, revert, exceptional halt, empty logs and
-  repeated logs and topics. Pinned differential controls in both source modes
+  repeated logs and topics mixed with distinct entries. For each of the 20
+  cases, the controls decode the receipt returned by `makeReceipt`. They compare
+  the success flag, cumulative gas, bloom and every address, topic and data byte
+  of the ordered logs. Prior pinned differential controls in both source modes
   compare 25 complete results, including the legacy receipt fields, all 11,785
   wire bytes and all 155 ordered Keccak query inputs. A raw exceptional halt
   with supplied nonempty logs keeps those logs and their queries. EELS
