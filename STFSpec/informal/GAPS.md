@@ -1004,11 +1004,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Raw VM configuration data is supplied:** §3/§5/§7 own the exact four-Nat StateGasCosts, three-Nat VmLimits and complete three-record-field VmConfig, six discharged ordinary ext/eta laws and generic public-only constructor/law/selected-charge clients. F8 specialization and actual Fork, frame and target consistency remain open. Q63 supplies memory pricing separately.
 
-- **State-gas amounts (Q132):** Implement the three §5 observers and
-  §7 value laws. Check the Amsterdam specialization and migrate the
-  affected charge, credit and reservoir callers to the common
-  observations. Establish the reached source comparisons with the
-  effective Python bindings.
+- **State-gas amount callers (Q132).** Migrate the affected charge,
+  credit and reservoir sites to the supplied §5 observers. Establish
+  the reached comparisons with the effective Python bindings.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
