@@ -1,6 +1,6 @@
 # `EthPairing`: BN254 and BLS12-381 pairings, pairing checks and KZG verification
 
-*Status: informal specification, draft; unimplemented. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft; KZG setup bytes supplied. Date: 2026-12-05. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D21 · questions: B13/Q40/Q42, Q39, Q44, Q45.*
 
 Tags: **[V]** verified against pinned source or by running the pinned dependency; **[I]**
@@ -111,6 +111,12 @@ where EELS raises, `.ok false` where the pairing check fails.
 | `crypto/kzg.py::verify_kzg_proof` | 127 | `Kzg.verifyKzgProof : ByteArray → ByteArray → ByteArray → ByteArray → Except KzgError Bool` | R5 |
 | `crypto/kzg.py::verify_kzg_proof_impl` | 152 | `Kzg.verifyKzgProofImpl : KZGCommitment → Bls12381.Fr → Bls12381.Fr → KZGProof → Bool` | |
 
+The supplied `Kzg.setupG2Monomial1Bytes : ByteArray` is a closed constant in
+[`KzgSetup.lean`](../../Pairing/KzgSetup.lean). It gives all 96 pinned bytes in source order.
+The operation takes no inputs, has no effects and cannot fail. The `KzgSetupBytesControls`
+width and complete literal guards discharge the byte contract in R7. The decoded `tauG2`
+and its certificate remain open.
+
 The KZG items owned elsewhere: the versioned-hash items (need SHA-256) are in `EthPrecompiles`;
 the scalar-field items are in `EthField`; the point-type aliases are in `EthCurve`.
 
@@ -141,9 +147,10 @@ the scalar-field items are in `EthField`; the point-type aliases are in `EthCurv
   - edge: empty list; pairs with infinity on either side; all pairs infinity; KZG with
     commitment `= proof = ∞`, `y = 0`, any `z` (the zero polynomial; must be `true`);
     `z = r − 1`, `y = 0`;
-  - fixed setup (R7): compare the complete literal and recompressed 96 bytes, and all six canonical
-    projective coefficients, with the pinned decode. Check the finite, curve and order
-    conditions of the fixed point;
+  - fixed setup bytes (R7): `KzgSetupBytesControls` checks the exact width and all pinned bytes
+    through the public facade;
+  - fixed setup point (R7): compare exact recompression and all six canonical projective
+    coefficients with the pinned decode. Check the finite, curve and order conditions;
   - adversarial: KZG commitment/proof that is on the curve but outside G1; non-canonical infinity
     encodings; `z = r`, `y = 2^256 − 1`; a Miller-loop input where a line denominator vanishes
     (`linefunc` vertical-line branch, `optimized_pairing.py:131–146`).
@@ -320,11 +327,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   is not a measurement and predates the Montgomery backend
   (`EthField` §6); no pairing has been timed on `Wide8`/`W12`. EIP-2537, EIP-197 and point-evaluation fixtures may dominate
   conformance runtime (the number of pairings in the corpus has not been counted).
-- **Setup certificate and assumptions** (R7, Q42). Supply the selected carrier's fixed-point
-  certificate and exact source comparison, and connect its subgroup check to the mathematical
-  G2 group. KZG completeness also needs the independent `SetupConsistent` ceremony hypothesis
-  relating the point to the G1 setup. The policy for a separate ceremony transcript check
-  remains open.
+- **Setup certificate and assumptions** (R7, Q42). The fixed source bytes are supplied.
+  Supply the fixed-point certificate and exact source comparison for the selected carrier.
+  Connect its subgroup check to the mathematical G2 group. KZG completeness also needs the
+  independent `SetupConsistent` ceremony hypothesis relating the point to the G1 setup.
+  The policy for a separate ceremony transcript check remains open.
 - **KZG binding proof**: the `q`-SDH reduction is not formalised anywhere we know of in Lean;
   VCV-io has no KZG or pairing-group definitions [V: grep of VCV-io at `f5119c6`]. The statement is
   `EthSecurity`'s (DECISIONS Q44).
