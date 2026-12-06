@@ -1296,20 +1296,19 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthVmRunner`](modules/EthVmRunner.md)
 
-- **Authorization meter transport (F12):** implement the raw authorization
-  action and its conditional success certificate. `createEvm` consumes the
-  branch-local bound at commit. Prove the reached State observations
-  and the actual partial-meter conditions for R-TOP-2 rollback.
+- **Authorization meter transport (F12):** connect the supplied
+  conditional success certificate to `createEvm` at commit. Prove
+  the reached State observations and the actual partial-meter
+  conditions for R-TOP-2 rollback.
 
-- **Authorization validation in the runner:** compose R-AUTH-2 with
-  `setDelegation` and its checked caller. Prove the reached State
-  observations and retained authority set through that composition.
+- **Authorization fold in the runner:** compose `setDelegation` with
+  its checked caller. Prove the reached State observations and
+  retained authority set through that composition.
 
-- **Authorization creation fault (Q121):** implement and prove the first
-  flag check of `setDelegation`, the empty-list bypass of `createEvm`
-  and outer fault forwarding by `processTopLevelChecked`. Prove normal
-  source correspondence for the reached assertion. EthBlock §7 owns
-  the decoded caller projection.
+- **Authorization creation fault (Q121):** prove the effect-free reached
+  flag check and connect it to the empty-list bypass of `createEvm` and
+  outer fault forwarding by `processTopLevelChecked`. EthBlock §7 owns the
+  decoded caller projection.
 
 - **Core settlement assertion boundary:** EthVmCore §3/§5/§7 supplies the raw
   ChildSettled predicate and constructive Decidable instance. EthVmInstructions §7
