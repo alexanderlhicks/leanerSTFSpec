@@ -15,6 +15,7 @@ import STFSpec.Conformance.Vm.Runner.ChargeValueTransferControls
 import STFSpec.Conformance.Vm.Runner.RecoverAuthorityControls
 import STFSpec.Conformance.Vm.Runner.ValidateAuthorizationControls
 import STFSpec.Conformance.Vm.Runner.SetDelegationControls
+import STFSpec.Conformance.Vm.Runner.CreateEvmControls
 import STFSpec.Conformance.Vm.Runner.ExecKindCallerProofs
 import STFSpec.Conformance.Field.ModuliCallerProofs
 import STFSpec.Conformance.Field.ModuliGuards

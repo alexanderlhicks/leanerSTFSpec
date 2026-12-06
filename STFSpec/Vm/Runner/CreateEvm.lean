@@ -1,0 +1,242 @@
+/-
+Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
+-/
+
+import STFSpec.State.AccountDeployable
+import STFSpec.Vm.Instructions.DelegationResolution
+import STFSpec.Vm.Runner.ChargeValueTransfer
+import STFSpec.Vm.Runner.SetDelegation
+
+/-!
+# Top-level frame preparation
+
+Library `EthVmRunner`. Apply authorizations, price the selected dispatch, and build
+one depth-zero frame. Rollback and dispatch remain with the caller.
+Spec guidance: `STFSpec/informal/modules/EthVmRunner.md` §§2.1–2.3, 5 and 7.
+-/
+
+namespace STFSpec.Vm.Runner
+
+open STFSpec.Base STFSpec.Hash STFSpec.State STFSpec.Vm.Core STFSpec.Vm.Instructions
+
+private def initialWarm {m : Type → Type} [Monad m] (env : RunnerEnv m)
+    (be : BlockEnvironment) (te : TransactionEnvironment) (authorities : AddrSet) : AddrSet :=
+  let warm := ((authorities.insert be.coinbase) ∪ env.precompiles.addresses).insert te.origin
+  (warm ∪ te.accessListAddresses).insert te.recipient
+
+private theorem mem_initialWarm {m : Type → Type} [Monad m] (env : RunnerEnv m)
+    (be : BlockEnvironment) (te : TransactionEnvironment)
+    (authorities : AddrSet) (address : Address) :
+    address ∈ initialWarm env be te authorities ↔
+      address = te.recipient ∨ (address = te.origin ∨
+        ((address = be.coinbase ∨ address ∈ authorities) ∨
+          address ∈ env.precompiles.addresses)) ∨
+          address ∈ te.accessListAddresses := by
+  simp only [initialWarm, Std.ExtTreeSet.mem_insert, Std.ExtTreeSet.mem_union_iff,
+    Std.LawfulEqOrd.compare_eq_iff_eq]
+  simp only [eq_comm]
+
+private def topFrame {m : Type → Type} [Monad m] (env : RunnerEnv m)
+    (be : BlockEnvironment) (te : TransactionEnvironment) (callData : Bytes)
+    (codeAddress : Option Address) (disablePrecompiles : Bool) (code : Bytes)
+    (g : GasMeter) (warm : AddrSet) : FrameCtx × Frame :=
+  let ctx : FrameCtx := {
+    config := env.vm
+    blockEnv := be
+    txEnv := te
+    caller := te.origin
+    currentTarget := te.recipient
+    value := te.value
+    callData
+    codeAddress
+    code
+    jumpdests := validJumpDestinations code
+    depth := 0
+    depth_le := Nat.zero_le _
+    shouldTransferValue := true
+    isStatic := false
+    disablePrecompiles
+    systemAddress := env.systemAddress }
+  let frame : Frame := {
+    pc := 0
+    stack := Stack.empty
+    memory := Memory.empty
+    gasMeter := g
+    logs := .empty
+    accountsToDelete := ∅
+    returnData := Bytes.empty
+    accessedAddresses := warm
+    accessedStorageKeys := te.accessListStorageKeys }
+  (ctx, frame)
+
+private theorem topFrame_policy {m : Type → Type} [Monad m] (env : RunnerEnv m)
+    (be : BlockEnvironment) (te : TransactionEnvironment) (callData : Bytes)
+    (address : Option Address) (disabled : Bool) (code : Bytes) (g : GasMeter) (warm : AddrSet) :
+    let (ctx, frame) := topFrame env be te callData address disabled code g warm
+    ctx.config = env.vm ∧ ctx.systemAddress = env.systemAddress ∧ ctx.depth = 0 ∧
+      ctx.blockEnv = be ∧ ctx.txEnv = te ∧ ctx.jumpdests = validJumpDestinations code ∧
+      frame.gasMeter = g ∧ frame.accessedAddresses = warm ∧
+      frame.accessedStorageKeys = te.accessListStorageKeys :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+private def prepareCreation {m : Type → Type} [Monad m] (cfg : VmConfig)
+    (te : TransactionEnvironment) (g : GasMeter) : VmM m (Except ExceptionalHalt GasMeter) := do
+  let deployable ← liftState (accountDeployable te.recipient)
+  if !deployable then return .error .addressCollision
+  let account ← liftState (getPreStateAccount te.recipient)
+  let world : VmWorld m ← get
+  if account = emptyAccount world.tx.block.consts then
+    let price := cfg.stateCosts.bytesPerNewAccount * cfg.stateCosts.costPerStateByte
+    return chargeStateGas g price
+  else return .ok g
+
+private def prepareCall {m : Type → Type} [Monad m] (cfg : VmConfig)
+    (te : TransactionEnvironment) (g : GasMeter) (warm : AddrSet) :
+    VmM m (Except ExceptionalHalt (Address × Bool × Bytes × GasMeter × AddrSet)) :=
+  ExceptT.run do
+    let paid ← ExceptT.mk (chargeValueTransferToNonAliveAccount cfg g te.recipient te.value)
+    let (address, disabled, charged, accessed) ← ExceptT.mk
+      (resolveDelegatedCodeAddress cfg.costs paid warm te.recipient)
+    let account ← ExceptT.lift (ε := ExceptionalHalt) (m := VmM m)
+      (liftState (getAccount address))
+    let code ← ExceptT.lift (ε := ExceptionalHalt) (m := VmM m)
+      (liftState (getCode account.codeHash))
+    return (address, disabled, Bytes.ofByteArray code, charged, accessed)
+
+private def prepareDispatch {m : Type → Type} [Monad m] (env : RunnerEnv m)
+    (be : BlockEnvironment) (te : TransactionEnvironment) (paidWrites authorities : AddrSet)
+    (g : GasMeter) : VmM m (Except ExceptionalHalt (FrameCtx × Frame × AddrSet)) :=
+  let warm := initialWarm env be te authorities
+  if te.isCreate then
+    (fun result => result.map fun paid =>
+      let (ctx, frame) := topFrame env be te Bytes.empty none false te.data paid warm
+      (ctx, frame, paidWrites)) <$> prepareCreation env.vm te g
+  else
+    (fun result => result.map fun (address, disabled, code, paid, accessed) =>
+      let (ctx, frame) := topFrame env be te te.data (some address) disabled code paid accessed
+      (ctx, frame, paidWrites)) <$> prepareCall env.vm te g warm
+
+/-- Prepare one depth-zero frame, preserving typed halts and outer VM faults.
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:133–232`. -/
+def createEvm {m : Type → Type} [Monad m] [KeccakQuery m]
+    (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment)
+    (paidWrites : AddrSet) (g : GasMeter)
+    (entryBound : te.authorizations.isEmpty = false → g.stateGasLeft ≤ g.stateGasBaseline) :
+    VmM m (Except ExceptionalHalt (FrameCtx × Frame × AddrSet)) :=
+  if nonempty : te.authorizations.isEmpty = false then do
+    match ← setDelegation env be te paidWrites g with
+    | .error halt => return .error halt
+    | .ok (authorities, paid, next) =>
+      let committed := commitStateGas next.val (next.property (entryBound nonempty))
+      prepareDispatch env be te paid authorities committed
+  else prepareDispatch env be te paidWrites ∅ g
+
+private theorem createEvm_without_authorizations {m : Type → Type} [Monad m] [KeccakQuery m]
+    (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment)
+    (paidWrites : AddrSet) (g : GasMeter)
+    (entryBound : te.authorizations.isEmpty = false → g.stateGasLeft ≤ g.stateGasBaseline)
+    (empty : te.authorizations.isEmpty = true) :
+    createEvm env be te paidWrites g entryBound = prepareDispatch env be te paidWrites ∅ g := by
+  simp [createEvm, empty]
+
+private theorem createEvm_authorized_creation (env : RunnerEnv Id) (be : BlockEnvironment)
+    (te : TransactionEnvironment) (paidWrites : AddrSet) (g : GasMeter) (world : VmWorld Id)
+    (entryBound : te.authorizations.isEmpty = false → g.stateGasLeft ≤ g.stateGasBaseline)
+    (nonempty : te.authorizations.isEmpty = false) (isCreate : te.isCreate = true) :
+    ((createEvm env be te paidWrites g entryBound).run world).run =
+      .error .authorizationInCreation := by
+  simp [createEvm, nonempty, setDelegation, isCreate, StateT.run_bind, ExceptT.run_bind]
+  rfl
+
+private theorem run_map_id {α β : Type} (action : VmM Id α) (f : α → β)
+    (world : VmWorld Id) :
+    ((f <$> action).run world).run =
+      match (action.run world).run with
+      | .error fault => .error fault
+      | .ok (result, reached) => .ok (f result, reached) := by
+  simp only [StateT.run_map, ExceptT.run_map]
+  cases (action.run world).run <;> rfl
+
+private theorem run_bind_id {α β : Type} (action : VmM Id α) (next : α → VmM Id β)
+    (world : VmWorld Id) :
+    ((action >>= next).run world).run =
+      match (action.run world).run with
+      | .error fault => .error fault
+      | .ok (result, reached) => ((next result).run reached).run := by
+  simp only [StateT.run_bind, ExceptT.run_bind]
+  cases (action.run world).run <;> rfl
+
+private theorem prepareDispatch_builds_topFrame (env : RunnerEnv Id) (be : BlockEnvironment)
+    (te : TransactionEnvironment) (paidWrites authorities paid' : AddrSet) (g : GasMeter)
+    (world reached : VmWorld Id) (ctx : FrameCtx) (frame : Frame)
+    (success : ((prepareDispatch env be te paidWrites authorities g).run world).run =
+      .ok (.ok (ctx, frame, paid'), reached)) :
+    ∃ callData address disabled code meter warm,
+      (ctx, frame) = topFrame env be te callData address disabled code meter warm := by
+  unfold prepareDispatch at success
+  split at success
+  · rw [run_map_id] at success
+    cases ran : ((prepareCreation env.vm te g).run world).run with
+    | error fault =>
+      rw [ran] at success
+      cases success
+    | ok pair =>
+      rcases pair with ⟨result, post⟩
+      cases result with
+      | error halt =>
+        rw [ran] at success
+        cases success
+      | ok meter =>
+        rw [ran] at success
+        simp [Except.map] at success
+        obtain ⟨rfl, rfl, _, _⟩ := success
+        exact ⟨Bytes.empty, none, false, te.data, meter, initialWarm env be te authorities, rfl⟩
+  · rw [run_map_id] at success
+    cases ran : ((prepareCall env.vm te g (initialWarm env be te authorities)).run world).run with
+    | error fault =>
+      rw [ran] at success
+      cases success
+    | ok pair =>
+      rcases pair with ⟨result, post⟩
+      cases result with
+      | error halt =>
+        rw [ran] at success
+        cases success
+      | ok fields =>
+        rcases fields with ⟨address, disabled, code, meter, warm⟩
+        rw [ran] at success
+        simp [Except.map] at success
+        obtain ⟨rfl, rfl, _, _⟩ := success
+        exact ⟨te.data, some address, disabled, code, meter, warm, rfl⟩
+
+private theorem createEvm_builds_topFrame (env : RunnerEnv Id) (be : BlockEnvironment)
+    (te : TransactionEnvironment) (paidWrites paid' : AddrSet) (g : GasMeter)
+    (entryBound : te.authorizations.isEmpty = false → g.stateGasLeft ≤ g.stateGasBaseline)
+    (world reached : VmWorld Id) (ctx : FrameCtx) (frame : Frame)
+    (success : ((createEvm env be te paidWrites g entryBound).run world).run =
+      .ok (.ok (ctx, frame, paid'), reached)) :
+    ∃ callData address disabled code meter warm,
+      (ctx, frame) = topFrame env be te callData address disabled code meter warm := by
+  unfold createEvm at success
+  split at success
+  · next nonempty =>
+    rw [run_bind_id] at success
+    cases ran : ((setDelegation env be te paidWrites g).run world).run with
+    | error fault =>
+      rw [ran] at success
+      cases success
+    | ok pair =>
+      rcases pair with ⟨result, post⟩
+      cases result with
+      | error halt =>
+        rw [ran] at success
+        cases success
+      | ok fields =>
+        rcases fields with ⟨authorities, paid, next⟩
+        rw [ran] at success
+        exact prepareDispatch_builds_topFrame env be te paid authorities paid' _ post reached
+          ctx frame success
+  · exact prepareDispatch_builds_topFrame env be te paidWrites ∅ paid' g world reached
+      ctx frame success
+
+end STFSpec.Vm.Runner
