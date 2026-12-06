@@ -1246,16 +1246,17 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   measurements remain open. MODEXP's three Nat pricing helpers and
   minimum-charge law are supplied. Its descriptor checks, exponent-head
   read, payment, exponentiation and output remain open. The 18 address
-  identifiers are supplied (§§3–5). Normal forms, active-set selection,
-  table installation, runner settlement and guest integration remain open.
+  identifiers and three PointEvaluation constants are supplied (§§3–5).
+  The PointEvaluation action remains open, as do normal forms, active-set
+  selection, table installation, runner settlement and guest integration.
   The 917-source and 926 interpreted/native Kzg
   comparisons and the standalone controls leave the host, security and resource
   gates open.
 
-- **KZG tag owner:** `Kzg` owns the `0x01` versioned-hash tag here, but the pinned source
-  also defines it in `point_evaluation.py:29` and `forks/amsterdam/transactions.py:64`,
-  and EthBlock §3 plans its own `versionedHashVersionKzg` without an EthPrecompiles
-  dependency. A shared lower owner for the tag is not yet chosen.
+- **KZG tag owner:** The PointEvaluation tag aliases `Kzg.versionedHashVersionKzg`.
+  Pinned EELS also defines the tag in `forks/amsterdam/transactions.py:64`.
+  EthBlock §3 plans its own name without an EthPrecompiles dependency. A shared
+  lower owner for the tag is not yet chosen.
 
 - **Generic construction (Q83):** Core supplies only the raw result/function/MeterOk/
   certified-table carriers (Core §3/§5) and the Q83 predicate and Id law (EthVmCore §7).

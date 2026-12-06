@@ -1,6 +1,6 @@
 # `EthPrecompiles`: the Amsterdam precompiled contracts
 
-*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY, BN254 ECADD and BN254 ECMUL entries and the KZG versioned-hash helper are supplied. The address identifiers are supplied. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY, BN254 ECADD and BN254 ECMUL entries and the KZG versioned-hash helper are supplied. The address identifiers and three PointEvaluation constants are supplied. Date: 2026-12-06. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F3, F9, F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D4, D5, D6, D7, D12, D14, D15, D17, D18, D21 · questions: B8/Q43, B13/Q40–Q42, Q19, Q46, Q73, Q83.*
 
 Tags: **[V]** verified by reading the pinned source (or running the pinned dependency);
@@ -228,8 +228,8 @@ The wire tag is the fixed global algorithm value at `crypto/kzg.py:54`, already 
 here. Under adopted F2 and accepted Q73, shared algorithm values stay outside Fork;
 D3/B8/F8 concern selected Amsterdam parameters. This interpretation needs no new
 configuration field, public version argument or decision. There is no explicit KZG
-exemption, and none is claimed. Future PointEvaluation convenience names must reuse or
-alias the canonical Kzg value. The pinned source repeats the same byte in
+exemption, and none is claimed. The supplied PointEvaluation tag aliases the canonical
+Kzg value. The pinned source repeats the same byte in
 `point_evaluation.py:29` and in `forks/amsterdam/transactions.py:64`, which EthBlock §3
 plans as `versionedHashVersionKzg`; both are source duplicates of this one value, not
 competing owners. EthBlock cannot import EthPrecompiles (`scripts/boundaries.toml`), so
@@ -272,9 +272,9 @@ a shared lower owner for the tag remains open.
 | `forks/amsterdam/vm/precompiled_contracts/alt_bn128.py::alt_bn128_mul` | 168–193 | `altBn128Mul (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/Bn254G1.lean` | Supplied. Charge `cfg.costs.precompileEcMul`, decode the padded point, read the whole padded scalar as a natural and return the complete normalized product. Paid point rejection gives `.outOfGas`. |
 | `forks/amsterdam/vm/precompiled_contracts/alt_bn128.py::alt_bn128_pairing_check` | 196 | `altBn128PairingCheck : Precompile` | |
 | `forks/amsterdam/vm/precompiled_contracts/blake2f.py::blake2f` | 21 | `blake2f (cfg : VmConfig) : PrecompileFn m` | Supplied, total on raw inputs. Reject a wrong length, parse 213 bytes, charge through Core, then reject an invalid flag or return the whole paid meter and the 64-byte EthHash result. The four case equations and complete byte law are discharged in §7. §4 exercises every branch. Runner dispatch and halt settlement remain open. |
-| `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::FIELD_ELEMENTS_PER_BLOB` | 27 | `PointEvaluation.fieldElementsPerBlob = 4096` | |
-| `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::BLS_MODULUS` | 28 | `PointEvaluation.blsModulus` | `#guard` = `EthField.Bls12381.r` |
-| `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::VERSIONED_HASH_VERSION_KZG` | 29 | `PointEvaluation.versionedHashVersionKzg` | duplicate of the `crypto/kzg.py` constant |
+| `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::FIELD_ELEMENTS_PER_BLOB` | 27 | `PointEvaluation.fieldElementsPerBlob : Nat` | Supplied, exactly `4096`. |
+| `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::BLS_MODULUS` | 28 | `PointEvaluation.blsModulus : Nat` | Supplied as an alias of `STFSpec.Field.Bls12381.r`. |
+| `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::VERSIONED_HASH_VERSION_KZG` | 29 | `PointEvaluation.versionedHashVersionKzg : UInt8` | Supplied as an alias of `Kzg.versionedHashVersionKzg`. |
 | `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::point_evaluation` | 32 | `pointEvaluation : Precompile` | |
 | `crypto/kzg.py::VersionedHash` | 48 | `Base.VersionedHash` (existing Hash32) | semantic domain reused; no new declaration |
 | `crypto/kzg.py::VERSIONED_HASH_VERSION_KZG` | 54 | `Kzg.versionedHashVersionKzg : UInt8 := 0x01` | implemented; fixed global wire tag |
@@ -323,8 +323,10 @@ libraries' public API.
 The KZG slice supplies exactly these two operations and the ordinary complete law
 Kzg.commitmentToVersionedHash_toBytes (§7), all discharged. Private conformance clients
 derive size, tag, every suffix position and extensional result determination using only
-public Base/Hash/Kzg contracts. KZG proof verification, PointEvaluation, gas,
-table and frame integration, and security remain open.
+public Base/Hash/Kzg contracts. The three PointEvaluation constants live in
+`STFSpec/Precompiles/PointEvaluationConstants.lean`. They take no inputs and have
+no effects or failure branches. KZG proof verification, the PointEvaluation
+action, gas, table and frame integration, and security remain open.
 
 The standalone IDENTITY entry uses Core's `chargeGas` with
 `cfg.costs.precompileIdentityBase + cfg.costs.precompileIdentityPerWord * (ceil32 data.size / 32)`.
@@ -338,6 +340,15 @@ entry makes no Keccak query. Section 7 describes the private exact laws.
 `STFSpec/Conformance/Precompiles/AddressControls.lean` checks all 18 complete
 20-byte values through the facade in EELS declaration order. The P-256
 identifier has the final bytes `01 00`.
+
+**PointEvaluation constant controls.**
+`STFSpec/Conformance/Precompiles/PointEvaluationConstantsControls.lean` checks the
+complete field count, scalar modulus and version byte through the facade. Two
+private ordinary equalities check the aliases against their owners. Fresh EELS
+observations at `59c1473d` in normal and optimized Python modes agree on all
+three values. A private client serializes both natural constants as ordered
+32-byte big-endian words and checks all 64 bytes. They match the returned words
+of a direct pinned success case, with no Lean precompile action under test.
 
 The direct P256VERIFY controls in `Conformance/Precompiles/P256VerifyControls.lean`
 check the nominal halt, all six paid meter fields and every output
@@ -829,16 +840,17 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   measurements remain open. MODEXP's three Nat pricing helpers and
   minimum-charge law are supplied. Its descriptor checks, exponent-head
   read, payment, exponentiation and output remain open. The 18 address
-  identifiers are supplied (§§3–5). Normal forms, active-set selection,
-  table installation, runner settlement and guest integration remain open.
+  identifiers and three PointEvaluation constants are supplied (§§3–5).
+  The PointEvaluation action remains open, as do normal forms, active-set
+  selection, table installation, runner settlement and guest integration.
   The 917-source and 926 interpreted/native Kzg
   comparisons and the standalone controls leave the host, security and resource
   gates open.
 
-- **KZG tag owner:** `Kzg` owns the `0x01` versioned-hash tag here, but the pinned source
-  also defines it in `point_evaluation.py:29` and `forks/amsterdam/transactions.py:64`,
-  and EthBlock §3 plans its own `versionedHashVersionKzg` without an EthPrecompiles
-  dependency. A shared lower owner for the tag is not yet chosen.
+- **KZG tag owner:** The PointEvaluation tag aliases `Kzg.versionedHashVersionKzg`.
+  Pinned EELS also defines the tag in `forks/amsterdam/transactions.py:64`.
+  EthBlock §3 plans its own name without an EthPrecompiles dependency. A shared
+  lower owner for the tag is not yet chosen.
 
 - **Generic construction (Q83):** Core supplies only the raw result/function/MeterOk/
   certified-table carriers (Core §3/§5) and the Q83 predicate and Id law (EthVmCore §7).
