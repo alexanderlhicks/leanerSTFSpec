@@ -500,12 +500,13 @@ State fault and the complete continuation with potential accounting. Source
 agreement uses the pinned prices and related entry fields. Dispatch,
 interpreter trace refinement and the composed gates remain open.
 
-EthVmInstructions §§3–5 and 7 supplies the Q102 SSTORE charge
-calculation and standalone handler. Private equations cover the exact
+EthVmInstructions §§3–5 and 7 supply the Q102 SSTORE charge
+calculation and standalone handler. The state debit and optional credit
+use the Q132 storage-set observer. Private equations cover the exact
 early frames, sentry ordering, both payments and the lifted R12, R11 and
 guarded R15 actions. The 54 pinned meter cases and the boundary controls
-exercise the public facade (§4). Dispatch, shared derived pricing, R15
-reachability, O13 and G2–G7 remain open.
+exercise the public facade (§4). Dispatch, R15 reachability, O13 and
+G2–G7 remain open.
 
 EthVmInstructions §3/§4/§5/§7 supplies standalone BLOBHASH. Its private
 laws cover ordered pop and charge, exact whole-frame and world results,
@@ -701,7 +702,7 @@ The guest caller needs the field transport proofs in EthVmCore R-EXC-2.
 
 | Supplied operation | Source and Lean entry | Focused evidence |
 |---|---|---|
-| SSTORE | EELS `vm/instructions/storage.py:68–161`, `vm/gas.py:362–456,594–616` and `state_tracker.py:262–324,457–481` at `59c1473d`. `sstore : Handler m` in `Sstore.lean`. | EthVmInstructions §§3 and 7 record the exact local action equations. `SstoreControls.lean` checks the 54 pinned meter cases and the boundary cases in §4. Ordinary source execution supplies the guarded R15 read. |
+| SSTORE | EELS `vm/instructions/storage.py:68–161`, `vm/gas.py:51–53,362–456,594–616` and `state_tracker.py:262–324,457–481` at `59c1473d`. `sstoreCharges` in `SstoreCharges.lean` and `sstore : Handler m` in `Sstore.lean`. | EthVmInstructions §§3 and 7 record the exact local action equations and the Q132 observer for state debit and credit. `SstoreChargesChecks.lean` checks the whole charge result. `SstoreControls.lean` checks the 54 pinned meter cases and the boundary cases in §4. Ordinary source execution supplies the guarded R15 read. |
 | Certified full-state diff application | EELS `src/ethereum/state_mpt.py:89–120,133–161` at `59c1473d`. `FullState.applyChanges` in `STFSpec/StateFull.lean`. | `ApplyChangesChecks.lean` and EthStateFull §4 compare complete map states, exact roots and the provider action on certified inputs. |
 | Static block diff well-formedness | Q105 and EthState §3 map the raw write domains to `BlockDiff.WF` and `BlockDiff.wf_iff` in `State/Structural.lean`. | `BlockDiffWfControls.lean` checks admitted and rejected enumerations, both empty-patch tags, extra metadata and the Q58 preservation consequence. |
 | State incorporation and raw merge | EELS `src/ethereum/forks/amsterdam/state_tracker.py:823–858` at `59c1473d` and Q120. `incorporateTxIntoBlock` and `BlockDiff.merge` in `State/Incorporation.lean`. | `IncorporationControls.lean` checks all seven fields, local proof use, retained raw indexes, read unions, reset and the three pinned post-BAL histories. EthState §§3/4/7.5 records the source comparison and open history and caller proofs. |
@@ -1233,7 +1234,8 @@ The [EthVmCore source map](modules/EthVmCore.md#state-gas-amount-interface-q132)
 binds `NEW_ACCOUNT`, `STORAGE_SET` and `AUTH_BASE` to their observers and
 ordinary product equations. `ConfigCallerProofs.lean` checks the complete
 three amounts for Amsterdam and separately supplied inputs. The record
-keeps its four stored fields. Caller migration, effective source binding
+keeps its four stored fields. The standalone SSTORE charge calculation
+uses `storageSet`. Remaining caller migration, effective source binding
 coherence, and F8 frame and target consistency remain open.
 
 The raw GasCosts data seam is owned by
