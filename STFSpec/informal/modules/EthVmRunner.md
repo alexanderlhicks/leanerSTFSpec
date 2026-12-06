@@ -299,6 +299,15 @@ to R-TOP-1 and R-TOP-2.
 
 ## 4. Tests
 
+- **Signed STOP transaction.** `GoldenStopTransactionControls.lean` checks the
+  Amsterdam EEST `test_existing_account_no_refund` transaction through sender
+  recovery, gas allocation, prepayment, frame preparation, STOP and settlement.
+  The test checks the terminal PC and all six meter fields, the four settlement
+  amounts and both credits. It carries the live State through the final writes
+  and checks the account and code effects and the complete provider order.
+  The finite provider distinguishes observed absence from an unrecorded lookup.
+  This is a transaction-stage control, not a Lean witness or guest execution.
+
 - **Top-level value-transfer charge.** `ChargeValueTransferControls.lean`
   checks the complete six-field meter and read observations through the
   Runner facade in the zero, live, empty, absent and tombstoned cases.

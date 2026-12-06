@@ -1196,6 +1196,14 @@ separate obligations.
   wire bytes and all 155 ordered Keccak query inputs. A raw exceptional halt
   with supplied nonempty logs keeps those logs and their queries. EELS
   `src/ethereum/forks/amsterdam/fork.py:628–662` at `59c1473d`.
+- **Signed STOP receipt (R-PT).** `GoldenStopTransactionControls.lean`
+  checks the complete 269-byte typed receipt and the receipt-root hash for the
+  Amsterdam EEST `test_existing_account_no_refund` transaction. It uses the
+  actual local settlement and receipt producer, then the unsecured trie root
+  at the RLP encoding of ordinal zero. The sender credit and the zero beneficiary
+  credit run in order, and the latter retains the absent account's tombstone and
+  storage clear. EELS `src/ethereum/forks/amsterdam/fork.py:327,965–1001,1057–1084`
+  at `59c1473d`. This control does not execute a Lean block or guest.
 - **Raw chain context.** `ChainContextControls.lean` checks the three
   fields through the Block facade and proves arbitrary independent
   replacements. The interpreted cases cover both parent variants with
