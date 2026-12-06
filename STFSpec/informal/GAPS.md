@@ -1211,10 +1211,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Byte-size handlers supplied (Q94).** §§2–5 and §7 cover the three
   standalone entries, local laws and controls. Actual caller field
   relations, dispatch and proof of the pinned source relation remain open.
-- **Standalone MSIZE (Q130).** Implement the handler, local laws and
-  bounded controls in §§2–5 and 7. Prove the pinned source relation,
-  dispatcher and production caller bounds, trace correspondence and
-  composed progress.
+- **Supplied standalone MSIZE (Q130).** Sections 2–5 and 7 supply the
+  modular handler, private local laws and bounded controls. Prove the
+  pinned source relation, dispatcher and production caller bounds,
+  trace correspondence and composed progress.
 - **Standalone EXTCODESIZE supplied (Q107).** Sections 3–5 and 7 cover
   the ordered handler, private equations and bounded source and facade
   controls. Dispatch, trace correspondence and composed execution remain open.

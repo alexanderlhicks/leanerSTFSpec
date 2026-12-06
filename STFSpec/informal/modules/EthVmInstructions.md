@@ -394,7 +394,7 @@ EELS `src/ethereum/forks/amsterdam/vm/instructions/environment.py:330–361` at 
 | `forks/amsterdam/vm/instructions/memory.py::mstore` | 26–54 | `mstore` (supplied) | Two pops, paid 32-byte big-endian write, PC + 1 |
 | `forks/amsterdam/vm/instructions/memory.py::mstore8` | 57–86 | `mstore8` (supplied) | Two pops, paid low-byte write, PC + 1 |
 | `forks/amsterdam/vm/instructions/memory.py::mload` | 89–116 | `mload` (supplied) | Offset pop, paid 32-byte big-endian read and push, PC + 1 |
-| `forks/amsterdam/vm/instructions/memory.py::msize` | 119–139 | `msize` | Planned standalone handler and local laws (Q130, §§2 and 7). |
+| `forks/amsterdam/vm/instructions/memory.py::msize` | 119–139 | `msize` in `SizeWords.lean` | Supplied modular handler and private run and accounting laws (Q130, §§2 and 7). |
 | `forks/amsterdam/vm/instructions/memory.py::mcopy` | 142 | `mcopy` | Standalone two-window snapshot copy with local action and accounting laws (§§3–5 and §7). |
 | `forks/amsterdam/vm/instructions/storage.py::*` | 37–216 | `sload` and `sstore` (supplied below), `tload` (supplied below), `tstore` (supplied below) | |
 | `forks/amsterdam/vm/instructions/control_flow.py::*` | 22–171 | `stop`, `jump`, `jumpi`, `pc`, `gasLeft`, `jumpdest` | The supplied standalone handlers and local contracts are recorded below. |
@@ -2084,12 +2084,14 @@ The native controls check charge before conversion, and conversion before
 the push on success, with exclusive and retained stacks. The symbolic law
 at size `2^256` uses the Base word model.
 
-**MSIZE controls (Q130), planned.** Compare complete returns against the
-pinned source on empty and nonempty memories with distinct entry PC,
-stack, and meter values. Include denial, a full paid stack, and a
-successful push. Check the selected raw tariff, the unchanged memory and
-world, and the complete stack and meter. Use a symbolic boundary check
-for the word at size `2^256`.
+**MSIZE controls (Q130).** `SizeWordControls.lean` checks five complete
+facade outcomes on empty and nonempty memories, including payment
+denial on a full stack, a paid full stack and a push onto the last
+available slot. The controls compare the full stack and meter,
+memory, and world observations under independently supplied tariffs.
+Four paired pinned source cases compare the same local frame fields
+as the actual facade. The ordinary `msize_boundary_word` theorem
+checks a paid push at mathematical size `2^256`.
 
 **PC and GAS controls (Q95).** `PcGasWordControls.lean` checks denial,
 paid cast failure, a fitting paid full stack and a fitting success with
@@ -2320,7 +2322,7 @@ def calldatasize {m : Type → Type} [Monad m] : Handler m
 def codesize {m : Type → Type} [Monad m] : Handler m
 def returndatasize {m : Type → Type} [Monad m] : Handler m
 
--- Planned standalone MSIZE handler (Q130).
+-- Supplied standalone MSIZE handler (Q130).
 def msize {m : Type → Type} [Monad m] : Handler m
 
 -- Supplied standalone CALL-family handlers.
@@ -4404,8 +4406,8 @@ advertised length can raise inside `len` before the U256 constructor.
 That proxy lies outside the source byte-field type. Practical host
 resource behavior belongs to CONTRACT O12.
 
-**MSIZE local laws (Q130)** [C], planned. Use the complete Q94 run and
-accounting equations with the MSIZE tariff and memory size. For every
+**MSIZE local laws (Q130)** [C], supplied. `msize` uses the complete Q94
+run and accounting equations with the MSIZE tariff and memory size. For every
 supplied world, denial returns `.outOfGas` with the whole entry frame.
 Payment on a full stack returns `.stackOverflow` with the entry frame
 except for the execution gas debit. Payment with space returns a
@@ -4742,10 +4744,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Byte-size handlers supplied (Q94).** §§2–5 and §7 cover the three
   standalone entries, local laws and controls. Actual caller field
   relations, dispatch and proof of the pinned source relation remain open.
-- **Standalone MSIZE (Q130).** Implement the handler, local laws and
-  bounded controls in §§2–5 and 7. Prove the pinned source relation,
-  dispatcher and production caller bounds, trace correspondence and
-  composed progress.
+- **Supplied standalone MSIZE (Q130).** Sections 2–5 and 7 supply the
+  modular handler, private local laws and bounded controls. Prove the
+  pinned source relation, dispatcher and production caller bounds,
+  trace correspondence and composed progress.
 - **Standalone EXTCODESIZE supplied (Q107).** Sections 3–5 and 7 cover
   the ordered handler, private equations and bounded source and facade
   controls. Dispatch, trace correspondence and composed execution remain open.

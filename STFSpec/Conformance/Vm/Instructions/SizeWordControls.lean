@@ -30,12 +30,12 @@ private def txEnv : TransactionEnvironment :=
 private def bytes (count salt : Nat) : Bytes :=
   Bytes.generate count (fun i ↦ UInt8.ofNat (i * 73 + salt))
 
-private def context (prices : Nat × Nat × Nat) (sizes : Nat × Nat) : FrameCtx :=
+private def context (prices : Nat × Nat × Nat) (sizes : Nat × Nat) (memoryPrice : Nat) : FrameCtx :=
   let (callPrice, codePrice, returnPrice) := prices
   let code := bytes sizes.2 61
   let costs := { STFSpec.Fork.Amsterdam.gasCosts with
     opcodeCallDataSize := callPrice, opcodeCodeSize := codePrice,
-    opcodeReturnDataSize := returnPrice, opcodeGasPrice := 71, opcodeBaseFee := 73 }
+    opcodeReturnDataSize := returnPrice, opcodeMsize := memoryPrice, opcodeGasPrice := 71, opcodeBaseFee := 73 }
   ⟨⟨costs, ⟨0, 7, 2 ^ 300 + 11, 13⟩, ⟨7, 0, 2 ^ 301 + 17⟩⟩,
     blockEnv, txEnv, addr 101, addr 103, U256.max, bytes sizes.1 31,
     some (addr 0), code, validJumpDestinations (Bytes.ofList [91]),
@@ -100,12 +100,14 @@ private def stackOf (words : List Nat) : Option Stack :=
   words.reverse.foldlM (fun stack word ↦ (stack.push (U256.ofNat word)).toOption) Stack.empty
 
 private def check (action : Handler Id) (prices : Nat × Nat × Nat) (sizes : Nat × Nat)
-    (returnSize actualPrice gas count : Nat) (expected : Except ExceptionalHalt Nat) : Bool := Id.run do
+    (returnSize actualPrice gas count : Nat) (expected : Except ExceptionalHalt Nat)
+    (frameMemory : Memory := memory)
+    (memoryPrice : Nat := STFSpec.Fork.Amsterdam.gasCosts.opcodeMsize) : Bool := Id.run do
   let words := (List.range count).map (· + 283)
   let some stack := stackOf words | return false
   let pc := 2^269 + 19
-  let start := { frame pc gas stack with returnData := bytes returnSize 91 }
-  let run := ((action (context prices sizes) start).run world).run
+  let start := { frame pc gas stack with memory := frameMemory, returnData := bytes returnSize 91 }
+  let run := ((action (context prices sizes memoryPrice) start).run world).run
   match expected, run with
   | .error .outOfGas, .ok (.halt after .outOfGas, retained) =>
     return frameModel after == frameModel start && worldModel retained == worldModel world
@@ -134,8 +136,16 @@ private def check (action : Handler Id) (prices : Nat × Nat × Nat) (sizes : Na
 #guard check returndatasize (3, 5, 7) (258, 513) 0 7 11 1023 (.ok 0)
 #guard check returndatasize (3, 5, 7) (258, 513) 513 7 11 1023 (.ok 513)
 
+#guard check msize (3, 5, 7) (258, 513) 259 11 10 1024 (.error .outOfGas) (memoryPrice := 11)
+#guard check msize (3, 5, 7) (258, 513) 259 11 11 1024 (.error .stackOverflow) (memoryPrice := 11)
+#guard check msize (3, 5, 7) (258, 513) 259 11 11 1023 (.ok 32) (memoryPrice := 11)
+#guard check msize (3, 5, 7) (258, 513) 259 0 0 0 (.ok 0) (frameMemory := Memory.empty) (memoryPrice := 0)
+#guard check msize (3, 5, 7) (258, 513) 259 2 7 1 (.ok 96)
+  (frameMemory := memory.expand 64 (by decide))
+
 private def callSignature {m : Type → Type} [Monad m] : Handler m := calldatasize
 private def codeSignature {m : Type → Type} [Monad m] : Handler m := codesize
 private def returnSignature {m : Type → Type} [Monad m] : Handler m := returndatasize
+private def memorySignature {m : Type → Type} [Monad m] : Handler m := msize
 
 end STFSpec.Conformance.Vm.Instructions.SizeWordControls
