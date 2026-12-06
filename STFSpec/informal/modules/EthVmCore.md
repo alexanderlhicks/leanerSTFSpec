@@ -790,7 +790,8 @@ of §§5 and 7. Each product uses the four-field record and Base's
 CREATE and CALL use the new-account amount at their reached charge or
 credit sites. SELFDESTRUCT creation and authorization use it for the
 account charge. Authorization also uses the authorization amount.
-SSTORE uses the same storage-set amount for its debit and credit.
+The standalone SSTORE charge calculation uses the storage-set observer
+for its debit and optional credit (EthVmInstructions §§2.4 and 7).
 The system-transaction reservoir uses that amount with the existing
 maximum number of writes. Code deposit reads the current rate and
 charges by code length through its own rule. See the affected
@@ -3798,9 +3799,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Raw VM configuration data is supplied:** §3/§5/§7 own the exact four-Nat StateGasCosts, three-Nat VmLimits and complete three-record-field VmConfig, six discharged ordinary ext/eta laws and generic public-only constructor/law/selected-charge clients. F8 specialization and actual Fork, frame and target consistency remain open. Q63 supplies memory pricing separately.
 
-- **State-gas amount callers (Q132).** Migrate the affected charge,
-  credit and reservoir sites to the supplied §5 observers. Establish
-  the reached comparisons with the effective Python bindings.
+- **State-gas amount callers (Q132).** The standalone SSTORE debit
+  and credit use the storage-set observer (EthVmInstructions §7).
+  Migrate the remaining charge, credit and reservoir sites to the §5
+  observers. Establish the reached comparisons with the effective
+  Python bindings.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
