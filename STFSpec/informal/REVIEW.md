@@ -1,6 +1,6 @@
 # Informal specification review and implementation gates
 
-*Status: live implementation gates. Dated findings retained. Date: 2026-12-04.*
+*Status: live implementation gates. Dated findings retained. Date: 2026-12-05.*
 
 **Structure.** §1–§2 are a dated record of the review of 2026-09-28; do not update them except to mark supersession. §3–§5 are **live**: the per-module gates and the implementation contract, kept current. §6 is a dated readiness assessment (2026-11-04); replace it, rather than patching it, when readiness changes. §7 (acceptance criteria) is **live**.
 
@@ -698,7 +698,8 @@ readiness result follows.
 
 | Supplied VM operation or diagnostic | Source and Lean entry | Focused evidence |
 |---|---|---|
-| Authorization recovery | Q129, EELS `vm/eoa_delegation.py:112–152` at `59c1473d`. `recoverAuthority` in `STFSpec/Vm/Runner/RecoverAuthority.lean`. | `RecoverAuthorityControls.lean` checks exact raw results and every ordered query byte in eight pinned source cases and two scripted oracle cases. The validator and its State effects remain open. |
+| Authorization recovery | Q129, EELS `vm/eoa_delegation.py:112–152` at `59c1473d`. `recoverAuthority` in `STFSpec/Vm/Runner/RecoverAuthority.lean`. | `RecoverAuthorityControls.lean` checks exact raw results and every ordered query byte in eight pinned source cases and two scripted oracle cases. |
+| Authorization validation | R-AUTH-2, EELS `vm/eoa_delegation.py:191–228` at `59c1473d`. `validateAuthorization` in `STFSpec/Vm/Runner/ValidateAuthorization.lean`. | `ValidateAuthorizationControls.lean` checks the result, retained warmth, all four observation sets and ordered reads in eight pinned source cases, and the exact two injected State faults. The authorization fold and checked runner caller remain open. |
 | Authorization creation fault | Q121 maps the reached normal Python assertion in EELS `vm/eoa_delegation.py:281` to the planned Runner check. `STFSpec/Vm/Core/VmFault.lean` supplies its nominal result. | EthVmCore §§3–5 and 7 and EthBlock §4 record exhaustive nominal and existing checked transport controls. The reached action and caller proof remain open. |
 | PC | EELS `vm/instructions/control_flow.py:101–122` at `59c1473d`; `pc` in `PcGasWords.lean` | Complete local stage laws and `PcGasWordControls.lean`. Compare the entry PC, paid fault site and full frame results in both Lean and pinned Python modes. |
 | GAS | EELS `vm/instructions/control_flow.py:125–146` at `59c1473d`; `gasLeft` in `PcGasWords.lean` | The same proofs and controls check the paid execution balance independently of other meter fields. Compiled traces confirm payment precedes conversion. |
