@@ -266,12 +266,15 @@ def exact(actual, expected):
         raise FrameError("JSON observation value mismatch")
 
 
+def _decode_frame_line(line):
+    return json.loads(line, object_pairs_hook=pairs,
+                      parse_constant=lambda _: (_ for _ in ()).throw(FrameError("constant")))
+
+
 def compare_frames(data):
     require(len(data) <= 3_000_000, "oversized ADD/SUB/MUL/DIV/SDIV/MOD/SMOD/SIGNEXTEND/ADDMOD/MULMOD/EXP evidence")
     try:
-        rows = [json.loads(line, object_pairs_hook=pairs,
-                           parse_constant=lambda _: (_ for _ in ()).throw(FrameError("constant")))
-                for line in data.splitlines()]
+        rows = [_decode_frame_line(line) for line in data.splitlines()]
     except (ValueError, RecursionError) as error:
         raise FrameError("malformed ADD/SUB/MUL/DIV/SDIV/MOD/SMOD/SIGNEXTEND/ADDMOD/MULMOD/EXP evidence") from error
     exact(rows, expected_frames())

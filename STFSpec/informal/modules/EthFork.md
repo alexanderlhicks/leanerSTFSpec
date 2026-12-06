@@ -8,7 +8,7 @@ Line references are to `src/ethereum/forks/amsterdam/`. **[V]** means read (or e
 ## 1. Purpose
 
 `EthFork` is layer L6 (ARCHITECTURE §2, §8; D3). It is the one place where Amsterdam is chosen. It holds:
-- the **values** of the parameter records whose types live next to their semantics (`BlockConfig` in `EthBlock`, `GasCosts`/`StateGasCosts`/`VmLimits` in `EthVmCore`). Every Amsterdam value lives here, including the precompile pricing constants (DECISIONS B8, F8, F9); the owning modules define only the record types;
+- the **values** of the parameter records whose types live next to their semantics (`BlockConfig` in `EthBlock`, `GasCosts`/`StateGasCosts`/`VmLimits` in `EthVmCore`). The precompile pricing inputs belong here (B8, F8, F9). EthVmCore owns the Q132 state-gas observers.
 - the **precompile table** built from `EthPrecompiles`;
 - the selection of the named fork modules.
 
