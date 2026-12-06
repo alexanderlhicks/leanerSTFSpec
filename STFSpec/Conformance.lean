@@ -12,6 +12,7 @@ import STFSpec.Conformance.Vm.Runner.OutputCallerProofs
 import STFSpec.Conformance.Vm.Runner.OutputControls
 import STFSpec.Conformance.Vm.Runner.RunPrecompileControls
 import STFSpec.Conformance.Vm.Runner.ChargeValueTransferControls
+import STFSpec.Conformance.Vm.Runner.RecoverAuthorityControls
 import STFSpec.Conformance.Vm.Runner.ExecKindCallerProofs
 import STFSpec.Conformance.Field.ModuliCallerProofs
 import STFSpec.Conformance.Field.ModuliGuards
@@ -27,6 +28,7 @@ import STFSpec.Conformance.Field.ReferenceSignCallerProofs
 import STFSpec.Conformance.Field.ReferenceSignGuards
 import STFSpec.Conformance.Field.ReferenceDecodeCallerProofs
 import STFSpec.Conformance.Field.ReferenceDecodeGuards
+import STFSpec.Conformance.Field.ReferenceEncodeGuards
 import STFSpec.Conformance.Field.ReferenceArithmeticCallerProofs
 import STFSpec.Conformance.Field.ReferenceArithmeticGuards
 import STFSpec.Conformance.Field.ReferenceGuards
@@ -46,6 +48,7 @@ import STFSpec.Conformance.Stateless.InputGuards
 import STFSpec.Conformance.Stateless.InputSszCallerProofs
 import STFSpec.Conformance.Stateless.InputSszControls
 import STFSpec.Conformance.Stateless.InputSszWireControls
+import STFSpec.Conformance.Stateless.GuestOutcomeControls
 import STFSpec.Conformance.Stateless.OutputCallerProofs
 import STFSpec.Conformance.Stateless.OutputDecodeGuards
 import STFSpec.Conformance.Stateless.OutputGuards
@@ -112,6 +115,7 @@ import STFSpec.Conformance.Vm.Instructions.MemoryCopyControls
 import STFSpec.Conformance.Vm.Instructions.LogOpcodeControls
 import STFSpec.Conformance.Vm.Instructions.CreateChildContextControls
 import STFSpec.Conformance.Vm.Instructions.CallChildContextControls
+import STFSpec.Conformance.Vm.Instructions.CallControls
 import STFSpec.Conformance.Vm.Instructions.CreateControls
 import STFSpec.Conformance.Vm.Instructions.CreateResumeControls
 import STFSpec.Conformance.Vm.Instructions.FeeWordControls
@@ -216,6 +220,8 @@ import STFSpec.Conformance.Hash.Blake2CompressionCallerProofs
 import STFSpec.Conformance.Hash.KeccakQueryGuards
 import STFSpec.Conformance.Curve.PointCarrierChecks
 import STFSpec.Conformance.Curve.SignatureErrorControls
+import STFSpec.Conformance.Curve.Secp256k1RecoveryControls
+import STFSpec.Conformance.Curve.P256VerifyControls
 import STFSpec.Conformance.Hash.KeccakQueryCallerProofs
 import STFSpec.Conformance.Hash.PackedKeccakGuards
 import STFSpec.Conformance.Hash.PackedKeccakCallerProofs
@@ -506,9 +512,12 @@ import STFSpec.Conformance.Precompiles.AddressControls
 import STFSpec.Conformance.Precompiles.KzgVersionedHashCallerProofs
 import STFSpec.Conformance.Precompiles.KzgVersionedHashGuards
 import STFSpec.Conformance.Precompiles.IdentityControls
+import STFSpec.Conformance.Precompiles.P256VerifyControls
 import STFSpec.Conformance.Precompiles.Sha256Controls
 import STFSpec.Conformance.Precompiles.Ripemd160Controls
 import STFSpec.Conformance.Precompiles.Blake2fControls
+import STFSpec.Conformance.Precompiles.Bn254G1Controls
+import STFSpec.Conformance.Precompiles.EcrecoverControls
 import STFSpec.Conformance.Precompiles.ModexpPricingControls
 
 import STFSpec.Conformance.Vm.Core.TransferLogCallerProofs

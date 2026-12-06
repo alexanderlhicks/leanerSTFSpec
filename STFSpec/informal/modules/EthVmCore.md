@@ -1,7 +1,7 @@
 # `EthVmCore`: EVM frame, environments, stack, memory, 2-D gas meter, jumpdest analysis
 
 *Status: informal specification, draft; §3 lists the supplied declarations and §10 the remaining work. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F3, F8, F9, F11, F12, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D11, D13, D14, D17, D22, D23, D24, D25, D27 · questions: B7/Q24, B8/Q1/Q26/Q43, B14/Q23, F11, Q61, Q62, Q63, Q64, Q65, Q66, Q82, Q83, Q93, Q95, Q109, Q110, Q121.*
+*Navigation: interface findings F1, F2, F3, F8, F9, F11, F12, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D11, D13, D14, D17, D22, D23, D24, D25, D27 · questions: B7/Q24, B8/Q1/Q26/Q43, B14/Q23, F11, Q61, Q62, Q63, Q64, Q65, Q66, Q82, Q83, Q93, Q95, Q109, Q110, Q121, Q132.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless they start with another directory. "[V]" marks a claim checked against the pinned source by reading; "[I]" marks an inference not yet checked by execution or proof. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -107,7 +107,7 @@ EELS `src/ethereum/forks/amsterdam/vm/gas.py:131–137,253–255,1073–1088`.
 
 - **R-GAS-1** Every EELS `assert` above is a precondition of the Lean operation, discharged by callers (§7). The Lean operations must not contain fallible checks that EELS does not have.
 - **R-GAS-2** Gas amounts are unbounded `Nat`; charging is checked; no wrapping, no saturating subtraction that hides a failed check.
-- **R-GAS-3** `GasCosts` and `StateGasCosts` (`gas.py:39–250`) are fields of a gas-policy record, not literals inside handlers (ARCHITECTURE §8). The record also holds every precompile pricing dependency that EELS keeps outside `GasCosts` (DECISIONS B8, F9; §5). This module defines the record types; the Amsterdam values live in `EthFork`. In the EthFork instantiation, derived constants must be computed from their components as in EELS: `CALL_VALUE = ACCOUNT_WRITE + CALL_STIPEND = 11300`, `CREATE_ACCESS = 12000`, `REFUND_STORAGE_CLEAR = (10000 + 2100)·4800/5000 = 11616`, `STORAGE_SET = 64·1530 = 97920`, `NEW_ACCOUNT = 120·1530 = 183600`, `AUTH_BASE = 23·1530 = 35190`, `EXECUTION_PER_AUTH_BASE_COST = 101·16 + 3000 + 3000 + 2·100 = 7816`, `TX_ACCESS_LIST_ADDRESS = 2900`, `TX_ACCESS_LIST_STORAGE_KEY = 2000`, `MAX_BLOB_GAS_PER_BLOCK = 21·2^17`.
+- **R-GAS-3** `GasCosts` and `StateGasCosts` (`gas.py:39–250`) are fields of a gas-policy record, not literals inside handlers (ARCHITECTURE §8). The record also holds every precompile pricing dependency that EELS keeps outside `GasCosts` (DECISIONS B8, F9; §5). EthVmCore supplies the record types and specifies the planned Q132 state-gas observers. EthFork supplies the stored Amsterdam inputs. Specialization of the planned observers remains open. The Amsterdam schedule computes derived execution constants from their components as in EELS: `CALL_VALUE = ACCOUNT_WRITE + CALL_STIPEND = 11300`, `CREATE_ACCESS = 12000`, `REFUND_STORAGE_CLEAR = (10000 + 2100)·4800/5000 = 11616`, `EXECUTION_PER_AUTH_BASE_COST = 101·16 + 3000 + 3000 + 2·100 = 7816`, `TX_ACCESS_LIST_ADDRESS = 2900`, `TX_ACCESS_LIST_STORAGE_KEY = 2000`, `MAX_BLOB_GAS_PER_BLOCK = 21·2^17`.
 
 ### 2.6 Exceptions
 
@@ -428,8 +428,9 @@ lake build STFSpec.Conformance.Vm.Core.ContextCallerProofs STFSpec.Conformance.V
 ```
 
 EthVmInstructions §7 supplies the immutable CALL and CREATE contexts and their
-local F8 inheritance equations. The actual CALL request producer, createEvm,
-RunnerEnv assembly, Fork→Block→Runner address transport, nested child transport,
+local F8 inheritance equations. Its standalone CALL-family handlers supply
+the indexed request. createEvm, RunnerEnv assembly,
+Fork→Block→Runner address transport, nested child transport,
 producer emission and world/handler/control/parent integration remain open.
 The remaining obligations also include F20 lifetime, the runner settlement
 producer proof (F11), G1–G7, C1–C4 and VM/guest/EEST/readiness.
@@ -727,9 +728,9 @@ framework, benchmark or original imported-value acquisition is involved.
 
 The enumerated data seam is partial B8 coverage. MODEXP's floor500 and formula
 classification, module-derived MAX_BLOB_GAS_PER_BLOCK placement/checked-U64 range,
-the separate StateGasCosts stored-versus-computed representation, BLS executable
-index/denominator support, and the actual EthFork factory/config coherence remain
-open at their owners. Those obligations block their corresponding claims, not
+BLS executable index/denominator support and the actual EthFork factory/config
+coherence remain open at their owners. Q132 specifies the separate state-gas
+amount interface. Those obligations block their corresponding claims, not
 this raw record. Memory pricing's policy-threading disposition is owned separately
 by Q63; this raw-data seam supplies no pricing function, ZERO interpretation or
 32/512 choice.
@@ -738,11 +739,12 @@ Record equality proves no supported-policy, termination, resource or guest gate.
 ### Supplied raw VM configuration data
 
 `StateGasCosts`, `VmLimits` and `VmConfig` supply exactly the existing raw data
-contracts in §5. Core owns their types; EthFork owns actual values, derived
-equations and configuration consistency. Each record has ordinary public
-construction/projections and exactly two discharged ordinary laws, ext and eta
-(§7). There are no defaults, deriving/instances, proof fields, predicates,
-factories, additional amount/config fields or semantic helpers.
+contracts in §5. Core owns their types. EthFork supplies the stored Amsterdam
+values and the local depth equality. It owns the remaining full BlockConfig,
+table and caller coherence proof. The raw data interfaces expose
+the listed constructors and projections and exactly two discharged data
+laws per record, ext and eta (§7). Q132's amount observers belong to the
+separate contract below.
 
 | Source / existing grouping | Supplied declaration and complete domain | Local laws and evidence |
 |---|---|---|
@@ -755,14 +757,6 @@ need not equal twice maxCodeSize; raw stackDepthLimit need not equal the literal
 depth bound. Admitting raw limits changes no existing Stack/depth behavior or
 caller proof. Supplied whole GasCosts values retain every signed refund, checked
 Base.U64 carrier, arbitrary BLS array and independent alias from its own data seam.
-
-The four state inputs do not supply storageSet/newAccount/authBase observations.
-Their computed-versus-independently-stored surface, universal-versus-Fork-only
-equations, original-source correspondence and supported consumer domains remain
-separate. No global coherence predicate, wrapper substitution or initialization
-value is inferred. The source reservoir use at `src/ethereum/forks/amsterdam/fork.py:760`
-is inside process_unchecked_system_transaction (:724); it does not add an amount
-field to this raw-four item.
 
 Ten private public-import clients construct every supplied record on arbitrary
 typed inputs, observe every stored projection and consume all six laws. A
@@ -782,6 +776,24 @@ dependencies for Q63; its separately supplied pricing helpers and ten ordinary l
 are described below. Core/Fork values, all state amounts and consumer/coherence,
 limit specialization, ordering/resource and VM/guest obligations remain open for
 their corresponding claims.
+
+### State-gas amount interface (Q132)
+
+Sections 5 and 7 specify the three pure observers that correspond to
+`NEW_ACCOUNT`, `STORAGE_SET` and `AUTH_BASE`. Their inputs are the
+existing four Nat fields. Provider implementation and migration remain
+open. EELS `src/ethereum/forks/amsterdam/vm/gas.py:47–59` at the pin.
+
+CREATE and CALL use the new-account amount at their reached charge or
+credit sites. SELFDESTRUCT creation and authorization use it for the
+account charge. Authorization also uses the authorization amount.
+SSTORE uses the same storage-set amount for its debit and credit.
+The system-transaction reservoir uses that amount with the existing
+maximum number of writes. Code deposit reads the current rate and
+charges by code length through its own rule. See the affected
+EthVmInstructions, EthVmRunner and EthFork source maps. EELS
+`src/ethereum/forks/amsterdam/fork.py:724–760` and
+`src/ethereum/forks/amsterdam/vm/interpreter.py:369–379` at the pin.
 
 ### Supplied call/init-code pricing (Q64)
 
@@ -851,7 +863,8 @@ remain open. No helper charges gas, allocates code or checks an init size limit.
 Core laws, without a new API or global meter/configuration invariant. This is the
 numeric prefix of CALL, conditional on the exact successful operations and supplied
 returns.
-The source effects and failure ordering of an actual handler are not implemented.
+EthVmInstructions §7 owns the standalone handler. Its composition with
+these numeric laws and the whole source relation remain open.
 
 | EELS source at pin | Private Lean client | Exact domain/effect/law/control entry |
 |---|---|---|
@@ -2164,6 +2177,9 @@ structure GasCosts where            -- supplied raw data; no defaults or policy 
   blsG2MaxDiscount : Nat
   blsMultiplier : Nat
 structure StateGasCosts where costPerStateByte bytesPerNewAccount bytesPerStorageSet bytesPerAuthBase : Nat
+def StateGasCosts.newAccount (prices : StateGasCosts) : Nat
+def StateGasCosts.storageSet (prices : StateGasCosts) : Nat
+def StateGasCosts.authBase (prices : StateGasCosts) : Nat
 -- No Amsterdam values here: `EthFork` defines them (B8, F8).
 structure GasMeter where
   gasLeft stateGasLeft stateGasBaseline : Nat; refundCounter : Int := 0
@@ -2288,8 +2304,10 @@ The StateGasCosts, VmLimits and VmConfig signatures above are supplied raw data
 interfaces: the exact stored field order is the constructor order, and all six
 ordinary ext/eta laws are discharged in §7. Complete generic public-constructor
 clients inspect every field; no default value or policy-support invariant is
-introduced. StateGasCosts retains exactly its four existing Nat inputs, leaving
-the separate three amount observations and their coherence contract open.
+introduced. StateGasCosts has four stored Nat inputs. The three Q132
+observers each apply `Base.StateGasPerByte.charge` with the record's
+`costPerStateByte` and the selected byte count. They admit all Nat
+inputs directly and return a Nat (§7).
 
 Q64's two helpers are supplied in `CallGas.lean` and compute values only. Omitting the
 stipend supplies the expression `cfg.costs.callStipend` as that call's argument;
@@ -2306,7 +2324,7 @@ agreement uses the current source ZERO and init agreement uses its current
 per-word price. This does not assert arbitrary repricing-timing equivalence.
 The pure helper adds no error, charge/allocation, length check or child effect.
 
-Q63's helpers compute values only. All cfg inputs are admitted; no config-WF/zero-price/gas/resource proof argument is introduced. Only memoryPerWord affects standalone cost; extension additionally observes zero, old byte size and ordered windows. Private scalar support is permitted; it is not a third public API or a policy view. Existing Core-owned record types and EthFork-owned values retain their owners; the independent StateGasCosts representation gap is not settled here.
+Q63's helpers compute values only. All cfg inputs are admitted; no config-WF/zero-price/gas/resource proof argument is introduced. Only memoryPerWord affects standalone cost; extension additionally observes zero, old byte size and ordered windows. Private scalar support is permitted; it is not a third public API or a policy view.
 
 Gas-policy-dependent helpers take `VmConfig` or the relevant cost record explicitly. Opcode handlers use `ctx.config`, and child contexts retain it. `BlockConfig` constructs the runner environment and this context from the same records. There are no free `costs` variables or hidden Amsterdam defaults in generic semantics. The current stack/depth proofs use the literal `STACK_DEPTH_LIMIT = 1024`; supporting a different limit requires changing those proofs and indexed types.
 
@@ -2653,8 +2671,29 @@ complete projection tuples and consume these laws. Selected-price chargeGas
 congruence requires only cfg.costs.opcodeAdd equality and the same actual meter;
 it is separate from the stronger whole-field premises of VmConfig.ext. Success
 retains all meter fields except the affordable execution deduction; the public
-error iff law preserves the exact shortage/exclusive outOfGas result. No state
-amount API, supported-policy predicate, pricing or frame coherence law follows.
+error iff law preserves the exact shortage/exclusive outOfGas result.
+
+**State-gas amount laws (Q132).** The three ordinary value equations
+are the public contract on every supplied record. Each observer uses
+the existing `Base.StateGasPerByte.charge` model.
+
+```lean
+theorem StateGasCosts.newAccount_eq (prices : StateGasCosts) :
+  prices.newAccount = prices.bytesPerNewAccount * prices.costPerStateByte
+theorem StateGasCosts.storageSet_eq (prices : StateGasCosts) :
+  prices.storageSet = prices.bytesPerStorageSet * prices.costPerStateByte
+theorem StateGasCosts.authBase_eq (prices : StateGasCosts) :
+  prices.authBase = prices.bytesPerAuthBase * prices.costPerStateByte
+```
+
+A source comparison matches each reached amount against the value
+then bound on the Python class. EELS initializes the amount from the
+byte count and rate. A later change to those inputs leaves the bound
+Python amount at its previous value until it is reassigned. At the
+pinned inputs the amount agrees directly with the corresponding
+product. Code deposit depends on the current rate and code length.
+EELS `src/ethereum/forks/amsterdam/vm/gas.py:38–59` and
+`src/ethereum/forks/amsterdam/vm/interpreter.py:369–379` at the pin.
 
 **Raw GasCosts data.** Exactly two ordinary laws are **discharged** for all
 raw records. Extensionality requires every one of the 144 field equalities, in
@@ -3533,6 +3572,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - NEW-VM-1 (VM-internal Python faults): resolved by D14 (accepted), CONTRACT O13 and DECISIONS B14 (Q23); the constructors are those of R-EXC-2, frozen once this module's failure-ledger entries close.
 - NEW-VM-3: resolved by D27 (DECISIONS Q25).
 - NEW-VM-4: resolved by DECISIONS B8 (Q26).
+- **Q132** specifies the shared state-gas observers and equations in §§5 and 7.
 - **Q110** settles the three local subtraction proofs and policy inputs
   of `checkBlockGasCapacity` (§§2.5/5/7).
 - **F11** (adopted): the internal non-top runner result carries `ChildSettled`
@@ -3740,21 +3780,27 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   execution-only bounded-return consequences, with fifty-five complete six-stage/
   six-field successes and two shortages. Whole-field return/credit equations,
   a supplied child-phi bridge and a ChildSettled-alone countermodel are private.
-  No reservoir bound enters phi accounting. This supplies no actual CALL handler
-  or child semantics. Source ZERO coherence, actual access/
-  failure/effect ordering, saved grants/config identity and reachability, child
+  No reservoir bound enters phi accounting. EthVmInstructions §7 owns the
+  standalone handler. Source ZERO coherence, the effect-order refinement,
+  numeric-law composition, saved grants/config identity and reachability, child
   returned-potential bound, runner incorporation/settlement/step/loop, the F11
   producer proof, B11/D5/S2, G2–G7, source/default/host agreement, resources,
   security and guest/readiness remain open.
 
 - **Jump-destination analysis is supplied locally:** §3/§5/§7 own the abstract immutable packed map, existing two operations and three discharged ordinary lookup equations, with all-code/all-Nat private reference refinement. Public-only clients, the unchanged 32 handwritten controls and the dated external 940-case comparisons scoped in §3/§4 are local evidence. Code/map provenance, a future cache's authenticity/coherence, actual JUMP/JUMPI operands/gas/error ordering, typed source/host generalization, compiled allocation/sharing/ownership, random campaigns and measured asymptotic/resource costs remain open. This closes no C1–C4, G1–G7, whole VM/guest/EEST or readiness gate.
 
-- **Raw VM configuration data is supplied:** §3/§5/§7 own the exact four-Nat StateGasCosts, three-Nat VmLimits and complete three-record-field VmConfig, six discharged ordinary ext/eta laws and generic public-only constructor/law/selected-charge clients. No state amount observations, values/defaults/instances/factory, global WF or supported-policy claim is supplied. The separate state amount-provider choice, F8 specialization, actual Fork/consumer/frame/target consistency remain open; Q63 pricing is supplied separately.
+- **Raw VM configuration data is supplied:** §3/§5/§7 own the exact four-Nat StateGasCosts, three-Nat VmLimits and complete three-record-field VmConfig, six discharged ordinary ext/eta laws and generic public-only constructor/law/selected-charge clients. F8 specialization and actual Fork, frame and target consistency remain open. Q63 supplies memory pricing separately.
+
+- **State-gas amounts (Q132):** Implement the three §5 observers and
+  §7 value laws. Check the Amsterdam specialization and migrate the
+  affected charge, credit and reservoir callers to the common
+  observations. Establish the reached source comparisons with the
+  effective Python bindings.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **Raw GasCosts data is supplied:** §3/§5/§7 own the exact class-plus-seven-BLS 144-field boundary, source-shaped types and two discharged ordinary ext/eta laws. Universal constructor/public-law and selected-cost charge clients supply the local data seam; no pinned values, defaults, instances, factory or supported-policy predicate is supplied.
-- **B8 pricing and specialization remain partial:** EthFork's literal values are supplied (EthFork §3). MODEXP floor500/formula classification, module-derived maximum placement/checked-U64 range, separate StateGasCosts representation, BLS executable index/denominator support, alias/derived-field coherence and config/consumer coherence remain open. They block the corresponding claims, not the supplied raw record. No extra field, unsupported-config completion or Memory-pricing policy choice follows.
+- **B8 pricing and specialization remain partial:** EthFork's literal values are supplied (EthFork §3). MODEXP floor500/formula classification, module-derived maximum placement/checked-U64 range, BLS executable index/denominator support, alias/derived-field coherence and config/consumer coherence remain open. They block the corresponding claims, not the supplied raw record. No extra field, unsupported-config completion or Memory-pricing policy choice follows.
 - **Bounded Stack is partially supplied:** §3/§7 own the private bounded carrier, seven operations and ten ordinary laws (Q82). Actual handler/frame ownership and compiled allocation/C1–C4 checks remain open; no whole VM or guest gate follows.
 - **Scalar immediate decoders are supplied:** §3/§7 own the two existing UInt8 APIs and eight discharged ordinary laws. Complete 512-result guards, interpreted target/source frames and public-only clients establish the local slice. Actual handler/depth/gas/PC ordering, compiled costs, resource and guest gates remain open.
 - **Padded buffer read is supplied:** §3/§7 own the standalone existing Bytes/U256 adapter and exactly three discharged ordinary laws. Complete-byte guards, public-only clients and strict frame controls are local evidence. Successful Python correspondence retains its explicit runtime/dependency/width/allocation premises; compiled costs, actual caller reachability and all Memory/R1/C1–C4/guest gates remain open.

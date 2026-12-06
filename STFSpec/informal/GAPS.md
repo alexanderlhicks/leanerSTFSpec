@@ -187,12 +187,13 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   operations/six laws/three instance families and basic add/sub/neg/mul/isZero, five
   observer laws and four delegating operator instances, plus natural pow/toNat_pow and
   its delegating HPow instance, plus canonical sgn0/sgn0_eq and checked
-  ofBytesBE?/ofBytesBE?_eq_some_iff, plus the Q86 graph-specified inverse inv0 with its
+  ofBytesBE?/ofBytesBE?_eq_some_iff, the Q89 exact-width byte encoder and its
+  three ordinary laws, and the Q86 graph-specified inverse inv0 with its
   five PrimeFieldRef laws and two EuclideanCoefficient graph laws, plus reference
   div/toNat_div/direct Div (exactly three authored declarations, preserving every
   zero/nonunit result); private controls and clients cover those slices. The eight exact
   R1 natural moduli are supplied separately; concrete-field instances/aliases,
-  convenience aliases, the Q89 byte encoder with its three laws, powMod,
+  convenience aliases, powMod,
   executable/tower inverse, Euler/sqrt, towers, executable PrimeField/Montgomery and
   their bridges remain unimplemented. EthFieldMathlib §5 supplies the eight
   modulus primality facts. The tower certificates, D6 source choice, replacement
@@ -233,26 +234,28 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthCurve`](modules/EthCurve.md)
 
-- **Signature error carrier.** Sections 3–5 supply the four nullary
-  constructors and facade controls. Concrete recovery and verification,
-  the concrete field aliases and caller outcome routing remain open.
+- **ECDSA operations.** Sections 3–5 supply the signature error carrier,
+  direct secp256k1 recovery, and raw P-256 predicate and verification
+  with bounded controls. Full mathematical correspondence, public concrete
+  field aliases, measured cost and caller routing remain open.
 
 - **Raw curve data and operations.** `Weierstrass`, `Affine`, `Proj`,
   projective construction, raw negation, raw doubling and both projective
   predicates are supplied in §§3–5 and 7. R6 supplies the raw subgroup test.
-  Named curve parameters and instances, subgroup caller admission and the
-  remaining raw group operations are open. EthCurveMathlib §§5 and 7 own
-  the supplied-field interpretation and commuting laws.
+  EthCurveMathlib §§5 and 7 prove its supplied-field equivalence and own
+  the commuting laws. Named curve parameters and instances, concrete
+  subgroup admission and the remaining raw group operations are open.
 
 - **Raw projective addition (Q123).** The §5 operation, sole §7
-  equation and complete controls in §4 are supplied. The actual field
-  bridge, the R4 group-law proof and measured performance
-  remain open.
+  equation and complete controls in §4 are supplied. EthCurveMathlib §7
+  proves the generic R4 group equation. The concrete field handoff and
+  measured performance remain open.
 
 - **Raw natural scalar multiplication (Q127).** The §5 operation and
   its sole complete raw law in §7 are supplied with the complete
-  controls in §4. The source field bridge, R5 valid-point proof,
-  resource adequacy and measured cost remain open.
+  controls in §4. EthCurveMathlib §7 proves the supplied-field equation.
+  The concrete source field bridge, resource adequacy and measured cost
+  remain open.
 
 - **Raw projective normalization (Q124).** The §5 operations, both §7
   laws and the controls in §4 are supplied. The actual provider
@@ -261,15 +264,17 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **API alignment** (§8): the dependency now reaches `EthCurve`; recovery uses `Bool` parity and `Bytes64`, with explicit conversions in the block and runner adapters.
-- **libsecp256k1 and OpenSSL not read.** R10's "infinity result → error" and "e reduced mod n",
-  and all of R11's verification steps, are inferred from standards and a handful of empirical
-  probes, not from the pinned binaries' sources. `spec256k1` ships only a compiled `.so`.
+- **P-256 verification (Q128).** R3 and R11 supply the raw predicate
+  and verification. The standalone P256VERIFY entry supplies the ordered
+  Amsterdam caller (EthPrecompiles §§3 and 7). Group correspondence,
+  cross-build host coverage, table and runner wiring and measured costs
+  remain open.
 - **Raw projective doubling (Q122).** The §5 operation and sole ordinary
   §7 equation are supplied. Section 4 checks the complete pinned
   zero-coefficient triples. EthCurveMathlib §7 proves the group equation over a supplied field.
   Actual field integration, fixed-curve specialization and measured cost remain open.
-  The polynomial admits the P-256 coefficient. P-256 addition, the concrete group
-  handoff and verification remain open.
+  The polynomial admits the P-256 coefficient. The concrete P-256 group
+  handoff and agreement of addition on valid points remain open.
 - **Group orders unproved.** Cofactor-1 for BN254 G1 and secp256k1/P-256, `#E(Fq) = h₁·r` and
   the G2 twist orders for BLS12-381 are standard facts with no Lean proof and **no known proof
   strategy** in Mathlib (no point-counting or CM machinery). `r • G = ∞` for generators is
@@ -297,6 +302,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 ### [`EthPairing`](modules/EthPairing.md)
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
+
+- **Pairing model bridge (Q40):** specify the admitted domains and exact law statements for
+  the public checks. Prove that the internal evaluator agrees with the mathematical convention
+  on those domains. Raw invalid inputs and concrete replacement proofs remain open.
 
 - **No pairing theory in Mathlib** [V: no pairing development under `AlgebraicGeometry/EllipticCurve`
   at v4.34.0]. Bilinearity and non-degeneracy of a Miller-loop pairing have **no known proof
@@ -997,21 +1006,27 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   execution-only bounded-return consequences, with fifty-five complete six-stage/
   six-field successes and two shortages. Whole-field return/credit equations,
   a supplied child-phi bridge and a ChildSettled-alone countermodel are private.
-  No reservoir bound enters phi accounting. This supplies no actual CALL handler
-  or child semantics. Source ZERO coherence, actual access/
-  failure/effect ordering, saved grants/config identity and reachability, child
+  No reservoir bound enters phi accounting. EthVmInstructions §7 owns the
+  standalone handler. Source ZERO coherence, the effect-order refinement,
+  numeric-law composition, saved grants/config identity and reachability, child
   returned-potential bound, runner incorporation/settlement/step/loop, the F11
   producer proof, B11/D5/S2, G2–G7, source/default/host agreement, resources,
   security and guest/readiness remain open.
 
 - **Jump-destination analysis is supplied locally:** §3/§5/§7 own the abstract immutable packed map, existing two operations and three discharged ordinary lookup equations, with all-code/all-Nat private reference refinement. Public-only clients, the unchanged 32 handwritten controls and the dated external 940-case comparisons scoped in §3/§4 are local evidence. Code/map provenance, a future cache's authenticity/coherence, actual JUMP/JUMPI operands/gas/error ordering, typed source/host generalization, compiled allocation/sharing/ownership, random campaigns and measured asymptotic/resource costs remain open. This closes no C1–C4, G1–G7, whole VM/guest/EEST or readiness gate.
 
-- **Raw VM configuration data is supplied:** §3/§5/§7 own the exact four-Nat StateGasCosts, three-Nat VmLimits and complete three-record-field VmConfig, six discharged ordinary ext/eta laws and generic public-only constructor/law/selected-charge clients. No state amount observations, values/defaults/instances/factory, global WF or supported-policy claim is supplied. The separate state amount-provider choice, F8 specialization, actual Fork/consumer/frame/target consistency remain open; Q63 pricing is supplied separately.
+- **Raw VM configuration data is supplied:** §3/§5/§7 own the exact four-Nat StateGasCosts, three-Nat VmLimits and complete three-record-field VmConfig, six discharged ordinary ext/eta laws and generic public-only constructor/law/selected-charge clients. F8 specialization and actual Fork, frame and target consistency remain open. Q63 supplies memory pricing separately.
+
+- **State-gas amounts (Q132):** Implement the three §5 observers and
+  §7 value laws. Check the Amsterdam specialization and migrate the
+  affected charge, credit and reservoir callers to the common
+  observations. Establish the reached source comparisons with the
+  effective Python bindings.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **Raw GasCosts data is supplied:** §3/§5/§7 own the exact class-plus-seven-BLS 144-field boundary, source-shaped types and two discharged ordinary ext/eta laws. Universal constructor/public-law and selected-cost charge clients supply the local data seam; no pinned values, defaults, instances, factory or supported-policy predicate is supplied.
-- **B8 pricing and specialization remain partial:** EthFork's literal values are supplied (EthFork §3). MODEXP floor500/formula classification, module-derived maximum placement/checked-U64 range, separate StateGasCosts representation, BLS executable index/denominator support, alias/derived-field coherence and config/consumer coherence remain open. They block the corresponding claims, not the supplied raw record. No extra field, unsupported-config completion or Memory-pricing policy choice follows.
+- **B8 pricing and specialization remain partial:** EthFork's literal values are supplied (EthFork §3). MODEXP floor500/formula classification, module-derived maximum placement/checked-U64 range, BLS executable index/denominator support, alias/derived-field coherence and config/consumer coherence remain open. They block the corresponding claims, not the supplied raw record. No extra field, unsupported-config completion or Memory-pricing policy choice follows.
 - **Bounded Stack is partially supplied:** §3/§7 own the private bounded carrier, seven operations and ten ordinary laws (Q82). Actual handler/frame ownership and compiled allocation/C1–C4 checks remain open; no whole VM or guest gate follows.
 - **Scalar immediate decoders are supplied:** §3/§7 own the two existing UInt8 APIs and eight discharged ordinary laws. Complete 512-result guards, interpreted target/source frames and public-only clients establish the local slice. Actual handler/depth/gas/PC ordering, compiled costs, resource and guest gates remain open.
 - **Padded buffer read is supplied:** §3/§7 own the standalone existing Bytes/U256 adapter and exactly three discharged ordinary laws. Complete-byte guards, public-only clients and strict frame controls are local evidence. Successful Python correspondence retains its explicit runtime/dependency/width/allocation premises; compiled costs, actual caller reachability and all Memory/R1/C1–C4/guest gates remain open.
@@ -1049,18 +1064,18 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   source relation, dispatch, halt settlement, trace refinement, composed
   progress and O12 remain open.
 
-- **Bounded context words.** §§3/4/7 own the nine standalone handlers and
-  their local laws and controls. The scalar operations and caller bounds for MSIZE, NUMBER, GASLIMIT, Q93
-  and Q95 have separate obligations.
-  Source context assembly, dispatch, trace, settlement, composed gas
-  progress and guest execution remain open.
+- **Bounded context words.** §§3, 4 and 7 record the nine supplied standalone
+  handlers and their local laws and controls, including NUMBER, GASLIMIT and
+  the Q93 and Q95 handlers. Actual caller conversion bounds and source
+  context assembly remain open, as do dispatch, trace refinement, settlement,
+  composed gas progress and guest execution.
 
 - **Stack handlers.** PUSH0–PUSH32, DUP1–DUP16, DUPN, SWAP1–SWAP16,
   SWAPN and EXCHANGE have local run and accounting laws (§7)
   and the §4 facade controls. The full paid source correspondence and its
   fetch premise (§7) still need proofs.
-  The MSIZE scalar cast, R25 observation order, dispatch, whole trace,
-  O13 classification and guest composition retain their own obligations.
+  R25 observation order, dispatch, whole trace, O13 classification and
+  guest composition retain their own obligations.
 
 - **RETURN and REVERT supplied.** §§3/4/5/7 own the two Q92
   handlers, the eight ordinary local laws and bounded raw and pinned
@@ -1070,8 +1085,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Opcode bytes supplied; dispatch open:** §3 owns the exact 153-member enum, total conversions, two discharged ordinary laws and complete literal byte controls. `opImplementation`, `step`, invalid-opcode halting and the remaining handlers and laws are open. The handler contracts own the `swapN` argument interpretation. Q108 guides CALL staticness. EthVmRunner §7 owns settlement proof production (F11). Source-runtime, composed resource, fuel and guest obligations remain open.
 
 - **Raw request carriers supplied.** Section 3 owns the exact `CreateRequest`
-  and `CallRequest` types and their facade controls. CALL request producers,
-  CALL resume and child-outcome producers remain open.
+  and `CallRequest` types and their facade controls. CALL resume
+  and child-outcome producers remain open.
+- **Standalone CALL-family handlers supplied.** Sections 3, 4 and 7 own
+  the local actions, private early-exit equations and bounded source controls. Dispatch,
+  whole source and trace refinement, nested execution, settlement, the
+  composed gas and resource proofs, and the guest gates remain open.
 - **Supplied CALL child context (Q108).** The constructor, sole complete law
   and private controls are in §§3–5 and 7. Source producer agreement, runner
   integration and nested execution remain open.
@@ -1107,10 +1126,14 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **F8 address inheritance and SELFDESTRUCT:** The Q108 local CALL context is supplied. Composed inheritance through nested execution and actual SELFDESTRUCT emission remain unimplemented. Require complete logs under independently varied nonliteral address and topic, zero balance, unequal/equal beneficiary and existing gas/static/state-fault ordering. Preserve revert/halt log discard through the runner.
 
+- **SELFDESTRUCT execution charge (Q131).** Implement the ordered handler and
+  its local charge and effect laws. Compare the raw seed cases in §4 and the
+  pinned source. Creation state-price ownership is specified separately.
+
 - **SSTORE (Q102).** §§3–5 and 7 supply the charge calculation, its
   whole-result law, and the standalone handler with private ordered
-  action equations and bounded controls. Dispatch, shared derived-price
-  ownership, reachable provider and runner relations, caller account
+  action equations and bounded controls. Dispatch, migration to the Q132
+  storage-set observer, reachable provider and runner relations, caller account
   presence, R15 reachability, O13 and G2–G7 remain open.
 
 - **Standalone SLOAD supplied.** §3/§4/§5/§7 own the handler, private
@@ -1188,6 +1211,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Byte-size handlers supplied (Q94).** §§2–5 and §7 cover the three
   standalone entries, local laws and controls. Actual caller field
   relations, dispatch and proof of the pinned source relation remain open.
+- **Standalone MSIZE (Q130).** Implement the handler, local laws and
+  bounded controls in §§2–5 and 7. Prove the pinned source relation,
+  dispatcher and production caller bounds, trace correspondence and
+  composed progress.
 - **Standalone EXTCODESIZE supplied (Q107).** Sections 3–5 and 7 cover
   the ordered handler, private equations and bounded source and facade
   controls. Dispatch, trace correspondence and composed execution remain open.
@@ -1213,8 +1240,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 ### [`EthPrecompiles`](modules/EthPrecompiles.md)
 
 - **Supplied slices:** §§3–5 and §7 describe the two Kzg operations and their
-  complete byte-result law, and the standalone SHA256, RIPEMD160, IDENTITY and BLAKE2F
-  entries and their local laws. MODEXP's three Nat pricing helpers and
+  complete byte-result law, and the standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY,
+  BN254 ECADD and BN254 ECMUL entries and their local laws. The public BN254
+  point adapters, concrete field interpretation, pairing entry and production cost
+  measurements remain open. MODEXP's three Nat pricing helpers and
   minimum-charge law are supplied. Its descriptor checks, exponent-head
   read, payment, exponentiation and output remain open. The 18 address
   identifiers are supplied (§§3–5). Normal forms, active-set selection,
@@ -1271,6 +1300,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   action and its conditional success certificate. `createEvm` consumes the
   branch-local bound at commit. Prove the reached State observations
   and the actual partial-meter conditions for R-TOP-2 rollback.
+
+- **Authorization validation (Q129):** compose the supplied R-AUTH-1
+  action with the chain and nonce checks, failure projection and State
+  operations in R-AUTH-2.
 
 - **Authorization creation fault (Q121):** implement and prove the first
   flag check of `setDelegation`, the empty-list bypass of `createEvm`
@@ -1533,6 +1566,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthStateless`](modules/EthStateless.md)
 
+- **Guest outcome projection.** `HeaderError`, `StatelessError`, `GuestOutcome`
+  and the result projection are supplied (§§3–5 and 7). The header decoder and
+  chain validation, error routing, classifier and checked guest composition
+  remain open. R3 and the O2 and O11 obligations remain separate.
+
 - **R7 payload errors and versioned hashes.** The nominal `PayloadError` carrier
   and the Boolean with its private whole-sequence law are supplied (§§3–5 and 7).
   Producer and adapter integration, the enclosing order, outcome routing and
@@ -1560,18 +1598,19 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   clients and whole finite controls in §4. Their five actual Q81 dictionaries and
   fifteen ordinary descriptor/adapter certificates are supplied in §3/§5/§7, with
   private actual Serializable, CountRecoverable and whole-wire clients/controls
-  in §4. The selected input decoder reads these SSZ request items. Root support,
-  generic Q88 decoding, request wire constants, roots and
-  payload/guest composition remain open. Source class/reflection/cache/coercion/backing and host agreement
+  in §4. The selected input decoder reads these SSZ request items. The
+  group encoder uses the fixed request tags. The inverse group parser,
+  generic Q88 decoding, root computation and payload and guest composition
+  remain open. Source class/reflection/cache/coercion/backing and host agreement
   remain separate. No runtime admission, protocol validation, resource, security,
   cost or readiness obligation is discharged by these raw carriers.
 
 - **Implemented raw execution requests.** The exact five-array aggregate and private
   arbitrary complete facade clients/finite controls are supplied in §3–§7. Its
   actual aggregate Q81 dictionary and three certificates, with private Q80 support,
-  count recovery and full-wire controls, are supplied in §3/§4/§5/§7. Root support
-  and complete source-decoder correspondence remain separate. Request wire
-  constants, roots and payload validation/guest composition remain unimplemented. No admission,
+  count recovery and full-wire controls, are supplied in §3/§4/§5/§7.
+  Complete source-decoder correspondence, root computation and payload
+  validation and guest composition remain open. No admission,
   effect, resource, security, cost or readiness gate is discharged by this raw carrier.
 
 - **Execution request group encoding.** Sections 3–5 and 7 supply the public
@@ -1589,7 +1628,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   controls in §4. The private root-support clients cover embedded requests.
   General Q80 source refinement, generic Q88 decoding, transport from successful
   decoding to root support, request-root computation, O2, block/header adapters
-  and validation, request encoding, F20/D5, guest/errors/fuel/S2/security and
+  and validation, request-group parser and caller wiring, F20/D5, guest/errors/fuel/S2/security and
   resources/costs remain separate. Static source-field correspondence supplies no source runtime,
   backing/coercion/cache/host or guest agreement; O12 remains with its owner.
   No execution, resource, security, cost or readiness gate closes.
@@ -1692,8 +1731,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Field handoff:** connect the concrete EthField carriers and arithmetic to the supplied
   Mathlib field. Establish nonsingularity for the concrete curves.
-- **Group operations:** prove the remaining commuting equations in §7 and apply the generic
-  negation and doubling equations to the concrete curves, including the P-256 handoff.
+- **Group operations:** prove the remaining commuting equations in §7 and apply the
+  supplied-field negation, doubling, addition, scalar and subgroup laws to their
+  concrete curve callers, including the P-256 group operation handoff.
 - **Group orders:** `#E(Fq)` for BN254 G1, secp256k1, P-256, and the twist orders for G2 have
   **no known proof strategy** in Mathlib (no point counting, no CM theory). Every "cofactor 1" or
   "subgroup check redundant" law is therefore conditional. Computation-only facts
@@ -1714,8 +1754,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   elliptic curves) [V: none found under `AlgebraicGeometry/EllipticCurve` at v4.34.0]. Proving
   bilinearity of an optimal-ate Miller loop has **no known strategy** short of building that
   theory; it may stay a hypothesis for a long time.
-- **Non-degeneracy by computation** (`pairing G2 G1 ≠ 1`) is a large kernel evaluation in `Fq12`;
-  feasibility without `native_decide` is unknown.
+- **Non-degeneracy by computation** for the generator pair is a large kernel evaluation in
+  `Fq12`. A computational result also needs the bridge to the mathematical model. Feasibility
+  without `native_decide` is unknown.
 - **`SetupConsistent`** cannot be checked from the EELS constant alone; it is a ceremony
   assumption, and EELS does not check `tauG2 ∈ G2` (EthPairing R7).
 - **`q`-SDH/KZG binding** has no Lean formalisation we know of; VCV-io lacks pairing groups

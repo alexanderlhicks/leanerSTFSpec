@@ -7,6 +7,7 @@ import STFSpec.Stateless.ExecutionRequestsSsz
 import STFSpec.Stateless.ExecutionRequestsWire
 import STFSpec.Stateless.ExecutionWitness
 import STFSpec.Stateless.ExecutionWitnessSsz
+import STFSpec.Stateless.GuestOutcome
 import STFSpec.Stateless.Input
 import STFSpec.Stateless.InputDecode
 import STFSpec.Stateless.InputSsz
@@ -42,7 +43,8 @@ and their three Q81 certificates each are supplied
 separately from serialization/root support, decoding and guest composition.
 Selected schema identifiers use Fork-owned values and a private bounded nominal transport.
 The concrete output record, serializer and zero sentinel have complete layout, size
-and injectivity laws under the spec guidance document §§3/7.
+and injectivity laws under the spec guidance document §§3/7. The guest outcome
+carriers project to that record.
 `deserializeStatelessInput` implements the selected input decoder and has a private
 canonicality theorem in both directions. Request-root transport and guest
 execution remain open.

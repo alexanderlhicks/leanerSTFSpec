@@ -220,4 +220,201 @@ theorem toPoint_double (point : Proj F) (curve : Weierstrass F)
     have valid := finite_nonsingular curve disc point zero onCurve
     exact WeierstrassCurve.Projective.Point.toAffine_add valid valid
 
+private theorem add_scaled (curve : Weierstrass F) (left right : Proj F)
+    (leftFinite : left.z ≠ 0) (rightFinite : right.z ≠ 0)
+    (differentX : left.x * right.z ≠ right.x * left.z)
+    (leftValid : isOnCurve curve left = true) (rightValid : isOnCurve curve right = true) :
+    coords (Proj.add curve left right) =
+      (-((left.z * right.z) ^ 2)) •
+        (toMathlib curve).toProjective.addXYZ (coords left) (coords right) := by
+  let w := (toMathlib curve).toProjective
+  have leftEq : w.Equation (coords left) :=
+    (finite_equation_iff curve left leftFinite).mpr leftValid
+  have rightEq : w.Equation (coords right) :=
+    (finite_equation_iff curve right rightFinite).mpr rightValid
+  have xEq := addX_eq' leftEq rightEq
+  have yEq := negAddY_eq' leftEq rightEq
+  have zEq := addZ_eq' leftEq rightEq
+  have negYEq (Q : Fin 3 → F) : w.negY Q = -Q 1 := by
+    simp [w, negY, toMathlib]
+  have a₁ : w.a₁ = 0 := rfl
+  have a₂ : w.a₂ = 0 := rfl
+  simp only [a₁, a₂, coords_x, coords_y, coords_z, zero_mul, sub_zero, add_zero] at xEq yEq
+  simp only [coords_x, coords_z] at zEq
+  funext i
+  fin_cases i
+  · change (Proj.add curve left right).x =
+      -((left.z * right.z) ^ 2) * w.addXYZ (coords left) (coords right) 0
+    rw [addXYZ_X]
+    simp only [Proj.add_eq, ite_eq_right leftFinite, ite_eq_right rightFinite,
+      ite_eq_right differentX.symm]
+    linear_combination xEq
+  · change (Proj.add curve left right).y =
+      -((left.z * right.z) ^ 2) * w.addXYZ (coords left) (coords right) 1
+    rw [addXYZ_Y, addY, negYEq]
+    change (Proj.add curve left right).y =
+      -((left.z * right.z) ^ 2) * -(w.negAddY (coords left) (coords right))
+    simp only [Proj.add_eq, ite_eq_right leftFinite, ite_eq_right rightFinite,
+      ite_eq_right differentX.symm]
+    linear_combination -yEq
+  · change (Proj.add curve left right).z =
+      -((left.z * right.z) ^ 2) * w.addXYZ (coords left) (coords right) 2
+    rw [addXYZ_Z]
+    simp only [Proj.add_eq, ite_eq_right leftFinite, ite_eq_right rightFinite,
+      ite_eq_right differentX.symm]
+    linear_combination (left.z * right.z) * zEq
+
+private theorem add_valid (curve : Weierstrass F) (disc : (toMathlib curve).Δ ≠ 0)
+    (left right : Proj F) (leftValid : isOnCurve curve left = true)
+    (rightValid : isOnCurve curve right = true) :
+    isOnCurve curve (Proj.add curve left right) = true := by
+  by_cases rightZero : right.z = 0
+  · simpa only [Proj.add_eq, ite_eq_left rightZero] using leftValid
+  by_cases leftZero : left.z = 0
+  · simpa only [Proj.add_eq, ite_eq_right rightZero, ite_eq_left leftZero] using rightValid
+  by_cases equalX : left.x * right.z = right.x * left.z
+  · by_cases equalY : left.y * right.z = right.y * left.z
+    · simpa only [Proj.add_eq, ite_eq_right rightZero, ite_eq_right leftZero,
+        ite_eq_left equalX.symm, ite_eq_left equalY.symm] using
+        double_valid curve disc left leftValid
+    · simp [Proj.add_eq, ite_eq_right rightZero, ite_eq_right leftZero, ite_eq_left equalX.symm,
+        ite_eq_right (Ne.symm equalY), Proj.isOnCurve_eq, Proj.infinity]
+  by_cases resultZero : (Proj.add curve left right).z = 0
+  · simp [Proj.isOnCurve_eq, resultZero]
+  let w := (toMathlib curve).toProjective
+  have leftNonsingular := finite_nonsingular curve disc left leftZero leftValid
+  have rightNonsingular := finite_nonsingular curve disc right rightZero rightValid
+  have different : ¬ coords left ≈ coords right := not_equiv_of_X_ne equalX
+  have resultNonsingular : w.Nonsingular (w.addXYZ (coords left) (coords right)) :=
+    w.add_of_not_equiv different ▸ nonsingular_add leftNonsingular rightNonsingular
+  apply (finite_equation_iff curve _ resultZero).mp
+  rw [add_scaled curve left right leftZero rightZero equalX leftValid rightValid]
+  have scaleUnit : IsUnit (-((left.z * right.z) ^ 2)) :=
+    (neg_ne_zero.mpr (pow_ne_zero 2 (mul_ne_zero leftZero rightZero))).isUnit
+  exact (equation_smul _ scaleUnit).mpr resultNonsingular.left
+
+/-- Projective addition corresponds to addition in the Mathlib affine group. -/
+theorem toPoint_add (curve : Weierstrass F) (disc : (toMathlib curve).Δ ≠ 0)
+    (left right : Proj F) (leftValid : isOnCurve curve left = true)
+    (rightValid : isOnCurve curve right = true) :
+    (Proj.add curve left right).toPoint curve disc
+      (add_valid curve disc left right leftValid rightValid) =
+      left.toPoint curve disc leftValid + right.toPoint curve disc rightValid := by
+  simp only [toPoint_eq_projective_toAffine]
+  by_cases rightZero : right.z = 0
+  · rw [toAffine_of_Z_eq_zero (show coords right 2 = 0 from rightZero), add_zero]
+    simp only [Proj.add_eq, ite_eq_left rightZero]
+  by_cases leftZero : left.z = 0
+  · rw [toAffine_of_Z_eq_zero (show coords left 2 = 0 from leftZero), zero_add]
+    simp only [Proj.add_eq, ite_eq_right rightZero, ite_eq_left leftZero]
+  have leftNonsingular := finite_nonsingular curve disc left leftZero leftValid
+  have rightNonsingular := finite_nonsingular curve disc right rightZero rightValid
+  rw [← WeierstrassCurve.Projective.Point.toAffine_add leftNonsingular rightNonsingular]
+  by_cases equalX : left.x * right.z = right.x * left.z
+  · by_cases equalY : left.y * right.z = right.y * left.z
+    · have equiv : coords left ≈ coords right :=
+        equiv_of_X_eq_of_Y_eq (show coords left 2 ≠ 0 from leftZero)
+          (show coords right 2 ≠ 0 from rightZero) equalX equalY
+      rw [add_of_equiv equiv]
+      simp only [Proj.add_eq, ite_eq_right rightZero, ite_eq_right leftZero,
+        ite_eq_left equalX.symm, ite_eq_left equalY.symm]
+      rw [double_scaled curve left leftZero leftValid,
+        toAffine_smul _ (pow_ne_zero 2 leftZero).isUnit]
+    · have opposite := add_of_Y_ne leftNonsingular.left rightNonsingular.left
+        (show coords left 2 ≠ 0 from leftZero) (show coords right 2 ≠ 0 from rightZero)
+        equalX equalY
+      rw [opposite]
+      simp only [Proj.add_eq, ite_eq_right rightZero, ite_eq_right leftZero,
+        ite_eq_left equalX.symm, ite_eq_right (Ne.symm equalY)]
+      have sumZZero :
+          (addU (coords left) (coords right) • (![0, 1, 0] : Fin 3 → F)) 2 = 0 :=
+        mul_zero (addU (coords left) (coords right))
+      rw [toAffine_of_Z_eq_zero (show coords (Proj.infinity : Proj F) 2 = 0 from rfl),
+        toAffine_of_Z_eq_zero sumZZero]
+  · rw [add_scaled curve left right leftZero rightZero equalX leftValid rightValid,
+      toAffine_smul _ (neg_ne_zero.mpr (pow_ne_zero 2 (mul_ne_zero leftZero rightZero))).isUnit,
+      add_of_not_equiv (not_equiv_of_X_ne equalX)]
+
+private noncomputable def affineImage (curve : Weierstrass F) (point : Proj F) :
+    (toMathlib curve).toAffine.Point :=
+  WeierstrassCurve.Projective.Point.toAffine (toMathlib curve).toProjective (coords point)
+
+private theorem mulNat_valid_and_image (curve : Weierstrass F) (disc : (toMathlib curve).Δ ≠ 0)
+    (point : Proj F) (valid : isOnCurve curve point = true) (n : Nat) :
+    isOnCurve curve (Proj.mulNat curve point n) = true ∧
+      affineImage curve (Proj.mulNat curve point n) = n • affineImage curve point := by
+  induction n using Nat.strongRecOn generalizing point with
+  | ind n ih =>
+    rw [Proj.mulNat_eq]
+    by_cases zero : n = 0
+    · subst n
+      simp only [ite_true, zero_nsmul]
+      refine ⟨by simp [Proj.isOnCurve_eq, Proj.infinity], ?_⟩
+      exact WeierstrassCurve.Projective.Point.toAffine_of_Z_eq_zero rfl
+    by_cases one : n = 1
+    · subst n
+      simp [valid]
+    simp only [ite_eq_right zero, ite_eq_right one]
+    let doubled := Proj.double curve point
+    let half := Proj.mulNat curve doubled (n / 2)
+    have smaller : n / 2 < n := by omega
+    have validDouble := double_valid curve disc point valid
+    obtain ⟨validHalf, halfLaw⟩ := ih (n / 2) smaller doubled validDouble
+    have doubleLaw : affineImage curve doubled = affineImage curve point + affineImage curve point := by
+      simpa only [affineImage, toPoint_eq_projective_toAffine] using
+        toPoint_double point curve disc valid
+    have halfValue : affineImage curve half = (n / 2 * 2) • affineImage curve point := by
+      calc
+        affineImage curve half = (n / 2) • affineImage curve doubled := halfLaw
+        _ = (n / 2) • ((2 : Nat) • affineImage curve point) := by rw [doubleLaw, two_nsmul]
+        _ = (n / 2 * 2) • affineImage curve point := (mul_nsmul' _ _ _).symm
+    by_cases even : n % 2 = 0
+    · simp only [ite_eq_left even]
+      have count : n / 2 * 2 = n := by omega
+      exact ⟨validHalf, halfValue.trans (congrArg (fun amount : Nat ↦ amount • affineImage curve point) count)⟩
+    · simp only [ite_eq_right even]
+      have count : n / 2 * 2 + 1 = n := by omega
+      refine ⟨add_valid curve disc half point validHalf valid, ?_⟩
+      have addLaw : affineImage curve (Proj.add curve half point) =
+          affineImage curve half + affineImage curve point := by
+        simpa only [affineImage, toPoint_eq_projective_toAffine] using
+          toPoint_add curve disc half point validHalf valid
+      calc
+        affineImage curve (Proj.add curve half point) =
+            affineImage curve half + affineImage curve point := addLaw
+        _ = (n / 2 * 2) • affineImage curve point + (1 : Nat) • affineImage curve point := by
+          rw [halfValue, one_nsmul]
+        _ = (n / 2 * 2 + 1) • affineImage curve point := (add_nsmul _ _ _).symm
+        _ = n • affineImage curve point := by rw [count]
+
+/-- Interpret the complete natural scalar multiplication of a valid projective point.
+The result validity proof is supplied by the same induction. -/
+theorem toPoint_mulNat (curve : Weierstrass F) (disc : (toMathlib curve).Δ ≠ 0)
+    (point : Proj F) (valid : isOnCurve curve point = true) (n : Nat) :
+    (Proj.mulNat curve point n).toPoint curve disc (mulNat_valid_and_image curve disc point valid n).1 =
+      n • point.toPoint curve disc valid := by
+  simpa only [affineImage, toPoint_eq_projective_toAffine] using
+    (mulNat_valid_and_image curve disc point valid n).2
+
+private theorem toPoint_eq_zero_iff (curve : Weierstrass F) (disc : (toMathlib curve).Δ ≠ 0)
+    (point : Proj F) (valid : isOnCurve curve point = true) :
+    point.toPoint curve disc valid = 0 ↔ point.z = 0 := by
+  rw [toPoint_eq_projective_toAffine]
+  by_cases zero : point.z = 0
+  · rw [toAffine_of_Z_eq_zero (show coords point 2 = 0 from zero)]
+    simp [zero]
+  · rw [toAffine_of_Z_ne_zero (finite_nonsingular curve disc point zero valid)
+      (show coords point 2 ≠ 0 from zero)]
+    simp [zero]
+
+/-- The raw subgroup test succeeds exactly when the supplied natural multiplier
+sends the interpreted point to the Mathlib group identity. -/
+theorem inSubgroup_iff (curve : Weierstrass F) (disc : (toMathlib curve).Δ ≠ 0)
+    (point : Proj F) (valid : isOnCurve curve point = true) (order : Nat) :
+    Proj.inSubgroup curve order point = true ↔ order • point.toPoint curve disc valid = 0 := by
+  change (Proj.mulNat curve point order).isInfinity = true ↔ _
+  rw [Proj.isInfinity_iff, ← toPoint_eq_zero_iff curve disc
+    (Proj.mulNat curve point order) (mulNat_valid_and_image curve disc point valid order).1,
+    toPoint_mulNat curve disc point valid order]
+
 end STFSpec.Curve.Proj

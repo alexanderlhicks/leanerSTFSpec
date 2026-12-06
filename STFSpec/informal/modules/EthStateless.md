@@ -1,6 +1,6 @@
 # `EthStateless`: the stateless guest (bytes → bytes), payload validation and header chain
 
-*Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer, zero sentinel, selected input decoder with its canonicality proof, execution request group encoder, R7 ordered versioned-hash guard and nominal payload error carrier supplied. Guest execution remains open. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer, zero sentinel, selected input decoder with its canonicality proof, execution request group encoder, R7 ordered versioned-hash guard, nominal payload error carrier and guest outcome projection supplied. Guest execution remains open. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F4, F13, F14, F18, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D13, D14, D18, D19 · questions: B12 (Q4), Q5, Q6/Q20, Q80, Q81, Q87, Q88, O2, O13.*
 
 Source references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** marks a claim checked by reading the pinned source or by running the pinned EELS or the pinned fixtures (environment and reproduction: [REVIEW §2](../REVIEW.md)); **[I]** marks an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -106,6 +106,19 @@ The transaction indices and optional cause are Lean diagnostic payloads.
 | `execution_engine/new_payload.py:107–112` | `PayloadError.invalidBlockHash` | None |
 | `execution_engine/new_payload.py:55–67,114–115` | `PayloadError.invalidVersionedHashes` | Optional pair of transaction index and complete Block decode error. The source guard returns a Boolean. |
 | `execution_engine/validation_helpers.py:88–97` | `PayloadError.legacyDecode` | Supplied transaction index and complete Block decode error. The separate legacy conversion decodes and asserts the resulting transaction type. |
+
+**Supplied guest outcomes.** `STFSpec/Stateless/GuestOutcome.lean` supplies the
+three nominal §5 carriers and `GuestOutcome.toResult` through the Stateless facade.
+`Stateless.HeaderError` concerns the witness header chain. `Block.HeaderError`
+concerns block header validation and remains owned by EthBlock.
+
+| Pinned EELS site | Lean constructor or projection | Complete payload or result |
+|---|---|---|
+| `stateless.py:240–242` | `HeaderError.tooMany` | Supplied header count |
+| `stateless.py:219–227,243–245` | `HeaderError.undecodable` | Supplied header index and both RLP diagnostics, Amsterdam first |
+| `stateless.py:249–251` | `HeaderError.notContiguous` | Supplied header index |
+| `stateless.py:273–292` | `StatelessError` | Header-chain diagnostic, missing parent, payload diagnostic or EthBlock diagnostic |
+| `stateless_guest.py:53–64`, `stateless.py:293–302` | `GuestOutcome`, `GuestOutcome.toResult` | The decoded result fields and any diagnostic as specified in §7 |
 
 **Supplied wire-limit aliases.** `STFSpec/Stateless/WireLimits.lean` exports the
 five §5 `Nat` aliases through `STFSpec.Stateless`. Their bodies are exactly the
@@ -919,6 +932,15 @@ modes. These compare complete group bytes across all five tags, including
 withdrawal and consolidation groups. The fixture controls also check the
 resulting requests hash.
 
+**Guest outcome controls.** `GuestOutcomeControls.lean` checks all three
+constructor orders through the public eliminators. The interpreted controls
+check both ordered RLP diagnostics, indices wider than 64 bits, the complete
+underlying payload and block diagnostics and all three outcome constructors.
+Ordinary equations check the complete projection on arbitrary supplied fields.
+The wire controls compare all 43 bytes for the sentinel, a valid result and an
+invalid result from each of the four error tags, with nonzero root and chain ID
+in the latter two cases.
+
 **EEST fixture areas.** Every guest record (67,685 at this pin, in `blockchain_tests` and `blockchain_tests_engine`; `reference.toml`) passes through this library. Areas that target it specifically (`STFSpec/informal/eest-fixture-index.txt`): `blockchain_tests/for_amsterdam/amsterdam/eip8025_optional_proofs` (96 files), in particular `stateless_input_bytes/` (the zero-sentinel records: at v21.0.0 these were 9, empty input, 1-byte input, schema only, wrong fork byte `0x16`, wrong revision `0x02`, truncated body, trailing garbage, invalid first offset, shifted offsets [V, v21.0.0]; at this pin there are 10 per format, without trailing garbage and with two witness-header SSZ limit cases, EthCodec §4), `witness_validation_headers/` (non-contiguous chain, missing parent header, empty headers, missing oldest BLOCKHASH ancestor, malformed RLP header), `witness_headers/`, `witness_validation_chain_id/`, `stateless_input_versioned_hashes/`, `witness_validation_state/`, `witness_validation_codes/`; and the transition directory `for_bpo2toamsterdamattime15k/*` (previous-fork parent header). Payload conversion is exercised by `prague/eip7685_general_purpose_el_requests`, `eip6110_deposits`, `eip7002_*`, `eip7251_*`, `amsterdam/eip8282_builder_execution_requests`, `cancun/eip4844_blobs` (versioned hashes) and `amsterdam/eip7928_block_level_access_lists` (BAL bytes and hash).
 
 Corpus facts relevant here [V, v21.0.0; not recomputed at this pin, §10]: 27,822 records succeed, 1,199 fail with schema `0x1501`, 9 are the zero sentinel; the largest input is 8,396,936 bytes; one record has an empty header list; 28,975 of 29,030 records carry exactly one witness header.
@@ -1640,6 +1662,10 @@ to any request.
 | O12 | none authorized (DISC-001, unresolved) | — |
 | O13 | `.invalid r c (.block e)` with the named fault constructor: `.vmFault (.ancestorHashUnavailable _)` (BLOCKHASH, `vm/instructions/block.py:58`), `.arith .chainIdOverflow` (`transactions.py:873`), and the other enumerated sites (EthBlock §2.12); never a catch-all | same |
 
+The supplied `GuestOutcome.toResult` implements the output column for each
+of its three constructors. The checked runner owns O11. The projection takes
+an outcome as input, makes no queries and selects no validation phase.
+
 **Laws.**
 - [T] **L-total**: `runStatelessGuest` is a total `def` (structural/well-founded; no `partial`).
 - [T] **L-root**: `computeNewPayloadRequestRoot` is total on decoded values, discharging `stateless.py:216`; consequently O2 is unreachable. If the proof fails, O2 gets a constructor instead (DECISIONS §3, O2).
@@ -1716,6 +1742,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 ## 10. Gaps
 
+- **Guest outcome projection.** `HeaderError`, `StatelessError`, `GuestOutcome`
+  and the result projection are supplied (§§3–5 and 7). The header decoder and
+  chain validation, error routing, classifier and checked guest composition
+  remain open. R3 and the O2 and O11 obligations remain separate.
+
 - **R7 payload errors and versioned hashes.** The nominal `PayloadError` carrier
   and the Boolean with its private whole-sequence law are supplied (§§3–5 and 7).
   Producer and adapter integration, the enclosing order, outcome routing and
@@ -1743,18 +1774,19 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   clients and whole finite controls in §4. Their five actual Q81 dictionaries and
   fifteen ordinary descriptor/adapter certificates are supplied in §3/§5/§7, with
   private actual Serializable, CountRecoverable and whole-wire clients/controls
-  in §4. The selected input decoder reads these SSZ request items. Root support,
-  generic Q88 decoding, request wire constants, roots and
-  payload/guest composition remain open. Source class/reflection/cache/coercion/backing and host agreement
+  in §4. The selected input decoder reads these SSZ request items. The
+  group encoder uses the fixed request tags. The inverse group parser,
+  generic Q88 decoding, root computation and payload and guest composition
+  remain open. Source class/reflection/cache/coercion/backing and host agreement
   remain separate. No runtime admission, protocol validation, resource, security,
   cost or readiness obligation is discharged by these raw carriers.
 
 - **Implemented raw execution requests.** The exact five-array aggregate and private
   arbitrary complete facade clients/finite controls are supplied in §3–§7. Its
   actual aggregate Q81 dictionary and three certificates, with private Q80 support,
-  count recovery and full-wire controls, are supplied in §3/§4/§5/§7. Root support
-  and complete source-decoder correspondence remain separate. Request wire
-  constants, roots and payload validation/guest composition remain unimplemented. No admission,
+  count recovery and full-wire controls, are supplied in §3/§4/§5/§7.
+  Complete source-decoder correspondence, root computation and payload
+  validation and guest composition remain open. No admission,
   effect, resource, security, cost or readiness gate is discharged by this raw carrier.
 
 - **Execution request group encoding.** Sections 3–5 and 7 supply the public
@@ -1772,7 +1804,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   controls in §4. The private root-support clients cover embedded requests.
   General Q80 source refinement, generic Q88 decoding, transport from successful
   decoding to root support, request-root computation, O2, block/header adapters
-  and validation, request encoding, F20/D5, guest/errors/fuel/S2/security and
+  and validation, request-group parser and caller wiring, F20/D5, guest/errors/fuel/S2/security and
   resources/costs remain separate. Static source-field correspondence supplies no source runtime,
   backing/coercion/cache/host or guest agreement; O12 remains with its owner.
   No execution, resource, security, cost or readiness gate closes.

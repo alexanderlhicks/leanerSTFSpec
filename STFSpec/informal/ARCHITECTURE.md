@@ -478,6 +478,7 @@ source handler ordering and actual frame ownership/allocation remain consumer wo
 | Q102 | SSTORE raw access price | A: add the configured ZERO initializer to the selected warm or cold price · B: use the selected price directly | Both agree when the initializer is zero. A repriced source run can distinguish the sentry and the later payment. Both keep the separate initial state amount at literal zero. DECISIONS Q102 owns the disposition. |
 | D14 | Failure semantics | the O1–O13 mapping, clarified as (O3: empty header list; O4: eager witness decoding; O11: checked runner versus public function; O12: reconciled with the discrepancy policy) | O12's resolution (DISC-001) |
 | D15 | BLS12-381/KZG reference | ethereum/cryptography-specs · own | packaging and toolchain |
+| Q40 | Pairing results visible to consumers | A: Boolean checks with mathematical model laws · B: Boolean checks plus exact reference values · C: Boolean checks plus executable field values | A requires a proof from the internal computation to the model predicate. B adds a public reference convention. C requires value equality when replacing the executable. EthPairing §5 owns the signatures and §6–§7 own the replacement obligations. |
 | D16 | State/commitment separation | `EthState` independent of `EthCommit`; two backends | replacement exercise R2 |
 | D17 | Stepping/runner separation | `StepResult` with child requests; the runner alone recursive; enforced imports | replacement exercise R1 and the fuel-adequacy investigation |
 | D18 | Implementation policy | final with respect to all required properties, with performance-appropriate data structures; justified exceptions recorded in the debt register; semantic incompleteness is never debt | per debt entry |
@@ -1486,8 +1487,9 @@ Q122 on the left triple.
 | A. Private equation | Export the operation and use a private proof of its complete result. Consumers that need the raw branches can unfold the operation. |
 | B. Complete public equation | Export the operation and one grouped raw result equation. Derive individual branch laws privately. |
 
-EthCurve §§5 and 7 own the selected signature and equation. The
-R4 valid-point group proof remains a separate obligation in both.
+EthCurve §§5 and 7 own the selected signature and equation.
+EthCurveMathlib §7 proves the R4 valid-point addition equation over a
+supplied field. Concrete provider handoffs and measured cost remain open.
 
 **Raw projective normalization options (Q124).** DECISIONS Q124 owns
 the selection. Both guarded forms interpret zero `z` as affine
@@ -1540,8 +1542,84 @@ with the same zero, one and halving branches.
 | A. Complete raw recurrence | Export one equality for the entire projective triple. A replacement must preserve this result for every supplied triple and scalar. |
 | B. Private raw recurrence | Keep the exact recurrence as an implementation proof. Permit different representatives when the replacement proves the R5 affine result and meets its callers’ contracts. |
 
-EthCurve §§5 and 7 own the selected signature and equation. Both
-forms still require the R5 valid-point group-law proof.
+EthCurve §§5 and 7 own the selected signature and equation.
+EthCurveMathlib §7 proves the R5 valid-point group equation and the R6
+equivalence to annihilation over a supplied field. Concrete provider
+handoffs, subgroup orders, adapters, resource adequacy and measured cost
+remain open.
+
+**Raw MSIZE conversion options (Q130).** DECISIONS Q130 owns the
+selection. EthVmInstructions §§2 and 7 own the handler and the local
+source boundary. The pinned source charges before it constructs the
+word from the bytearray length and attempts the stack push.
+
+| Option | Consequence for raw calls |
+|---|---|
+| M1. Total modular word | Keep the ordinary handler. After payment, convert the memory size with `U256.ofNat`. At size `2^256`, a frame with room pushes zero and a full stack gives the paid stack-overflow result. |
+| M2. Total checked conversion | Keep the ordinary handler and report a distinct paid conversion fault at an oversized memory length. The fault precedes the push, including on a full stack. |
+| M3. Local width proof | Require a fitting memory size at entry. Dispatch must supply the proof or give raw inputs outside the proof domain a separate completion. |
+
+All three give the same result at fitting sizes. The successful length
+of the source bytearray fits U256 on the authenticated reference host.
+The raw Lean memory model also admits sizes at and above the word bound.
+
+**SELFDESTRUCT execution-charge seed options (Q131).** DECISIONS Q131 owns the
+selection. Both options use the opcode base and selected access price for the
+early affordability check. After the beneficiary access and creation test,
+a creating sweep uses the configured account-write charge at the final
+execution payment. The state charge follows execution payment.
+
+| Option | Ordinary final execution payment | Source-agreement premise |
+|---|---|---|
+| A. Configured ZERO | Base and access price plus `ctx.config.costs.zero` | The reached source seed equals the configured value. |
+| B. Literal zero | Base and access price | The reached source seed equals zero. |
+
+Both options give the same result at the pinned Amsterdam ZERO. EthVmInstructions
+§§2.7 and 7 own the raw handler rule and local laws. Creation state-price ownership
+is specified separately.
+
+**Shared state-gas price options (Q132).** DECISIONS Q132 owns the
+selection. All forms use the same Amsterdam products.
+
+| Form | Raw scope and source comparison |
+|---|---|
+| A. Core observers | Keep the four stored inputs and export three products with their value equations. A reached product agrees with Python when it matches the effective amount bound on the source class. |
+| B. Independent stored amounts | Add three Nat amounts to the record and extend its constructor and extensionality laws. Fork computes the pinned amounts. Raw callers can supply independently repriced amounts. |
+| C. Products in each caller | Keep the four inputs and compute each product where it is used. Each consumer establishes the same reached source equality locally. |
+
+Python binds the three products at class definition. Patching the
+rate later changes code-deposit arithmetic immediately because it
+reads that rate directly. The class amount read by another operation
+changes when its binding is updated. EthVmCore §§5 and 7 own the
+consumer-facing contract. EELS `src/ethereum/forks/amsterdam/vm/gas.py:38–59` and
+`src/ethereum/forks/amsterdam/vm/interpreter.py:369–379` at the pin.
+
+**Raw P-256 key interpretation options (Q128).** DECISIONS Q128 owns
+the selection. Both options retain the public verification signature
+and the separate P256VERIFY admission checks.
+
+| Form | Raw key handling |
+|---|---|
+| A. Canonical verification boundary | Require both coordinate words to be less than the base modulus before testing the curve equation. |
+| B. Field normalization | Test the literal R3 equation and use the residues as the key coordinates. Amsterdam applies its own canonical range checks before calling the verifier. |
+
+EthCurve R3 and R11 own the selected operation, error ordering and
+arithmetic scope. EthPrecompiles owns Amsterdam admission and output.
+
+**Direct authorization recovery diagnostic options (Q129).** DECISIONS
+Q129 owns the selection. Both options retain the signature, ordered input
+checks and Keccak calls in EthVmRunner R-AUTH-1. The validator treats every
+signature rejection according to R-AUTH-2.
+
+| Form | Failed input check | Reached curve recovery failure |
+|---|---|---|
+| A. Preserve staged diagnostics | Return `.malformed`. | Forward the exact curve error. |
+| B. Uniform authorization rejection | Return `.invalid`. | Return `.invalid`. |
+
+A lets direct callers distinguish failed admission from reached curve
+recovery. B gives direct callers a single tag even if the curve provider
+refines its diagnostics. Both produce the same result after the validator
+projects signature errors to `none`.
 
 ## 12. Not yet decided
 

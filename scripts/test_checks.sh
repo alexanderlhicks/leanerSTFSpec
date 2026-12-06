@@ -8,24 +8,58 @@ WORK=$(mktemp -d)
 LOG="$WORK/check.log"
 ORPHAN=""
 ORPHAN_DIR=""
+BOUNDARY_JOBS=()
+NEXT_BOUNDARY=0
+BOUNDARY_LIMIT=$(nproc 2>/dev/null) || BOUNDARY_LIMIT=1
+if (( BOUNDARY_LIMIT > 3 )); then BOUNDARY_LIMIT=3; fi
 cleanup() {
+  wait
   if [ -n "$ORPHAN" ]; then rm -f "$ORPHAN"; fi
   if [ -n "$ORPHAN_DIR" ]; then rmdir "$ORPHAN_DIR" 2>/dev/null || true; fi
   rm -rf "$WORK"
 }
 trap cleanup EXIT
+
+# Give each worker its own checker log and collect reports in fixture order.
+collect_boundary_check() {
+  local id=$NEXT_BOUNDARY report="$WORK/boundary.$NEXT_BOUNDARY"
+  wait "${BOUNDARY_JOBS[id]}" || FAIL=1
+  cat "$report.stdout" || FAIL=1
+  cat "$report.stderr" >&2 || FAIL=1
+  NEXT_BOUNDARY=$((NEXT_BOUNDARY + 1))
+}
+schedule_boundary_check() {
+  local id=${#BOUNDARY_JOBS[@]}
+  local report="$WORK/boundary.$id"
+  if (( id - NEXT_BOUNDARY >= BOUNDARY_LIMIT )); then collect_boundary_check; fi
+  (
+    trap - EXIT
+    LOG="$report.log"
+    FAIL=0
+    "$@"
+  ) >"$report.stdout" 2>"$report.stderr" &
+  BOUNDARY_JOBS[id]=$!
+}
+drain_boundary_checks() {
+  while (( NEXT_BOUNDARY < ${#BOUNDARY_JOBS[@]} )); do collect_boundary_check; done
+}
+
 # Each mutation lives under this owned scratch directory.
 # The tree's lean-toolchain makes elan run the pinned Lean for Lake's import parser (lean --deps-json).
 fresh() { T=$(mktemp -d "$WORK/tree.XXXXXX"); cp -r "$ROOT/STFSpec" "$ROOT/scripts" "$ROOT/lakefile.toml" "$ROOT/lean-toolchain" "$T/"; echo "$T"; }
-expect() { # expect <0|1> <description> <dir>
+check_boundary_exit() { # expect <0|1> <description> <dir>
   uv run --no-project --python 3.12 python "$3/scripts/check_boundaries.py" --root "$3" >"$LOG" 2>&1; got=$?
   if [ "$got" -ne "$1" ]; then echo "FAIL: $2 (exit $got, expected $1)"; cat "$LOG"; FAIL=1; else echo "ok:   $2"; fi
-  rm -rf "$3"; }
-expect_msg() { # expect_msg <description> <dir> <grep pattern>: rejected, with this violation
+  rm -rf "$3"
+  return "$FAIL"; }
+check_boundary_message() { # expect_msg <description> <dir> <grep pattern>: rejected, with this violation
   uv run --no-project --python 3.12 python "$2/scripts/check_boundaries.py" --root "$2" >"$LOG" 2>&1; got=$?
   if [ "$got" -eq 1 ] && grep -q -- "$3" "$LOG"; then echo "ok:   $1"
   else echo "FAIL: $1 (exit $got; expected a violation matching: $3)"; cat "$LOG"; FAIL=1; fi
-  rm -rf "$2"; }
+  rm -rf "$2"
+  return "$FAIL"; }
+expect() { schedule_boundary_check check_boundary_exit "$@"; }
+expect_msg() { schedule_boundary_check check_boundary_message "$@"; }
 prepend() { # prepend <file> <printf format>: add header text at the top of a module
   printf "$2" | cat - "$1" > "$1.x" && mv "$1.x" "$1"; }
 
@@ -104,6 +138,7 @@ expect_msg "the same, as a leaf module that names Lean.addDecl" "$T" "STFSpec.Ha
 # The import parser fails closed: an unreadable header or a missing toolchain is a violation.
 T=$(fresh); prepend "$T/STFSpec/Base.lean" 'import 3\n'
 expect_msg "a header Lean cannot read is rejected" "$T" "STFSpec/Base.lean: Lean cannot read the header"
+drain_boundary_checks
 T=$(fresh); rm "$T/lean-toolchain"
 uv run --no-project --python 3.12 python "$T/scripts/check_boundaries.py" --root "$T" >"$LOG" 2>&1; got=$?
 if [ "$got" -eq 1 ] && grep -q "lean-toolchain is missing" "$LOG" && [ "$(grep -c '^boundary:' "$LOG")" -eq 1 ]; then
@@ -144,6 +179,7 @@ import sys,re; p=sys.argv[1]+"/scripts/boundaries.toml"; s=open(p).read()
 s=s.replace('[libs.EthBase]\nroot = "STFSpec.Base"\ndeps = []','[libs.EthBase]\nroot = "STFSpec.Base"\ndeps = ["EthHash"]'); open(p,"w").write(s)
 PY
 expect 1 "a dependency cycle in boundaries.toml is rejected" "$T"
+drain_boundary_checks
 
 # Check 4b, a tripwire for obvious elaboration-time metaprograms, and the literal `skipKernelTC`
 # (kernel replay, tested below, is the soundness check; 4b is evadable, e.g. by a macro).
