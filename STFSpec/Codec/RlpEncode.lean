@@ -9,8 +9,9 @@ import STFSpec.Codec.RlpTyped
 
 Library `EthCodec`. Locked ethereum-rlp 0.1.6 `ethereum_rlp/rlp.py:66–135`.
 A structural planning pass caches sizes and writers; one pre-sized packed output
-is passed through those writers in child order. The readable byte-list model and
-ordinary observation laws apply to every item. Pinned/standard correspondence
+is passed through those writers in child order. Size-only callers count widths
+without building that plan. The readable byte-list model and ordinary observation
+laws apply to every item. Pinned/standard correspondence
 requires `Encodable`; Q47 owns the modular-tag total completion outside it.
 Spec guidance: `STFSpec/informal/modules/EthCodec.md` §§2–7.
 -/
@@ -201,8 +202,42 @@ mutual
         List.append_assoc]
 end
 
-/-- Encoded width computed by the structural planning pass. -/
-def encodedSize (x : RlpItem) : Nat := (prepare x).size
+private def lengthPrefixWidth (len : Nat) : Nat :=
+  if len < 56 then 1 else 1 + (Uint.toBeBytes len).size
+
+mutual
+  private def itemWidth : RlpItem → Nat
+    | .bytes b => if single b then b.size else lengthPrefixWidth b.size + b.size
+    | .list xs =>
+        let payload := payloadWidth xs
+        lengthPrefixWidth payload + payload
+  private def payloadWidth : List RlpItem → Nat
+    | [] => 0
+    | x :: xs => itemWidth x + payloadWidth xs
+end
+
+mutual
+  private theorem itemWidth_eq_prepare (x : RlpItem) : itemWidth x = (prepare x).size := by
+    cases x with
+    | bytes b =>
+      simp only [itemWidth, prepare]
+      split
+      · rfl
+      · rw [size_encodeLengthPrefix]
+        rfl
+    | list xs =>
+      simp only [itemWidth, prepare, payloadWidth_eq_prepareList, size_encodeLengthPrefix]
+      rfl
+  private theorem payloadWidth_eq_prepareList (xs : List RlpItem) :
+      payloadWidth xs = (prepareList xs).size := by
+    cases xs with
+    | nil => rfl
+    | cons x xs =>
+      simp only [payloadWidth, prepareList, itemWidth_eq_prepare, payloadWidth_eq_prepareList]
+end
+
+/-- Count the total encoded width without constructing the packed writer plan. -/
+def encodedSize (x : RlpItem) : Nat := itemWidth x
 
 /-- Pure total two-pass encoder; locked `rlp.py:66–135` on `Encodable` items.
 Q47 owns the total byte-model completion. The output buffer is allocated once
@@ -221,7 +256,8 @@ theorem toList_encode (x : RlpItem) : (encode x).data.toList = encodeModel x := 
 
 /-- The size pass equals the readable reference width for every item. -/
 theorem encodedSize_eq_model_length (x : RlpItem) :
-    encodedSize x = (encodeModel x).length := prepare_width x
+    encodedSize x = (encodeModel x).length :=
+  (itemWidth_eq_prepare x).trans (prepare_width x)
 
 /-- The final packed byte width equals the computed size pass. -/
 theorem size_encode (x : RlpItem) : (encode x).size = encodedSize x := by
@@ -265,8 +301,7 @@ theorem size_encodeBytes (b : ByteArray) :
     (encodeBytes b).size =
       if b.size = 1 ∧ (b[0]?.getD 128).toNat < 128 then b.size else
         (if b.size < 56 then 1 else 1 + (Uint.toBeBytes b.size).size) + b.size := by
-  rw [encodeBytes, size_encode]
-  change (prepare (.bytes b)).size = _
+  rw [encodeBytes, size_encode, encodedSize, itemWidth_eq_prepare]
   simp only [prepare, single, size_encodeLengthPrefix]
   split <;> rfl
 
