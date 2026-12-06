@@ -1,6 +1,6 @@
 # `EthVmRunner`: message-call and create execution, child frames, precompile dispatch, termination
 
-*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, local precompile adapter and top-level value-transfer charge supplied. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, local precompile adapter and top-level value-transfer charge with the shared Q132 price supplied. Date: 2026-12-06. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F3, F8, F10, F11, F12, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D13, D14, D17, D22, D23, D24, D26 · questions: B11/Q28, B12/Q4, B14, F11, Q6/Q20, Q83, Q91, Q108, Q121.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference not yet checked by proof or execution. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -124,7 +124,7 @@ Preserve it through execution and use the internal settled result at resume
 | EELS item | Line | Spec declaration | Notes |
 |---|---|---|---|
 | `forks/amsterdam/vm/interpreter.py::TransactionOutput` | 86 | `structure TransactionOutput` | Raw carrier supplied; Nat refund preserves the guided abstraction (Q66); producer conversion/range evidence remains open |
-| `forks/amsterdam/vm/interpreter.py::charge_value_transfer_to_non_alive_account` | 119 | `chargeValueTransferToNonAliveAccount` | Standalone charge and complete private result checks (§§4–5 and 7). |
+| `forks/amsterdam/vm/interpreter.py::charge_value_transfer_to_non_alive_account` | 119 | `chargeValueTransferToNonAliveAccount` | Standalone charge using the Q132 new-account price, with complete private result checks (§§4–5 and 7). |
 | `forks/amsterdam/vm/interpreter.py::create_evm` | 133 | `createEvm` | returns `Except ExceptionalHalt` inside `VmM`; copies supplied env.vm and env.systemAddress into immutable context (F8) |
 | `forks/amsterdam/vm/interpreter.py::process_top_level` | 235 | `processTopLevelChecked` | O11 checked form |
 | `forks/amsterdam/vm/interpreter.py::process_create` | 324 | `processCreate` | |
@@ -257,10 +257,12 @@ corresponding EELS function and asserts no source execution correspondence.
 |---|---|---|
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:119–130`, `vm/gas.py:47–58,413–436` and `state_tracker.py:174–197,413–431` in that fork | `chargeValueTransferToNonAliveAccount` (§5) | Zero skips the liveness read and preserves the complete meter and world. Nonzero value reads current account liveness. A State failure enters `VmFault.state`. A live account returns the entry meter. For a dead account, charge the selected state price using `chargeStateGas`. Both typed meter results retain the observed world. |
 
-The selected price multiplies the configured state bytes per new account
-by the configured gas per byte. The complete `VmConfig` argument remains
-available to the caller of `createEvm`. The actual call and rollback belong
-to R-TOP-1 and R-TOP-2.
+The dead-account branch reads `cfg.stateCosts.newAccount` (Q132).
+`StateGasCosts.newAccount_eq` gives its configured byte count times the
+rate. Source correspondence at that branch requires the reached Python
+`StateGasCosts.NEW_ACCOUNT` binding to equal the product. The complete
+`VmConfig` remains available to `createEvm`. The actual call and rollback
+belong to R-TOP-1 and R-TOP-2.
 
 ## 4. Tests
 
@@ -271,7 +273,10 @@ to R-TOP-1 and R-TOP-2.
   `outOfGas` with the observed world intact. The witness failure uses
   the outer `VmFault.state` route. Pinned source controls in normal and
   optimized Python compare the complete reached results, account reads
-  and provider calls in eight cases. The scope is the standalone charge.
+  and provider calls in eight cases. Further repricing controls compare
+  the standalone charge in both Python modes when the reached binding
+  agrees with the product or the charge is bypassed. A stale binding
+  distinguishes inputs-only repricing from changing the reached amount.
 
 - **Supplied precompile adapter controls.** `RunPrecompileControls` uses the actual Runner facade. Private ordinary proofs check the complete literal action and Id branches, the conditional settlement equality after an execution-only debit, the Q83 successful installed Id bound and an underlying `Option` failure. Complete frame controls check one stateful invocation with the incoming bytes and all meter fields, the returned meter and output, and three nominal halt payloads. The output and frame return data have distinct inputs. A pinned `process_call` comparison checks identity success and gas denial and BLAKE2F invalid-flag halts with and without an initial execution debit, in both source modes.
 
@@ -555,10 +560,12 @@ These are separate results: 2 does not give a computable budget and 4 does not g
 
 **Top-level value-transfer charge (supplied).** The private complete
 run equations give the zero-value result under `Monad` and the nonzero
-liveness cases at `Id`. A successful charge preserves baseline, refund
-and committed spill. Use EthVmCore §7 for affordability and the exact
-reservoir and pending-spill change. The caller proof of R-TOP-2 still
-has to establish the preparation-meter conditions for the actual call.
+liveness cases at `Id`. The generic action agrees for configurations
+with the same `stateCosts.newAccount`, regardless of unselected fields.
+A successful charge preserves baseline, refund and committed spill.
+Use EthVmCore §7 for affordability and the exact reservoir and
+pending-spill change. The R-TOP-2 proof still has to establish the
+preparation-meter conditions for the actual call.
 
 **Local precompile adapter (supplied).** `runPrecompile` binds `p input f.gasMeter` and returns the branch via `pure`. Success replaces the complete meter and sets the output with an empty error. Halt replaces the meter with `forfeitRemainingGas (restoreStateGas f.gasMeter)`, using the zero-pending-spill postcondition of the restore. The reservoir returns to its baseline, execution gas, pending spill and refund become zero, and the baseline and committed spill are retained. Output is empty and the error is `.halt e`. Both branches preserve every other frame field, including `returnData`. The halted result is equal for two entry meters related by changing only execution gas. At Id, Q83 bounds successful installed actions and shows that their returned meters differ only in execution gas. The arbitrary-monad equation retains underlying effects and failure. These checks are private Conformance clients.
 
@@ -643,6 +650,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   CALL/CREATE return (§7). The actual producer and its proofs remain open.
 
 ## 10. Gaps
+
+- **Top-level value-transfer charge:** the standalone helper uses the
+  shared Q132 price. Supply its actual `createEvm` call and the R-TOP-2
+  rollback proof under the entry-meter conditions.
 
 - **Authorization meter transport (F12):** implement the raw authorization
   action and its conditional success certificate. `createEvm` consumes the
