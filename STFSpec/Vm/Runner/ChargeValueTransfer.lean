@@ -27,8 +27,7 @@ def chargeValueTransferToNonAliveAccount {m : Type → Type} [Monad m]
   if 0 < value.toNat then
     let alive ← liftState (isAccountAlive recipient)
     if alive then return .ok meter
-    let price := cfg.stateCosts.bytesPerNewAccount * cfg.stateCosts.costPerStateByte
-    return chargeStateGas meter price
+    return chargeStateGas meter cfg.stateCosts.newAccount
   else
     return .ok meter
 

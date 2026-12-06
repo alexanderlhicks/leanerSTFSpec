@@ -1265,6 +1265,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthVmRunner`](modules/EthVmRunner.md)
 
+- **Top-level value-transfer charge:** the standalone helper uses the
+  shared Q132 price. Supply its actual `createEvm` call and the R-TOP-2
+  rollback proof under the entry-meter conditions.
+
 - **Authorization meter transport (F12):** implement the raw authorization
   action and its conditional success certificate. `createEvm` consumes the
   branch-local bound at commit. Prove the reached State observations
