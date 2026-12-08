@@ -320,8 +320,13 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   is not a measurement and predates the Montgomery backend
   (`EthField` §6); no pairing has been timed on `Wide8`/`W12`. EIP-2537, EIP-197 and point-evaluation fixtures may dominate
   conformance runtime (the number of pairings in the corpus has not been counted).
-- **Setup assumptions** (R7) are unstated upstream: EELS never checks `[τ]G2 ∈ G2` or consistency
-  with the G1 setup; KZG completeness needs both.
+- **KZG G1 validation (R6).** The two wire widths and canonical infinity bytes are supplied.
+  The validators, decoded commitment and proof types, and caller checks remain open.
+- **Setup certificate and assumptions** (R7, Q42). The fixed source bytes are supplied.
+  Supply the fixed-point certificate and exact source comparison for the selected carrier.
+  Connect its subgroup check to the mathematical G2 group. KZG completeness also needs the
+  independent `SetupConsistent` ceremony hypothesis relating the point to the G1 setup.
+  The policy for a separate ceremony transcript check remains open.
 - **KZG binding proof**: the `q`-SDH reduction is not formalised anywhere we know of in Lean;
   VCV-io has no KZG or pairing-group definitions [V: grep of VCV-io at `f5119c6`]. The statement is
   `EthSecurity`'s (DECISIONS Q44).
@@ -1017,11 +1022,15 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Raw VM configuration data is supplied:** §3/§5/§7 own the exact four-Nat StateGasCosts, three-Nat VmLimits and complete three-record-field VmConfig, six discharged ordinary ext/eta laws and generic public-only constructor/law/selected-charge clients. F8 specialization and actual Fork, frame and target consistency remain open. Q63 supplies memory pricing separately.
 
-- **State-gas amounts (Q132):** Implement the three §5 observers and
-  §7 value laws. Check the Amsterdam specialization and migrate the
-  affected charge, credit and reservoir callers to the common
-  observations. Establish the reached source comparisons with the
-  effective Python bindings.
+- **State-gas amount callers (Q132).** Every supplied caller reads the
+  §5 observers. The standalone SSTORE debit and credit use the storage-set
+  observer. The standalone CALL and CREATE charges and credits, the
+  top-level value-transfer and creation charges and the authorization fold
+  use the new-account observer, and the fold also uses the authorization
+  observer (EthVmInstructions and EthVmRunner §7). The CALL resume credit,
+  the SELFDESTRUCT creation charge and the system-transaction reservoir have
+  no implementation yet, and they must use the same observers. Establish
+  the reached comparisons with the effective Python bindings.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
@@ -1105,7 +1114,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   must still assemble it with the mutable child frame and execute the child.
 
 - **CREATE and CREATE2 resume supplied.** Sections 3, 4 and 7 own the
-  operation, local laws and frame controls. Runner integration must pass
+  operation, local laws and frame controls. The debit and failed-creation
+  credit use the Q132 new-account observer. Runner integration must pass
   the settled child and prove the source address relation and composed G2.
 
 - **Mutable child frame initialization supplied:** §3/§4/§7 cover both inline
@@ -1132,9 +1142,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **SSTORE (Q102).** §§3–5 and 7 supply the charge calculation, its
   whole-result law, and the standalone handler with private ordered
-  action equations and bounded controls. Dispatch, migration to the Q132
-  storage-set observer, reachable provider and runner relations, caller account
-  presence, R15 reachability, O13 and G2–G7 remain open.
+  action equations and bounded controls. The state debit and credit
+  use the Q132 storage-set observer. Dispatch, reachable provider and
+  runner relations, caller account presence, R15 reachability, O13 and
+  G2–G7 remain open.
 
 - **Standalone SLOAD supplied.** §3/§4/§5/§7 own the handler, private
   action and accounting laws, and bounded direct-source controls. Dispatch,
@@ -1176,9 +1187,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **R-DEL-3 delegation resolver supplied.** §§3/4/5/7 cover the two ordered
   State reads, their error layer, selected execution payment and warmth, and
-  bounded source controls. The caller must carry the returned address, flag,
-  paid meter and warm set through `createEvm`. R-DEL-2 quotation and its
-  caller contract remain separate.
+  bounded source controls. The supplied `createEvm` carries the returned
+  address, flag, paid meter and warm set into the top-level frame
+  (EthVmRunner §2.2). R-DEL-2 quotation and its caller contract remain
+  separate. Checked rollback of the preparation remains open.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
@@ -1211,10 +1223,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Byte-size handlers supplied (Q94).** §§2–5 and §7 cover the three
   standalone entries, local laws and controls. Actual caller field
   relations, dispatch and proof of the pinned source relation remain open.
-- **Standalone MSIZE (Q130).** Implement the handler, local laws and
-  bounded controls in §§2–5 and 7. Prove the pinned source relation,
-  dispatcher and production caller bounds, trace correspondence and
-  composed progress.
+- **Supplied standalone MSIZE (Q130).** Sections 2–5 and 7 supply the
+  modular handler, private local laws and bounded controls. Prove the
+  pinned source relation, dispatcher and production caller bounds,
+  trace correspondence and composed progress.
 - **Standalone EXTCODESIZE supplied (Q107).** Sections 3–5 and 7 cover
   the ordered handler, private equations and bounded source and facade
   controls. Dispatch, trace correspondence and composed execution remain open.
@@ -1241,21 +1253,22 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Supplied slices:** §§3–5 and §7 describe the two Kzg operations and their
   complete byte-result law, and the standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY,
-  BN254 ECADD and BN254 ECMUL entries and their local laws. The public BN254
-  point adapters, concrete field interpretation, pairing entry and production cost
-  measurements remain open. MODEXP's three Nat pricing helpers and
+  BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD and BLS12-381 G2ADD entries and
+  their local laws. The public point adapters, concrete field interpretation,
+  pairing entries and production cost measurements remain open. MODEXP's three Nat pricing helpers and
   minimum-charge law are supplied. Its descriptor checks, exponent-head
   read, payment, exponentiation and output remain open. The 18 address
-  identifiers are supplied (§§3–5). Normal forms, active-set selection,
-  table installation, runner settlement and guest integration remain open.
+  identifiers and three PointEvaluation constants are supplied (§§3–5).
+  The PointEvaluation action remains open, as do normal forms, active-set
+  selection, table installation, runner settlement and guest integration.
   The 917-source and 926 interpreted/native Kzg
   comparisons and the standalone controls leave the host, security and resource
   gates open.
 
-- **KZG tag owner:** `Kzg` owns the `0x01` versioned-hash tag here, but the pinned source
-  also defines it in `point_evaluation.py:29` and `forks/amsterdam/transactions.py:64`,
-  and EthBlock §3 plans its own `versionedHashVersionKzg` without an EthPrecompiles
-  dependency. A shared lower owner for the tag is not yet chosen.
+- **KZG tag owner:** The PointEvaluation tag aliases `Kzg.versionedHashVersionKzg`.
+  Pinned EELS also defines the tag in `forks/amsterdam/transactions.py:64`.
+  EthBlock §3 plans its own name without an EthPrecompiles dependency. A shared
+  lower owner for the tag is not yet chosen.
 
 - **Generic construction (Q83):** Core supplies only the raw result/function/MeterOk/
   certified-table carriers (Core §3/§5) and the Q83 predicate and Id law (EthVmCore §7).
@@ -1296,20 +1309,21 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthVmRunner`](modules/EthVmRunner.md)
 
-- **Authorization meter transport (F12):** implement the raw authorization
-  action and its conditional success certificate. `createEvm` consumes the
-  branch-local bound at commit. Prove the reached State observations
-  and the actual partial-meter conditions for R-TOP-2 rollback.
+- **Top-level value-transfer charge:** the helper uses the shared Q132
+  price, and the supplied `createEvm` calls it in call preparation. Supply
+  the R-TOP-2 rollback proof under the entry-meter conditions.
 
-- **Authorization validation (Q129):** compose the supplied R-AUTH-1
-  action with the chain and nonce checks, failure projection and State
-  operations in R-AUTH-2.
+- **Authorization meter transport (F12):** the standalone `createEvm` uses
+  the supplied conditional certificate at commit. Prove the reached State and
+  partial-meter conditions needed by the R-TOP-2 rollback in the checked caller.
 
-- **Authorization creation fault (Q121):** implement and prove the first
-  flag check of `setDelegation`, the empty-list bypass of `createEvm`
-  and outer fault forwarding by `processTopLevelChecked`. Prove normal
-  source correspondence for the reached assertion. EthBlock §7 owns
-  the decoded caller projection.
+- **Authorization fold in the runner:** `createEvm` composes `setDelegation`
+  with frame preparation. The checked caller, world restoration and reached
+  State and authority-set correspondence remain open.
+
+- **Authorization creation fault (Q121):** the standalone wrapper proves the
+  exact reached outer fault at Id and the empty-list bypass. Checked forwarding
+  through `processTopLevelChecked` and EthBlock's decoded caller remain open.
 
 - **Core settlement assertion boundary:** EthVmCore §3/§5/§7 supplies the raw
   ChildSettled predicate and constructive Decidable instance. EthVmInstructions §7
@@ -1334,12 +1348,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   casts/range evidence, settlement and production of the adapter argument (F11)
   are open, along with the execution/fuel/resource/readiness gates.
 
-- **Raw RunnerEnv is supplied:** §3/§5/§7 own its exact three-field Monad-only storage and private complete facade clients. Actual config/table assembly, runtime transport, execution, the F11 producer proof, D5 coupling, fuel, resource and guest/readiness remain open.
+- **Raw RunnerEnv is supplied:** §3/§5/§7 own its exact three-field Monad-only storage and private complete facade clients. Top-frame copying is supplied. Actual config/table assembly, child transport, execution, the F11 producer proof, D5 coupling, fuel, resource and guest/readiness remain open.
 
 - **F8 immutable address transport.** EthVmCore §3/§7 supplies the transfer-log
   helper. EthVmInstructions §7 supplies local CALL and CREATE inheritance. The
-  runner has raw `RunnerEnv.systemAddress` storage. Copying in `createEvm`, wiring
-  the CALL constructor, nested child transport and `processCall` emission remain
+  supplied `createEvm` copies the raw `RunnerEnv.systemAddress` storage. Wiring
+  user and system entry, nested child transport and `processCall` emission remain
   open.
   Required controls vary a supplied address independently of the topic through
   user and system entry, nested CALL/CREATE and `processCreate` to `processCall`.
@@ -1449,14 +1463,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   at the block consumer remain open. The dictionary introduces no fixture,
   execution, resource or readiness result.
 
-- **Receipts:** The R-RCPT carriers, forward RLP model, envelope encoder and
-  standalone R-PT production are supplied (§§3–5 and 7). The R-PT call, receipt
-  decoding, Q53 receipt trie inputs and request integration remain open. The
-  required decode path in R-RCPT consumes produced receipts. Completion on arbitrary typed bytes
-  is open. For a decodable body with an unknown prefix, pinned EELS raises on
-  the prefix assertion when assertions are enabled. With assertions disabled,
-  it decodes the body
-  (`src/ethereum/forks/amsterdam/blocks.py:432–434`).
+- **Receipts:** The R-RCPT carriers, forward RLP model, envelope codecs and
+  standalone R-PT production are supplied (§§3–5 and 7). The R-PT call,
+  Q53 receipt trie inputs and request integration remain open. The required
+  decode path in R-RCPT consumes produced receipts. Section 7 distinguishes
+  raw Lean rejection from pinned source agreement on those inputs.
 
 - **Raw block output and accumulator:** the ten-field output record and
   three-component product are supplied with private facade clients
@@ -1559,7 +1570,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **EIP-7997 (deterministic factory)** is listed in `__init__.py:15` but has no code in the Amsterdam package [V, by grep]. There is no `apply_fork` irregularity and no predeploy insertion. The fixture area `eip7997_deterministic_factory_contract` (21) presumably relies on pre-state allocation [I, not checked].
 - **The deposit contract address is mainnet-only.** Test chains use the same constant. This is not a parameter by chain id.
 - **Transition fixtures** `for_bpo2toamsterdamattime15k`: pre-fork blocks are bpo2, which is not instantiated (D3). Their `blockchain_tests` form cannot be run in full by `EthConformance`, and the runnable subset is unlisted. The parent-header fallback decodes a bpo2 header as a bpo5 `PrevHeader`; the shapes are assumed identical [I, not checked for bpo2].
-- **R-F4 stored VM values are supplied:** §3 owns the exact bounded implementation, `rfl` depth law and complete literal/native/parser controls. Remaining BlockConfig values, precompile table, state amount-provider observations, module-derived blob maximum placement, actual FrameCtx/consumer coherence, behavioural termination and guest/EEST/resource/cost gates stay open.
+- **R-F4 stored VM values are supplied:** §3 owns the exact bounded implementation, `rfl` depth law and complete literal/native/parser controls. Remaining BlockConfig values, precompile table, effective source binding of the Q132 state-amount observers (EthVmCore §3), module-derived blob maximum placement, actual FrameCtx/consumer coherence, behavioural termination and guest/EEST/resource/cost gates stay open.
 - **Runtime-patchable gas constants** in EELS (`gas.py:36, 61`): this module fixes the pinned values. A future pin or changed source schedule requires renewed independent acquisition and updated values/controls; the frozen reader does not select a repricing utility or a patched runtime schedule. The acquisition tooling is outside this repository and has no `--check` mode; promoting a catalogue-versus-pinned-EELS check to `scripts/` and CI is outstanding.
 - The **minimum transaction encoding size** needed for law 3 is not established.
 - **`TerminationReady`** is a placeholder: its exact statement depends on the unfinished fuel-adequacy investigation (ARCHITECTURE §5.5; [REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks) G2–G7).

@@ -1,6 +1,6 @@
 # `EthPrecompiles`: the Amsterdam precompiled contracts
 
-*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY, BN254 ECADD and BN254 ECMUL entries and the KZG versioned-hash helper are supplied. The address identifiers are supplied. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY, BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD and BLS12-381 G2ADD entries and the KZG versioned-hash helper are supplied. The address identifiers and three PointEvaluation constants are supplied. Date: 2026-12-06. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F3, F9, F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D4, D5, D6, D7, D12, D14, D15, D17, D18, D21 · questions: B8/Q43, B13/Q40–Q42, Q19, Q46, Q73, Q83.*
 
 Tags: **[V]** verified by reading the pinned source (or running the pinned dependency);
@@ -177,7 +177,11 @@ U256(BLS_MODULUS).to_be_bytes32()` (`:69–72`).
   Amsterdam values live in `EthFork`.
 
 **EIP-2537 operations** (`bls12_381_g1.py`, `bls12_381_g2.py`, `bls12_381_pairing.py`) [V].
-- G1ADD/G2ADD: exact length; decode two points **without** subgroup check; output the sum
+- G1ADD/G2ADD: require exactly 256 or 512 input bytes respectively before charging.
+  Charge the selected `precompileBlsG1Add` or `precompileBlsG2Add` tariff, then
+  decode the left and right points in order **without** subgroup checks.
+  An invalid length or point gives `.invalidParameter`. Denied payment
+  gives `.outOfGas`. Success returns the normalized sum in 128 or 256 bytes
   (`g1.py:39–67`, `g2.py:40–68`).
 - G1MSM/G2MSM: `k = len / pairLength`; gas `⌊k · MUL · disc(k) / 1000⌋` (`g1.py:94–103`,
   `g2.py:95–104`); decode each pair with subgroup check; output `Σ mᵢ·Pᵢ` (`g1.py:106–118`).
@@ -228,8 +232,8 @@ The wire tag is the fixed global algorithm value at `crypto/kzg.py:54`, already 
 here. Under adopted F2 and accepted Q73, shared algorithm values stay outside Fork;
 D3/B8/F8 concern selected Amsterdam parameters. This interpretation needs no new
 configuration field, public version argument or decision. There is no explicit KZG
-exemption, and none is claimed. Future PointEvaluation convenience names must reuse or
-alias the canonical Kzg value. The pinned source repeats the same byte in
+exemption, and none is claimed. The supplied PointEvaluation tag aliases the canonical
+Kzg value. The pinned source repeats the same byte in
 `point_evaluation.py:29` and in `forks/amsterdam/transactions.py:64`, which EthBlock §3
 plans as `versionedHashVersionKzg`; both are source duplicates of this one value, not
 competing owners. EthBlock cannot import EthPrecompiles (`scripts/boundaries.toml`), so
@@ -272,9 +276,9 @@ a shared lower owner for the tag remains open.
 | `forks/amsterdam/vm/precompiled_contracts/alt_bn128.py::alt_bn128_mul` | 168–193 | `altBn128Mul (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/Bn254G1.lean` | Supplied. Charge `cfg.costs.precompileEcMul`, decode the padded point, read the whole padded scalar as a natural and return the complete normalized product. Paid point rejection gives `.outOfGas`. |
 | `forks/amsterdam/vm/precompiled_contracts/alt_bn128.py::alt_bn128_pairing_check` | 196 | `altBn128PairingCheck : Precompile` | |
 | `forks/amsterdam/vm/precompiled_contracts/blake2f.py::blake2f` | 21 | `blake2f (cfg : VmConfig) : PrecompileFn m` | Supplied, total on raw inputs. Reject a wrong length, parse 213 bytes, charge through Core, then reject an invalid flag or return the whole paid meter and the 64-byte EthHash result. The four case equations and complete byte law are discharged in §7. §4 exercises every branch. Runner dispatch and halt settlement remain open. |
-| `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::FIELD_ELEMENTS_PER_BLOB` | 27 | `PointEvaluation.fieldElementsPerBlob = 4096` | |
-| `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::BLS_MODULUS` | 28 | `PointEvaluation.blsModulus` | `#guard` = `EthField.Bls12381.r` |
-| `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::VERSIONED_HASH_VERSION_KZG` | 29 | `PointEvaluation.versionedHashVersionKzg` | duplicate of the `crypto/kzg.py` constant |
+| `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::FIELD_ELEMENTS_PER_BLOB` | 27 | `PointEvaluation.fieldElementsPerBlob : Nat` | Supplied, exactly `4096`. |
+| `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::BLS_MODULUS` | 28 | `PointEvaluation.blsModulus : Nat` | Supplied as an alias of `STFSpec.Field.Bls12381.r`. |
+| `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::VERSIONED_HASH_VERSION_KZG` | 29 | `PointEvaluation.versionedHashVersionKzg : UInt8` | Supplied as an alias of `Kzg.versionedHashVersionKzg`. |
 | `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::point_evaluation` | 32 | `pointEvaluation : Precompile` | |
 | `crypto/kzg.py::VersionedHash` | 48 | `Base.VersionedHash` (existing Hash32) | semantic domain reused; no new declaration |
 | `crypto/kzg.py::VERSIONED_HASH_VERSION_KZG` | 54 | `Kzg.versionedHashVersionKzg : UInt8 := 0x01` | implemented; fixed global wire tag |
@@ -296,11 +300,11 @@ a shared lower owner for the tag remains open.
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::g2_to_bytes` | 573 | `Bls12.g2ToBytes` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::decode_g2_scalar_pair` | 594 | `Bls12.decodeG2ScalarPair` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py::LENGTH_PER_PAIR` | 36 | `Bls12.g1PairLength = 160` | |
-| `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py::bls12_g1_add` | 39 | `bls12G1Add : Precompile` | |
+| `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py::bls12_g1_add` | 39–67 | `bls12G1Add (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/BlsAdd.lean` | Supplied. Require 256 bytes before payment, then decode the two canonical G1 points in order and return the complete normalized sum. |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py::bls12_g1_msm` | 70 | `bls12G1Msm : Precompile` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py::bls12_map_fp_to_g1` | 121 | `bls12MapFpToG1 : Precompile` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::LENGTH_PER_PAIR` | 37 | `Bls12.g2PairLength = 288` | |
-| `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::bls12_g2_add` | 40 | `bls12G2Add : Precompile` | |
+| `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::bls12_g2_add` | 40–68 | `bls12G2Add (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/BlsAdd.lean` | Supplied. Require 512 bytes before payment, then decode the two canonical G2 points in order and return the complete normalized sum. |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::bls12_g2_msm` | 71 | `bls12G2Msm : Precompile` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::bls12_map_fp2_to_g2` | 122 | `bls12MapFp2ToG2 : Precompile` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_pairing.py::bls12_pairing` | 25 | `bls12Pairing : Precompile` | |
@@ -323,8 +327,10 @@ libraries' public API.
 The KZG slice supplies exactly these two operations and the ordinary complete law
 Kzg.commitmentToVersionedHash_toBytes (§7), all discharged. Private conformance clients
 derive size, tag, every suffix position and extensional result determination using only
-public Base/Hash/Kzg contracts. KZG proof verification, PointEvaluation, gas,
-table and frame integration, and security remain open.
+public Base/Hash/Kzg contracts. The three PointEvaluation constants live in
+`STFSpec/Precompiles/PointEvaluationConstants.lean`. They take no inputs and have
+no effects or failure branches. KZG proof verification, the PointEvaluation
+action, gas, table and frame integration, and security remain open.
 
 The standalone IDENTITY entry uses Core's `chargeGas` with
 `cfg.costs.precompileIdentityBase + cfg.costs.precompileIdentityPerWord * (ceil32 data.size / 32)`.
@@ -338,6 +344,15 @@ entry makes no Keccak query. Section 7 describes the private exact laws.
 `STFSpec/Conformance/Precompiles/AddressControls.lean` checks all 18 complete
 20-byte values through the facade in EELS declaration order. The P-256
 identifier has the final bytes `01 00`.
+
+**PointEvaluation constant controls.**
+`STFSpec/Conformance/Precompiles/PointEvaluationConstantsControls.lean` checks the
+complete field count, scalar modulus and version byte through the facade. Two
+private ordinary equalities check the aliases against their owners. Fresh EELS
+observations at `59c1473d` in normal and optimized Python modes agree on all
+three values. A private client serializes both natural constants as ordered
+32-byte big-endian words and checks all 64 bytes. They match the returned words
+of a direct pinned success case, with no Lean precompile action under test.
 
 The direct P256VERIFY controls in `Conformance/Precompiles/P256VerifyControls.lean`
 check the nominal halt, all six paid meter fields and every output
@@ -364,6 +379,15 @@ out-of-range coordinates, off-curve points, infinity, a short scalar, the maximu
 scalar and the selected gas prices. The separate pinned comparison covers 170
 complete caller results in normal and optimized Python modes. The private
 codec comparison includes eight raw records.
+
+**Standalone BLS12-381 addition controls.**
+`STFSpec/Conformance/Precompiles/BlsAddControls.lean` checks length before
+payment, denied charges, canonical and off-curve rejection, infinity,
+non-subgroup points, doubling, custom tariffs, complete output bytes and all
+six success meter fields. The separate pinned archive comparison covers 188
+reached addition leaves from eight golden block members. It checks all
+16,512 successful output bytes, nominal halt tags and raw meter observations
+at the payment boundary in both reference modes.
 
 - **EEST fixture areas** (`blockchain_tests`, from `STFSpec/informal/eest-fixture-index.txt`; the
   `blockchain_tests_engine` copies cover the same areas with their own guest records,
@@ -536,10 +560,12 @@ def ecrecover {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : P
 def p256verify {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
 def altBn128Add {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
 def altBn128Mul {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
+def bls12G1Add {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
+def bls12G2Add {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
 
 -- remaining precompile entries
 def modexp
-    altBn128PairingCheck pointEvaluation bls12G1Add bls12G1Msm bls12G2Add
+    altBn128PairingCheck pointEvaluation bls12G1Msm
     bls12G2Msm bls12Pairing bls12MapFpToG1 bls12MapFp2ToG2 (cfg : VmConfig) : Precompile m
 def ecrecoverSpec … p256verifySpec (cfg : VmConfig) : PrecompileSpec m   -- normal forms (public, for proofs)
 
@@ -692,6 +718,18 @@ byte law supplies 32 left-padded big-endian bytes of X followed by 32 of Y,
 using Q89 and `Proj.toXY`. Infinity therefore encodes to 64 zero bytes. The
 concrete field interpretation in the affine group remains open.
 
+**Supplied standalone BLS12-381 addition laws.** The private case equations
+cover wrong length, denied payment, rejection in either operand and success.
+A wrong length gives `pure (.halt .invalidParameter)` before payment. For an
+admitted length, denial gives `pure (.halt .outOfGas)` before decoding.
+After payment, the left and right canonical decoders run in order. Either
+point rejection gives `pure (.halt .invalidParameter)`. Success returns the
+complete meter with only `gasLeft` debited and the normalized sum. Q89 supplies
+the 64-byte big-endian field encoding. G1 concatenates X and Y. G2 concatenates
+X and Y with each coordinate's real coefficient first. Infinity encodes to
+all zeros. The private quadratic arithmetic uses the nonresidue −1.
+Transport of the concrete arithmetic to the Mathlib group model remains open.
+
 **Supplied raw KZG law** (ordinary Lean theorem; discharged):
 `Kzg.commitmentToVersionedHash_toBytes (commitment : ByteArray)` states
 `(commitmentToVersionedHash commitment).toBytes.toList =
@@ -824,21 +862,22 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Supplied slices:** §§3–5 and §7 describe the two Kzg operations and their
   complete byte-result law, and the standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY,
-  BN254 ECADD and BN254 ECMUL entries and their local laws. The public BN254
-  point adapters, concrete field interpretation, pairing entry and production cost
-  measurements remain open. MODEXP's three Nat pricing helpers and
+  BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD and BLS12-381 G2ADD entries and
+  their local laws. The public point adapters, concrete field interpretation,
+  pairing entries and production cost measurements remain open. MODEXP's three Nat pricing helpers and
   minimum-charge law are supplied. Its descriptor checks, exponent-head
   read, payment, exponentiation and output remain open. The 18 address
-  identifiers are supplied (§§3–5). Normal forms, active-set selection,
-  table installation, runner settlement and guest integration remain open.
+  identifiers and three PointEvaluation constants are supplied (§§3–5).
+  The PointEvaluation action remains open, as do normal forms, active-set
+  selection, table installation, runner settlement and guest integration.
   The 917-source and 926 interpreted/native Kzg
   comparisons and the standalone controls leave the host, security and resource
   gates open.
 
-- **KZG tag owner:** `Kzg` owns the `0x01` versioned-hash tag here, but the pinned source
-  also defines it in `point_evaluation.py:29` and `forks/amsterdam/transactions.py:64`,
-  and EthBlock §3 plans its own `versionedHashVersionKzg` without an EthPrecompiles
-  dependency. A shared lower owner for the tag is not yet chosen.
+- **KZG tag owner:** The PointEvaluation tag aliases `Kzg.versionedHashVersionKzg`.
+  Pinned EELS also defines the tag in `forks/amsterdam/transactions.py:64`.
+  EthBlock §3 plans its own name without an EthPrecompiles dependency. A shared
+  lower owner for the tag is not yet chosen.
 
 - **Generic construction (Q83):** Core supplies only the raw result/function/MeterOk/
   certified-table carriers (Core §3/§5) and the Q83 predicate and Id law (EthVmCore §7).

@@ -13,6 +13,10 @@ import STFSpec.Conformance.Vm.Runner.OutputControls
 import STFSpec.Conformance.Vm.Runner.RunPrecompileControls
 import STFSpec.Conformance.Vm.Runner.ChargeValueTransferControls
 import STFSpec.Conformance.Vm.Runner.RecoverAuthorityControls
+import STFSpec.Conformance.Vm.Runner.ValidateAuthorizationControls
+import STFSpec.Conformance.Vm.Runner.SetDelegationControls
+import STFSpec.Conformance.Vm.Runner.CreateEvmControls
+import STFSpec.Conformance.Vm.Runner.GoldenStopTransactionControls
 import STFSpec.Conformance.Vm.Runner.ExecKindCallerProofs
 import STFSpec.Conformance.Field.ModuliCallerProofs
 import STFSpec.Conformance.Field.ModuliGuards
@@ -48,6 +52,7 @@ import STFSpec.Conformance.Stateless.InputGuards
 import STFSpec.Conformance.Stateless.InputSszCallerProofs
 import STFSpec.Conformance.Stateless.InputSszControls
 import STFSpec.Conformance.Stateless.InputSszWireControls
+import STFSpec.Conformance.Stateless.InputRejectionGoldenControls
 import STFSpec.Conformance.Stateless.GuestOutcomeControls
 import STFSpec.Conformance.Stateless.OutputCallerProofs
 import STFSpec.Conformance.Stateless.OutputDecodeGuards
@@ -137,6 +142,7 @@ import STFSpec.Conformance.Block.ReceiptGuards
 import STFSpec.Conformance.Block.ReceiptRlpControls
 import STFSpec.Conformance.Block.ReceiptEnvelopeControls
 import STFSpec.Conformance.Block.ReceiptProductionControls
+import STFSpec.Conformance.Block.TransitionReceiptControls
 import STFSpec.Conformance.Block.WithdrawalCallerProofs
 import STFSpec.Conformance.Block.WithdrawalGuards
 import STFSpec.Conformance.Block.WithdrawalSszControls
@@ -511,6 +517,9 @@ import STFSpec.Conformance.Fork.AmsterdamSystemAddrsGuards
 import STFSpec.Conformance.Precompiles.AddressControls
 import STFSpec.Conformance.Precompiles.KzgVersionedHashCallerProofs
 import STFSpec.Conformance.Precompiles.KzgVersionedHashGuards
+import STFSpec.Conformance.Pairing.KzgG1ConstantsControls
+import STFSpec.Conformance.Pairing.KzgSetupBytesControls
+import STFSpec.Conformance.Precompiles.PointEvaluationConstantsControls
 import STFSpec.Conformance.Precompiles.IdentityControls
 import STFSpec.Conformance.Precompiles.P256VerifyControls
 import STFSpec.Conformance.Precompiles.Sha256Controls
@@ -518,6 +527,7 @@ import STFSpec.Conformance.Precompiles.Ripemd160Controls
 import STFSpec.Conformance.Precompiles.Blake2fControls
 import STFSpec.Conformance.Precompiles.Bn254G1Controls
 import STFSpec.Conformance.Precompiles.EcrecoverControls
+import STFSpec.Conformance.Precompiles.BlsAddControls
 import STFSpec.Conformance.Precompiles.ModexpPricingControls
 
 import STFSpec.Conformance.Vm.Core.TransferLogCallerProofs

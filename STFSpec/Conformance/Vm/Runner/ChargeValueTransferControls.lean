@@ -34,7 +34,7 @@ private theorem run_nonzero_id (cfg : VmConfig) (meter : GasMeter) (recipient : 
       | .error error => .error (.state error)
       | .ok (alive, observed) =>
         .ok ((if alive then .ok meter else chargeStateGas meter (price cfg)), ⟨observed⟩) := by
-  simp only [chargeValueTransferToNonAliveAccount, positive, ↓reduceIte]
+  simp only [chargeValueTransferToNonAliveAccount, StateGasCosts.newAccount_eq, positive, ↓reduceIte]
   simp only [StateT.run_bind, ExceptT.run_bind, liftState_run]
   cases ((isAccountAlive recipient).run world.tx).run with
   | error => rfl
@@ -53,13 +53,12 @@ private theorem returned_fields (meter out : GasMeter) (amount : Nat)
     rfl
 
 private theorem selected_configuration {m : Type → Type} [Monad m] (a b : VmConfig)
-    (amount : a.stateCosts.bytesPerNewAccount = b.stateCosts.bytesPerNewAccount)
-    (rate : a.stateCosts.costPerStateByte = b.stateCosts.costPerStateByte) :
+    (amount : a.stateCosts.newAccount = b.stateCosts.newAccount) :
     ∀ (meter : GasMeter) (recipient : Address) (value : U256),
       chargeValueTransferToNonAliveAccount (m := m) a meter recipient value =
         chargeValueTransferToNonAliveAccount (m := m) b meter recipient value := by
   intro meter recipient value
-  simp only [chargeValueTransferToNonAliveAccount, amount, rate]
+  simp only [chargeValueTransferToNonAliveAccount, amount]
 
 private abbrev Trace := _root_.StateM (List Address)
 

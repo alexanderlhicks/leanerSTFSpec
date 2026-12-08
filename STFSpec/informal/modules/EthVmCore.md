@@ -107,7 +107,7 @@ EELS `src/ethereum/forks/amsterdam/vm/gas.py:131–137,253–255,1073–1088`.
 
 - **R-GAS-1** Every EELS `assert` above is a precondition of the Lean operation, discharged by callers (§7). The Lean operations must not contain fallible checks that EELS does not have.
 - **R-GAS-2** Gas amounts are unbounded `Nat`; charging is checked; no wrapping, no saturating subtraction that hides a failed check.
-- **R-GAS-3** `GasCosts` and `StateGasCosts` (`gas.py:39–250`) are fields of a gas-policy record, not literals inside handlers (ARCHITECTURE §8). The record also holds every precompile pricing dependency that EELS keeps outside `GasCosts` (DECISIONS B8, F9; §5). EthVmCore supplies the record types and specifies the planned Q132 state-gas observers. EthFork supplies the stored Amsterdam inputs. Specialization of the planned observers remains open. The Amsterdam schedule computes derived execution constants from their components as in EELS: `CALL_VALUE = ACCOUNT_WRITE + CALL_STIPEND = 11300`, `CREATE_ACCESS = 12000`, `REFUND_STORAGE_CLEAR = (10000 + 2100)·4800/5000 = 11616`, `EXECUTION_PER_AUTH_BASE_COST = 101·16 + 3000 + 3000 + 2·100 = 7816`, `TX_ACCESS_LIST_ADDRESS = 2900`, `TX_ACCESS_LIST_STORAGE_KEY = 2000`, `MAX_BLOB_GAS_PER_BLOCK = 21·2^17`.
+- **R-GAS-3** `GasCosts` and `StateGasCosts` (`gas.py:39–250`) are fields of a gas-policy record, not literals inside handlers (ARCHITECTURE §8). The record also holds every precompile pricing dependency that EELS keeps outside `GasCosts` (DECISIONS B8, F9; §5). EthVmCore supplies the record types and the Q132 state-gas observers (§3). EthFork supplies the stored Amsterdam inputs. Effective source binding of the observers remains open (§10). The Amsterdam schedule computes derived execution constants from their components as in EELS: `CALL_VALUE = ACCOUNT_WRITE + CALL_STIPEND = 11300`, `CREATE_ACCESS = 12000`, `REFUND_STORAGE_CLEAR = (10000 + 2100)·4800/5000 = 11616`, `EXECUTION_PER_AUTH_BASE_COST = 101·16 + 3000 + 3000 + 2·100 = 7816`, `TX_ACCESS_LIST_ADDRESS = 2900`, `TX_ACCESS_LIST_STORAGE_KEY = 2000`, `MAX_BLOB_GAS_PER_BLOCK = 21·2^17`.
 
 ### 2.6 Exceptions
 
@@ -429,9 +429,12 @@ lake build STFSpec.Conformance.Vm.Core.ContextCallerProofs STFSpec.Conformance.V
 
 EthVmInstructions §7 supplies the immutable CALL and CREATE contexts and their
 local F8 inheritance equations. Its standalone CALL-family handlers supply
-the indexed request. createEvm, RunnerEnv assembly,
-Fork→Block→Runner address transport, nested child transport,
-producer emission and world/handler/control/parent integration remain open.
+the indexed request. EthVmRunner §§2.2 and 7 supply the standalone top-level
+context construction in `createEvm`, which copies `env.vm` and
+`env.systemAddress` into the depth-0 context. RunnerEnv assembly in Block and
+Fork, Fork→Block→Runner address transport, checked execution, nested child
+transport, producer emission and world/handler/control/parent integration
+remain open.
 The remaining obligations also include F20 lifetime, the runner settlement
 producer proof (F11), G1–G7, C1–C4 and VM/guest/EEST/readiness.
 
@@ -773,21 +776,33 @@ and declaration/axiom checks. No runtime mirror of generated projection or
 substitution code, record-only native protocol/parser/benchmark, imported source
 values or new oracle suite is involved. These data carriers supply construction
 dependencies for Q63; its separately supplied pricing helpers and ten ordinary laws
-are described below. Core/Fork values, all state amounts and consumer/coherence,
-limit specialization, ordering/resource and VM/guest obligations remain open for
-their corresponding claims.
+are described below. The Q132 interface below supplies the state amounts.
+Core/Fork value and consumer coherence, limit specialization, ordering/resource
+and VM/guest obligations remain open for their corresponding claims.
 
 ### State-gas amount interface (Q132)
 
-Sections 5 and 7 specify the three pure observers that correspond to
-`NEW_ACCOUNT`, `STORAGE_SET` and `AUTH_BASE`. Their inputs are the
-existing four Nat fields. Provider implementation and migration remain
-open. EELS `src/ethereum/forks/amsterdam/vm/gas.py:47–59` at the pin.
+`Config.lean` supplies the three pure observers and the product equations
+of §§5 and 7. Each product uses the four-field record and Base's
+`StateGasPerByte.charge`.
 
-CREATE and CALL use the new-account amount at their reached charge or
-credit sites. SELFDESTRUCT creation and authorization use it for the
-account charge. Authorization also uses the authorization amount.
-SSTORE uses the same storage-set amount for its debit and credit.
+| EELS source at the pin | Lean observer and equation |
+|---|---|
+| `src/ethereum/forks/amsterdam/vm/gas.py:54–56` | `StateGasCosts.newAccount`, `StateGasCosts.newAccount_eq` |
+| `src/ethereum/forks/amsterdam/vm/gas.py:51–53` | `StateGasCosts.storageSet`, `StateGasCosts.storageSet_eq` |
+| `src/ethereum/forks/amsterdam/vm/gas.py:57–59` | `StateGasCosts.authBase`, `StateGasCosts.authBase_eq` |
+
+The standalone CREATE and CREATE2 handlers and resume use the new-account
+observer at their reached debit and credit sites (EthVmInstructions §§2.5
+and 7). The standalone CALL handler uses it for its charge and its denial
+credit (EthVmInstructions §7). The top-level value-transfer charge, the
+creation charge in `createEvm` and the new-account charge in
+`setDelegation` also use it (EthVmRunner §§2.2 and 2.3). `setDelegation`
+uses the authorization observer for its `AUTH_BASE` charge. The source
+also uses the new-account amount for the CALL resume credit and the
+SELFDESTRUCT creation charge, which have no Lean implementation.
+The standalone SSTORE charge calculation uses the storage-set observer
+for its debit and optional credit (EthVmInstructions §§2.4 and 7).
 The system-transaction reservoir uses that amount with the existing
 maximum number of writes. Code deposit reads the current rate and
 charges by code length through its own rule. See the affected
@@ -1589,6 +1604,11 @@ uv run --no-project --python 3.12 python -B -O scripts/test_transaction_gas_allo
 ```
 
 ## 4. Tests
+
+- **State-gas amounts (Q132).** `ConfigCallerProofs.lean` uses the Core
+  facade and all three product laws for arbitrary four-field records.
+  Complete amount triples cover Amsterdam, a supplied schedule, a zero
+  rate, and zero counts with a storage charge of `2^301`.
 
 - **Block gas capacity (Q110).** `BlockGasCapacityControls.lean` checks
   the complete result through the Core facade on all three subtraction
@@ -3791,11 +3811,15 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Raw VM configuration data is supplied:** §3/§5/§7 own the exact four-Nat StateGasCosts, three-Nat VmLimits and complete three-record-field VmConfig, six discharged ordinary ext/eta laws and generic public-only constructor/law/selected-charge clients. F8 specialization and actual Fork, frame and target consistency remain open. Q63 supplies memory pricing separately.
 
-- **State-gas amounts (Q132):** Implement the three §5 observers and
-  §7 value laws. Check the Amsterdam specialization and migrate the
-  affected charge, credit and reservoir callers to the common
-  observations. Establish the reached source comparisons with the
-  effective Python bindings.
+- **State-gas amount callers (Q132).** Every supplied caller reads the
+  §5 observers. The standalone SSTORE debit and credit use the storage-set
+  observer. The standalone CALL and CREATE charges and credits, the
+  top-level value-transfer and creation charges and the authorization fold
+  use the new-account observer, and the fold also uses the authorization
+  observer (EthVmInstructions and EthVmRunner §7). The CALL resume credit,
+  the SELFDESTRUCT creation charge and the system-transaction reservoir have
+  no implementation yet, and they must use the same observers. Establish
+  the reached comparisons with the effective Python bindings.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 

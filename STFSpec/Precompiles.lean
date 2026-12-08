@@ -6,10 +6,12 @@ import STFSpec.Precompiles.Addresses
 import STFSpec.Precompiles.Blake2f
 import STFSpec.Precompiles.Bn254G1
 import STFSpec.Precompiles.Ecrecover
+import STFSpec.Precompiles.BlsAdd
 import STFSpec.Precompiles.Identity
 import STFSpec.Precompiles.KzgVersionedHash
 import STFSpec.Precompiles.ModexpPricing
 import STFSpec.Precompiles.P256Verify
+import STFSpec.Precompiles.PointEvaluationConstants
 import STFSpec.Precompiles.Ripemd160
 import STFSpec.Precompiles.Sha256
 
@@ -22,7 +24,7 @@ Library `EthPrecompiles`. Its allowed dependencies are listed in `scripts/bounda
 (see `STFSpec/informal/ARCHITECTURE.md` §3).
 The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER and P256VERIFY entries
 and KZG versioned-hash helper are supplied.
-The standalone BN254 ECADD and ECMUL entries are supplied.
+The standalone BN254 ECADD and ECMUL, BLS12-381 G1ADD and G2ADD entries are supplied.
 The three MODEXP pricing helpers and their minimum-charge law are supplied.
 The precompile address identifiers are supplied.
 Table installation and the remaining precompile entries are open.

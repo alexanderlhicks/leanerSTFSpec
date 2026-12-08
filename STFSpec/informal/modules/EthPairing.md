@@ -1,6 +1,6 @@
 # `EthPairing`: BN254 and BLS12-381 pairings, pairing checks and KZG verification
 
-*Status: informal specification, draft; unimplemented. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft; KZG G1 wire constants and setup bytes supplied. Date: 2026-12-06. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D21 · questions: B13/Q40/Q42, Q39, Q44, Q45.*
 
 Tags: **[V]** verified against pinned source or by running the pinned dependency; **[I]**
@@ -73,11 +73,21 @@ pairing).
 decompresses, is not infinity, is in G1). Hence the only accepted infinity encoding is the
 canonical one; `0xe0…` and non-zero-padded infinity encodings are rejected.
 
-**R7. Trusted-setup constant.** `[τ]G2 = signature_to_G2(KZG_SETUP_G2_MONOMIAL_1)` (`:62`,
-`:164`), decompressed from the 96-byte hex constant on every call, without a subgroup check [V].
-The spec defines it as a constant `G2` point with a `#guard`/theorem that it equals the
-decompression of the EELS bytes, and records that its subgroup membership and its agreement with
-the ceremony's `g2_monomial[1]` are *setup assumptions*, not checked by EELS.
+**R7. Trusted-setup constant (Q42).** EELS uses
+`signature_to_G2(KZG_SETUP_G2_MONOMIAL_1)` (`:62`, `:164`) on each reached verification
+and performs no subgroup check at that call [V]. `Kzg.setupG2Monomial1Bytes` retains the exact
+96-byte literal. `Kzg.tauG2` stores its exact decoded projective point using the field provider's
+canonical constructors. Match all six canonical coefficients, in real then imaginary order for
+each coordinate, including `z = (1, 0)`.
+
+The private ordinary certificate relates the pinned bytes to the complete normalized point.
+It checks both canonical x limbs, the flags, the ordinate equation and sign, and exact
+recompression. In the corresponding quadratic field, the fixed square and sign determine
+the ordinate. Prove that the fixed point is finite and on the curve, and that multiplication
+by r sends it to infinity in the selected carrier. Compare the complete result with the
+pinned source decoder. The certificate belongs to the proof of this constant. Runtime
+acquisition uses the certified coordinates and existing field constructors. The ceremony
+relation is the separate `SetupConsistent` hypothesis (§7).
 
 **R8. Totality.** Miller loops iterate over fixed digit lists; exponentiations recurse on bits;
 nothing is `partial` (contrast cryptography-specs `partial def millerLoop`,
@@ -90,9 +100,9 @@ where EELS raises, `.ok false` where the pairing check fails.
 |---|---|---|---|
 | `crypto/kzg.py::KZGCommitment` | 30 | `Kzg.KZGCommitment` (validated: bytes + decoded point) | EELS type is unvalidated `Bytes48`; validation by R6 |
 | `crypto/kzg.py::KZGProof` | 36 | `Kzg.KZGProof` | as above |
-| `crypto/kzg.py::BYTES_PER_COMMITMENT` | 55 | `Kzg.bytesPerCommitment = 48` | |
-| `crypto/kzg.py::BYTES_PER_PROOF` | 56 | `Kzg.bytesPerProof = 48` | |
-| `crypto/kzg.py::G1_POINT_AT_INFINITY` | 58 | `Kzg.g1PointAtInfinity : ByteArray` | `0xc0 ‖ 0⁴⁷` |
+| `crypto/kzg.py::BYTES_PER_COMMITMENT` | 55 | `Kzg.bytesPerCommitment : Nat` | Supplied, 48 bytes |
+| `crypto/kzg.py::BYTES_PER_PROOF` | 56 | `Kzg.bytesPerProof : Nat` | Supplied, 48 bytes |
+| `crypto/kzg.py::G1_POINT_AT_INFINITY` | 58 | `Kzg.g1PointAtInfinity : ByteArray` | Supplied, `0xc0 ‖ 0⁴⁷` |
 | `crypto/kzg.py::KZG_SETUP_G2_MONOMIAL_1` | 62 | `Kzg.setupG2Monomial1Bytes`, `Kzg.tauG2 : Bls12381.G2Proj` | R7 |
 | `crypto/kzg.py::validate_kzg_g1` | 77 | `Kzg.validateKzgG1 : ByteArray → Except KzgError Bls12381.G1Proj` | R6 |
 | `crypto/kzg.py::bytes_to_kzg_commitment` | 88 | `Kzg.bytesToKzgCommitment` | |
@@ -101,8 +111,21 @@ where EELS raises, `.ok false` where the pairing check fails.
 | `crypto/kzg.py::verify_kzg_proof` | 127 | `Kzg.verifyKzgProof : ByteArray → ByteArray → ByteArray → ByteArray → Except KzgError Bool` | R5 |
 | `crypto/kzg.py::verify_kzg_proof_impl` | 152 | `Kzg.verifyKzgProofImpl : KZGCommitment → Bls12381.Fr → Bls12381.Fr → KZGProof → Bool` | |
 
+The three G1 wire constants are closed definitions in
+[`KzgG1Constants.lean`](../../Pairing/KzgG1Constants.lean). They take no inputs and have no
+effects or failure paths. They do not perform R6 validation.
+
+The supplied `Kzg.setupG2Monomial1Bytes : ByteArray` is a closed constant in
+[`KzgSetup.lean`](../../Pairing/KzgSetup.lean). It gives all 96 pinned bytes in source order.
+The operation takes no inputs, has no effects and cannot fail. The `KzgSetupBytesControls`
+width and complete literal guards discharge the byte contract in R7. The decoded `tauG2`
+and its certificate remain open.
+
 The KZG items owned elsewhere: the versioned-hash items (need SHA-256) are in `EthPrecompiles`;
 the scalar-field items are in `EthField`; the point-type aliases are in `EthCurve`.
+Of the `kzg.py` constants, EthPairing owns `BYTES_PER_COMMITMENT`, `BYTES_PER_PROOF`,
+`G1_POINT_AT_INFINITY` and `KZG_SETUP_G2_MONOMIAL_1` in `STFSpec.Pairing.Kzg`, and
+EthPrecompiles owns `VERSIONED_HASH_VERSION_KZG` (`:54`) in `STFSpec.Precompiles.Kzg`.
 
 **External semantics** to specify:
 - `py_ecc.optimized_bn128.optimized_pairing.pairing` (R1) — as a pairing satisfying R3;
@@ -130,7 +153,13 @@ the scalar-field items are in `EthField`; the point-type aliases are in `EthCurv
     the go-kzg vectors and the EIP-2537 `pairing_check_bls.json`/`fail-pairing_check_bls.json` vectors;
   - edge: empty list; pairs with infinity on either side; all pairs infinity; KZG with
     commitment `= proof = ∞`, `y = 0`, any `z` (the zero polynomial; must be `true`);
-    `z = r − 1`, `y = 0`; `tauG2` equals the decompressed setup bytes;
+    `z = r − 1`, `y = 0`;
+  - G1 wire constants (R6): `KzgG1ConstantsControls` checks both prescribed widths and
+    the complete 48-byte infinity encoding through the public facade;
+  - fixed setup bytes (R7): `KzgSetupBytesControls` checks the exact width and all pinned bytes
+    through the public facade;
+  - fixed setup point (R7): compare exact recompression and all six canonical projective
+    coefficients with the pinned decode. Check the finite, curve and order conditions;
   - adversarial: KZG commitment/proof that is on the curve but outside G1; non-canonical infinity
     encodings; `z = r`, `y = 2^256 − 1`; a Miller-loop input where a line denominator vanishes
     (`linefunc` vertical-line branch, `optimized_pairing.py:131–146`).
@@ -191,7 +220,7 @@ result, errors and separate validation order follow R5–R8.
 | Miller state `(T, f_num, f_den)` | `G2Proj`, two `Fq12` (py_ecc keeps a separate denominator) | `f_{s,Q}(P)` up to `Fq*` factors killed by the final exponentiation | — | `T = s'·Q` for the processed prefix `s'` | local | inversion only once at the end |
 | final exponentiation | **executable:** (1) **easy part** `f^((q⁶−1)(q²+1))`, computed as `conj(f) · f⁻¹` followed by a `q²`-Frobenius and a multiplication; (2) **hard part** `(q⁴ − q² + 1)/r`, computed by the curve family's decomposition in the curve parameter `u`: for BLS12-381, Hayashida, Hayasaka & Teruya, [ePrint 2020/875](https://eprint.iacr.org/2020/875); for BN254, Scott et al., [ePrint 2008/490](https://eprint.iacr.org/2008/490). Squarings inside the hard part use cyclotomic squaring (Granger & Scott, [ePrint 2009/565](https://eprint.iacr.org/2009/565)). *Reference:* the plain power `f^((q¹²−1)/r)` | `f^((q¹²−1)/r)` | exact-chain equality; a fixed-power chain requires the Q40 predicate replacement gate below | — | — | reference: BN254 plain exponent ≈ 2 794 bits [V: arithmetic]; executable: a few hundred `Fq12`/cyclotomic operations [I] |
 | `KZGCommitment`, `KZGProof` | bytes + decoded point | point in G1 | `point` | `validateKzgG1 bytes = .ok point` | immutable | one decompression + subgroup check (≈ 255 doublings) each |
-| `tauG2` | constant | a G2 point | — | on curve; in G2 (assumed, R7) | shared constant | computed once (or a literal) |
+| `tauG2` | certified canonical coordinates | the exact decoded G2 point | field constructors | finite, on curve and killed by r (R7) | closed constant | coordinate construction and sharing |
 
 Legibility and performance (D18, D21, `CONTRIBUTING.md` §4): the executable
 `finalExponentiate` is the two-part algorithm in the table, and the plain power is kept beside it
@@ -281,9 +310,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   reference; it is not performance-appropriate as the executable definition. The executable
   definition is the easy/hard-part algorithm. Exact chains require equality to the reference.
   A fixed-power replacement needs the concrete predicate proof in §6 (DECISIONS Q40).
-- **Open: trusted-setup provenance** (NEW-CRYPTO-5, DECISIONS B13/Q42): scheduled, not settled. R7's
-  pinned constant, `#guard`-checked against the EELS bytes, is the working choice; the alternative
-  is a check against the ceremony transcript (cryptography-specs `Kzg/TrustedSetupData.lean`).
+- **Open: trusted-setup provenance** (NEW-CRYPTO-5, DECISIONS B13/Q42). Q42 fixes how R7
+  materializes the pinned point. Whether to require a separate ceremony transcript check
+  remains open.
 - Reuse conditions for cryptography-specs (NEW-CRYPTO-8): DECISIONS Q45, with D15.
 
 ## 10. Gaps
@@ -307,8 +336,13 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   is not a measurement and predates the Montgomery backend
   (`EthField` §6); no pairing has been timed on `Wide8`/`W12`. EIP-2537, EIP-197 and point-evaluation fixtures may dominate
   conformance runtime (the number of pairings in the corpus has not been counted).
-- **Setup assumptions** (R7) are unstated upstream: EELS never checks `[τ]G2 ∈ G2` or consistency
-  with the G1 setup; KZG completeness needs both.
+- **KZG G1 validation (R6).** The two wire widths and canonical infinity bytes are supplied.
+  The validators, decoded commitment and proof types, and caller checks remain open.
+- **Setup certificate and assumptions** (R7, Q42). The fixed source bytes are supplied.
+  Supply the fixed-point certificate and exact source comparison for the selected carrier.
+  Connect its subgroup check to the mathematical G2 group. KZG completeness also needs the
+  independent `SetupConsistent` ceremony hypothesis relating the point to the G1 setup.
+  The policy for a separate ceremony transcript check remains open.
 - **KZG binding proof**: the `q`-SDH reduction is not formalised anywhere we know of in Lean;
   VCV-io has no KZG or pairing-group definitions [V: grep of VCV-io at `f5119c6`]. The statement is
   `EthSecurity`'s (DECISIONS Q44).

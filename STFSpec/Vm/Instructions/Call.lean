@@ -137,13 +137,11 @@ private def pushZero (stack : Stack) (room : stack.size < STACK_DEPTH_LIMIT) : S
   | .error error =>
     False.elim (Nat.ne_of_lt room ((Stack.push_eq_error_iff stack U256.zero error).mp pushed).1)
 
-private def newAccountPrice (cfg : VmConfig) : Nat :=
-  cfg.stateCosts.bytesPerNewAccount * cfg.stateCosts.costPerStateByte
-
 private def denyChild (ctx : FrameCtx) (parent : Frame) (grant reservoir : Nat) (charged : Bool)
     (room : parent.stack.size < STACK_DEPTH_LIMIT) : StepResult ctx :=
   let restored := restoreChildGas parent.gasMeter grant reservoir
-  let meter := if charged then creditStateGasRefund restored (newAccountPrice ctx.config) else restored
+  let meter := if charged then creditStateGasRefund restored ctx.config.stateCosts.newAccount
+    else restored
   .continue { parent with gasMeter := meter, stack := pushZero parent.stack room, pc := parent.pc + 1 }
 
 private structure ChildCall where
@@ -204,7 +202,7 @@ private def payCall {m : Type → Type} [Monad m] (ctx : FrameCtx) (parent : Fra
     let charged ← if operands.value = U256.zero then pure false else do
       let alive ← liftState (isAccountAlive operands.target)
       pure (!alive)
-    let paid := if charged then chargeStateGas executionMeter (newAccountPrice ctx.config)
+    let paid := if charged then chargeStateGas executionMeter ctx.config.stateCosts.newAccount
       else .ok executionMeter
     match paid with
     | .error error => pure (.halt { warmed with gasMeter := executionMeter } error)

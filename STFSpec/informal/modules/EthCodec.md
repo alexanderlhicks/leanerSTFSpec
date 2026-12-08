@@ -1,6 +1,6 @@
 # `EthCodec`: RLP, SSZ, `hash_tree_root` and derived addresses
 
-*Status: informal specification, draft; §3 lists the supplied declarations and §10 the remaining work. Date: 2026-11-05. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft; §3 lists the supplied declarations and §10 the remaining work. Date: 2026-12-06. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F13, F17, F18 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D14, D18, D21 · questions: B5/Q21/Q22, B10/Q12, Q20, Q67, Q68, Q69, Q70, Q71, Q72, Q73, Q74, Q75, Q76, Q77, Q78, Q79, Q80, Q81, Q87, Q88, F13, F17, O2.*
 
 Unprefixed paths are relative to `src/ethereum/` at the pin. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16). Two external libraries are part of the semantics:
@@ -145,7 +145,8 @@ are owned by §7; schema instances other than the EthBlock forward RLP models
 | `ethereum_rlp/rlp.py:100–108,119–126`; `ethereum_types/numeric.py:477–484` (0.4.1) | internal `Rlp.encodeLengthPrefix : UInt8 → UInt8 → Nat → ByteArray`; public `lengthPrefixModel` observation | every length/base tag; short tag or long tag plus exact minimal BE digits; tags modulo256 per Q47 | none; source correspondence only at standard tags with ≤8 digits | `toList_encodeLengthPrefix`, `size_encodeLengthPrefix`, `length_digits_value/width/head/order`, `short_tag_toNat`, `long_tag_toNat`; 255/256/65535/65536 and symbolic 8/9/72/73-digit helper cases |
 | `ethereum_rlp/rlp.py:112–128` | list branch `Rlp.encode (.list xs)`; `Rlp.encodeModel : RlpItem → List UInt8` | header length counts encoded child bytes, never item count; ordered complete payload; total model completion | none; standard/pinned scope `Encodable (.list xs)` | `toList_encode_list`, `encode_list_short/long`, `size_encode_list`; payload55/56 from empty children and single prefixed strings |
 | `ethereum_rlp/rlp.py:130–135` | reference `Rlp.encodePayloadModel : List RlpItem → List UInt8` | exact ordered concatenation of encoded child models; runtime uses cached packed writers | none | `encodePayloadModel_append`, `encodePayloadModel_eq_flatMap`, `length_encodePayloadModel`; empty/nested/mixed children |
-| derived from the prefix cases above, no extra Python acceptance guard | `Rlp.encodedSize : RlpItem → Nat`; `Rlp.Encodable : RlpItem → Prop` | cached size pass; every recursive item payload has ≤8 minimal length digits; refinement hypothesis rather than protocol limit | none; no rejecting API | `encodedSize_eq_model_length`, `encodable_bytes_iff`, `encodable_list_iff`, `encodable_bytes_tag`, `encodable_list_tag` |
+| derived from the prefix cases above, no extra Python acceptance guard | `Rlp.encodedSize : RlpItem → Nat` | exact width on every finite item without creating a writer plan | none | `encodedSize_eq_model_length`, `size_encode`. Direct size checks cover singleton, short and long widths and nested list payload boundaries. |
+| Q47 | `Rlp.Encodable : RlpItem → Prop` | every recursive item payload has ≤8 minimal length digits. This refines source correspondence rather than imposing a protocol limit. | none | `encodable_bytes_iff`, `encodable_list_iff`, `encodable_bytes_tag`, `encodable_list_tag` |
 
 **Checks and provenance.** `RlpEncodeGuards.lean` supplies strict deterministic
 byte/list/prefix/typed-leaf composition cases. `RlpEncodeCallerProofs.lean` uses only
@@ -2147,8 +2148,11 @@ never recomputes child sizes or constructs subtree output buffers. Temporary
 writer closures and cached prefixes are local to the call. Under `Encodable`,
 headers have bounded width, giving O(nodes + output bytes) traversal/copy work;
 this is not an arbitrary-precision arithmetic bit-cost or host-depth guarantee.
-`encodedSize` alone runs the planning pass, including its temporary cache.
-Generated C confirms this call structure and packed copy_slice/output-capacity
+`encodedSize` instead counts structurally. It reads a byte leaf's size and the
+singleton test, or adds the exact child widths for a list. It counts the same
+short or long prefix without building any RLP writer or output buffer. The
+long-prefix count still uses Base's minimal length digits. The packed encoder
+continues to use its original planning pass and packed copy_slice/output-capacity
 construction. Compiled whole-byte comparisons against `encodeModel` cover shallow
 sibling and deep single-child trees plus asymmetric mixed order. Local construction
 timings retain outputs until after timing; output cleanup and whole-process RSS do
@@ -2433,8 +2437,9 @@ first-handler premises remain separate from this ordinary Lean theorem.
 
 **Discharged encoder laws.** `toList_encode` relates the packed encoder to
 `encodeModel` for every item, including Q47 completion; `size_encode` and
-`encodedSize_eq_model_length` equate size pass, output and reference widths.
-`toList_encodeLengthPrefix` and `size_encodeLengthPrefix` expose exact headers;
+`encodedSize_eq_model_length` equate the separate count, output and reference
+widths on every finite item. The private recurrence proof matches the writer's
+cached size, including the total Q47 completion. `toList_encodeLengthPrefix` and `size_encodeLengthPrefix` expose exact headers;
 `length_digits_value/width/head/order` give complete value, minimal width,
 nonzero head and high-to-low digit order. Singleton/short/long byte and list laws
 expose payload preservation and prefix cases. `encodePayloadModel_eq_flatMap`,
