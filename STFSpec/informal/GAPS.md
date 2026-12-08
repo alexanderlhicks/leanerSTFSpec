@@ -1246,9 +1246,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Supplied slices:** §§3–5 and §7 describe the two Kzg operations and their
   complete byte-result law, and the standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY,
-  BN254 ECADD and BN254 ECMUL entries and their local laws. The public BN254
-  point adapters, concrete field interpretation, pairing entry and production cost
-  measurements remain open. MODEXP's three Nat pricing helpers and
+  BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD and BLS12-381 G2ADD entries and
+  their local laws. The public point adapters, concrete field interpretation,
+  pairing entries and production cost measurements remain open. MODEXP's three Nat pricing helpers and
   minimum-charge law are supplied. Its descriptor checks, exponent-head
   read, payment, exponentiation and output remain open. The 18 address
   identifiers are supplied (§§3–5). Normal forms, active-set selection,
