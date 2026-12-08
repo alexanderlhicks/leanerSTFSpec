@@ -1619,6 +1619,29 @@ roots preserve C8's original errors and prior state. Authenticated source compar
 retain exact schema/dispatch, complete `Encodable`, F20 coherence and host premises.
 These are future consumer checks; the guidance clarification claims no new conformance.
 
+- **Ordered Amsterdam receipts (EIP-7778).** `ReceiptSequenceControls.lean`
+  decodes and re-encodes the two signed transactions in each of two accepted
+  exact-limit cases. Legacy and type-2 transactions occur in both orders. The
+  control settles independently observed pinned EELS frames. It does not
+  execute the frames or derive gas inputs from the expected receipts. The
+  storage clear reaches the refund cap. Receipt cumulative gas is 108,840
+  and then 123,840, while the pre-refund header gas is 151,050. Both receipts
+  succeed with empty logs in each case. The controls compare all settlement
+  fields, all 397 signed transaction bytes and four digests, all 1,074 receipt
+  bytes, and both ordered receipt and transaction roots at `rlp(0)` and `rlp(1)`.
+  They reject marginal or header gas in the second receipt, reversed or
+  non-RLP keys, altered receipt bytes and incorrect digests or roots. EELS
+  `src/ethereum/forks/amsterdam/vm/gas.py:1163–1228` and
+  `src/ethereum/forks/amsterdam/fork.py:1051–1084` at `59c1473d`.
+
+  Both cases use `blocks[0]` in the archive member
+  `fixtures/blockchain_tests/for_amsterdam/amsterdam/eip7778_block_gas_accounting_without_refunds/transaction_types/trailing_tx_admission_all_transaction_types.json`.
+  They are the `typed_head_tx` and `typed_trailing_tx` variants of
+  `test_trailing_tx_admission_all_transaction_types` for type 2,
+  `RefundTypes.STORAGE_CLEAR` and `exact_block_gas_limit`. The SHA-256 values
+  of `statelessInputBytes` are `7832291cd4b697d30781bd95f014677fd47d63cb818f7d1d29da408bc852f88f`
+  and `ca31b77b6f8bd4228da20e7b92e372931ea3e0280c0a6f10115efeaf538d8f6a`, respectively.
+
 - **EEST fixture areas** (`STFSpec/informal/eest-fixture-index.txt`, in both `blockchain_tests` and `blockchain_tests_engine`, under `for_amsterdam` and the transition `for_bpo2toamsterdamattime15k`):
   - Amsterdam: `eip2780_reduce_intrinsic_tx_gas` (61), `eip7778_block_gas_accounting_without_refunds` (9), `eip7843_slotnum` (10), `eip7928_block_level_access_lists` (211/213), `eip7976_increase_calldata_floor_cost` (21), `eip7981_increase_access_list_cost` (19), `eip8037_state_creation_gas_cost_increase` (270, for block gas and settlement), `eip8246_selfdestruct_no_burn` (9), `eip8282_builder_execution_requests` (22), `eip8025_optional_proofs` (96: chain id, versioned hashes; the public-key hint cases are gone at v21.0.6);
   - Prague: `eip6110_deposits`, `eip7002_el_triggerable_withdrawals`, `eip7251_consolidations`, `eip7685_general_purpose_el_requests`, `eip7623_increase_calldata_cost`, `eip7702_set_code_tx` (86), `eip2935_historical_block_hashes_from_state`;
