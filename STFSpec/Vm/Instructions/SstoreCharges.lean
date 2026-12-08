@@ -36,7 +36,7 @@ def sstoreCharges (cfg : VmConfig) (original current new : U256)
   else
     let write := cfg.costs.storageWrite
     let clear := cfg.costs.refundStorageClear
-    let storageSet := cfg.stateCosts.bytesPerStorageSet * cfg.stateCosts.costPerStateByte
+    let storageSet := cfg.stateCosts.storageSet
     let grant := if original ≠ U256.zero ∧ current ≠ U256.zero ∧ new = U256.zero then clear else 0
     let reverse := if original ≠ U256.zero ∧ current = U256.zero then clear else 0
     let restore := if original = new then Int.ofNat write else 0
@@ -65,6 +65,6 @@ theorem sstoreCharges_eq (cfg : VmConfig) (original current new : U256)
           (if changed ∧ original ≠ U256.zero ∧ current = U256.zero then clear else 0) +
           (if restored then Int.ofNat write else 0)
         stateCredit := if restored ∧ original = U256.zero then some storageSet else none } := by
-  by_cases same : current = new <;> simp [sstoreCharges, same]
+  by_cases same : current = new <;> simp [sstoreCharges, same, StateGasCosts.storageSet_eq]
 
 end STFSpec.Vm.Instructions

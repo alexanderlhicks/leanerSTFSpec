@@ -231,8 +231,8 @@ Q102 uses the source initializer for raw prices. The handler follows
    For a clean changed word with zero origin, set the state amount
    to the storage-set price. When the word changes and the original
    and new words are both zero, call `creditStateGasRefund` for the
-   storage-set price before either payment, including when the price
-   is zero.
+   same price before either payment, including when it is zero.
+   Both use EthVmCore's `StateGasCosts.storageSet` (Q132).
 5. Pay execution gas, then state gas. After both succeed, call the R15
    guarded storage write, including when the word is unchanged. Advance
    the PC by one only after the write succeeds.
@@ -242,10 +242,10 @@ threshold is 2,301. The write price is 10,000, the signed clear term is
 11,616 and the storage-set price is 97,920. In the changed zero-restoration
 case the execution cost is just the selected access expression, and the
 state charge is zero. The sentry already checked that access amount.
-Source comparisons under repricing require `StateGasCosts.STORAGE_SET`
-to match the storage-byte count times the state-byte price, including when
-an experiment changes those factors after Python initializes the derived
-attribute. EELS `src/ethereum/forks/amsterdam/vm/gas.py:40–60`.
+Source comparisons under repricing require the reached Python
+`StateGasCosts.STORAGE_SET` to equal the supplied observer's product.
+This includes experiments that change either factor after Python initializes
+the attribute. EELS `src/ethereum/forks/amsterdam/vm/gas.py:49–53`.
 
 ### 2.5 CREATE / CREATE2 and `generic_create` (`I/system.py:59–304`)
 
@@ -442,7 +442,7 @@ EELS `src/ethereum/forks/amsterdam/vm/instructions/environment.py:330–361` at 
 
 | Source at the pin | Lean declarations and domain | Value and ordered effects | Law and controls |
 |---|---|---|---|
-| `src/ethereum/forks/amsterdam/vm/instructions/storage.py:88–151` and `src/ethereum/forks/amsterdam/vm/gas.py:40–60` | `SstoreCharges` and `sstoreCharges` in `STFSpec/Vm/Instructions/SstoreCharges.lean`, exported by the Instructions facade (§5, Q102) | On every raw configuration and slot triple, the pure value gives both charges, the signed refund adjustment and the optional state credit. | The sole ordinary whole-result law is `sstoreCharges_eq` (§7). The complete finite controls and source observations are in §4. |
+| `src/ethereum/forks/amsterdam/vm/instructions/storage.py:88–151` and `src/ethereum/forks/amsterdam/vm/gas.py:40–60` | `SstoreCharges` and `sstoreCharges` in `STFSpec/Vm/Instructions/SstoreCharges.lean`, exported by the Instructions facade (§5, Q102) | On every raw configuration and slot triple, the pure value gives both charges, the signed refund adjustment and the optional state credit. Its state debit and credit use EthVmCore's Q132 observer. | The sole ordinary whole-result law is `sstoreCharges_eq` (§7). The complete finite controls and source observations are in §4. |
 | `src/ethereum/forks/amsterdam/vm/instructions/storage.py:68–161` and `src/ethereum/forks/amsterdam/state_tracker.py:457–481` | `STFSpec.Vm.Instructions.sstore : Handler m` in `STFSpec/Vm/Instructions/Sstore.lean`, exported by the Instructions facade. Accepts every supplied context, frame and world under `Monad m` (§5, Q102). | Static execution and the two pops precede the sentry. Sentry denial retains both pops and skips warming and State. After admission, perform the R12 and R11 reads, adjust the refund and apply any state credit, pay execution and state gas, call the R15 guard and write, then advance the PC (§2.4). A payment halt retains the warmed residual frame, reached meter and transaction from the current read. State failures use `VmFault.state`. | Supplied private run equations (§7) and standalone controls (§4). |
 
 ### Supplied SLOAD handler
@@ -1665,8 +1665,8 @@ full-width words. With the state-byte price set to zero, restoring an
 originally zero slot from a nonzero current word gives `some 0`. Pinned
 source controls supply the slot reads and record numeric charges and credit
 calls in both Python modes. The credit trace distinguishes a reached zero
-amount from an absent call. Repricing preserves the storage-set product
-premise in §2.4.
+amount from an absent call. The repriced comparisons match the reached
+`STORAGE_SET` to the product in §2.4.
 
 **Standalone SSTORE controls (Q102).**
 `STFSpec/Conformance/Vm/Instructions/SstoreControls.lean` checks 54 pinned
@@ -3863,11 +3863,12 @@ theorem sstoreCharges_eq (cfg : VmConfig) (original current new : U256)
         stateCredit := if restored ∧ original = U256.zero then some storageSet else none }
 ```
 
-The local product in this equation specifies the value. EthVmCore
-Q132 owns the common storage-set observation for both uses.
-`some 0` retains the active credit stage even though its numeric meter
-effect is identity. The sentry uses just the access expression before either
-storage read can supply the complete charge result.
+The calculation takes both state amounts from EthVmCore's
+`StateGasCosts.storageSet` (Q132). Its ordinary product equation
+`StateGasCosts.storageSet_eq` supplies the product in this whole-result law.
+`some 0` retains the active credit stage with an identity meter effect.
+The sentry uses just the access expression before either storage read can
+supply the complete charge result.
 
 **Supplied standalone SSTORE handler (Q102).** The private
 `sstore_eq_reference` equation equates the handler's two
@@ -4665,9 +4666,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **SSTORE (Q102).** §§3–5 and 7 supply the charge calculation, its
   whole-result law, and the standalone handler with private ordered
-  action equations and bounded controls. Dispatch, migration to the Q132
-  storage-set observer, reachable provider and runner relations, caller account
-  presence, R15 reachability, O13 and G2–G7 remain open.
+  action equations and bounded controls. The state debit and credit
+  use the Q132 storage-set observer. Dispatch, reachable provider and
+  runner relations, caller account presence, R15 reachability, O13 and
+  G2–G7 remain open.
 
 - **Standalone SLOAD supplied.** §3/§4/§5/§7 own the handler, private
   action and accounting laws, and bounded direct-source controls. Dispatch,

@@ -2,14 +2,14 @@
 Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 -/
 
+import STFSpec.Base.ValueRecords
 import STFSpec.Vm.Core.GasCosts
 
 /-!
 # Raw VM policy configuration data
 
-Library `EthVmCore`. Core owns these data types;
-EthFork owns actual values and configuration consistency. StateGasCosts holds four inputs;
-the three state-gas amount observations are specified separately.
+Library `EthVmCore`. Core owns these data types and derives the three state-gas amounts
+from their four inputs. EthFork supplies the Amsterdam inputs.
 Spec guidance: `STFSpec/informal/modules/EthVmCore.md` §§3/5/7.
 -/
 
@@ -49,6 +49,36 @@ theorem StateGasCosts.eta (c : StateGasCosts) :
       c.bytesPerStorageSet c.bytesPerAuthBase = c := by
   cases c
   rfl
+
+/-- The configured new-account state charge.
+EELS `src/ethereum/forks/amsterdam/vm/gas.py:54–56` at the pin. -/
+def StateGasCosts.newAccount (prices : StateGasCosts) : Nat :=
+  (Base.StateGasPerByte.mk prices.costPerStateByte).charge prices.bytesPerNewAccount
+
+/-- The configured storage-set state charge.
+EELS `src/ethereum/forks/amsterdam/vm/gas.py:51–53` at the pin. -/
+def StateGasCosts.storageSet (prices : StateGasCosts) : Nat :=
+  (Base.StateGasPerByte.mk prices.costPerStateByte).charge prices.bytesPerStorageSet
+
+/-- The configured authorization base state charge.
+EELS `src/ethereum/forks/amsterdam/vm/gas.py:57–59` at the pin. -/
+def StateGasCosts.authBase (prices : StateGasCosts) : Nat :=
+  (Base.StateGasPerByte.mk prices.costPerStateByte).charge prices.bytesPerAuthBase
+
+/-- The new-account charge is the supplied byte count times the rate. -/
+theorem StateGasCosts.newAccount_eq (prices : StateGasCosts) :
+    prices.newAccount = prices.bytesPerNewAccount * prices.costPerStateByte :=
+  Base.StateGasPerByte.charge_eq_mul_rate _ _
+
+/-- The storage-set charge is the supplied byte count times the rate. -/
+theorem StateGasCosts.storageSet_eq (prices : StateGasCosts) :
+    prices.storageSet = prices.bytesPerStorageSet * prices.costPerStateByte :=
+  Base.StateGasPerByte.charge_eq_mul_rate _ _
+
+/-- The authorization base charge is the supplied byte count times the rate. -/
+theorem StateGasCosts.authBase_eq (prices : StateGasCosts) :
+    prices.authBase = prices.bytesPerAuthBase * prices.costPerStateByte :=
+  Base.StateGasPerByte.charge_eq_mul_rate _ _
 
 /-- Raw VM-limit data; EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:79–81`.
 No raw-record equation changes the existing literal Stack/depth contract. -/

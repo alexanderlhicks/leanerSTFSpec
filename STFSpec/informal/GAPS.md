@@ -1022,11 +1022,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Raw VM configuration data is supplied:** §3/§5/§7 own the exact four-Nat StateGasCosts, three-Nat VmLimits and complete three-record-field VmConfig, six discharged ordinary ext/eta laws and generic public-only constructor/law/selected-charge clients. F8 specialization and actual Fork, frame and target consistency remain open. Q63 supplies memory pricing separately.
 
-- **State-gas amounts (Q132):** Implement the three §5 observers and
-  §7 value laws. Check the Amsterdam specialization and migrate the
-  affected charge, credit and reservoir callers to the common
-  observations. Establish the reached source comparisons with the
-  effective Python bindings.
+- **State-gas amount callers (Q132).** The standalone SSTORE debit
+  and credit use the storage-set observer (EthVmInstructions §7).
+  Migrate the remaining charge, credit and reservoir sites to the §5
+  observers. Establish the reached comparisons with the effective
+  Python bindings.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
@@ -1137,9 +1137,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **SSTORE (Q102).** §§3–5 and 7 supply the charge calculation, its
   whole-result law, and the standalone handler with private ordered
-  action equations and bounded controls. Dispatch, migration to the Q132
-  storage-set observer, reachable provider and runner relations, caller account
-  presence, R15 reachability, O13 and G2–G7 remain open.
+  action equations and bounded controls. The state debit and credit
+  use the Q132 storage-set observer. Dispatch, reachable provider and
+  runner relations, caller account presence, R15 reachability, O13 and
+  G2–G7 remain open.
 
 - **Standalone SLOAD supplied.** §3/§4/§5/§7 own the handler, private
   action and accounting laws, and bounded direct-source controls. Dispatch,
