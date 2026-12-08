@@ -11,6 +11,7 @@ import STFSpec.Precompiles.Identity
 import STFSpec.Precompiles.KzgVersionedHash
 import STFSpec.Precompiles.ModexpPricing
 import STFSpec.Precompiles.P256Verify
+import STFSpec.Precompiles.PointEvaluationConstants
 import STFSpec.Precompiles.Ripemd160
 import STFSpec.Precompiles.Sha256
 

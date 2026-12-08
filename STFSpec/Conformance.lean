@@ -518,6 +518,7 @@ import STFSpec.Conformance.Precompiles.KzgVersionedHashCallerProofs
 import STFSpec.Conformance.Precompiles.KzgVersionedHashGuards
 import STFSpec.Conformance.Pairing.KzgG1ConstantsControls
 import STFSpec.Conformance.Pairing.KzgSetupBytesControls
+import STFSpec.Conformance.Precompiles.PointEvaluationConstantsControls
 import STFSpec.Conformance.Precompiles.IdentityControls
 import STFSpec.Conformance.Precompiles.P256VerifyControls
 import STFSpec.Conformance.Precompiles.Sha256Controls
