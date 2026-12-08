@@ -205,7 +205,7 @@ in its Except result; no rollback of underlying effects is implied.
 | Q95; `instructions/control_flow.py:101–122,125–146` at the pin | `OverflowSite.pc`, `OverflowSite.gasLeft : OverflowSite` | Separate sites for paid entry PC and paid execution balance | Private `VmFaultCallerProofs.lean` exact types, exhaustive elimination, distinct-site proof and complete observations | Sites and standalone producers are supplied. Actual caller bounds remain open. |
 | Q109; `instructions/block.py:139–169,205–235` at the pin | `OverflowSite.blockNumber`, `OverflowSite.blockGasLimit : OverflowSite` | Distinct nominal sites for paid raw block-field conversions | Private exact types, exhaustive elimination, distinct-site proof and complete observations in `VmFaultCallerProofs.lean` | Sites and standalone producers supplied. Actual caller bounds remain open. |
 | R-EXC-2/§5; State R29, `instructions/block.py:58–62` and the above conversion sites | `VmFault.state : STFSpec.State.StateError → VmFault`; `ancestorHashUnavailable : Nat → VmFault`; `u256Overflow : OverflowSite → VmFault` | Retains the complete supplied state error, raw unbounded offset or conversion site; no action or output projection | Private public-Core-facade exact constructors, exhaustive dependent eliminator, whole-value reconstruction, three injectivity proofs, all pairwise outer-tag disjointness and complete controls (§4) | Carrier supplied; producers, propagation, classification proofs and B14 freezing remain open |
-| Q121 and R-EXC-2, `eoa_delegation.py:281` | `VmFault.authorizationInCreation : VmFault` | Payload-free nominal constructor | `VmFaultCallerProofs.lean` checks exact type, exhaustive elimination, reconstruction, disjointness and the complete tag. EthBlock §4 checks the existing adapters. | Constructor supplied. EthVmRunner §§3, 4 and 7 supply the direct creation-entry guard in `setDelegation` and the empty-list bypass in `createEvm` (Q121). The decoded caller, checked preparation and O13 classification remain open. |
+| Q121 and R-EXC-2, `eoa_delegation.py:281` | `VmFault.authorizationInCreation : VmFault` | Payload-free nominal constructor | `VmFaultCallerProofs.lean` checks exact type, exhaustive elimination, reconstruction, disjointness and the complete tag. EthBlock §4 checks the existing adapters. | Constructor supplied. EthVmRunner §§3 and 7 supply the direct creation-entry guard in `setDelegation` and the empty-list bypass in `createEvm` (Q121), and §4 checks both list shapes. The decoded-caller proof, checked preparation and O13 classification remain open. |
 
 `Core/VmFault.lean` imports the actual State-owned `StateError`, which already wraps
 `WitnessError`; there is no separate `VmFault.witness`. Core exports the leaf through
@@ -220,7 +220,7 @@ default, monad/world declaration or adapter. `InternalError`, `ExceptionalHalt` 
 | `forks/amsterdam/vm/__init__.py::BlockEnvironment` | 43–61 | supplied raw `BlockEnvironment` | R-ENV-1 and the field mapping below |
 | `forks/amsterdam/vm/__init__.py::BlockOutput` | 66 | `structure BlockGasCounters` here; full record in `EthBlock` | D27 |
 | `forks/amsterdam/vm/__init__.py::TransactionEnvironment` | 119–142 | supplied raw `TransactionEnvironment` | exact sixteen-field partition (R-ENV-2); row below |
-| `forks/amsterdam/vm/__init__.py::Evm` | 147–185 | supplied raw `FrameCtx`, `Frame` and assembled `Evm` | R-ENV-3 data partition; exact rows below; EthVmRunner §7 supplies the standalone depth-0 context and frame in `createEvm`; checked and composed creation, control and parent integration remain open |
+| `forks/amsterdam/vm/__init__.py::Evm` | 147–185 | supplied raw `FrameCtx`, `Frame` and assembled `Evm` | R-ENV-3 data partition; exact rows below; EthVmRunner §§3 and 7 supply the standalone depth-0 context and frame in `createEvm`; checked and composed creation, control and parent integration remain open |
 | `forks/amsterdam/vm/__init__.py::incorporate_child` | 188–244 | `incorporateChild` | Supplied local merge with a `ChildSettled` proof. |
 | `forks/amsterdam/vm/__init__.py::emit_transfer_log` | 247–283 | `emitTransferLog` | EIP-7708; supplied, row below |
 | `forks/amsterdam/vm/exceptions.py::*` | 17–139 | `inductive ExceptionalHalt`, `inductive FrameError` | all 15 items (classes and `InvalidOpcode.__init__`) |
@@ -1953,7 +1953,7 @@ quantities and options are independent. The exact fifteen-data-field `FrameCtx`
 with its sole local depth proof, and the two-field `Evm`, are also **supplied**.
 The depth bound is independent of raw configuration limits; code/map and all other
 fields have no additional coherence premise. These carriers make no global meter-WF,
-source/context or execution claim. EthVmRunner §7 supplies the standalone depth-0
+source/context or execution claim. EthVmRunner §§3 and 7 supply the standalone depth-0
 context and frame in `createEvm`; checked and composed creation remains open.
 EthVmInstructions §3/§5/§7 owns the supplied read-only Handler/StepResult signatures.
 
@@ -3625,10 +3625,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Authorization in a raw creation environment (Q121).**
   The nominal constructor and exhaustive clients are supplied (§§3–5
-  and 7). EthVmRunner §§3, 4 and 7 supply the direct creation-entry
-  guard in `setDelegation` and the empty-list bypass in `createEvm`.
-  The decoded caller, checked preparation and guest classification
-  remain open with EthVmRunner, EthBlock and O13.
+  and 7). EthVmRunner §§3 and 7 supply the direct creation-entry
+  guard in `setDelegation` and the empty-list bypass in `createEvm`,
+  and §4 checks both list shapes. The decoded-caller proof, checked
+  preparation and guest classification remain open with EthVmRunner,
+  EthBlock and O13.
 
 - **Raw VmWorld/VmM wiring is supplied:** §3/§4/§5/§7 own exactly the complete
   single-TxState carrier and StateT-over-ExceptT alias, with private complete
@@ -3709,7 +3710,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Raw mutable Frame data is supplied:** §3/§5/§7 own exactly the two ExtTreeSet
   aliases and complete nine-field raw Frame, with private generic complete-field
   construction/reconstruction/update/set clients and nontrivial full-value controls.
-  Raw FrameCtx/assembled Evm are supplied separately. EthVmRunner §7 supplies the
+  Raw FrameCtx/assembled Evm are supplied separately. EthVmRunner §§3 and 7 supply the
   standalone depth-0 frame in `createEvm`; checked and composed creation, context/code
   agreement, StepResult/control and parent execution integration, F8 address transport
   and actual producer emission, handler effects, gas/fuel/resource and

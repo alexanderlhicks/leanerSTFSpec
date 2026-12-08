@@ -835,10 +835,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Authorization in a raw creation environment (Q121).**
   The nominal constructor and exhaustive clients are supplied (§§3–5
-  and 7). EthVmRunner §§3, 4 and 7 supply the direct creation-entry
-  guard in `setDelegation` and the empty-list bypass in `createEvm`.
-  The decoded caller, checked preparation and guest classification
-  remain open with EthVmRunner, EthBlock and O13.
+  and 7). EthVmRunner §§3 and 7 supply the direct creation-entry
+  guard in `setDelegation` and the empty-list bypass in `createEvm`,
+  and §4 checks both list shapes. The decoded-caller proof, checked
+  preparation and guest classification remain open with EthVmRunner,
+  EthBlock and O13.
 
 - **Raw VmWorld/VmM wiring is supplied:** §3/§4/§5/§7 own exactly the complete
   single-TxState carrier and StateT-over-ExceptT alias, with private complete
@@ -919,7 +920,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Raw mutable Frame data is supplied:** §3/§5/§7 own exactly the two ExtTreeSet
   aliases and complete nine-field raw Frame, with private generic complete-field
   construction/reconstruction/update/set clients and nontrivial full-value controls.
-  Raw FrameCtx/assembled Evm are supplied separately. EthVmRunner §7 supplies the
+  Raw FrameCtx/assembled Evm are supplied separately. EthVmRunner §§3 and 7 supply the
   standalone depth-0 frame in `createEvm`; checked and composed creation, context/code
   agreement, StepResult/control and parent execution integration, F8 address transport
   and actual producer emission, handler effects, gas/fuel/resource and
