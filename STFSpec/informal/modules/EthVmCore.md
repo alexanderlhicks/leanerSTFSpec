@@ -1,6 +1,6 @@
 # `EthVmCore`: EVM frame, environments, stack, memory, 2-D gas meter, jumpdest analysis
 
-*Status: informal specification, draft; §3 lists the supplied declarations and §10 the remaining work. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft; §3 lists the supplied declarations and §10 the remaining work. Date: 2026-12-08. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F3, F8, F9, F11, F12, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D11, D13, D14, D17, D22, D23, D24, D25, D27 · questions: B7/Q24, B8/Q1/Q26/Q43, B14/Q23, F11, Q61, Q62, Q63, Q64, Q65, Q66, Q82, Q83, Q93, Q95, Q109, Q110, Q121, Q132.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless they start with another directory. "[V]" marks a claim checked against the pinned source by reading; "[I]" marks an inference not yet checked by execution or proof. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -205,7 +205,7 @@ in its Except result; no rollback of underlying effects is implied.
 | Q95; `instructions/control_flow.py:101–122,125–146` at the pin | `OverflowSite.pc`, `OverflowSite.gasLeft : OverflowSite` | Separate sites for paid entry PC and paid execution balance | Private `VmFaultCallerProofs.lean` exact types, exhaustive elimination, distinct-site proof and complete observations | Sites and standalone producers are supplied. Actual caller bounds remain open. |
 | Q109; `instructions/block.py:139–169,205–235` at the pin | `OverflowSite.blockNumber`, `OverflowSite.blockGasLimit : OverflowSite` | Distinct nominal sites for paid raw block-field conversions | Private exact types, exhaustive elimination, distinct-site proof and complete observations in `VmFaultCallerProofs.lean` | Sites and standalone producers supplied. Actual caller bounds remain open. |
 | R-EXC-2/§5; State R29, `instructions/block.py:58–62` and the above conversion sites | `VmFault.state : STFSpec.State.StateError → VmFault`; `ancestorHashUnavailable : Nat → VmFault`; `u256Overflow : OverflowSite → VmFault` | Retains the complete supplied state error, raw unbounded offset or conversion site; no action or output projection | Private public-Core-facade exact constructors, exhaustive dependent eliminator, whole-value reconstruction, three injectivity proofs, all pairwise outer-tag disjointness and complete controls (§4) | Carrier supplied; producers, propagation, classification proofs and B14 freezing remain open |
-| Q121 and R-EXC-2, `eoa_delegation.py:281` | `VmFault.authorizationInCreation : VmFault` | Payload-free nominal constructor | `VmFaultCallerProofs.lean` checks exact type, exhaustive elimination, reconstruction, disjointness and the complete tag. EthBlock §4 checks the existing adapters. | Constructor supplied. The reached Runner check, actual caller proof and O13 classification remain open. |
+| Q121 and R-EXC-2, `eoa_delegation.py:281` | `VmFault.authorizationInCreation : VmFault` | Payload-free nominal constructor | `VmFaultCallerProofs.lean` checks exact type, exhaustive elimination, reconstruction, disjointness and the complete tag. EthBlock §4 checks the existing adapters. | Constructor supplied. EthVmRunner §§3, 4 and 7 supply the direct creation-entry guard in `setDelegation` and the empty-list bypass in `createEvm` (Q121). The decoded caller, checked preparation and O13 classification remain open. |
 
 `Core/VmFault.lean` imports the actual State-owned `StateError`, which already wraps
 `WitnessError`; there is no separate `VmFault.witness`. Core exports the leaf through
@@ -220,7 +220,7 @@ default, monad/world declaration or adapter. `InternalError`, `ExceptionalHalt` 
 | `forks/amsterdam/vm/__init__.py::BlockEnvironment` | 43–61 | supplied raw `BlockEnvironment` | R-ENV-1 and the field mapping below |
 | `forks/amsterdam/vm/__init__.py::BlockOutput` | 66 | `structure BlockGasCounters` here; full record in `EthBlock` | D27 |
 | `forks/amsterdam/vm/__init__.py::TransactionEnvironment` | 119–142 | supplied raw `TransactionEnvironment` | exact sixteen-field partition (R-ENV-2); row below |
-| `forks/amsterdam/vm/__init__.py::Evm` | 147–185 | supplied raw `FrameCtx`, `Frame` and assembled `Evm` | R-ENV-3 data partition; exact rows below; actual creation/control/parent integration remain open |
+| `forks/amsterdam/vm/__init__.py::Evm` | 147–185 | supplied raw `FrameCtx`, `Frame` and assembled `Evm` | R-ENV-3 data partition; exact rows below; EthVmRunner §7 supplies the standalone depth-0 context and frame in `createEvm`; checked and composed creation, control and parent integration remain open |
 | `forks/amsterdam/vm/__init__.py::incorporate_child` | 188–244 | `incorporateChild` | Supplied local merge with a `ChildSettled` proof. |
 | `forks/amsterdam/vm/__init__.py::emit_transfer_log` | 247–283 | `emitTransferLog` | EIP-7708; supplied, row below |
 | `forks/amsterdam/vm/exceptions.py::*` | 17–139 | `inductive ExceptionalHalt`, `inductive FrameError` | all 15 items (classes and `InvalidOpcode.__init__`) |
@@ -389,7 +389,7 @@ remain open.
 
 | EELS source at `e1a316a06fc3d3e0a5da36fdc78580811e9d8a36` | Lean declaration | Domain, effects and ordered failures | Laws and regression clients | Status |
 |---|---|---|---|---|
-| `src/ethereum/forks/amsterdam/vm/__init__.py:160,162,167–177`; F8 policy fields; `interpreter.py:79` depth bound | `STFSpec.Vm.Core.FrameCtx` in `STFSpec/Vm/Core/Context.lean`, exported by the Core facade | Exactly fifteen data fields and the sole local `depth_le : depth ≤ STACK_DEPTH_LIMIT` proof in §5 order. The imported existing literal admits 0 through 1024 inclusive, independently of raw config.limits.stackDepthLimit. All other complete supplied fields remain independent. No effects, runtime guards, errors, defaults, derived instances or global coherence/WF premise. | Private `ContextCallerProofs.lean` checks the complete constructor signature, every projection including the proof, reconstruction and all fifteen independent data replacements; only depth replacement supplies a fresh local bound. `ContextGuards.lean` owns the complete controls below. Ordinary raw-record equations reduce directly; no manually authored public law package. | **supplied raw data**; EthVmInstructions owns the read-only result/signature types and the local CALL and CREATE contexts. Runner context assembly, composed inheritance and source coherence remain open. |
+| `src/ethereum/forks/amsterdam/vm/__init__.py:160,162,167–177`; F8 policy fields; `interpreter.py:79` depth bound | `STFSpec.Vm.Core.FrameCtx` in `STFSpec/Vm/Core/Context.lean`, exported by the Core facade | Exactly fifteen data fields and the sole local `depth_le : depth ≤ STACK_DEPTH_LIMIT` proof in §5 order. The imported existing literal admits 0 through 1024 inclusive, independently of raw config.limits.stackDepthLimit. All other complete supplied fields remain independent. No effects, runtime guards, errors, defaults, derived instances or global coherence/WF premise. | Private `ContextCallerProofs.lean` checks the complete constructor signature, every projection including the proof, reconstruction and all fifteen independent data replacements; only depth replacement supplies a fresh local bound. `ContextGuards.lean` owns the complete controls below. Ordinary raw-record equations reduce directly; no manually authored public law package. | **supplied raw data**; EthVmInstructions owns the read-only result/signature types and the local CALL and CREATE contexts. EthVmRunner §§2.2 and 7 supply the standalone depth-0 context in `createEvm`. RunnerEnv assembly, composed inheritance and source coherence remain open. |
 | The same source `Evm:147–185`, R-ENV-3 partition | `STFSpec.Vm.Core.Evm` in the same leaf/facade | Exactly `ctx : FrameCtx` and `frame : Frame`. Every pair of supplied values is admitted; no additional coherence/WF proof, state or control field. No effects or failures. | Private complete constructor signature/projections/reconstruction and independent context/frame replacements; all three complete controls retain an arbitrary whole Frame. | **supplied raw data**; no whole source-Evm execution equivalence |
 
 The source Evm has 26 fields: thirteen fixed context fields, nine mutable Frame
@@ -1953,8 +1953,9 @@ quantities and options are independent. The exact fifteen-data-field `FrameCtx`
 with its sole local depth proof, and the two-field `Evm`, are also **supplied**.
 The depth bound is independent of raw configuration limits; code/map and all other
 fields have no additional coherence premise. These carriers make no global meter-WF,
-source/context or execution claim. Actual creation remains open; EthVmInstructions
-§3/§5/§7 owns the supplied read-only Handler/StepResult signatures.
+source/context or execution claim. EthVmRunner §7 supplies the standalone depth-0
+context and frame in `createEvm`; checked and composed creation remains open.
+EthVmInstructions §3/§5/§7 owns the supplied read-only Handler/StepResult signatures.
 
 ```lean
 -- Environments (public)
@@ -2495,9 +2496,9 @@ abstract JumpdestMap. Depth replacement supplies only its own new bound; every
 other field remains unrestricted beyond its provider type. Complete controls and
 public contains equations cover both depth boundaries and independent code/maps.
 No manually authored public context/Evm laws, global coherence predicate, defaults
-or extra instances are supplied. Actual creation, inheritance and source coherence
-remain caller obligations; EthVmInstructions §3/§5/§7 owns the supplied read-only
-Handler/StepResult signatures.
+or extra instances are supplied. Checked and composed creation, composed inheritance
+and source coherence remain caller obligations; EthVmInstructions §3/§5/§7 owns the
+supplied read-only Handler/StepResult signatures.
 
 **Transaction-gas contracts (Q65, Q66).**
 
@@ -3624,8 +3625,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Authorization in a raw creation environment (Q121).**
   The nominal constructor and exhaustive clients are supplied (§§3–5
-  and 7). The reached Runner check, actual caller proof and guest
-  classification remain open with EthVmRunner, EthBlock and O13.
+  and 7). EthVmRunner §§3, 4 and 7 supply the direct creation-entry
+  guard in `setDelegation` and the empty-list bypass in `createEvm`.
+  The decoded caller, checked preparation and guest classification
+  remain open with EthVmRunner, EthBlock and O13.
 
 - **Raw VmWorld/VmM wiring is supplied:** §3/§4/§5/§7 own exactly the complete
   single-TxState carrier and StateT-over-ExceptT alias, with private complete
@@ -3706,7 +3709,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Raw mutable Frame data is supplied:** §3/§5/§7 own exactly the two ExtTreeSet
   aliases and complete nine-field raw Frame, with private generic complete-field
   construction/reconstruction/update/set clients and nontrivial full-value controls.
-  Raw FrameCtx/assembled Evm are supplied separately; actual creation, context/code
+  Raw FrameCtx/assembled Evm are supplied separately. EthVmRunner §7 supplies the
+  standalone depth-0 frame in `createEvm`; checked and composed creation, context/code
   agreement, StepResult/control and parent execution integration, F8 address transport
   and actual producer emission, handler effects, gas/fuel/resource and
   VM/guest/EEST/readiness gates remain open.
@@ -3717,7 +3721,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   private complete generic clients and boundary controls. Raw config limits,
   code/map choices, supplied addresses, environments, frame and flags remain
   independent. EthVmInstructions §3/§5/§7 owns the supplied read-only Handler/StepResult
-  signatures and the local CALL and CREATE contexts. Runner context assembly,
+  signatures and the local CALL and CREATE contexts. EthVmRunner §§2.2 and 7
+  supply the standalone depth-0 context in `createEvm`. RunnerEnv assembly,
   composed inheritance, source/config/history/code coherence,
   world/control/parent execution, F20 lifetime and the F11 producer proof,
   gas/fuel/resources and VM/guest/EEST/readiness remain open. No extra public law,
@@ -3727,9 +3732,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   operation and exactly two ordinary complete-Frame laws, private public-facade clients
   (including the exact padding bridge) and complete controls. The raw immutable
   `FrameCtx.systemAddress` field is supplied above. EthVmInstructions §7 supplies
-  local CALL and CREATE inheritance. Runner context construction, nested child
-  transport, both producer refinements, transfer/static/gas ordering and
-  composed Fork→Block→Runner transport remain open. F20 acquisition/lifetime,
+  local CALL and CREATE inheritance, and EthVmRunner §§2.2 and 7 supply the
+  standalone depth-0 context construction in `createEvm`. RunnerEnv assembly,
+  checked execution, nested child transport, both producer refinements,
+  transfer/static/gas ordering and composed Fork→Block→Runner transport remain
+  open. F20 acquisition/lifetime,
   generic D5 coupling, the runner settlement producer proof (F11), fuel, C1–C4
   and VM/guest/EEST/readiness remain open. No Core literal, global admission predicate or new runtime policy is introduced.
 

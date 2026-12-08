@@ -835,8 +835,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Authorization in a raw creation environment (Q121).**
   The nominal constructor and exhaustive clients are supplied (§§3–5
-  and 7). The reached Runner check, actual caller proof and guest
-  classification remain open with EthVmRunner, EthBlock and O13.
+  and 7). EthVmRunner §§3, 4 and 7 supply the direct creation-entry
+  guard in `setDelegation` and the empty-list bypass in `createEvm`.
+  The decoded caller, checked preparation and guest classification
+  remain open with EthVmRunner, EthBlock and O13.
 
 - **Raw VmWorld/VmM wiring is supplied:** §3/§4/§5/§7 own exactly the complete
   single-TxState carrier and StateT-over-ExceptT alias, with private complete
@@ -917,7 +919,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Raw mutable Frame data is supplied:** §3/§5/§7 own exactly the two ExtTreeSet
   aliases and complete nine-field raw Frame, with private generic complete-field
   construction/reconstruction/update/set clients and nontrivial full-value controls.
-  Raw FrameCtx/assembled Evm are supplied separately; actual creation, context/code
+  Raw FrameCtx/assembled Evm are supplied separately. EthVmRunner §7 supplies the
+  standalone depth-0 frame in `createEvm`; checked and composed creation, context/code
   agreement, StepResult/control and parent execution integration, F8 address transport
   and actual producer emission, handler effects, gas/fuel/resource and
   VM/guest/EEST/readiness gates remain open.
@@ -928,7 +931,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   private complete generic clients and boundary controls. Raw config limits,
   code/map choices, supplied addresses, environments, frame and flags remain
   independent. EthVmInstructions §3/§5/§7 owns the supplied read-only Handler/StepResult
-  signatures and the local CALL and CREATE contexts. Runner context assembly,
+  signatures and the local CALL and CREATE contexts. EthVmRunner §§2.2 and 7
+  supply the standalone depth-0 context in `createEvm`. RunnerEnv assembly,
   composed inheritance, source/config/history/code coherence,
   world/control/parent execution, F20 lifetime and the F11 producer proof,
   gas/fuel/resources and VM/guest/EEST/readiness remain open. No extra public law,
@@ -938,9 +942,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   operation and exactly two ordinary complete-Frame laws, private public-facade clients
   (including the exact padding bridge) and complete controls. The raw immutable
   `FrameCtx.systemAddress` field is supplied above. EthVmInstructions §7 supplies
-  local CALL and CREATE inheritance. Runner context construction, nested child
-  transport, both producer refinements, transfer/static/gas ordering and
-  composed Fork→Block→Runner transport remain open. F20 acquisition/lifetime,
+  local CALL and CREATE inheritance, and EthVmRunner §§2.2 and 7 supply the
+  standalone depth-0 context construction in `createEvm`. RunnerEnv assembly,
+  checked execution, nested child transport, both producer refinements,
+  transfer/static/gas ordering and composed Fork→Block→Runner transport remain
+  open. F20 acquisition/lifetime,
   generic D5 coupling, the runner settlement producer proof (F11), fuel, C1–C4
   and VM/guest/EEST/readiness remain open. No Core literal, global admission predicate or new runtime policy is introduced.
 
