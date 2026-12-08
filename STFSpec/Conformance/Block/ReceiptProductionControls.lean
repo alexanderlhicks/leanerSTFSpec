@@ -7,7 +7,7 @@ import STFSpec.Block
 /-!
 # Transaction receipt production controls
 
-Library `EthConformance`. Check the complete receipt action and ordered bloom queries
+Library `EthConformance`. Check receipt production, decoding and ordered bloom queries
 through the Block facade.
 Spec guidance: `STFSpec/informal/modules/EthBlock.md` §§3–5 and 7.
 -/
@@ -61,27 +61,39 @@ private def observe (envelope : EncodedReceipt) : Bool × ByteArray :=
   | .legacy receipt => (false, Rlp.encodeOf receipt)
   | .typed bytes => (true, bytes)
 
+private def topic : Hash32 := Hash32.ofBytes32 (FixedBytes.ofNat (2 ^ 255 + 3))
+
+private def otherTopic : Hash32 := Hash32.ofBytes32 (FixedBytes.ofNat (2 ^ 128 + 0x80))
+
 private def logOne : Log :=
-  let topic := Hash32.ofBytes32 (FixedBytes.ofNat (2 ^ 255 + 3))
-  ⟨Address.ofNat 17, #[topic, topic], Bytes.ofList [0, 0x80, 0xff]⟩
+  ⟨Address.ofNat 17, #[topic, topic, otherTopic], Bytes.ofList [0, 0x80, 0xff]⟩
 
 private def logTwo : Log :=
   ⟨Address.ofNat (2 ^ 159 + 9), #[], Bytes.ofList []⟩
 
+private def receiptFields (receipt : Receipt) :
+    Bool × Nat × List UInt8 × List (List UInt8 × List (List UInt8) × List UInt8) :=
+  (receipt.succeeded, receipt.cumulativeGasUsed, receipt.bloom.toBytes.toList,
+    receipt.logs.toList.map fun log =>
+      (log.address.toBytes.toList, log.topics.toList.map fun topic => topic.toBytes.toList,
+        log.data.toList))
+
 private def compareCase (tx : Transaction) (error : Option FrameError) (gas : Nat)
     (logs : Array Log) (queries : Array ByteArray) : Bool :=
   let (actual, trace) := (makeReceipt (m := Recorder) tx error gas logs).run #[]
-  let bloom := logsBloom (m := Id) logs
-  observe actual == observe (encodeReceipt tx ⟨error.isNone, gas, bloom, logs⟩) &&
-    trace == queries
+  let expected : Receipt := ⟨error.isNone, gas, logsBloom (m := Id) logs, logs⟩
+  observe actual == observe (encodeReceipt tx expected) && trace == queries &&
+    (decodeReceipt actual).map receiptFields == some (receiptFields expected)
 
 private def check (tx : Transaction) : Bool :=
   let addressOne := logOne.address.toBytes.toByteArray
   let addressTwo := logTwo.address.toBytes.toByteArray
-  let topic := (Hash32.ofBytes32 (FixedBytes.ofNat (2 ^ 255 + 3))).toBytes.toByteArray
-  compareCase tx none (2 ^ 300 + 13) #[logOne, logTwo, logOne]
-    #[addressOne, topic, topic, addressTwo, addressOne, topic, topic] &&
-  compareCase tx (some .revert) 33 #[logOne] #[addressOne, topic, topic] &&
+  let firstTopic := topic.toBytes.toByteArray
+  let lastTopic := otherTopic.toBytes.toByteArray
+  compareCase tx none (2 ^ 300 + 13) #[logOne, logOne, logTwo]
+    #[addressOne, firstTopic, firstTopic, lastTopic, addressOne, firstTopic, firstTopic,
+      lastTopic, addressTwo] &&
+  compareCase tx (some .revert) 33 #[logOne] #[addressOne, firstTopic, firstTopic, lastTopic] &&
   compareCase tx (some (.halt .outOfGas)) 0 #[logTwo] #[addressTwo] &&
   compareCase tx none 0 #[] #[]
 

@@ -1458,14 +1458,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   at the block consumer remain open. The dictionary introduces no fixture,
   execution, resource or readiness result.
 
-- **Receipts:** The R-RCPT carriers, forward RLP model, envelope encoder and
-  standalone R-PT production are supplied (§§3–5 and 7). The R-PT call, receipt
-  decoding, Q53 receipt trie inputs and request integration remain open. The
-  required decode path in R-RCPT consumes produced receipts. Completion on arbitrary typed bytes
-  is open. For a decodable body with an unknown prefix, pinned EELS raises on
-  the prefix assertion when assertions are enabled. With assertions disabled,
-  it decodes the body
-  (`src/ethereum/forks/amsterdam/blocks.py:432–434`).
+- **Receipts:** The R-RCPT carriers, forward RLP model, envelope codecs and
+  standalone R-PT production are supplied (§§3–5 and 7). The R-PT call,
+  Q53 receipt trie inputs and request integration remain open. The required
+  decode path in R-RCPT consumes produced receipts. Section 7 distinguishes
+  raw Lean rejection from pinned source agreement on those inputs.
 
 - **Raw block output and accumulator:** the ten-field output record and
   three-component product are supplied with private facade clients

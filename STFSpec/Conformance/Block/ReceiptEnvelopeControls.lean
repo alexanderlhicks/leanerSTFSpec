@@ -8,7 +8,8 @@ import STFSpec.Block
 # Complete receipt envelope controls
 
 Library `EthConformance`. Private clients check each envelope through the Block
-facade, including the complete pinned wire for a receipt with duplicate logs.
+facade, including the complete pinned wire and decoded fields for a receipt
+with duplicate logs.
 Spec guidance: `STFSpec/informal/modules/EthBlock.md` §§3–5 and 7.
 -/
 
@@ -90,5 +91,54 @@ private def duplicateWireCheck : Bool :=
       changedTransactions.toList.map (fun tx ↦ observed tx receipt) == expected).getD false
 
 #guard duplicateWireCheck
+
+private def receiptFields (receipt : Receipt) :
+    Bool × Nat × List UInt8 × List (List UInt8 × List (List UInt8) × List UInt8) :=
+  (receipt.succeeded, receipt.cumulativeGasUsed, receipt.bloom.toBytes.toList,
+    receipt.logs.toList.map fun log =>
+      (log.address.toBytes.toList, log.topics.toList.map fun topic => topic.toBytes.toList,
+        log.data.toList))
+
+private def duplicateDecodeCheck : Bool :=
+  (do
+    let receipt ← duplicateReceipt
+    let expected := some (receiptFields receipt)
+    let decodeFields := fun envelope => (decodeReceipt envelope).map receiptFields
+    let produced := transactions.toList.all fun tx =>
+      decodeFields (encodeReceipt tx receipt) == expected
+    let frozen := ([1, 2, 3, 4] : List UInt8).all fun tag =>
+      decodeFields (.typed (ByteArray.mk (tag :: expectedDuplicateBody).toArray)) == expected
+    return produced && frozen).getD false
+
+#guard duplicateDecodeCheck
+
+private theorem decoder_instances_private : True := by
+  fail_if_success have _ : RlpDecode Log := inferInstance
+  fail_if_success have _ : RlpDecode Receipt := inferInstance
+  trivial
+
+private def wrongReceiptModels : List RlpItem :=
+  let status := RlpEncode.toRlp true
+  let gas := Rlp.ofNat 128
+  let bloom : RlpItem := .bytes (ByteArray.mk bloomBytes.toArray)
+  let address : RlpItem := .bytes (ByteArray.mk (List.replicate 20 (0x11 : UInt8)).toArray)
+  let shortTopic : RlpItem := .bytes (ByteArray.mk (List.replicate 31 (0x22 : UInt8)).toArray)
+  [.bytes ByteArray.empty,
+   .list [status, gas, bloom],
+   .list [.bytes (ByteArray.mk #[0]), gas, bloom, .list []],
+   .list [status, .bytes (ByteArray.mk #[0, 1]), bloom, .list []],
+   .list [status, gas, .bytes ByteArray.empty, .list []],
+   .list [status, gas, bloom, .bytes ByteArray.empty],
+   .list [status, gas, bloom, .list [.list [address, .list []]]],
+   .list [status, gas, bloom, .list [.list [address, .list [shortTopic], .bytes ByteArray.empty]]]]
+
+private def rejectedReceipts : List ByteArray :=
+  let body := ByteArray.mk expectedDuplicateBody.toArray
+  let typed := ByteArray.mk #[1] ++ body
+  [ByteArray.empty, ByteArray.mk #[1], ByteArray.mk #[0] ++ body,
+    ByteArray.mk #[5] ++ body, body, typed ++ ByteArray.mk #[0x80]] ++
+    wrongReceiptModels.map fun item => ByteArray.mk #[2] ++ Rlp.encode item
+
+#guard rejectedReceipts.all (fun wire => (decodeReceipt (.typed wire)).isNone)
 
 end STFSpec.Conformance.Block.ReceiptEnvelopeControls
