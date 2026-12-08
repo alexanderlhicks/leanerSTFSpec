@@ -772,8 +772,8 @@ The guest caller needs the field transport proofs in EthVmCore R-EXC-2.
 | Transaction nonce | EELS `src/ethereum/forks/amsterdam/transactions.py:850–857` at `59c1473d`. `checkNonce` in `STFSpec/Block/Nonce.lean`. | `NonceControls.lean` and EthBlock §4 cover the complete results, all five carriers and sender values beyond their maxima. Inclusion caller checks remain open. |
 | MCOPY | EELS `vm/instructions/memory.py:142–175` at `59c1473d`. `mcopy` in `LocalCopy.lean`. | `MemoryCopyControls.lean` and complete source comparisons cover both overlap directions, new zero bytes, unchanged empty windows, and failure before allocation. The private byte law uses the expanded source snapshot. |
 | LOG0 through LOG4 | EELS `vm/instructions/log.py:28–86` at `59c1473d`. `logN` in `LogOpcode.lean`. | `LogOpcodeControls.lean` and complete pinned comparisons cover every topic count and underflow prefix. Native checks observe charge, expansion, static failure, and ordered complete topics and data. |
-| CREATE and CREATE2 handlers | EELS `vm/instructions/system.py:59–171,188–239,242–304` at `59c1473d`. `create`, `create2` and their shared creation logic in `Create.lean`. | `CreateControls.lean` compares the parent frames, requests, child entry and ordered State and Keccak observations. EthVmInstructions §§4 and 7 give the 41 pinned cases and the private local laws. |
-| CREATE and CREATE2 resume | EELS `vm/instructions/system.py:171–185,238–239,303–304`, `vm/__init__.py:218–244` and `vm/gas.py:54–56,613–616` at `59c1473d`. `resumeAfterCreate` in `CreateResume.lean`. | `CreateResumeControls.lean` checks all frame fields for the twelve recorded pinned cases with a supplied settled child. Four raw controls vary price and output. EthVmInstructions §7 records the private laws. |
+| CREATE and CREATE2 handlers | EELS `vm/instructions/system.py:59–171,188–239,242–304` and `vm/gas.py:54–56` at `59c1473d`. `create`, `create2` and their shared creation logic in `Create.lean`. | `CreateControls.lean` compares the parent frames, requests, child entry and ordered State and Keccak observations. EthVmInstructions §§4 and 7 give the 41 pinned cases and private local laws, including the Q132 debit. |
+| CREATE and CREATE2 resume | EELS `vm/instructions/system.py:171–185,238–239,303–304`, `vm/__init__.py:218–244` and `vm/gas.py:54–56,613–616` at `59c1473d`. `resumeAfterCreate` in `CreateResume.lean`. | `CreateResumeControls.lean` checks all frame fields for the twelve recorded pinned cases with a supplied settled child. Four raw controls vary price and output. EthVmInstructions §7 records the private laws, including the Q132 credit. |
 
 Use `childCtxOfCreate` with the `.create` request and its strict depth proof.
 Execute the child in the world returned by the handler, with the sender nonce
@@ -1297,10 +1297,11 @@ binds `NEW_ACCOUNT`, `STORAGE_SET` and `AUTH_BASE` to their observers and
 ordinary product equations. `ConfigCallerProofs.lean` checks the complete
 three amounts for Amsterdam and separately supplied inputs. The record
 keeps its four stored fields. The standalone SSTORE charge calculation
-uses `storageSet`. EthFork supplies the stored Amsterdam values and local
-depth equality. Remaining caller migration, effective source binding
-coherence, full configuration coherence, frame and target consistency,
-ordering, resource and VM/guest gates remain open.
+uses `storageSet`, and the standalone CREATE and CREATE2 debit and
+failed-creation credit use `newAccount`. EthFork supplies the stored
+Amsterdam values and local depth equality. Remaining caller migration,
+effective source binding coherence, full configuration coherence, frame and
+target consistency, ordering, resource and VM/guest gates remain open.
 
 The raw GasCosts data seam is owned by
 [EthVmCore §3/§5/§7](modules/EthVmCore.md#3-eels-source-map): the complete class

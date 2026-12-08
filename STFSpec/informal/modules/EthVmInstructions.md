@@ -262,18 +262,22 @@ the attribute. EELS `src/ethereum/forks/amsterdam/vm/gas.py:49–53`.
   its result supplies the balance and nonce checks. If the balance is below
   the endowment, the nonce equals `2^64 − 1`, or `depth + 1 > STACK_DEPTH_LIMIT`,
   push zero, advance PC and continue. The opcode's execution charge stays.
-- **Destination access** (`:105–109`): warm the address; `newAccountCharged := ¬ is_account_alive(addr)`; if so `charge_state_gas(NEW_ACCOUNT = 183600)` (may halt with OOG).
+- **Destination access** (`:105–109`). Warm the address and determine
+  `newAccountCharged := ¬ is_account_alive(addr)`. When charged, pay
+  `ctx.config.stateCosts.newAccount` before withholding the grant. Amsterdam's
+  `NEW_ACCOUNT` is 183600. A denied state payment halts.
 - **Grant** (`:113`): `g := withhold_create_gas` (all but 1/64 of `gas_left`).
 - **Collision** (`:118–121`): if `¬ account_deployable(addr)` (nonce ≠ 0 or code non-empty; storage is ignored): `increment_nonce(target)`, push 0, continue; `g` is **consumed** (not returned) and the reservoir is not drained.
 - **Dispatch** (`:125–171`): `R := drain_state_gas_reservoir`; `increment_nonce(target)` (outside the child's snapshot: it survives a child failure); return `.create parent req` with child parameters `caller = target`, `current_target = addr`, `value = endowment`, empty call data, `code = init_code`, `code_address = none`, `should_transfer_value`, not static, precompiles enabled, meter `(g, R, baseline R)`, copies of the warm sets.
 - **`resumeAfterCreate`** (`:177–185,238–239,303–304`, supplied in §3).
   Incorporate the settled child. On failure, credit the new-account price when
   `newAccountCharged`, copy the supplied child output to `returnData` and push
-  zero. The credit is `cfg.stateCosts.bytesPerNewAccount * cfg.stateCosts.costPerStateByte`
-  (`gas.py:54–56`, F10). The EELS halt producer supplies empty output
+  zero. The credit uses `cfg.stateCosts.newAccount`, the same Q132 observer
+  as the debit. The EELS halt producer supplies empty output
   (`interpreter.py:450–459`). On success, clear `returnData` and push the
   complete contract address as an unsigned word. Advance the parent PC by one
-  in either case.
+  in either case. Source comparisons match the observer's product to the reached
+  Python `StateGasCosts.NEW_ACCOUNT` binding (`gas.py:54–56`, F10).
 
 ### 2.6 CALL family and `generic_call` (`I/system.py:369–984`)
 
@@ -1022,13 +1026,13 @@ share `error.isSome = true` while retaining their distinct complete payloads.
 |---|---|---|---|
 | `src/ethereum/forks/amsterdam/vm/instructions/system.py:188–239` | `STFSpec.Vm.Instructions.create` in `STFSpec/Vm/Instructions/Create.lean` | Static guard, three pops, execution charge and size gate, memory expansion, sender nonce read and address query. Continue with the shared creation logic below. | Private frame and action equations, local potential bound (§7) and pinned observations (§4). |
 | `src/ethereum/forks/amsterdam/vm/instructions/system.py:242–304` | `STFSpec.Vm.Instructions.create2` in `STFSpec/Vm/Instructions/Create.lean` | Adds a salt pop and per-word hash charge. Use the expanded init-code window for the two address queries before the sender preflight read. | Private frame and action equations, local potential bound (§7) and pinned observations (§4). |
-| `src/ethereum/forks/amsterdam/vm/instructions/system.py:59–171` | Private `genericCreate` and destination access in `STFSpec/Vm/Instructions/Create.lean` | Clear return data, preflight, warm the destination, charge for a new account, withhold execution gas, test deployability and increment the sender nonce on collision or dispatch. Dispatch drains the reservoir and returns the indexed request. | Private ordered action and local potential laws (§7), and parent, request, child-entry and tracker controls (§4). |
+| `src/ethereum/forks/amsterdam/vm/instructions/system.py:59–171` and `src/ethereum/forks/amsterdam/vm/gas.py:54–56` | Private `genericCreate` and destination access in `STFSpec/Vm/Instructions/Create.lean` | Clear return data, preflight, warm the destination and charge a new account with the Q132 observer. Withhold execution gas, test deployability and increment the sender nonce on collision or dispatch. Dispatch drains the reservoir and returns the indexed request. | Private ordered action and local potential laws (§7), and parent, request, child-entry and tracker controls (§4). |
 
 ### Supplied CREATE and CREATE2 resume
 
 | EELS source at `59c1473d` | Lean declaration | Domain and effects | Laws and tests |
 |---|---|---|---|
-| `src/ethereum/forks/amsterdam/vm/instructions/system.py:171–185,238–239,303–304`; `src/ethereum/forks/amsterdam/vm/__init__.py:218–244`; `src/ethereum/forks/amsterdam/vm/gas.py:54–56,613–616` | `STFSpec.Vm.Instructions.resumeAfterCreate` in `STFSpec/Vm/Instructions/CreateResume.lean`, exported by the Instructions facade | Any supplied config, suspended parent with a free stack slot, request and `ChildOutcome`. Incorporate the child. Resolve the charged-account refund and update return data, stack and PC as in §2.5. | Supplied operation. Private PC, stack, return-data, potential and price laws in §7. Complete pinned wrapper observations and raw controls in §4. |
+| `src/ethereum/forks/amsterdam/vm/instructions/system.py:171–185,238–239,303–304`; `src/ethereum/forks/amsterdam/vm/__init__.py:218–244`; `src/ethereum/forks/amsterdam/vm/gas.py:54–56,613–616` | `STFSpec.Vm.Instructions.resumeAfterCreate` in `STFSpec/Vm/Instructions/CreateResume.lean`, exported by the Instructions facade | Any supplied config, suspended parent with a free stack slot, request and `ChildOutcome`. Incorporate the child. Resolve any failed-creation credit with the Q132 observer and update return data, stack and PC as in §2.5. | Supplied operation. Private PC, stack, return-data, potential and price laws in §7. Complete pinned wrapper observations and raw controls in §4. |
 
 EELS reads the successful child's `current_target`. The request's
 `contractAddress` supplies that value to resume. The child constructor sets
@@ -2524,8 +2528,9 @@ preflight. The action equations thread the full returned world through the
 existing State actions and forward a fault at its original position.
 
 On preflight failure the resulting frame clears return data, pushes zero and
-advances PC. The liveness read supplies the account charge condition. A denied
-state charge retains the warm insertion and skips the deployability check.
+advances PC. The liveness read supplies the condition for charging the
+Q132 new-account price. A denied state charge retains the warm insertion
+and skips the deployability check.
 Withholding precedes the distinct deployability read. On collision the frame
 loses the withheld grant, keeps the remaining reservoir, increments the sender
 nonce through State, pushes zero and advances PC. On dispatch the frame keeps
@@ -2555,8 +2560,9 @@ contradicts the supplied bound. The stack model prepends zero on failure or
 the request address on success. Base's `Address.toNat_toU256` gives the exact
 unsigned address value. By Core's `incorporateChild_phi` and
 `creditStateGasRefund_phi`, resumed potential is the sum of the suspended
-parent and returned child potentials. Equal configured new-account prices
-give equal complete resumed frames. The bound on the child's returned
+parent and returned child potentials. Equality of the configured
+`StateGasCosts.newAccount` amounts gives equal complete resumed frames.
+The bound on the child's returned
 potential and composed progress remain G2 obligations.
 
 **Supplied typed results and Handler.** Their public contracts are exactly the
@@ -4639,7 +4645,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   must still assemble it with the mutable child frame and execute the child.
 
 - **CREATE and CREATE2 resume supplied.** Sections 3, 4 and 7 own the
-  operation, local laws and frame controls. Runner integration must pass
+  operation, local laws and frame controls. The debit and failed-creation
+  credit use the Q132 new-account observer. Runner integration must pass
   the settled child and prove the source address relation and composed G2.
 
 - **Mutable child frame initialization supplied:** §3/§4/§7 cover both inline

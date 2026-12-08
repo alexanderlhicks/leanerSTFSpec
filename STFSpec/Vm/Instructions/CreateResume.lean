@@ -43,8 +43,7 @@ def resumeAfterCreate (cfg : VmConfig) (parent : Frame) (req : CreateRequest)
   let failed := c.error.isSome
   let incorporated := incorporateChild parent c.frame failed c.settled
   let meter := if failed && req.newAccountCharged then
-    creditStateGasRefund incorporated.gasMeter
-      (cfg.stateCosts.bytesPerNewAccount * cfg.stateCosts.costPerStateByte)
+    creditStateGasRefund incorporated.gasMeter cfg.stateCosts.newAccount
   else incorporated.gasMeter
   let result := if failed then U256.ofNat 0 else req.contractAddress.toU256
   { incorporated with
@@ -75,8 +74,7 @@ private theorem resumeAfterCreate_phi (cfg : VmConfig) (parent : Frame) (req : C
 
 private theorem resumeAfterCreate_eq_of_price_eq (a b : VmConfig) (parent : Frame)
     (req : CreateRequest) (c : ChildOutcome) (hs : parent.stack.size < STACK_DEPTH_LIMIT)
-    (price : a.stateCosts.bytesPerNewAccount * a.stateCosts.costPerStateByte =
-      b.stateCosts.bytesPerNewAccount * b.stateCosts.costPerStateByte) :
+    (price : a.stateCosts.newAccount = b.stateCosts.newAccount) :
     resumeAfterCreate a parent req c hs = resumeAfterCreate b parent req c hs := by
   unfold resumeAfterCreate
   dsimp only
