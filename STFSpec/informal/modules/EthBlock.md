@@ -1207,6 +1207,29 @@ separate obligations.
   credit run in order, and the latter retains the absent account's tombstone and
   storage clear. EELS `src/ethereum/forks/amsterdam/fork.py:327,965–1001,1057–1084`
   at `59c1473d`. This control does not execute a Lean block or guest.
+- **Transition receipts (R-PT).** `TransitionReceiptControls.lean` decodes
+  and re-encodes each signed envelope, checks its archived transaction hash,
+  and settles the supplied frame observations before producing its receipt. It compares all 804 receipt bytes,
+  cumulative gas and each singleton receipt root against the three accepted
+  BPO2-to-Amsterdam records. Legacy and type-4 receipts report failure, and
+  the type-1 receipt reports success. The logs are empty in all three. The
+  frame gas, refund and error observations are test inputs, not Lean execution
+  results. EELS `src/ethereum/forks/amsterdam/vm/gas.py:1163–1228`,
+  `src/ethereum/forks/amsterdam/fork.py:628–662,1055–1084` and
+  `src/ethereum/forks/amsterdam/blocks.py:394–414` at `59c1473d`.
+
+  Each control uses `blocks[1]` from the pinned archive. The member paths
+  below are relative to `fixtures/blockchain_tests/for_bpo2toamsterdamattime15k/`.
+  The SHA-256 values identify the complete `statelessInputBytes`.
+  The expected fields come from `receipts[0].rlp`, `receipts[0].transactionHash`,
+  `blockHeader.gasUsed` and `blockHeader.receiptTrie`.
+
+  | Archive member | Input SHA-256 |
+  |---|---|
+  | `amsterdam/eip7997_deterministic_factory_contract/keyless_deployment/keyless_deployment_after_fork.json` | `a9147e3d299b88a51759421e2401ba36210bee713bbb564d9847c9362ef69b18` |
+  | `amsterdam/eip7981_increase_access_list_cost/fork_transition/access_list_intrinsic_across_amsterdam_transition.json` | `287d85045c0156eeee8b038297965b6852c4b5711e0d37770cffdce5b9adba29` |
+  | `amsterdam/eip8038_state_access_gas_cost_increase/fork_transition/auth_intrinsic_at_transition.json` | `380d5da83d8b8067fa1c7ba1a893665ff64d906187f1c3f385a720d8de8bdb75` |
+
 - **Raw chain context.** `ChainContextControls.lean` checks the three
   fields through the Block facade and proves arbitrary independent
   replacements. The interpreted cases cover both parent variants with
