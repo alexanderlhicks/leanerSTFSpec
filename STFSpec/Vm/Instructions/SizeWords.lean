@@ -72,6 +72,11 @@ Pinned EELS `src/ethereum/forks/amsterdam/vm/instructions/environment.py:411–4
 def returndatasize {m : Type → Type} [Monad m] : Handler m :=
   runSize (·.config.costs.opcodeReturnDataSize) (fun _ entry ↦ entry.returnData.size)
 
+/-- Charge and push the modular word for the current aligned memory size.
+Pinned EELS `src/ethereum/forks/amsterdam/vm/instructions/memory.py:119–139`. -/
+def msize {m : Type → Type} [Monad m] : Handler m :=
+  runSize (·.config.costs.opcodeMsize) (fun _ entry ↦ entry.memory.size)
+
 private theorem runSize_denied {m : Type → Type} [Monad m] (price : FrameCtx → Nat)
     (readSize : FrameCtx → Frame → Nat) (ctx : FrameCtx) (entry : Frame) (world : VmWorld m)
     (short : entry.gasMeter.gasLeft < price ctx) :
@@ -145,5 +150,20 @@ private theorem runSize_continue_progress (price : FrameCtx → Nat)
     next.gasMeter.phi + 1 ≤ entry.gasMeter.phi := by
   have accounting := runSize_continue_phi price readSize ctx entry next world nextWorld ran
   omega
+
+private theorem msize_boundary_word {m : Type → Type} [Monad m] (ctx : FrameCtx) (entry : Frame)
+    (world : VmWorld m) (size : entry.memory.size = 2 ^ 256)
+    (payable : ctx.config.costs.opcodeMsize ≤ entry.gasMeter.gasLeft) (space : entry.stack.size < 1024) :
+    ∃ stack : Stack, stack.toList = U256.zero :: entry.stack.toList ∧
+      ((msize ctx entry).run world).run = pure (.ok (.continue { entry with
+        stack, gasMeter.gasLeft := entry.gasMeter.gasLeft - ctx.config.costs.opcodeMsize,
+        pc := entry.pc + 1 }, world)) := by
+  obtain ⟨stack, word, ran⟩ := runSize_success (·.config.costs.opcodeMsize)
+    (fun _ frame ↦ frame.memory.size) ctx entry world payable space
+  have zero : U256.ofNat entry.memory.size = U256.zero := by
+    apply U256.toNat_inj.mp
+    rw [size, sizeWord_firstExcluded, U256.toNat_zero]
+  rw [zero] at word
+  exact ⟨stack, word, ran⟩
 
 end STFSpec.Vm.Instructions
