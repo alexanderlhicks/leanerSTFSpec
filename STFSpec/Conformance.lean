@@ -157,6 +157,7 @@ import STFSpec.Conformance.Block.TransactionEnvelopeControls
 import STFSpec.Conformance.Block.TransactionDecodeControls
 import STFSpec.Conformance.Block.TransactionHashControls
 import STFSpec.Conformance.Block.TrieValueControls
+import STFSpec.Conformance.Block.ReceiptSequenceControls
 import STFSpec.Conformance.Block.TransactionCarrierChecks
 import STFSpec.Conformance.Block.RawBlockChecks
 import STFSpec.Conformance.Block.MaxGasFeeChecks
