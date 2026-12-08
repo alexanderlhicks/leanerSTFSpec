@@ -123,6 +123,9 @@ and its certificate remain open.
 
 The KZG items owned elsewhere: the versioned-hash items (need SHA-256) are in `EthPrecompiles`;
 the scalar-field items are in `EthField`; the point-type aliases are in `EthCurve`.
+Of the `kzg.py` constants, EthPairing owns `BYTES_PER_COMMITMENT`, `BYTES_PER_PROOF`,
+`G1_POINT_AT_INFINITY` and `KZG_SETUP_G2_MONOMIAL_1` in `STFSpec.Pairing.Kzg`, and
+EthPrecompiles owns `VERSIONED_HASH_VERSION_KZG` (`:54`) in `STFSpec.Precompiles.Kzg`.
 
 **External semantics** to specify:
 - `py_ecc.optimized_bn128.optimized_pairing.pairing` (R1) — as a pairing satisfying R3;

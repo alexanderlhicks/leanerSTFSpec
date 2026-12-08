@@ -1022,12 +1022,15 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Raw VM configuration data is supplied:** §3/§5/§7 own the exact four-Nat StateGasCosts, three-Nat VmLimits and complete three-record-field VmConfig, six discharged ordinary ext/eta laws and generic public-only constructor/law/selected-charge clients. F8 specialization and actual Fork, frame and target consistency remain open. Q63 supplies memory pricing separately.
 
-- **State-gas amount callers (Q132).** The standalone SSTORE debit
-  and credit use the storage-set observer, and the standalone CREATE and
-  CREATE2 debit and failed-creation credit use the new-account observer
-  (EthVmInstructions §7). Migrate the remaining charge, credit and
-  reservoir sites to the §5 observers. Establish the reached comparisons
-  with the effective Python bindings.
+- **State-gas amount callers (Q132).** Every supplied caller reads the
+  §5 observers. The standalone SSTORE debit and credit use the storage-set
+  observer. The standalone CALL and CREATE charges and credits, the
+  top-level value-transfer and creation charges and the authorization fold
+  use the new-account observer, and the fold also uses the authorization
+  observer (EthVmInstructions and EthVmRunner §7). The CALL resume credit,
+  the SELFDESTRUCT creation charge and the system-transaction reservoir have
+  no implementation yet, and they must use the same observers. Establish
+  the reached comparisons with the effective Python bindings.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
@@ -1184,9 +1187,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **R-DEL-3 delegation resolver supplied.** §§3/4/5/7 cover the two ordered
   State reads, their error layer, selected execution payment and warmth, and
-  bounded source controls. The caller must carry the returned address, flag,
-  paid meter and warm set through `createEvm`. R-DEL-2 quotation and its
-  caller contract remain separate.
+  bounded source controls. The supplied `createEvm` carries the returned
+  address, flag, paid meter and warm set into the top-level frame
+  (EthVmRunner §2.2). R-DEL-2 quotation and its caller contract remain
+  separate. Checked rollback of the preparation remains open.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
@@ -1305,9 +1309,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthVmRunner`](modules/EthVmRunner.md)
 
-- **Top-level value-transfer charge:** the standalone helper uses the
-  shared Q132 price. Supply its actual `createEvm` call and the R-TOP-2
-  rollback proof under the entry-meter conditions.
+- **Top-level value-transfer charge:** the helper uses the shared Q132
+  price, and the supplied `createEvm` calls it in call preparation. Supply
+  the R-TOP-2 rollback proof under the entry-meter conditions.
 
 - **Authorization meter transport (F12):** the standalone `createEvm` uses
   the supplied conditional certificate at commit. Prove the reached State and
@@ -1566,7 +1570,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **EIP-7997 (deterministic factory)** is listed in `__init__.py:15` but has no code in the Amsterdam package [V, by grep]. There is no `apply_fork` irregularity and no predeploy insertion. The fixture area `eip7997_deterministic_factory_contract` (21) presumably relies on pre-state allocation [I, not checked].
 - **The deposit contract address is mainnet-only.** Test chains use the same constant. This is not a parameter by chain id.
 - **Transition fixtures** `for_bpo2toamsterdamattime15k`: pre-fork blocks are bpo2, which is not instantiated (D3). Their `blockchain_tests` form cannot be run in full by `EthConformance`, and the runnable subset is unlisted. The parent-header fallback decodes a bpo2 header as a bpo5 `PrevHeader`; the shapes are assumed identical [I, not checked for bpo2].
-- **R-F4 stored VM values are supplied:** §3 owns the exact bounded implementation, `rfl` depth law and complete literal/native/parser controls. Remaining BlockConfig values, precompile table, state amount-provider observations, module-derived blob maximum placement, actual FrameCtx/consumer coherence, behavioural termination and guest/EEST/resource/cost gates stay open.
+- **R-F4 stored VM values are supplied:** §3 owns the exact bounded implementation, `rfl` depth law and complete literal/native/parser controls. Remaining BlockConfig values, precompile table, effective source binding of the Q132 state-amount observers (EthVmCore §3), module-derived blob maximum placement, actual FrameCtx/consumer coherence, behavioural termination and guest/EEST/resource/cost gates stay open.
 - **Runtime-patchable gas constants** in EELS (`gas.py:36, 61`): this module fixes the pinned values. A future pin or changed source schedule requires renewed independent acquisition and updated values/controls; the frozen reader does not select a repricing utility or a patched runtime schedule. The acquisition tooling is outside this repository and has no `--check` mode; promoting a catalogue-versus-pinned-EELS check to `scripts/` and CI is outstanding.
 - The **minimum transaction encoding size** needed for law 3 is not established.
 - **`TerminationReady`** is a placeholder: its exact statement depends on the unfinished fuel-adequacy investigation (ARCHITECTURE §5.5; [REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks) G2–G7).

@@ -86,8 +86,7 @@ private def prepareCreation {m : Type → Type} [Monad m] (cfg : VmConfig)
   let account ← liftState (getPreStateAccount te.recipient)
   let world : VmWorld m ← get
   if account = emptyAccount world.tx.block.consts then
-    let price := cfg.stateCosts.bytesPerNewAccount * cfg.stateCosts.costPerStateByte
-    return chargeStateGas g price
+    return chargeStateGas g cfg.stateCosts.newAccount
   else return .ok g
 
 private def prepareCall {m : Type → Type} [Monad m] (cfg : VmConfig)

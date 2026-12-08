@@ -410,7 +410,7 @@ EELS `src/ethereum/forks/amsterdam/vm/instructions/environment.py:330–361` at 
 | `forks/amsterdam/vm/eoa_delegation.py::EOA_DELEGATED_CODE_LENGTH` | 38 | `EOA_DELEGATED_CODE_LENGTH` (supplied) | The complete designator length, 23 bytes. |
 | `forks/amsterdam/vm/eoa_delegation.py::is_valid_delegation` | 42–61 | `isValidDelegation` (supplied) | Exact length and prefix test. EthBlock's EIP-3607 sender check and the runner are prospective consumers. |
 | `forks/amsterdam/vm/eoa_delegation.py::get_delegated_code_address` | 64–81 | `getDelegatedCodeAddress` (supplied) | Exact address suffix on the valid branch. |
-| `forks/amsterdam/vm/eoa_delegation.py::resolve_delegated_code_address` | 84–109 | `resolveDelegatedCodeAddress` (supplied below) | The runner's `createEvm` still needs to consume the address, flag, meter and warmth. |
+| `forks/amsterdam/vm/eoa_delegation.py::resolve_delegated_code_address` | 84–109 | `resolveDelegatedCodeAddress` (supplied below) | The supplied `createEvm` consumes the returned address, flag, meter and warmth in call preparation (EthVmRunner §2.2). R-DEL-2 quotation and checked rollback remain open. |
 | `forks/amsterdam/vm/eoa_delegation.py::calculate_delegation_cost` | 155 | `calculateDelegationCost` | |
 
 ### Supplied KECCAK handler
@@ -1015,7 +1015,7 @@ share `error.isSome = true` while retaining their distinct complete payloads.
 
 | EELS source at `59c1473d` | Lean declaration | Effects and ordered failures | Laws and tests |
 |---|---|---|---|
-| `src/ethereum/forks/amsterdam/vm/instructions/system.py:465–590` and `:375–441`, `src/ethereum/forks/amsterdam/vm/eoa_delegation.py:155–188` | `STFSpec.Vm.Instructions.call` in `STFSpec/Vm/Instructions/Call.lean` | Seven pops, static guard, two-window quote, initial affordability, recipient reads, conditional delegate affordability, final selected code reads, execution and optional state payment, child grants, memory expansion and sender balance. Denial returns the grants and optional credit. Admission returns the complete indexed request. | Private complete early-exit equations in §7 and finite State and request controls in §4. |
+| `src/ethereum/forks/amsterdam/vm/instructions/system.py:465–590` and `:375–441`, `src/ethereum/forks/amsterdam/vm/eoa_delegation.py:155–188` | `STFSpec.Vm.Instructions.call` in `STFSpec/Vm/Instructions/Call.lean` | Seven pops, static guard, two-window quote, initial affordability, recipient reads, conditional delegate affordability, final selected code reads, execution and optional state payment, child grants, memory expansion and sender balance. Denial returns the grants and optional credit. The state payment and credit use the Q132 new-account observer. Admission returns the complete indexed request. | Private complete early-exit equations in §7 and finite State and request controls in §4. |
 | `src/ethereum/forks/amsterdam/vm/instructions/system.py:592–704` | `STFSpec.Vm.Instructions.callcode` in `STFSpec/Vm/Instructions/Call.lean` | Seven pops. Quote and read the selected code, pay the combined execution debit, drain and expand, then read the sender. Admit the self-call in a static parent when the depth and balance checks pass. | Shared private early-exit equations, complete State and request controls and archived reached cases (§§4 and 7). |
 | `src/ethereum/forks/amsterdam/vm/instructions/system.py:781–882` | `STFSpec.Vm.Instructions.delegatecall` in `STFSpec/Vm/Instructions/Call.lean` | Six pops. Quote and read the selected code, pay the combined execution debit, drain and expand, then check depth. Forward the inherited caller and value without transfer. | Shared private early-exit equations, complete State and request controls and archived reached cases (§§4 and 7). |
 | `src/ethereum/forks/amsterdam/vm/instructions/system.py:884–985` | `STFSpec.Vm.Instructions.staticcall` in `STFSpec/Vm/Instructions/Call.lean` | Six pops. Quote and read the selected code, pay the combined execution debit, drain and expand, then check depth. Forward a static child with zero value. | Shared private early-exit equations, complete State and request controls and archived reached cases (§§4 and 7). |
@@ -2406,7 +2406,8 @@ and retains the recipient warmth on denial.
 
 The execution payment covers one quote for both windows and the selected
 access and transfer prices. A nonzero transfer observes recipient liveness
-before the optional state charge. The helper computes the forwarded
+before the optional state charge, which reads
+`ctx.config.stateCosts.newAccount` (Q132). The helper computes the forwarded
 execution grant from the resulting meter with literal zero memory and
 extra costs. Pinned source correspondence uses `GasCosts.ZERO = 0` for
 those two inputs. The raw zero-value transfer price still uses
@@ -2415,7 +2416,7 @@ expansion and the sender account read.
 
 The preflight clears return data. At the depth or balance denial it
 restores the computed execution grant, including the selected stipend,
-and the drained reservoir. It credits the account-creation price when
+and the drained reservoir. It credits the same new-account price when
 charged, pushes zero and advances the PC. Admission carries the strict
 depth and residual stack proofs. It retains the suspended parent's PC,
 exact input bytes, selected code and output window. The opcode's
@@ -4718,9 +4719,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **R-DEL-3 delegation resolver supplied.** §§3/4/5/7 cover the two ordered
   State reads, their error layer, selected execution payment and warmth, and
-  bounded source controls. The caller must carry the returned address, flag,
-  paid meter and warm set through `createEvm`. R-DEL-2 quotation and its
-  caller contract remain separate.
+  bounded source controls. The supplied `createEvm` carries the returned
+  address, flag, paid meter and warm set into the top-level frame
+  (EthVmRunner §2.2). R-DEL-2 quotation and its caller contract remain
+  separate. Checked rollback of the preparation remains open.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 

@@ -148,7 +148,7 @@ Preserve it through execution and use the internal settled result at resume
 |---|---|---|---|
 | `forks/amsterdam/vm/interpreter.py::TransactionOutput` | 86 | `structure TransactionOutput` | Raw carrier supplied; Nat refund preserves the guided abstraction (Q66); producer conversion/range evidence remains open |
 | `forks/amsterdam/vm/interpreter.py::charge_value_transfer_to_non_alive_account` | 119 | `chargeValueTransferToNonAliveAccount` | Standalone charge using the Q132 new-account price, with complete private result checks (§§4–5 and 7). |
-| `forks/amsterdam/vm/interpreter.py::create_evm` | 133–232 | `createEvm` in `STFSpec/Vm/Runner/CreateEvm.lean` | Supplied preparation with typed halts inside `VmM`. Copies the supplied VM config and system address into immutable context (F8). |
+| `forks/amsterdam/vm/interpreter.py::create_evm` | 133–232 | `createEvm` in `STFSpec/Vm/Runner/CreateEvm.lean` | Supplied preparation with typed halts inside `VmM`. Copies the supplied VM config and system address into immutable context (F8). The creation charge reads the Q132 new-account observer. |
 | `forks/amsterdam/vm/interpreter.py::process_top_level` | 235 | `processTopLevelChecked` | O11 checked form |
 | `forks/amsterdam/vm/interpreter.py::process_create` | 324 | `processCreate` | |
 | `forks/amsterdam/vm/interpreter.py::process_call` | 395 | `processCall`, `runFrame`, `runPrecompile` | loop becomes runFrame; :418–431 transfers then emits with ctx.systemAddress and F20 topic |
@@ -156,7 +156,7 @@ Preserve it through execution and use the internal settled result at resume
 | `forks/amsterdam/vm/eoa_delegation.py::NULL_ADDRESS` | 39 | `NULL_ADDRESS : Address := 0` | Supplied in `STFSpec/Vm/Runner/SetDelegation.lean`. |
 | `forks/amsterdam/vm/eoa_delegation.py::recover_authority` | 112 | `recoverAuthority` | Supplied in `STFSpec/Vm/Runner/RecoverAuthority.lean`. Direct `Secp256k1.recover` dependency (D26) and ordered diagnostics and query actions (Q129, R-AUTH-1). |
 | `forks/amsterdam/vm/eoa_delegation.py::validate_authorization` | 191 | `validateAuthorization` | Supplied in `STFSpec/Vm/Runner/ValidateAuthorization.lean`. Recovery, authority insertion and ordered State reads follow R-AUTH-2. |
-| `forks/amsterdam/vm/eoa_delegation.py::set_delegation` | 231 | `setDelegation` | Supplied in `STFSpec/Vm/Runner/SetDelegation.lean`. F12's returned implication delivers the local commit proof. |
+| `forks/amsterdam/vm/eoa_delegation.py::set_delegation` | 231 | `setDelegation` | Supplied in `STFSpec/Vm/Runner/SetDelegation.lean`. F12's returned implication delivers the local commit proof. The state charges read the Q132 new-account and authorization observers. |
 
 The interpreter's limits (`STACK_DEPTH_LIMIT`, `MAX_CODE_SIZE`, `MAX_INIT_CODE_SIZE`) are claimed by `EthVmCore` (`VmLimits`), and the opcode table (`instructions/__init__.py`, `Ops` with `op_implementation`) by `EthVmInstructions`; the precompile mapping (`precompiled_contracts/mapping.py`) is `EthPrecompiles`'; the runner consumes all three.
 
@@ -772,9 +772,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 ## 10. Gaps
 
-- **Top-level value-transfer charge:** the standalone helper uses the
-  shared Q132 price. Supply its actual `createEvm` call and the R-TOP-2
-  rollback proof under the entry-meter conditions.
+- **Top-level value-transfer charge:** the helper uses the shared Q132
+  price, and the supplied `createEvm` calls it in call preparation. Supply
+  the R-TOP-2 rollback proof under the entry-meter conditions.
 
 - **Authorization meter transport (F12):** the standalone `createEvm` uses
   the supplied conditional certificate at commit. Prove the reached State and

@@ -82,8 +82,8 @@ private def applyAuthorization {m : Type → Type} [Monad m] [KeccakQuery m]
   let (selected, warm) ← ExceptT.lift (validateAuthorization env be prior.warm auth)
   let some authority := selected | return { prior with warm }
   let existsNow ← ExceptT.lift (liftState (accountExists authority))
-  let price := env.vm.stateCosts.bytesPerNewAccount * env.vm.stateCosts.costPerStateByte
-  let meter ← if existsNow then pure prior.meter else chargeState prior.meter price
+  let meter ← if existsNow then pure prior.meter
+    else chargeState prior.meter env.vm.stateCosts.newAccount
   let (meter, paidWrites) ← if authority ∈ prior.paidWrites then pure (meter, prior.paidWrites) else do
     let paidMeter ← chargeExecution meter env.vm.costs.accountWrite
     pure (paidMeter, prior.paidWrites.insert authority)
@@ -93,9 +93,8 @@ private def applyAuthorization {m : Type → Type} [Monad m] [KeccakQuery m]
   let (meter, delegationSetFor, code) ← if auth.address = NULL_ADDRESS then
     pure (meter, prior.delegationSetFor, Bytes.empty)
   else do
-    let price := env.vm.stateCosts.bytesPerAuthBase * env.vm.stateCosts.costPerStateByte
     let meter ← if !delegatedBefore && !decide (authority ∈ prior.delegationSetFor) then
-      chargeState meter price else pure meter
+      chargeState meter env.vm.stateCosts.authBase else pure meter
     pure (meter, prior.delegationSetFor.insert authority, EOA_DELEGATION_MARKER ++ auth.address.toBytes)
   let codeHash ← KeccakQuery.keccak code.toByteArray
   ExceptT.lift (liftState (setCode authority code.toByteArray codeHash))
