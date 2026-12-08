@@ -777,7 +777,7 @@ substitution code, record-only native protocol/parser/benchmark, imported source
 values or new oracle suite is involved. These data carriers supply construction
 dependencies for Q63; its separately supplied pricing helpers and ten ordinary laws
 are described below. The Q132 interface below supplies the state amounts.
-Core/Fork values and consumer/coherence, limit specialization, ordering/resource
+Core/Fork value and consumer coherence, limit specialization, ordering/resource
 and VM/guest obligations remain open for their corresponding claims.
 
 ### State-gas amount interface (Q132)
