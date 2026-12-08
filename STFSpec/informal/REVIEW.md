@@ -682,8 +682,8 @@ parameter lists unchanged. The helper's zero identity and complete chronological
 Frame/log equations quantify arbitrary local address/topic. The CALL and CREATE
 constructors prove local F8 inheritance (EthVmInstructions §7). EthVmRunner §§2.2
 and 7 supply the standalone depth-0 context construction in `createEvm`. RunnerEnv
-assembly, composed child transport, both producer source refinements and full config
-assembly remain open. EthFork §3 supplies the
+and full config assembly, composed child transport and both producer source
+refinements remain open. EthFork §3 supplies the
 complete concrete systemAddrs value and private controls. Future controls
 independently vary address/topic through user/system entry,
 nested CALL/CREATE and SELFDESTRUCT, retaining guard/effect order and log discard.

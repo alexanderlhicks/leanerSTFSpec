@@ -205,7 +205,7 @@ in its Except result; no rollback of underlying effects is implied.
 | Q95; `instructions/control_flow.py:101–122,125–146` at the pin | `OverflowSite.pc`, `OverflowSite.gasLeft : OverflowSite` | Separate sites for paid entry PC and paid execution balance | Private `VmFaultCallerProofs.lean` exact types, exhaustive elimination, distinct-site proof and complete observations | Sites and standalone producers are supplied. Actual caller bounds remain open. |
 | Q109; `instructions/block.py:139–169,205–235` at the pin | `OverflowSite.blockNumber`, `OverflowSite.blockGasLimit : OverflowSite` | Distinct nominal sites for paid raw block-field conversions | Private exact types, exhaustive elimination, distinct-site proof and complete observations in `VmFaultCallerProofs.lean` | Sites and standalone producers supplied. Actual caller bounds remain open. |
 | R-EXC-2/§5; State R29, `instructions/block.py:58–62` and the above conversion sites | `VmFault.state : STFSpec.State.StateError → VmFault`; `ancestorHashUnavailable : Nat → VmFault`; `u256Overflow : OverflowSite → VmFault` | Retains the complete supplied state error, raw unbounded offset or conversion site; no action or output projection | Private public-Core-facade exact constructors, exhaustive dependent eliminator, whole-value reconstruction, three injectivity proofs, all pairwise outer-tag disjointness and complete controls (§4) | Carrier supplied; producers, propagation, classification proofs and B14 freezing remain open |
-| Q121 and R-EXC-2, `eoa_delegation.py:281` | `VmFault.authorizationInCreation : VmFault` | Payload-free nominal constructor | `VmFaultCallerProofs.lean` checks exact type, exhaustive elimination, reconstruction, disjointness and the complete tag. EthBlock §4 checks the existing adapters. | Constructor supplied. EthVmRunner §§3 and 7 supply the direct creation-entry guard in `setDelegation` and the empty-list bypass in `createEvm` (Q121), and §4 checks both list shapes. The decoded-caller proof, checked preparation and O13 classification remain open. |
+| Q121 and R-EXC-2, `eoa_delegation.py:281` | `VmFault.authorizationInCreation : VmFault` | Payload-free nominal constructor | `VmFaultCallerProofs.lean` checks exact type, exhaustive elimination, reconstruction, disjointness and the complete tag. EthBlock §4 checks the existing adapters. | Constructor supplied. EthVmRunner §§3 and 7 supply the direct creation-entry guard in `setDelegation` and the empty-list bypass in `createEvm` (Q121), and EthVmRunner §4 checks both list shapes. The decoded-caller proof, checked preparation and O13 classification remain open. |
 
 `Core/VmFault.lean` imports the actual State-owned `StateError`, which already wraps
 `WitnessError`; there is no separate `VmFault.witness`. Core exports the leaf through
@@ -3627,9 +3627,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   The nominal constructor and exhaustive clients are supplied (§§3–5
   and 7). EthVmRunner §§3 and 7 supply the direct creation-entry
   guard in `setDelegation` and the empty-list bypass in `createEvm`,
-  and §4 checks both list shapes. The decoded-caller proof, checked
-  preparation and guest classification remain open with EthVmRunner,
-  EthBlock and O13.
+  and EthVmRunner §4 checks both list shapes. The decoded-caller proof,
+  checked preparation and guest classification remain open with
+  EthVmRunner, EthBlock and O13.
 
 - **Raw VmWorld/VmM wiring is supplied:** §3/§4/§5/§7 own exactly the complete
   single-TxState carrier and StateT-over-ExceptT alias, with private complete

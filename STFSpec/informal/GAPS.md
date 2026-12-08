@@ -837,9 +837,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   The nominal constructor and exhaustive clients are supplied (§§3–5
   and 7). EthVmRunner §§3 and 7 supply the direct creation-entry
   guard in `setDelegation` and the empty-list bypass in `createEvm`,
-  and §4 checks both list shapes. The decoded-caller proof, checked
-  preparation and guest classification remain open with EthVmRunner,
-  EthBlock and O13.
+  and EthVmRunner §4 checks both list shapes. The decoded-caller proof,
+  checked preparation and guest classification remain open with
+  EthVmRunner, EthBlock and O13.
 
 - **Raw VmWorld/VmM wiring is supplied:** §3/§4/§5/§7 own exactly the complete
   single-TxState carrier and StateT-over-ExceptT alias, with private complete
