@@ -1301,20 +1301,17 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthVmRunner`](modules/EthVmRunner.md)
 
-- **Authorization meter transport (F12):** implement the raw authorization
-  action and its conditional success certificate. `createEvm` consumes the
-  branch-local bound at commit. Prove the reached State observations
-  and the actual partial-meter conditions for R-TOP-2 rollback.
+- **Authorization meter transport (F12):** the standalone `createEvm` uses
+  the supplied conditional certificate at commit. Prove the reached State and
+  partial-meter conditions needed by the R-TOP-2 rollback in the checked caller.
 
-- **Authorization validation (Q129):** compose the supplied R-AUTH-1
-  action with the chain and nonce checks, failure projection and State
-  operations in R-AUTH-2.
+- **Authorization fold in the runner:** `createEvm` composes `setDelegation`
+  with frame preparation. The checked caller, world restoration and reached
+  State and authority-set correspondence remain open.
 
-- **Authorization creation fault (Q121):** implement and prove the first
-  flag check of `setDelegation`, the empty-list bypass of `createEvm`
-  and outer fault forwarding by `processTopLevelChecked`. Prove normal
-  source correspondence for the reached assertion. EthBlock §7 owns
-  the decoded caller projection.
+- **Authorization creation fault (Q121):** the standalone wrapper proves the
+  exact reached outer fault at Id and the empty-list bypass. Checked forwarding
+  through `processTopLevelChecked` and EthBlock's decoded caller remain open.
 
 - **Core settlement assertion boundary:** EthVmCore §3/§5/§7 supplies the raw
   ChildSettled predicate and constructive Decidable instance. EthVmInstructions §7
@@ -1339,12 +1336,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   casts/range evidence, settlement and production of the adapter argument (F11)
   are open, along with the execution/fuel/resource/readiness gates.
 
-- **Raw RunnerEnv is supplied:** §3/§5/§7 own its exact three-field Monad-only storage and private complete facade clients. Actual config/table assembly, runtime transport, execution, the F11 producer proof, D5 coupling, fuel, resource and guest/readiness remain open.
+- **Raw RunnerEnv is supplied:** §3/§5/§7 own its exact three-field Monad-only storage and private complete facade clients. Top-frame copying is supplied. Actual config/table assembly, child transport, execution, the F11 producer proof, D5 coupling, fuel, resource and guest/readiness remain open.
 
 - **F8 immutable address transport.** EthVmCore §3/§7 supplies the transfer-log
   helper. EthVmInstructions §7 supplies local CALL and CREATE inheritance. The
-  runner has raw `RunnerEnv.systemAddress` storage. Copying in `createEvm`, wiring
-  the CALL constructor, nested child transport and `processCall` emission remain
+  supplied `createEvm` copies the raw `RunnerEnv.systemAddress` storage. Wiring
+  user and system entry, nested child transport and `processCall` emission remain
   open.
   Required controls vary a supplied address independently of the topic through
   user and system entry, nested CALL/CREATE and `processCreate` to `processCall`.

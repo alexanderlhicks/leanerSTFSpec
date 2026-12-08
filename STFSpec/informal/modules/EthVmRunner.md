@@ -1,6 +1,6 @@
 # `EthVmRunner`: message-call and create execution, child frames, precompile dispatch, termination
 
-*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, local precompile adapter, top-level value-transfer charge and raw authorization recovery supplied. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, local precompile adapter, top-level value-transfer charge, authorization fold and top-level frame preparation supplied. Date: 2026-12-06. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F3, F8, F10, F11, F12, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D13, D14, D17, D22, D23, D24, D26 · questions: B11/Q28, B12/Q4, B14, F11, Q6/Q20, Q83, Q91, Q108, Q121, Q129.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference not yet checked by proof or execution. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -56,7 +56,15 @@ In this order:
   all 64 public-key bytes without a prefix. Return bytes `[12:32]` of
   this digest as the authority address (`:152`). Both hashes are
   `KeccakQuery` calls in `m` (D5).
-- **R-AUTH-2** `validateAuthorization` (`:191–228`) returns `none` if `chain_id ∉ {block chain id, 0}`, `nonce ≥ 2^64 − 1`, or recovery fails; **otherwise it warms the authority first** (`:216`), then returns `none` if the authority's code is non-empty and not a designator, or its nonce differs from `auth.nonce`.
+- **R-AUTH-2** `validateAuthorization` (`:191–228`) checks chain
+  membership (`chain_id ∈ {block chain id, 0}`), then `nonce < 2^64 − 1`,
+  then recovery. Failure at any of those steps returns `none` and the
+  supplied authority set. On recovery success, insert the authority into
+  that set (`:216`) before reading its account and then the account's
+  code by hash (`:218–219`). Check that the code is empty or a valid
+  designator, then check the account nonce against `auth.nonce`.
+  Rejection at either check returns `none` with the updated authority
+  set. Success returns the authority with the same updated set.
 - **R-AUTH-3** `setDelegation` (`:231–321`) first checks `te.isCreate`
   (Q121). If true, raise the payload-free outer fault
   `VmFault.authorizationInCreation` before any State access, signature
@@ -140,15 +148,15 @@ Preserve it through execution and use the internal settled result at resume
 |---|---|---|---|
 | `forks/amsterdam/vm/interpreter.py::TransactionOutput` | 86 | `structure TransactionOutput` | Raw carrier supplied; Nat refund preserves the guided abstraction (Q66); producer conversion/range evidence remains open |
 | `forks/amsterdam/vm/interpreter.py::charge_value_transfer_to_non_alive_account` | 119 | `chargeValueTransferToNonAliveAccount` | Standalone charge and complete private result checks (§§4–5 and 7). |
-| `forks/amsterdam/vm/interpreter.py::create_evm` | 133 | `createEvm` | returns `Except ExceptionalHalt` inside `VmM`; copies supplied env.vm and env.systemAddress into immutable context (F8) |
+| `forks/amsterdam/vm/interpreter.py::create_evm` | 133–232 | `createEvm` in `STFSpec/Vm/Runner/CreateEvm.lean` | Supplied preparation with typed halts inside `VmM`. Copies the supplied VM config and system address into immutable context (F8). |
 | `forks/amsterdam/vm/interpreter.py::process_top_level` | 235 | `processTopLevelChecked` | O11 checked form |
 | `forks/amsterdam/vm/interpreter.py::process_create` | 324 | `processCreate` | |
 | `forks/amsterdam/vm/interpreter.py::process_call` | 395 | `processCall`, `runFrame`, `runPrecompile` | loop becomes runFrame; :418–431 transfers then emits with ctx.systemAddress and F20 topic |
 | `forks/amsterdam/vm/eoa_delegation.py::SET_CODE_TX_MAGIC` | 35 | `SET_CODE_TX_MAGIC : Bytes := 0x05` | |
-| `forks/amsterdam/vm/eoa_delegation.py::NULL_ADDRESS` | 39 | `NULL_ADDRESS : Address := 0` | |
+| `forks/amsterdam/vm/eoa_delegation.py::NULL_ADDRESS` | 39 | `NULL_ADDRESS : Address := 0` | Supplied in `STFSpec/Vm/Runner/SetDelegation.lean`. |
 | `forks/amsterdam/vm/eoa_delegation.py::recover_authority` | 112 | `recoverAuthority` | Supplied in `STFSpec/Vm/Runner/RecoverAuthority.lean`. Direct `Secp256k1.recover` dependency (D26) and ordered diagnostics and query actions (Q129, R-AUTH-1). |
-| `forks/amsterdam/vm/eoa_delegation.py::validate_authorization` | 191 | `validateAuthorization` | |
-| `forks/amsterdam/vm/eoa_delegation.py::set_delegation` | 231 | `setDelegation` | Planned. F12's returned implication delivers the local commit proof. |
+| `forks/amsterdam/vm/eoa_delegation.py::validate_authorization` | 191 | `validateAuthorization` | Supplied in `STFSpec/Vm/Runner/ValidateAuthorization.lean`. Recovery, authority insertion and ordered State reads follow R-AUTH-2. |
+| `forks/amsterdam/vm/eoa_delegation.py::set_delegation` | 231 | `setDelegation` | Supplied in `STFSpec/Vm/Runner/SetDelegation.lean`. F12's returned implication delivers the local commit proof. |
 
 The interpreter's limits (`STACK_DEPTH_LIMIT`, `MAX_CODE_SIZE`, `MAX_INIT_CODE_SIZE`) are claimed by `EthVmCore` (`VmLimits`), and the opcode table (`instructions/__init__.py`, `Ops` with `op_implementation`) by `EthVmInstructions`; the precompile mapping (`precompiled_contracts/mapping.py`) is `EthPrecompiles`'; the runner consumes all three.
 
@@ -235,8 +243,20 @@ public Runner facade. A parameterized local Id singleton supplies its actual
 lookup-domain proof and successful action certificate through Core's existing
 `satisfiesM_id_iff`; it is an inhabitant, not the installed Ethereum table.
 The generic witness client uses the stored table's actual `meter_law`, without
-observing arbitrary-monad results or strengthening Q83. Assembly, dispatch,
-transformer bridges, copying into FrameCtx and all execution remain unimplemented.
+observing arbitrary-monad results or strengthening Q83. The top-frame copy is
+supplied below. Assembly, dispatch, transformer bridges and checked execution
+remain unimplemented.
+
+**Supplied top-level frame preparation.** `createEvm` follows §2.2. Its
+nonempty authorization branch invokes the actual `setDelegation` and uses the
+returned bound to commit. Creation tests the current account for deployability
+and prices the pre-state account without a code read. Call preparation charges
+for value transfer before delegation resolution and loads the resolved account's
+code. The result retains both VM environments and the supplied policy, all six
+meter fields and exact address and slot sets. Private ordinary expressions
+characterize construction on successful Id results, the no-authorization branch,
+initial warmth and the Q121 outer fault. The prepared frame is not dispatched.
+EELS `interpreter.py:133–232` at `59c1473d`.
 
 **Supplied checked control carriers (source-free).** These Lean-side carriers
 have no corresponding EELS runtime operation; no source execution correspondence
@@ -278,6 +298,15 @@ available to the caller of `createEvm`. The actual call and rollback belong
 to R-TOP-1 and R-TOP-2.
 
 ## 4. Tests
+
+- **Signed STOP transaction.** `GoldenStopTransactionControls.lean` checks the
+  Amsterdam EEST `test_existing_account_no_refund` transaction through sender
+  recovery, gas allocation, prepayment, frame preparation, STOP and settlement.
+  The test checks the terminal PC and all six meter fields, the four settlement
+  amounts and both credits. It carries the live State through the final writes
+  and checks the account and code effects and the complete provider order.
+  The finite provider distinguishes observed absence from an unrecorded lookup.
+  This is a transaction-stage control, not a Lean witness or guest execution.
 
 - **Top-level value-transfer charge.** `ChargeValueTransferControls.lean`
   checks the complete six-field meter and read observations through the
@@ -363,11 +392,24 @@ to R-TOP-1 and R-TOP-2.
   mark 107 under a map shortcut. These are ordinary proof clients of the project
   adapter, without EELS execution or rollback claims.
 
-**F8 construction/producer controls (unimplemented).** Use a nonliteral supplied
-RunnerEnv address and an independently varied F20 topic. Check successful createEvm
-copying and complete logs through user/system entry, nested CALL/CREATE and
-processCreate→processCall, including zero/self-transfer suppression. Keep child
-success and outer revert/halt discard cases under the existing settlement contract.
+**Top-level preparation controls (R-TOP, F8, F12).**
+`CreateEvmControls.lean` checks complete selected frame fields and the observed
+world for creation and call, both delegation tariffs and typed payment failures.
+It checks that an outer State fault and the Q121 creation fault stay outer.
+The empty authorization case leaves an inconsistent supplied meter unchanged
+when no preparation charge is reached.
+Thirteen direct source cases at `59c1473d` match the interpreted Lean projection
+under both Python modes. They include current versus pre-state creation pricing,
+a signed authorization, successful and denied dispatch preparation after commit,
+and one controlled code-provider rejection. The whole observation retains
+reached provider and Keccak calls. The tested provider rejection compares order
+and payload at the outer boundary, not Python exception types with Lean constructors.
+No fixture, opcode dispatch, rollback or emitted log is exercised here.
+
+**Open F8 producer controls.** Vary the supplied system address independently
+of the F20 topic and check complete logs through user and system entry, nested
+CALL/CREATE and `processCreate` to `processCall`. Include zero/self-transfer
+suppression and discard after child success and outer revert or halt.
 
 - **EEST fixture areas:** depth and recursion: `ported_static/stCallCreateCallCodeTest`, `stDelegatecallTestHomestead`, `stSystemOperationsTest`, `stRecursiveCreate`, `stCallCodes`; creation: `stCreateTest`, `stCreate2`, `stInitCodeTest`, `stCodeSizeLimit`, `frontier/create`, `amsterdam/eip7954_increase_max_contract_size`, `amsterdam/eip7997_deterministic_factory_contract`; top frame and authorizations: `prague/eip7702_set_code_tx` (86), `amsterdam/eip2780_reduce_intrinsic_tx_gas` (`test_top_frame_charges.py`), `amsterdam/eip8037_state_creation_gas_cost_increase` (`test_state_gas_set_code.py`, `test_state_gas_reservoir.py`, `test_state_gas_system_calls.py`, `test_state_gas_cross_frame_refund.py`), `amsterdam/eip8038_*` (`test_set_code_auth_gas.py`, `test_set_code_auth_refunds.py`), `ported_static/stEIP3607`, `stTransactionTest`; revert/halt settlement: `stRevertTest`, `stZeroCallsRevert`, `stReturnDataTest`; precompile dispatch: `frontier/precompiles`, `ported_static/stPreCompiledContracts`, `stPreCompiledContracts2`, the BLS/BN/P256/KZG/modexp/blake2 areas (`prague/eip2537_bls_12_381_precompiles`, `byzantium/eip196_ec_add_mul`, `eip197_ec_pairing`, `osaka/eip7951_p256verify_precompiles`, `istanbul/eip152_blake2`, `osaka/eip7883_modexp_gas_increase`); transfer logs at frame entry: `amsterdam/eip7708_eth_transfer_logs`; time-sensitive: `stQuadraticComplexityTest`, `stAttackTest`, `paris/security`.
 - **Authorization recovery controls (Q129):**
@@ -379,7 +421,25 @@ success and outer revert/halt discard cases under the existing settlement contra
   returned address. They vary both chain ID and nonce, including their
   maximum values. Two scripted oracle cases check a supplied signing digest
   that yields infinity and a supplied second answer whose 20-byte suffix
-  begins with zero. Validator controls remain open under R-AUTH-2.
+  begins with zero.
+- **Authorization validator controls (R-AUTH-2):**
+  `STFSpec/Conformance/Vm/Runner/ValidateAuthorizationControls.lean`
+  checks the returned option and complete authority set, all four
+  transaction observation sets, and the ordered query and read trace.
+  Eight pinned source cases cover both chain routes, a chain with high
+  bits set, maximum nonce, malformed and curve-rejected signatures,
+  empty code, a valid designator, wrong designator length and nonce
+  mismatch. Two State-provider failures check exact outer faults and
+  the reached trace prefix.
+- **Authorization fold controls (R-AUTH-3, F12, Q121):**
+  `STFSpec/Conformance/Vm/Runner/SetDelegationControls.lean` checks 13
+  pinned cases. Direct empty and nonempty creation entries fault before
+  any effect. Call cases check rejected authorizations, new accounts,
+  repeated paid writes, delegation and clearing, an existing designator,
+  and failure at each of the three payment sites. Compare the complete
+  successful meter, both returned sets, account and code writes, storage
+  clears, observations and ordered query and provider trace. The raw
+  empty and wrong-chain cases retain a reservoir above its baseline.
 - **EELS unit tests:** none for `interpreter.py` or `eoa_delegation.py` at e1a316a0 [V]; `tests/json_loader/test_trace.py` checks only trace hooks.
 - **`core` `#guard` cases:** top-level call to a precompile; call to an EOA delegated to a precompile (runs nothing, succeeds, empty output); delegation chain of length 2 (halts with InvalidOpcode 0xEF); preparation OOG in `setDelegation` (delegations reverted, `restoreStateGasToEntry`, all gas forfeited); create transaction to a collision address; code deposit of exactly `0x10000` and `0x10001` bytes; code starting with `0xEF`; revert in init code (parent sees revert data); value transfer to self (no transfer log); `refundCounter` negative in a child that later succeeds.
 - **Adversarial:** a call chain to depth 1024 (the 1025th frame is refused by preflight, returns 0, no child); recursion with 63/64 decay to exhaustion; 10⁴ sibling calls from one parent (warm-set persistence, rope logs); inner success followed by outer revert; child halts at the first instruction; a frame with `gas_left = 0` running JUMPDEST; a test-only policy `constBudget 1` that must produce `InternalError.fuelExhausted` (and never EVM out-of-gas) to test the O11 separation.
@@ -433,7 +493,7 @@ def processCreate (env : RunnerEnv m) (b : BudgetPolicy) (ctx : FrameCtx) (f : F
 def runPrecompile {m : Type → Type} [Monad m]
     (p : PrecompileFn m) (f : Frame) (input : Bytes) : m FrameResult
 
--- Top level (public)
+-- Top level (public, preparation supplied)
 def chargeValueTransferToNonAliveAccount (cfg : VmConfig) (g : GasMeter) (recipient : Address) (value : U256) : VmM m (Except ExceptionalHalt GasMeter)
 def createEvm {m : Type → Type} [Monad m] [KeccakQuery m]
     (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment)
@@ -445,15 +505,18 @@ def processTopLevelChecked (env : RunnerEnv m) (b : BudgetPolicy := phiBudget)
     VmM m (Except InternalError (TransactionOutput × AddrSet))   -- preparation failure: entry-meter law (R-TOP-2)
 
 -- EIP-7702, transaction side (public)
-def SET_CODE_TX_MAGIC : Bytes; def NULL_ADDRESS : Address
+def SET_CODE_TX_MAGIC : Bytes
+def NULL_ADDRESS : Address  -- R-AUTH-3, supplied
 def recoverAuthority {m : Type → Type} [Monad m] [KeccakQuery m]
     (auth : Authorization) : m (Except SignatureError Address)  -- Q129, R-AUTH-1, supplied
-def validateAuthorization (env : RunnerEnv m) (be : BlockEnvironment) (warmAuth : AddrSet) (a : Authorization) : VmM m (Option Address × AddrSet)
+def validateAuthorization {m : Type → Type} [Monad m] [KeccakQuery m]
+    (_env : RunnerEnv m) (be : BlockEnvironment) (warmAuth : AddrSet) (a : Authorization) :
+    VmM m (Option Address × AddrSet)  -- R-AUTH-2, supplied
 def setDelegation {m : Type → Type} [Monad m] [KeccakQuery m]
     (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment)
     (paidWrites : AddrSet) (g : GasMeter) :
     VmM m (Except ExceptionalHalt (AddrSet × AddrSet × {g' : GasMeter //
-      g.stateGasLeft ≤ g.stateGasBaseline → g'.stateGasLeft ≤ g'.stateGasBaseline}))   -- F12
+      g.stateGasLeft ≤ g.stateGasBaseline → g'.stateGasLeft ≤ g'.stateGasBaseline}))   -- F12, supplied
 
 -- Semantic relation and fuel guarantees (public, Prop-valued; stated at m := Id)
 inductive ExecKind | frameLoop | call | create   -- supplied nominal carrier only
@@ -558,7 +621,17 @@ independence and potential-equality transport; `addRefund_phi` and
 unfolding Core semantics. No public equation theorem, monotonicity, execution,
 termination or fuel-adequacy result is added. The remaining laws below are planned.
 
-**Context construction** [C] (F8): whenever `createEvm env be te paidWrites g entryBound` successfully returns `(ctx, f, paidWrites')`, `ctx.config = env.vm` and `ctx.systemAddress = env.systemAddress`. Both child constructors preserve `systemAddress` exactly (EthVmInstructions §7). Actual `processCall` emission reads `ctx.systemAddress`, including when `processCreate` delegates to it. Intended block assembly supplies `env = cfg.runnerEnv`; pinned-source refinement then instantiates the inherited address with Fork's pinned value and the separately coherent F20 topic. These are construction/refinement obligations, not an added admission predicate on arbitrary raw RunnerEnv/FrameCtx, Step/Exec, independent gas laws or all StateT actions. Whole-context equalities must retain the new field.
+**Context construction (F8, supplied for top-frame preparation).** The private
+whole-construction law for a successful Id `createEvm` result gives
+`ctx.config = env.vm` and `ctx.systemAddress = env.systemAddress`, with both
+environments and the original transaction target. The jump destination map uses
+the acquired code. Both child constructors preserve `systemAddress` exactly
+(EthVmInstructions §7). Actual child transport and `processCall` emission remain
+open, including when `processCreate` delegates to it. Intended block assembly
+supplies `env = cfg.runnerEnv`. Pinned-source refinement then selects Fork's
+pinned value and the separately coherent F20 topic. This adds no admission
+predicate on arbitrary raw RunnerEnv/FrameCtx, Step/Exec, independent gas laws or
+StateT actions.
 
 **Structural** [T]: the mutual definition is accepted by `termination_by` with the measure of R-TERM-1 (G3). No `partial`, no global fuel, no helper without its own measure.
 
@@ -594,17 +667,24 @@ has to establish the preparation-meter conditions for the actual call.
 R-AUTH-1 branches in `eoa_delegation.py:132–152` at `59c1473d`. The two
 queries consume their supplied answers in order. The first is the signing
 digest for the pure recovery call. The second determines the returned
-address. `Address.toBytes_ofNat_toNat` gives the exact 20-byte suffix. The
-validator projects signature errors to `none` before the first warm-set
-insertion under R-AUTH-2 (`:211–216`). The proof for the actual validator
-must account for its State operations.
+address. `Address.toBytes_ofNat_toNat` gives the exact 20-byte suffix.
+
+**Authorization validation (R-AUTH-2, supplied).** The validator lifts
+the raw recovery action into `VmM`. A signature error becomes `none`
+before the first authority insertion. Once recovery succeeds, an
+ordinary code or nonce rejection retains that insertion and both
+reached State reads. An outer State error propagates through
+`liftState` with its exact payload and suppresses later reads.
+`RunnerEnv` provides the guided runner entry signature. The validator
+reads the block chain ID and obtains account and code data from the
+current world.
 
 **Authorizations and commit (F12).** Each successful execution charge
 preserves the reservoir, baseline and refund. Each successful state
 charge preserves the baseline and refund and decreases the reservoir
 or leaves it unchanged. These facts transport the returned implication
 through the authorization loop, including skipped and rejected items.
-The reached `createEvm` branch applies it to the supplied entry proof.
+The supplied `createEvm` branch applies it to the entry proof before dispatch preparation.
 A consumer that accepts inconsistent entries needs its own evidence to
 obtain an unconditional result bound from those calls.
 `createEvm` requires that entry proof on every nonempty authorization
@@ -612,6 +692,12 @@ branch. This is a sufficient domain for the reached commit assertion.
 Normal EELS can accept raw entries whose authorization charges repair
 the bound, or halt before the assertion, on a wider nonempty domain.
 The selected wrapper covers the bounded R-TOP-1 entry.
+
+The supplied `setDelegation` fold carries proofs that the current
+baseline and refund equal the entry values and the reservoir has not
+increased. The returned subtype needs only the local implication from
+the entry bound to the returned bound. It can return a complete raw
+meter even when the input bound is unavailable.
 
 The only typed authorization halt is `outOfGas`. A reached State fault
 uses the outer VM fault channel. R-TOP-2 restores the snapshot and
@@ -621,11 +707,11 @@ that `AUTH_BASE` is charged at most once per authority and never credited
 back still needs its production proof (`eoa_delegation.py:253–258`).
 
 **Authorization creation fault (Q121).** A reached creation entry to
-`setDelegation` fails through `VmM` on any raw meter. For `createEvm`,
-reachability requires a nonempty list and the F12 entry bound still
-applies. Empty-list creation proceeds with ordinary frame preparation.
-`processTopLevelChecked` constructs the F12 bound and forwards the
-reached fault through `VmM`. The outer result carries no returned
+`setDelegation` fails through `VmM` on any raw meter. The supplied
+`createEvm` reaches it only with a nonempty list in its F12 entry domain.
+The private Id law gives the exact outer fault. Empty-list creation bypasses
+authorization and proceeds with ordinary frame preparation. The future
+`processTopLevelChecked` must construct the F12 bound and forward the fault. The outer result carries no returned
 world or frame. R-TOP-2 handles only a typed preparation halt and the
 checked runner retains its separate `InternalError` channel. The
 Block adapter and the proof for the actual decoded caller belong to
@@ -679,20 +765,17 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 ## 10. Gaps
 
-- **Authorization meter transport (F12):** implement the raw authorization
-  action and its conditional success certificate. `createEvm` consumes the
-  branch-local bound at commit. Prove the reached State observations
-  and the actual partial-meter conditions for R-TOP-2 rollback.
+- **Authorization meter transport (F12):** the standalone `createEvm` uses
+  the supplied conditional certificate at commit. Prove the reached State and
+  partial-meter conditions needed by the R-TOP-2 rollback in the checked caller.
 
-- **Authorization validation (Q129):** compose the supplied R-AUTH-1
-  action with the chain and nonce checks, failure projection and State
-  operations in R-AUTH-2.
+- **Authorization fold in the runner:** `createEvm` composes `setDelegation`
+  with frame preparation. The checked caller, world restoration and reached
+  State and authority-set correspondence remain open.
 
-- **Authorization creation fault (Q121):** implement and prove the first
-  flag check of `setDelegation`, the empty-list bypass of `createEvm`
-  and outer fault forwarding by `processTopLevelChecked`. Prove normal
-  source correspondence for the reached assertion. EthBlock §7 owns
-  the decoded caller projection.
+- **Authorization creation fault (Q121):** the standalone wrapper proves the
+  exact reached outer fault at Id and the empty-list bypass. Checked forwarding
+  through `processTopLevelChecked` and EthBlock's decoded caller remain open.
 
 - **Core settlement assertion boundary:** EthVmCore §3/§5/§7 supplies the raw
   ChildSettled predicate and constructive Decidable instance. EthVmInstructions §7
@@ -717,12 +800,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   casts/range evidence, settlement and production of the adapter argument (F11)
   are open, along with the execution/fuel/resource/readiness gates.
 
-- **Raw RunnerEnv is supplied:** §3/§5/§7 own its exact three-field Monad-only storage and private complete facade clients. Actual config/table assembly, runtime transport, execution, the F11 producer proof, D5 coupling, fuel, resource and guest/readiness remain open.
+- **Raw RunnerEnv is supplied:** §3/§5/§7 own its exact three-field Monad-only storage and private complete facade clients. Top-frame copying is supplied. Actual config/table assembly, child transport, execution, the F11 producer proof, D5 coupling, fuel, resource and guest/readiness remain open.
 
 - **F8 immutable address transport.** EthVmCore §3/§7 supplies the transfer-log
   helper. EthVmInstructions §7 supplies local CALL and CREATE inheritance. The
-  runner has raw `RunnerEnv.systemAddress` storage. Copying in `createEvm`, wiring
-  the CALL constructor, nested child transport and `processCall` emission remain
+  supplied `createEvm` copies the raw `RunnerEnv.systemAddress` storage. Wiring
+  user and system entry, nested child transport and `processCall` emission remain
   open.
   Required controls vary a supplied address independently of the topic through
   user and system entry, nested CALL/CREATE and `processCreate` to `processCall`.
