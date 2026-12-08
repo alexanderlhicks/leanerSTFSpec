@@ -64,3 +64,15 @@ private def emptyChildren (n : Nat) : List RlpItem :=
 #guard (encodePayloadModel [.bytes (bytes [0]), .bytes ByteArray.empty,
   .list [.bytes (bytes [128])]]) = [0, 128, 194, 129, 128]
 #guard (encode (.list (emptyChildren 56))).size = encodedSize (.list (emptyChildren 56))
+
+private def sizeCases : List (RlpItem × Nat) :=
+  [(.bytes ByteArray.empty, 1), (.bytes (bytes [0]), 1), (.bytes (bytes [127]), 1),
+    (.bytes (bytes [128]), 2), (.bytes (bytes [255]), 2), (.bytes (repeated 55), 56),
+    (.bytes (repeated 56), 58), (.bytes (repeated 255), 257), (.bytes (repeated 256), 259),
+    (.list [], 1), (.list (emptyChildren 255), 257), (.list (emptyChildren 256), 259),
+    (.list [.list (emptyChildren 53), .bytes (bytes [0])], 56),
+    (.list [.list (emptyChildren 54), .bytes (bytes [0])], 58)]
+
+#guard sizeCases.all (fun (item, expected) =>
+  encodedSize item == expected && (encode item).size == expected &&
+    (encodeModel item).length == expected)
