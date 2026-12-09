@@ -1,7 +1,7 @@
 # `EthVmInstructions`: one handler per opcode, `StepResult`, child requests and resume operations
 
 *Status: informal specification, draft. Section 3 records the supplied operations and local laws. Date: 2026-12-05. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F8, F10, F11, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D13, D14, D17, D18, D26, D27 · questions: B7/Q24, B8/Q1, B14/Q23, Q91, Q92, Q93, Q94, Q95, Q102, Q107, Q108, Q109, Q130, Q131, F11.*
+*Navigation: interface findings F1, F8, F10, F11, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D13, D14, D17, D18, D26, D27 · questions: B7/Q24, B8/Q1, B14/Q23, Q91, Q92, Q93, Q94, Q95, Q102, Q107, Q108, Q109, Q130, Q131, Q132, F11.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise; `I/` abbreviates `instructions/`. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -311,7 +311,8 @@ originator's balance is nonzero.
 
 At the final execution payment, add `ctx.config.costs.zero` to the quote
 for an ordinary sweep (Q131). A creating sweep adds `ctx.config.costs.accountWrite`
-and selects state gas `NEW_ACCOUNT`. The ordinary state-gas amount is zero.
+and selects `ctx.config.stateCosts.newAccount` for `NEW_ACCOUNT` (Q132).
+The ordinary state-gas amount is zero.
 Apply `charge_gas` before `charge_state_gas`. Under pinned Amsterdam, the
 base and cold prices are 5,000 and 3,000, the account-write price is 9,000
 and ZERO is zero. EELS `I/system.py:718–757` at `59c1473d`.
@@ -403,7 +404,7 @@ EELS `src/ethereum/forks/amsterdam/vm/instructions/environment.py:330–361` at 
 | `forks/amsterdam/vm/instructions/storage.py::*` | 37–216 | `sload` and `sstore` (supplied below), `tload` (supplied below), `tstore` (supplied below) | |
 | `forks/amsterdam/vm/instructions/control_flow.py::*` | 22–171 | `stop`, `jump`, `jumpi`, `pc`, `gasLeft`, `jumpdest` | The supplied standalone handlers and local contracts are recorded below. |
 | `forks/amsterdam/vm/instructions/log.py::*` | 32 | `logN` | The standalone handler and local laws cover all five aliases (§§3–5 and §7). |
-| `forks/amsterdam/vm/instructions/system.py::*` | 66–1023 | `genericCreate`, `create`, `create2`, `return_`, `GenericCall` (→ `CallRequest`), `genericCall`, `call`, `callcode`, `selfdestruct`, `delegatecall`, `staticcall`, `revert`, plus `resumeAfterCall`, `resumeAfterCreate` | the EELS functions are split at the dispatch point (§2.5–2.6) |
+| `forks/amsterdam/vm/instructions/system.py::*` | 66–1023 | `genericCreate`, `create`, `create2`, `return_`, `GenericCall` (→ `CallRequest`), `genericCall`, `call`, `callcode`, `selfdestruct` (supplied below), `delegatecall`, `staticcall`, `revert`, plus `resumeAfterCall`, `resumeAfterCreate` | the EELS functions are split at the dispatch point (§2.5–2.6) |
 | `forks/amsterdam/vm/__init__.py::CALL_SUCCESS` | 39 | `CALL_SUCCESS : U256 := 1` | |
 | `forks/amsterdam/vm/eoa_delegation.py::EOA_DELEGATION_MARKER` | 36 | `EOA_DELEGATION_MARKER` (supplied) | The complete byte sequence `0xEF0100`. |
 | `forks/amsterdam/vm/eoa_delegation.py::EOA_DELEGATION_MARKER_LENGTH` | 37 | `EOA_DELEGATION_MARKER_LENGTH` (supplied) | The size of `EOA_DELEGATION_MARKER`, 3 bytes. |
@@ -1094,6 +1095,14 @@ Memory laws supply expansion alignment and the local write proof.
 | EELS source at `59c1473d` | Lean declaration | Complete local effect |
 |---|---|---|
 | `vm/instructions/log.py:28–86` | `logN (n : Fin 5)` in `LogOpcode.lean` | Pop the window and exactly `n` topics. Charge the full configured cost. Expand before checking static mode. A successful call appends the whole log in pop order and advances PC. |
+
+### Standalone SELFDESTRUCT (Q131, Q132)
+
+| EELS source at the pin | Lean declaration | Complete local effect |
+|---|---|---|
+| `src/ethereum/forks/amsterdam/vm/instructions/system.py:706–778` | `selfdestruct` in `STFSpec/Vm/Instructions/Selfdestruct.lean`, exported by the Instructions facade | The handler uses the Core execution and state charges in §2.7 order and the Q132 observer for a creating sweep. It lifts State liveness, account and balance-move operations and uses the existing F8 log helper. The private equations and controls are in §§4 and 7. |
+
+Dispatch and runner settlement remain open.
 
 ## 4. Tests
 
@@ -1868,13 +1877,28 @@ limit. Changing either grant, the account-charge marker or either output
 word leaves the whole context unchanged. Pinned checks observe the immutable
 child at the internal call boundary. Producer and execution checks remain open.
 
-**Remaining F8 inheritance and SELFDESTRUCT controls.** Vary the inherited
-system address and the F20 topic independently for SELFDESTRUCT. Compare complete logs for zero/nonzero balances
-and equal/unequal beneficiaries, including all existing static/gas/state-fault
-precedence and runner-owned revert/halt discard. For Q131, exercise an ordinary
-sweep that passes the early check and fails the final execution payment under
-nonzero configured ZERO. Vary ZERO in reached creating sweeps and check the
-execution debit, selected state charge and their failure order.
+**Standalone SELFDESTRUCT controls.** The 18 interpreted guards in
+`SelfdestructControls.lean` cover cold and warm sweeps, self-sweeps,
+beneficiary masking, zero balance, beneficiary creation and deletion registration. They compare
+the complete log with a supplied nonliteral address and topic. Repricing
+controls check the Q132 state amount and show that nonzero configured ZERO
+can deny an ordinary payment after the early check. The guards also cover
+static failure before pop, stack underflow before affordability, cold
+denial before warming and reads, creation execution denial versus state
+denial, exact spill, and outer State faults at the beneficiary and origin
+lookups. The denial guards check every meter field and preserve the account
+writes and deletion set.
+
+Five out-of-tree pinned EELS comparisons in both Python modes cover two
+distinct-beneficiary cases, a self-sweep, a zero-balance sweep and beneficiary
+creation. They compare the captured frame, empty output, account reads and
+writes, and deletion set. These are bounded observations, not a general
+source correspondence theorem.
+
+Composed F8 controls must still vary the inherited address and F20 topic
+independently through the runner. The runner must relate the reached State
+and gas failures to snapshot restoration and log discard. Extend the source
+comparison to all failure prefixes and general raw-price inputs.
 
 **Standalone TSTORE controls.** `TstoreChecks.lean` checks static precedence,
 both pop failures, a failed charge after both pops, exact and surplus gas,
@@ -2342,7 +2366,10 @@ def create2 {m : Type → Type} [Monad m] [KeccakQuery m] : Handler m
 -- Supplied standalone EXTCODESIZE (Q107).
 def extcodesize {m : Type → Type} [Monad m] : Handler m
 
--- Planned handlers: blobBaseFee and selfdestruct.
+-- Supplied standalone SELFDESTRUCT handler (Q131, Q132).
+def selfdestruct {m : Type → Type} [Monad m] : Handler m
+
+-- Planned handler: blobBaseFee.
 def genericCall …                    -- internal, return FrameExit
 
 -- Supplied EIP-7702 designator and resolution interface
@@ -3942,14 +3969,23 @@ The grants go to `childFrame`. The account-charge flag and output window go
 to the resume operation on the admitted path. Section 4 records the private
 controls.
 
-**Remaining SELFDESTRUCT policy** [C] (F8). SELFDESTRUCT uses the inherited
-context address and the stored F20 topic after the ordered gas charges and balance
-move, before deletion registration. Its source agreement separately instantiates
-the pinned address and topic. Local Step, gas-progress and inheritance laws
-require no new global address/source predicate.
+**Supplied standalone SELFDESTRUCT** (Q131, Q132, F8). On payment, the
+private continuation equation retains the ordered account read and State
+balance move, with outer State faults in the existing fault channel. A
+successful move uses the context address and stored F20 topic for the
+existing nonzero unequal-beneficiary log. Deletion registration reads
+the reached transaction's created set. The local successful continuation
+stops with empty output and keeps the paid meter and PC.
 
-**Planned SELFDESTRUCT charge law (Q131).** Quantify over the supplied prices
-and reached creation test. The early affordability quote depends on the opcode
+At Id, a returned step is a halt or stop. Its meter retains the entry
+committed spill and its potential is at most the entry potential. The
+direct source comparisons supply the address and topic from each harness
+case and use the pinned effective prices. The private terminal law has no
+global address or source premise. Actual dispatch, composed F8 inheritance
+and runner settlement retain their own obligations.
+
+**Remaining source charge correspondence (Q131, Q132).** Quantify over
+the supplied prices and reached creation test. The early affordability quote depends on the opcode
 base and selected access price. The ordinary final execution payment is that
 quote plus ZERO. A creating sweep uses the quote plus the account-write price.
 A reached lookup fault in the creation test precedes that payment.
@@ -3957,7 +3993,7 @@ The originator lookup for the transfer follows both payments.
 The final execution denial leaves
 the state charge and subsequent balance, log and deletion effects unperformed.
 A state-charge denial occurs after the successful execution debit. The
-creation state price follows its separate contract.
+reached creation debit uses the effective source amount bound by Q132.
 
 **Supplied local EXTCODESIZE equations (Q107).** The private underflow
 and denial equations retain the complete entry frame on underflow and the
@@ -4666,11 +4702,18 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   EthVmRunner §7 owns the adopted proof-carrying route. The settled executor
   and generic Q83 effect bridge remain open.
 
-- **F8 address inheritance and SELFDESTRUCT:** The Q108 local CALL context is supplied. Composed inheritance through nested execution and actual SELFDESTRUCT emission remain unimplemented. Require complete logs under independently varied nonliteral address and topic, zero balance, unequal/equal beneficiary and existing gas/static/state-fault ordering. Preserve revert/halt log discard through the runner.
+- **F8 address inheritance and SELFDESTRUCT:** The Q108 local CALL context
+  and standalone SELFDESTRUCT emission are supplied. Connect dispatch,
+  composed inheritance through nested execution and State/provider
+  correspondence at the reached failure prefixes. Compare complete logs
+  under independently varied address and topic through the runner.
+  Preserve revert/halt log discard and post-transaction deletion.
 
-- **SELFDESTRUCT execution charge (Q131).** Implement the ordered handler and
-  its local charge and effect laws. Compare the raw seed cases in §4 and the
-  pinned source. Creation state-price ownership is specified separately.
+- **SELFDESTRUCT charge correspondence (Q131, Q132).** The standalone
+  handler, private paid-continuation and terminal funding laws, and §4
+  controls are supplied. Relate the complete ordered charge and effect
+  prefixes to the pinned source, including the reached Q132 source
+  binding and wider raw-price cases.
 
 - **SSTORE (Q102).** §§3–5 and 7 supply the charge calculation, its
   whole-result law, and the standalone handler with private ordered

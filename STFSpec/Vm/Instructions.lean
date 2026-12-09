@@ -31,6 +31,7 @@ import STFSpec.Vm.Instructions.DynamicSwap
 import STFSpec.Vm.Instructions.Balance
 import STFSpec.Vm.Instructions.SelfBalance
 import STFSpec.Vm.Instructions.Sload
+import STFSpec.Vm.Instructions.Selfdestruct
 import STFSpec.Vm.Instructions.Sstore
 import STFSpec.Vm.Instructions.SstoreCharges
 import STFSpec.Vm.Instructions.BlobHash
