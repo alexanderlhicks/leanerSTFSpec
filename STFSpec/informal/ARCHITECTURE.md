@@ -1483,6 +1483,24 @@ so this entry domain excludes some raw inputs that EELS repairs or
 halts on before the assertion. R-TOP-1 constructs the bound required
 by the wrapper. Q121 owns the separate creation assertion boundary.
 
+**Preparation-halt paid-write set options (Q137).** DECISIONS Q137 owns
+the selection. EthVmRunner R-TOP-2 and R-TOP-3 own the checked return rule.
+The options concern only the extra pair component on a typed preparation halt.
+
+| Option | Returned paid-write component |
+|---|---|
+| A. Return the entry set | Keep the planned pair and return the exact input set. Compare the pinned preparation-halt outcome through the caller projection. |
+| B. Return the reached set | Keep the planned pair and retain each membership reached before the halt. This supports a raw comparison with the source alias and needs a producer that carries the reached set on failure. |
+| C. Return no set on this route | Make the component absent, which changes the planned checked type and its callers. |
+
+A later preparation charge can fail after a successful account-write
+charge inserts an authority. Restoring State leaves that separate set
+unchanged. The pinned ordinary and system handoffs do not inspect it
+on this route, so A preserves the intended outcome projection without
+requiring raw alias equality. None of the options moves projection ahead
+of the actual authorization fold or changes the set returned on successful
+preparation.
+
 **Authorization creation options (Q121).** DECISIONS Q121 owns the
 selection. Both options retain the F12 meter contract. An empty list
 bypasses authorization in `createEvm`, including for creation.

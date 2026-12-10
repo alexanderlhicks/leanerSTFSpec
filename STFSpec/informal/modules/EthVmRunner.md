@@ -1,7 +1,7 @@
 # `EthVmRunner`: message-call and create execution, child frames, precompile dispatch, termination
 
 *Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, local precompile adapter, top-level value-transfer charge, authorization fold and top-level frame preparation with the shared Q132 price supplied. Date: 2026-12-10. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F3, F8, F10, F11, F12, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D13, D14, D17, D22, D23, D24, D26 · questions: B11/Q28, B12/Q4, B14, F11, Q6/Q20, Q83, Q91, Q108, Q121, Q129.*
+*Navigation: interface findings F1, F3, F8, F10, F11, F12, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D13, D14, D17, D22, D23, D24, D26 · questions: B11/Q28, B12/Q4, B14, F11, Q6/Q20, Q83, Q91, Q108, Q121, Q129, Q137.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference not yet checked by proof or execution. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -15,7 +15,18 @@ Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm
 
 - **R-TOP-1** Build the meter `(gas_left = execution_gas_grant, reservoir = baseline = state_gas_reservoir)` (`:261–265`), take a transaction-state snapshot (`:267`), and run `createEvm`.
 - **R-TOP-2** If preparation raises an `ExceptionalHalt` (`AddressCollision`, or `OutOfGasError` from any preparation charge): restore the snapshot (this also **reverts the applied delegations**), `restore_state_gas_to_entry` (refills committed and uncommitted spill), `forfeit_remaining_gas`, and return `TransactionOutput` with that error, empty logs, deletions and return data, `state_gas_left` and `tx_state_gas_used` (`:268–288`). No frame is dispatched. **Entry-meter law (F12).** Because `createEvm` returns only the error, the partially charged meter is not available. The Lean version applies both operations to the **entry** meter `(executionGasGrant, R, R)` built in R-TOP-1, where both preconditions of `restoreStateGasToEntry` hold by construction. The result equals the reference's on the partially charged meter in every field, because restore-to-entry refills every spill and resets the reservoir and baseline to `R`, forfeit zeroes `gas_left`, and preparation never changes the refund counter (so it is 0, as the EELS assert requires). The unsigned refund cast at `:279` is evaluated after restore/forfeit and before state usage at `:285–287`; only its overflow alternative is excluded by the zero refund. The private ordinary composition in EthVmCore §3/§7 proves this gas handoff conditional on the local partial-meter assertions and admission; deriving those assertions from actual preparation remains open.
+
+  **Checked paid-write result (Q137).** On this typed preparation halt,
+  return `.ok (output, paidWrites)` in the checked result, with the settled
+  transaction output and the exact input set. Use the supplied set and
+  all reached updates during preparation. The pair choice applies only
+  after the halt. It does not change restoration, read retention, gas
+  settlement or either error channel.
 - **R-TOP-3** Otherwise run `processCreate` if `tx_env.is_create`, else `processCall` (`:290–293`). A failed execution contributes no logs and no deletions (`:296–301`). After TransactionEnd tracing (`:303–308`), `refund_counter` is converted with `U256(...)` (`:312`), before state usage (`:318–320`). This unsigned conversion requires both `0 ≤ refundCounter` and `refundCounter < 2^256`; either violation raises `OverflowError` in EELS. The Lean version must prove both bounds or produce the existing `VmFault.u256Overflow .refundCounter` at this point (EthVmCore R-EXC-2; unresolved, an O13 candidate). Successful projection to the unchanged Nat output retains the unsigned range for reconstruction through existing Base laws (Q66). Actual normal-return range and fault reachability remain open.
+
+  When preparation succeeds and dispatch returns a transaction output,
+  keep the set returned by preparation in the checked pair, including after
+  a dispatched exceptional halt or revert (Q137).
 - **R-TOP-4** `TransactionOutput` (`:86–116`) carries `gas_left`, `refund_counter`, `logs`, `accounts_to_delete`, `error`, `return_data` (= the frame's output), `state_gas_left`, `state_gas_used : Int`. System transactions (`fork.py:728–780`) use the same entry point with `execution_gas_grant = 30_000_000` and a reservoir of `16 · STORAGE_SET` [V].
 
 ### 2.2 Frame preparation (`create_evm`, `interpreter.py:133–232`)
@@ -158,7 +169,7 @@ Preserve it through execution and use the internal settled result at resume
 | `forks/amsterdam/vm/interpreter.py::TransactionOutput` | 86 | `structure TransactionOutput` | Raw carrier supplied; Nat refund preserves the guided abstraction (Q66); producer conversion/range evidence remains open |
 | `forks/amsterdam/vm/interpreter.py::charge_value_transfer_to_non_alive_account` | 119 | `chargeValueTransferToNonAliveAccount` | Standalone charge using the Q132 new-account price, with complete private result checks (§§4–5 and 7). |
 | `forks/amsterdam/vm/interpreter.py::create_evm` | 133–232 | `createEvm` in `STFSpec/Vm/Runner/CreateEvm.lean` | Supplied preparation with typed halts inside `VmM`. Copies the supplied VM config and system address into immutable context (F8). The creation charge reads the Q132 new-account observer. |
-| `forks/amsterdam/vm/interpreter.py::process_top_level` | 235 | `processTopLevelChecked` | O11 checked form |
+| `forks/amsterdam/vm/interpreter.py::process_top_level` | 235 | `processTopLevelChecked` | Planned O11 checked form. Q137 fixes the auxiliary result and its caller projection on a typed preparation halt (R-TOP-2, §7). |
 | `forks/amsterdam/vm/interpreter.py::process_create` | 324 | `processCreate` | |
 | `forks/amsterdam/vm/interpreter.py::process_call` | 395 | `processCall`, `prepareMessageTransfer`, `runFrame`, `runPrecompile` | The supplied preparation covers :414–431, before dispatch. The loop becomes `runFrame`. |
 | `forks/amsterdam/vm/eoa_delegation.py::SET_CODE_TX_MAGIC` | 35 | `SET_CODE_TX_MAGIC : Bytes := 0x05` | |
@@ -446,6 +457,15 @@ reached provider and Keccak calls. The tested provider rejection compares order
 and payload at the outer boundary, not Python exception types with Lean constructors.
 No fixture, opcode dispatch, rollback or emitted log is exercised here.
 
+**Open checked preparation-halt controls (Q137).** Give preparation a
+nonempty entry set and an authority not in that set. Cover account-write
+denial before insertion, a halt after insertion but before the authorization
+writes, and later preparation denial after authorization commit. Check the
+exact returned entry set, complete settled output, restored reversible State,
+surviving reads and absence of dispatch. A separate control must succeed at
+preparation and then reach a dispatched fault. Its transaction-output pair
+keeps the successful preparation set.
+
 **Open F8 producer controls.** Vary the supplied system address independently
 of the F20 topic and check complete logs through user and system entry, nested
 CALL/CREATE and `processCreate` to `processCall`. Include zero/self-transfer
@@ -549,7 +569,7 @@ def createEvm {m : Type → Type} [Monad m] [KeccakQuery m]
     VmM m (Except ExceptionalHalt (FrameCtx × Frame × AddrSet))
 def processTopLevelChecked (env : RunnerEnv m) (b : BudgetPolicy := phiBudget)
     (be : BlockEnvironment) (te : TransactionEnvironment) (paidWrites : AddrSet) :
-    VmM m (Except InternalError (TransactionOutput × AddrSet))   -- preparation failure: entry-meter law (R-TOP-2)
+    VmM m (Except InternalError (TransactionOutput × AddrSet))   -- typed preparation halt: R-TOP-2 (F12, Q137)
 
 -- EIP-7702, transaction side (public)
 def SET_CODE_TX_MAGIC : Bytes
@@ -779,6 +799,23 @@ call preparation after a successful authorization commit. The claim
 that `AUTH_BASE` is charged at most once per authority and never credited
 back still needs its production proof (`eoa_delegation.py:253–258`).
 
+**Checked preparation-halt projection (Q137, planned).** The paid
+membership can change before a later preparation halt
+(`eoa_delegation.py:293–319`). The source halt handler restores
+transaction State but not the separately retained environment set
+(`interpreter.py:267–288`). The checked Lean pair instead uses the entry
+set as specified in R-TOP-2.
+
+Compare the pinned ordinary and system halt routes through the returned
+transaction output, restored State and reached read observations. Neither
+caller observes the set after that halt. The system constructor also
+supplies no authorizations
+(`src/ethereum/forks/amsterdam/fork.py:751–780,965–1001,1051–1093`). This
+projection does not assert equality with an arbitrary caller's retained
+mutable source alias. It does not change set use during preparation or
+the set propagated by successful preparation (R-TOP-3). An outer `VmFault`
+or checked `InternalError` does not return the preparation-halt pair.
+
 **Authorization creation fault (Q121).** A reached creation entry to
 `setDelegation` fails through `VmM` on any raw meter. The supplied
 `createEvm` reaches it only with a nonempty list in its F12 entry domain.
@@ -834,6 +871,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **D24**: child logs merge as a rope append.
 - NEW-VM-5: resolved by D26 (DECISIONS Q27).
 - **NEW-VM-6** (DECISIONS B11, Q28): Φ + 1 remains an unproved candidate, settled by the fuel-adequacy investigation; also open is whether the fuel-indexed family for guarantees 2–3 is `constBudget n` or "all policies pointwise ≥ some policy".
+- **Q137** (accepted): R-TOP-2 fixes the checked result's entry set on a
+  typed preparation halt. R-TOP-3 retains the successfully prepared set
+  on the dispatched path. §7 owns the pinned caller-outcome projection.
 - **F11** (adopted): carry the settlement proof at the internal non-top
   CALL/CREATE return (§7). The local producer `settleNonTop` is supplied.
   Snapshot selection, wiring it into CALL and CREATE and the end-to-end
@@ -852,6 +892,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Authorization fold in the runner:** `createEvm` composes `setDelegation`
   with frame preparation. The checked caller, world restoration and reached
   State and authority-set correspondence remain open.
+
+- **Checked preparation-halt paid-write result (Q137):** implement the
+  checked pair in R-TOP-2 and the distinct successful preparation path
+  in R-TOP-3. Prove the pinned ordinary and system caller outcome projection
+  with the reached read observations and restored State. The proof does not
+  require equality with a retained mutable source set alias.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
   exact reached outer fault at Id and the empty-list bypass. Checked forwarding
