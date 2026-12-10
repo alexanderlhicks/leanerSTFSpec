@@ -76,8 +76,12 @@ private def check (handler : PrecompileFn Id) (input : Bytes) (grant : Nat)
 #guard check g1 (coordinate Bls12381.q ++ zeros 96) 12000 (.error .invalidParameter)
 #guard check g2 (coordinate Bls12381.q ++ zeros 224) 22499 (.error .outOfGas)
 #guard check g2 (coordinate Bls12381.q ++ zeros 224) 22500 (.error .invalidParameter)
-#guard check g1 (coordinate 0 ++ coordinate 2 ++ scalar 0 ++ zeros 160) 22776
-    (.error .invalidParameter)
+private def g1SmallOrderPair : Bytes := coordinate 0 ++ coordinate 2 ++ scalar 0
+
+#guard check g1 g1SmallOrderPair 11999 (.error .outOfGas)
+#guard check g1 g1SmallOrderPair 12000 (.error .invalidParameter)
+#guard check g1 (g1SmallOrderPair ++ zeros 160) 22776 (.error .invalidParameter)
+#guard check g1 (generatorG1 ++ scalar 1 ++ g1SmallOrderPair) 22776 (.error .invalidParameter)
 #guard check g2 (nonSubgroupG2 ++ scalar 0 ++ zeros 288) 45000 (.error .invalidParameter)
 #guard check g1 (generatorG1 ++ scalar (Bls12381.r+1)) 12003 (.ok (3,generatorG1))
 #guard check g2 (generatorG2 ++ scalar (Bls12381.r+1)) 22503 (.ok (3,generatorG2))

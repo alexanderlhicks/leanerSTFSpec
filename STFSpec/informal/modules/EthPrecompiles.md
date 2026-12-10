@@ -244,7 +244,9 @@ membership and subgroup membership, then use the full unreduced scalar.
 Stop at the first invalid pair with `.invalidParameter`. On success return
 the encoded sum `Σ mᵢ·Pᵢ` and the complete paid meter. The source interleaves
 each pair's decode with its multiplication and accumulation. The executable
-keeps the first rejected pair and all returned values. It retains the
+keeps the first rejected pair and all returned values. For G1, both paid
+paths use the projective subgroup comparison of §7 after curve admission.
+The reference retains the order multiplication. The executable keeps the
 reference fold for one pair and uses the Array bucket kernel on larger
 lists. The selected width depends only on the admitted count and does not
 affect pricing or wire admission. The complete result laws are in §7.
@@ -360,7 +362,7 @@ a shared lower owner for the tag remains open.
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::decode_g2_scalar_pair` | 594 | Private `Msm.decodeG2Pair` in `STFSpec/Precompiles/BlsAdd.lean` | Subgroup-checked. The standalone G2MSM entry uses it after payment. The public `Bls12.decodeG2ScalarPair` adapter remains open. |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py::LENGTH_PER_PAIR` | 36 | `Bls12.g1PairLength = 160` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py::bls12_g1_add` | 39–67 | `bls12G1Add (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/BlsAdd.lean` | Supplied. Require 256 bytes before payment, then decode the two canonical G1 points in order and return the complete normalized sum. |
-| `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py::bls12_g1_msm` | 70–118 | `bls12G1Msm` in `STFSpec/Precompiles/BlsAdd.lean` | Supplied under Q136. Use the selected G1 discount-array and divisor proofs. Admit 160-byte pairs, quote, pay and decode in that order. |
+| `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py::bls12_g1_msm` | 70–118 | `bls12G1Msm` in `STFSpec/Precompiles/BlsAdd.lean` | Supplied under Q136. Use the selected G1 discount-array and divisor proofs. Admit 160-byte pairs, quote, pay and decode in that order. After curve admission, both paid paths use the equivalent subgroup test of §7. |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py::bls12_map_fp_to_g1` | 121 | `bls12MapFpToG1 : Precompile` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::LENGTH_PER_PAIR` | 37 | `Bls12.g2PairLength = 288` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::bls12_g2_add` | 40–68 | `bls12G2Add (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/BlsAdd.lean` | Supplied. Require 512 bytes before payment, then decode the two canonical G2 points in order and return the complete normalized sum. |
@@ -455,7 +457,9 @@ a selected array with 127 entries and a zero divisor from runtime halts.
 Examples at `k = 1, 128, 129` distinguish the reached slot from fallback.
 They use arrays longer than 128, non-pinned positive divisors and legal
 zero prices. The controls check length before payment, denial before
-point decoding, subgroup rejection and unchanged optional query counters.
+point decoding and unchanged optional query counters. For G1 they reject
+an on-curve point outside the subgroup even with scalar zero, both alone
+and in a larger input. A valid preceding pair does not hide that rejection.
 Successful controls compare every byte and all six meter fields.
 The ordinary equality in §7 covers the first invalid paid pair.
 
@@ -760,6 +764,14 @@ improved from 50.6 ms to 37.3 ms. The 149-pair zero fixtures were
 effectively flat. Some small sparse cases were slower. These timings do
 not change the pinned tariff or establish a universal cutoff.
 
+On the 220-row paid G1 workload, the projective subgroup comparison
+reduced the median summed native time from 8.54 s to 4.05 s. The median
+paired speedup was 2.11×, with both public handlers checked against the
+same complete results. Six process pairs alternated order on one pinned
+x86-64 host core. The sample includes zero-scalar inputs and larger finite
+inputs. This measures standalone calls and does not establish a dispatcher,
+whole-guest or resource bound.
+
 ## 7. Contract and laws
 
 **Supplied standalone ECRECOVER laws.** Private equations state the three
@@ -857,6 +869,14 @@ standalone bodies lift their pure results without a Keccak query.
 `bls12G1Msm_eq_reference` and `bls12G2Msm_eq_reference` under the
 constructor's existing proofs and class arguments. The ordinary
 equations identify the complete `PrecompileFn m` with its reference.
+For G1, successful point decoding supplies curve validity before the
+subgroup comparison. The executable compares the beta image with the
+negative multiple by the square of the BLS parameter. It compares
+projective cross products without normalizing either point. The proof
+equates this Boolean with the reference order multiplication on every
+on-curve point. It gives the same reached pair decoder for both paid paths
+without changing the raw `Proj.inSubgroup` contract.
+
 The Array kernel and the readable first-product fold agree after
 affine normalization, retaining the infinity tag and both coordinates.
 The shared encoder then preserves every byte. The result equality also
