@@ -4772,7 +4772,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Q131** settles the raw SELFDESTRUCT execution-charge seed (§§2.7 and 7).
 - **F11** (adopted): the internal non-top runner return carries the
   `ChildSettled` proof (EthVmRunner §7). EthVmRunner supplies the local
-  producer; wiring it into the runner remains open.
+  producer; snapshot selection and wiring it into the runner remain open.
 
 ## 10. Gaps
 
