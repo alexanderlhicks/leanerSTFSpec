@@ -104,7 +104,7 @@ private def deniedAtRawSeed : Bool :=
   | .ok (.halt final .outOfGas, reached) =>
     meterFields final.gasMeter == meterFields entry.gasMeter &&
       final.stack.toList.map U256.toNat == [113] &&
-      reached.tx.obs.accountReads.contains beneficiary &&
+      reached.tx.obs.accountReads.toList.map Address.toNat == [beneficiary.toNat] &&
       balanceAt reached origin == some 5 && balanceAt reached beneficiary == some 7 &&
       final.logs.toList.isEmpty
   | _ => false

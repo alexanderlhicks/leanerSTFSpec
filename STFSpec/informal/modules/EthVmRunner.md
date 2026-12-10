@@ -1,6 +1,6 @@
 # `EthVmRunner`: message-call and create execution, child frames, precompile dispatch, termination
 
-*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, local precompile adapter, top-level value-transfer charge, authorization fold and top-level frame preparation with the shared Q132 price supplied. Date: 2026-12-08. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, local precompile adapter, top-level value-transfer charge, authorization fold and top-level frame preparation with the shared Q132 price supplied. Date: 2026-12-10. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F3, F8, F10, F11, F12, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D13, D14, D17, D22, D23, D24, D26 · questions: B11/Q28, B12/Q4, B14, F11, Q6/Q20, Q83, Q91, Q108, Q121, Q129.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference not yet checked by proof or execution. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -127,11 +127,11 @@ In this order:
   restoration on child frame error (R-CALL-4). Pass the returned settlement
   proof to `FrameResult.toChildOutcome`. The requested-window proof gives
   `hw` for the actual copied prefix once the child output is known. Continue
-  with `resumeAfterCall ctx.config parent req outcome hs hw` (F10). The
-  parent frame is suspended unchanged while the child runs. An outer
-  `VmFault` does not enter resume.
+  with `resumeAfterCall ctx.config parent req outcome hs hw` (F10; EELS
+  `instructions/system.py:402–462`). The parent frame is suspended
+  unchanged while the child runs. An outer `VmFault` does not enter resume.
   On `.create`, use the corresponding internal CREATE route and
-  `resumeAfterCreate` (EELS `I/system.py:133–185,402–462`).
+  `resumeAfterCreate` (EELS `instructions/system.py:133–185`).
   The supplied CREATE and CREATE2 handlers provide the suspended frame, request,
   strict depth proof and stack-room proof (EthVmInstructions §§3 and 7). Start
   the child from that frame and the post-handler world, which already carries

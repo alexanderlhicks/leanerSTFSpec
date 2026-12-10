@@ -1,6 +1,6 @@
 # Spec architecture
 
-*Status: current (v2.6, 2026-12-01). Decision statuses and question dispositions are owned by [DECISIONS](DECISIONS.md); the acceptance criteria are in [REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks). Project status is in the README.*
+*Status: current (v2.6, 2026-12-10). Decision statuses and question dispositions are owned by [DECISIONS](DECISIONS.md); the acceptance criteria are in [REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks). Project status is in the README.*
 
 This document is the intended breakdown of the spec: the libraries, what each may depend on, the data structures each starts with, the *boundary* each must preserve when its implementation changes, and the properties to be proved. It follows [`CONTRIBUTING.md`](../../CONTRIBUTING.md): EEST zkevm conformance is mandatory and decisive, legibility is first-class, and performance comes from asymptotically good data structures. Everything here is a design contract, not a proved result; for example, the source-checked gas accounting in §5.5 is evidence for a proof obligation, not a termination theorem.
 
@@ -1375,6 +1375,23 @@ result. The two choices are independent.
 Both policy options keep the block limit in the existing environment.
 B8 owns derivation of the pinned maximum. EthBlock R-CT specifies the
 actual call and index attachment.
+
+**CALL resume copied-window options (F10).** DECISIONS F10 owns the
+selection. EthVmInstructions §5 owns the signature and EthVmRunner §2.6 owns
+the proof handoff. For a CALL request `req`, settled child output `c.output`
+and suspended parent memory, the options are:
+
+| Option | Resume precondition | Effect on raw inputs |
+|---|---|---|
+| A. Prove the copied prefix | For `n = min req.outSize.toNat c.output.size`, `n = 0` or `req.outOffset.toNat + n ≤ parent.memory.size`. | Admits a requested window that exceeds memory when the copied prefix fits. |
+| B. Prove the full requested window | `req.outSize.toNat = 0` or `req.outOffset.toNat + req.outSize.toNat ≤ parent.memory.size`. | Rejects a raw input whose requested window exceeds memory even when the copied prefix fits. |
+| C. Keep the old arity and clip again | No proof; clip the copy to the available memory. | Defines a shorter copy when even the prefix does not fit, which the source never performs. |
+
+All three agree when the full requested window fits. The CALL-family
+wrappers expand memory over a nonempty requested window before suspension,
+and a child cannot shrink parent memory. EELS
+`vm/instructions/system.py:490–496,562,616–622,677,802–808,858,905–911,961`
+at the pin performs the expansion and `:443–462` the copy.
 
 **Non-top child settlement options (F11).** DECISIONS F11 adopts option B.
 EthVmRunner §7 owns the producer and continuation contracts.

@@ -1,6 +1,6 @@
 # `EthVmInstructions`: one handler per opcode, `StepResult`, child requests and resume operations
 
-*Status: informal specification, draft. Section 3 records the supplied operations and local laws. Date: 2026-12-08. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Section 3 records the supplied operations and local laws. Date: 2026-12-10. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F8, F10, F11, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D13, D14, D17, D18, D26, D27 · questions: B7/Q24, B8/Q1, B14/Q23, Q91, Q92, Q93, Q94, Q95, Q102, Q107, Q108, Q109, Q130, Q131, Q132, Q134, F11.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise; `I/` abbreviates `instructions/`. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -1151,11 +1151,14 @@ The private route laws apply at any available program counter. Interpreted
 controls check all 103 unassigned bytes, an empty program, the exact end of a
 nonempty program and a program counter above `2^256`. Fetch exits keep the
 original frame and world, and retain the offending byte when applicable.
-Isolated STOP, SWAP1 and PUSH32 changes fail the corresponding route proofs.
-Focused routed controls also exercise paid and denied actions and real CALL
-and CREATE suspensions, State and Keccak actions and outer fault routing.
-These adapt existing handler observations. They are not a new whole-source
-or guest comparison.
+Changing any route breaks its `rfl` fields at compile time. The private route
+law shows that `step` equals a route's handler in every monad when the byte at
+the program counter is that route's byte, so it carries each handler's
+equations to `step` at a matching byte. Out of
+tree, 104 adapted handler scenarios also ran through `step`, covering paid and
+denied actions, real CALL and CREATE suspensions, State and Keccak actions and
+outer fault routing. No repository control reproduces them, and they are not a
+whole-source or guest comparison.
 
 **Standalone CALL controls.**
 `STFSpec/Conformance/Vm/Instructions/CallControls.lean` checks each failed
@@ -1309,12 +1312,12 @@ a suspension whose requested window is proved to fit. That stronger proof
 supplies the resume premise for a supplied settled outcome. This is a bounded
 client, not a proof carried by the raw `StepResult.call` or runner integration.
 
-Eleven bounded probes at EELS `59c1473d` run the original four CALL-family
-wrappers and child interpreter. The observer records the suspended parent,
-settled child and resumed parent without replacing execution. The two Python
-modes produce identical observations. A separate Lean facade check compares
-every mutable field of those three frames. These probes are not whole
-transaction or EEST fixture runs.
+Out of tree, eleven bounded probes at EELS `59c1473d` ran the original four
+CALL-family wrappers and child interpreter. The observer recorded the
+suspended parent, settled child and resumed parent without replacing
+execution, and the two Python modes gave identical observations. These
+observations were compared with the Lean resume once. No repository control
+reproduces them, and they are not whole transaction or EEST fixture runs.
 
 **CREATE and CREATE2 resume controls.**
 `STFSpec/Conformance/Vm/Instructions/CreateResumeControls.lean` calls the public
@@ -4050,8 +4053,10 @@ requires only `Monad m`. Caller account presence, R15 reachability, O13
 and G2–G7 remain open.
 
 The CREATE laws above give the
-request fields, parent meter and resume equations. The corresponding CALL
-laws are still required. The remaining local laws must give exception
+request fields, parent meter and resume equations. CALL resume has private PC,
+stack, return-data, memory and potential equations (`CallResume.lean`). The
+CALL-family handler laws for request fields and the parent meter are still
+required. The remaining local laws must give exception
 precedence (R-GEN-2), as in powdr's `StepDeterminism.lean`.
 
 **CREATE context** [C]. For every parent `ctx`, raw request `req` and

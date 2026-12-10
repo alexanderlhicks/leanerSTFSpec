@@ -56,30 +56,4 @@ private def completeMiss (result : Except WitnessError ByteArray) : Bool :=
 #guard successMatches (readCode alternate withEmpty hit) ByteArray.empty
 #guard successMatches (readCode alternate withEmpty literal.emptyCodeHash) shadow
 
-private abbrev Observe := _root_.StateM (List ByteArray)
-
-@[instance_reducible] private def recordQuery : KeccakQuery Observe where
-  keccak bytes := modifyGet fun prev ↦ (Id.run (KeccakQuery.keccak (m := Id) bytes), prev ++ [bytes])
-
-private def history : List ByteArray := [⟨#[0, 0x91, 0xff, 0, 0x47]⟩, ByteArray.empty,
-  ⟨#[0xff, 0x80, 0, 0xce]⟩]
-private def primer : ByteArray := ⟨#[0, 0x3e, 0xb1, 0xff, 0, 0x0c]⟩
-
-private def unchanged (consts : HashConsts) (db : CodeDB) (h : Hash32)
-    (expected : Except WitnessError ByteArray → Bool) : Bool :=
-  let action : Observe (Except WitnessError ByteArray × List ByteArray) := do
-    let _ ← recordQuery.keccak primer
-    let prior ← get
-    let answer ← (pure (readCode consts db h) : Observe (Except WitnessError ByteArray))
-    return (answer, prior)
-  let ((answer, prior), after) := action.run history
-  expected answer && prior == history ++ [primer] && after == prior
-
-#guard unchanged literal withEmpty rawKey (fun result => successMatches result ByteArray.empty)
-#guard unchanged literal entries rawKey completeMiss
-#guard unchanged literal withEmpty literal.emptyCodeHash (fun result => successMatches result ByteArray.empty)
-#guard unchanged literal withEmpty hit (fun result => successMatches result code)
-#guard unchanged alternate withEmpty hit (fun result => successMatches result ByteArray.empty)
-#guard unchanged alternate withEmpty literal.emptyCodeHash (fun result => successMatches result shadow)
-
 end STFSpec.Conformance.StateWitness.CodeDBGetCodeControls

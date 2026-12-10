@@ -9,7 +9,7 @@ The raw block output, accumulator, raw block chain, recent hash helper and raw c
 The raw block configuration, runner environment projection and raw intrinsic gas cost carrier are supplied.
 Calldata token count, deposit extraction, requests hash, logs bloom, both execution gas-fee calculations and the standalone header gas-limit and base-fee helpers are supplied.
 Standalone intrinsic pricing, static admission, receipt production and envelope codecs, the nonce check, access-list classification, and transaction envelope codecs and hashes are supplied. Block execution remains open.
-Date: 2026-12-06. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+Date: 2026-12-10. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q106, Q110, Q111, Q112, Q113, Q114, Q118, Q119, Q121, Q125, Q134.*
 
 Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** means read in the pinned source; **[I]** means an inference that has not been checked by running code. EELS `Uint` is `Nat`; `U64`, `U256`, `U32` are the `EthBase` fixed-width types. In `ethereum-types` 0.4.1, fixed-width constructors, `+` and `*` **raise `OverflowError`** when out of range, and every unsigned `-` raises when the result would be negative (`ethereum_types/numeric.py:44–47, 103–128`) [V]. Nothing wraps unless it calls `wrapping_*`. Where such a raise is reachable, this spec names it as an explicit constructor (§2.12). EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -1252,9 +1252,10 @@ separate obligations.
   query order follows the source traversal of the archived log. EELS
   `tests/amsterdam/eip7708_eth_transfer_logs/test_transfer_logs.py:48–67`,
   `src/ethereum/forks/amsterdam/vm/__init__.py:35–38,247–283`,
-  `src/ethereum/forks/amsterdam/vm/gas.py:1163–1228`, `src/ethereum/forks/amsterdam/fork.py:628–662,1038–1084`,
-  `src/ethereum/forks/amsterdam/blocks.py:394–414` and `src/ethereum/forks/amsterdam/bloom.py:29–87`
-  at `59c1473d`.
+  `src/ethereum/forks/amsterdam/vm/gas.py:1163–1228`,
+  `src/ethereum/forks/amsterdam/fork.py:628–662,1038–1084`,
+  `src/ethereum/forks/amsterdam/blocks.py:394–414` and
+  `src/ethereum/forks/amsterdam/bloom.py:29–87` at `59c1473d`.
 
 - **Raw chain context.** `ChainContextControls.lean` checks the three
   fields through the Block facade and proves arbitrary independent
