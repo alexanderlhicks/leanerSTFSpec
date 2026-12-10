@@ -1,7 +1,7 @@
 # `EthVmInstructions`: one handler per opcode, `StepResult`, child requests and resume operations
 
-*Status: informal specification, draft. Section 3 records the supplied operations and local laws. Date: 2026-12-05. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F8, F10, F11, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D13, D14, D17, D18, D26, D27 · questions: B7/Q24, B8/Q1, B14/Q23, Q91, Q92, Q93, Q94, Q95, Q102, Q107, Q108, Q109, Q130, Q131, F11.*
+*Status: informal specification, draft. Section 3 records the supplied operations and local laws. Date: 2026-12-10. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Navigation: interface findings F1, F8, F10, F11, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D13, D14, D17, D18, D26, D27 · questions: B7/Q24, B8/Q1, B14/Q23, Q91, Q92, Q93, Q94, Q95, Q102, Q107, Q108, Q109, Q130, Q131, Q132, Q134, F11.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise; `I/` abbreviates `instructions/`. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -27,6 +27,9 @@ Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm
   exceptional halts. Q93 and Q109 supply the raw fee and block-field
   conversions below. EthVmCore R-EXC-2 gives the caller bounds and guest
   classification.
+
+  Q134 adds a raw BLOBBASEFEE configuration fault after payment.
+  It is distinct from the O13 conversion overflow.
 
 **Stack-immediate reads (Q91).** Charge the selected execution price before
 reading the code. If the charge fails, halt with the entry frame and
@@ -100,7 +103,7 @@ Stack columns list operands top first. "mem" = memory-expansion cost of the list
 | 47 | SELFBALANCE | `I/environment.py:513` | → bal | 5 | read after charge |
 | 48 | BASEFEE | `:539` | → base fee | 2 | Check and push `base_fee_per_gas` after its own charge (Q93 below). |
 | 49 | BLOBHASH | `:562` | i → h | 3 | `i < \|hashes\|` → hash, else 0 |
-| 4A | BLOBBASEFEE | `:589` | → price | 2 | `U256(calculate_blob_gas_price(excess_blob_gas))` (`:607`); overflow → `VmFault.u256Overflow .blobBaseFee` (O13, argued reachable) |
+| 4A | BLOBBASEFEE | `:589` | → price | 2 | Q134 pays before checking the selected denominator and quoting. `U256(calculate_blob_gas_price(excess_blob_gas))` (`:607`) precedes the push. |
 | 4B | SLOTNUM | `I/block.py:268` | → slot | 2 | EIP-7843: `block_env.slot_number` |
 
 **Raw byte-size words (Q94).** Each handler charges its selected
@@ -201,6 +204,17 @@ conversion. EELS reads the selected field after payment. Section 7
 specifies the four outcomes. EELS `I/block.py:139–169,205–235` at
 `59c1473d`.
 
+**Raw BLOBBASEFEE (Q134).** Pay `ctx.config.costs.opcodeBlobBaseFee` before
+reading the quote inputs. Denial halts with the entry frame and world. After
+payment, a zero `ctx.config.costs.blobBaseFeeUpdateFraction` gives the outer
+`VmFault.blobBaseFeeDenominatorZero`, even if the factor is zero. On the
+positive branch, quote with EthBase `taylorExponential`, using the selected
+`blobMinGasPrice`, exact `ctx.blockEnv.excessBlobGas.toNat` and selected
+denominator. `U256.ofNat?` checks the complete quote before attempting the
+push. Failure gives `VmFault.u256Overflow .blobBaseFee`. A successful push
+advances the PC. These stages follow EELS `I/environment.py:589–610`,
+`gas.py:957–976` and `src/ethereum/utils/numeric.py:177–208` at `59c1473d`.
+
 ### 2.3 Dispatch
 
 - **R-DSP-1** `Ops` (`I/__init__.py:32–220`) has exactly 153 constructors with the byte values listed; `op_implementation` (`:223–377`) maps each to its handler. The Lean dispatch must be a total `match` on `Ops` (not a map lookup), with `Ops.ofByte? : UInt8 → Option Ops` and the round-trip laws.
@@ -286,7 +300,16 @@ the attribute. EELS `src/ethereum/forks/amsterdam/vm/gas.py:49–53`.
 - **DELEGATECALL** (`:781`): pop 6 and price the popped code address. The grant helper receives zero value and the price has no transfer surcharge. The child keeps the parent's `caller` and `value`, sets `to = current_target` and carries `should_transfer_value = false`. There is no sender balance read.
 - **STATICCALL** (`:884`): pop 6 and price the masked destination. The grant helper and child receive zero value. The child carries `is_static = true` and `should_transfer_value = true`. There is no sender balance read.
 - **`generic_call`** preflight (`:381–393`): `return_data := ∅`; if `depth + 1 > STACK_DEPTH_LIMIT` or insufficient balance: `restore_child_gas(sub_call, R)` (the stipend included), credit `NEW_ACCOUNT` if charged, push 0, continue. Otherwise read the call data from memory and return `.call parent req` (child staticness per Q108, `disable_precompiles = is_delegated`, copies of warm sets, meter `(sub_call, R, baseline R)`).
-- **`resumeAfterCall`** (`:446–462`, then `pc += 1`): `incorporate_child`; `return_data := child.output` (for success, revert and halt alike: ∅ after a halt); credit `NEW_ACCOUNT` on failure if charged (amount from the config, F10); push 0 or `CALL_SUCCESS = 1`; write `child.output[0 : min(out_size, |output|)]` at `out_offset` (inside the already-expanded window).
+- **`resumeAfterCall`** (`:443–462`, then `pc += 1`, supplied in §3).
+  Incorporate the settled child and keep its complete output as return data.
+  If the child failed and the new-account charge was paid, credit the configured
+  amount. Push zero on failure or one on success. Write exactly the prefix of
+  length `min(out_size, |output|)` at `out_offset`. The caller proves that the
+  copied prefix is empty or fits in the suspended memory (F10, §5).
+  On a reached CALL-family suspension, expansion covers the full nonempty
+  requested window. The runner must retain or recover that fact (§8).
+  A reached exceptional halt has empty output (EthVmRunner R-CALL-4).
+  The pure operation does not replace the output of a supplied outcome.
 
 **CALL staticness (Q108).** In the request, store the opcode's
 `is_staticcall` flag as `req.isStatic`. CALL, CALLCODE and DELEGATECALL
@@ -311,7 +334,8 @@ originator's balance is nonzero.
 
 At the final execution payment, add `ctx.config.costs.zero` to the quote
 for an ordinary sweep (Q131). A creating sweep adds `ctx.config.costs.accountWrite`
-and selects state gas `NEW_ACCOUNT`. The ordinary state-gas amount is zero.
+and selects `ctx.config.stateCosts.newAccount` for `NEW_ACCOUNT` (Q132).
+The ordinary state-gas amount is zero.
 Apply `charge_gas` before `charge_state_gas`. Under pinned Amsterdam, the
 base and cold prices are 5,000 and 3,000, the account-write price is 9,000
 and ZERO is zero. EELS `I/system.py:718–757` at `59c1473d`.
@@ -387,12 +411,14 @@ EELS `src/ethereum/forks/amsterdam/vm/instructions/environment.py:330–361` at 
 
 | EELS item | Line | Spec declaration | Notes |
 |---|---|---|---|
-| `forks/amsterdam/vm/instructions/__init__.py::Ops` | 32 | `Ops`, `Ops.ofByte?`, `Ops.toByte` (supplied); `opImplementation`, `step` (unimplemented) | The enum/byte slice is detailed below; the `op_implementation` dict (`:223`) remains the future dispatch `match` |
+| `forks/amsterdam/vm/instructions/__init__.py::Ops` | 32–220 at `59c1473d` | `Ops`, `Ops.ofByte?`, `Ops.toByte` in `Ops.lean` | Supplied enum and total byte conversions. |
+| `I/__init__.py` (`op_implementation` table) | 223–377 at `59c1473d` | `opImplementation` in `Dispatch.lean` | Supplied total match over all 153 opcodes. The fixed PUSH, DUP, SWAP and LOG parameters follow the source bindings (§4). |
+| `vm/interpreter.py` (`process_call` fetch) | 438–445 at `59c1473d` | `step` in `Dispatch.lean` | Supplied single fetch and selection, without the interpreter loop, trace events or settlement. |
 | `forks/amsterdam/vm/instructions/arithmetic.py::*` | 28–374 | `add`, `sub`, `mul`, `div`, `sdiv`, `mod`, `smod`, `signextend`, `addmod`, `mulmod`, `exp` (supplied below), `U255_CEIL_VALUE` | Standalone handlers and local laws |
 | `forks/amsterdam/vm/instructions/bitwise.py::*` | 21–274 | `bitwiseAnd` … `countLeadingZeros` (supplied below) | Standalone handlers and local laws |
 | `forks/amsterdam/vm/instructions/comparison.py::*` | 21–177 | `lessThan`, `greaterThan`, `signedLessThan`, `signedGreaterThan`, `equal`, `isZero` (supplied below) | Standalone handlers and local laws |
 | `forks/amsterdam/vm/instructions/keccak.py::keccak` | 26–62 | `keccak` (supplied below) | Pop offset and size, pay, expand, query once, push all digest bytes and advance PC. |
-| `forks/amsterdam/vm/instructions/environment.py::*` | 35–610 | `address` … `blobBaseFee` | The bounded frame and transaction queries, BALANCE, CALLDATALOAD, CALLDATACOPY, CODECOPY, EXTCODEHASH, EXTCODECOPY, SELFBALANCE, GASPRICE, BASEFEE, the three byte-size words and BLOBHASH have standalone handlers below. |
+| `forks/amsterdam/vm/instructions/environment.py::*` | 35–610 | `address` … `blobBaseFee` | The bounded frame and transaction queries, BALANCE, CALLDATALOAD, CALLDATACOPY, CODECOPY, EXTCODEHASH, EXTCODECOPY, SELFBALANCE, GASPRICE, BASEFEE, the three byte-size words, BLOBHASH and BLOBBASEFEE have standalone handlers below. |
 | `forks/amsterdam/vm/instructions/block.py::*` | 22–298 | `blockHash` … `slotNumber` | BLOCKHASH and the bounded block queries have standalone handlers below. |
 | `forks/amsterdam/vm/instructions/stack.py::*` | 26–314 | `pop`, `pushN`, `dupN`, `swapN`, `dupn`, `swapn`, `exchange` | The `partial` aliases `push0…push32`, `dup1…`, `swap1…` are dispatch instances. Q91 specifies the immediate reads in §2 and the source boundary in §7. POP, PUSH, fixed DUP, DUPN, fixed SWAP, SWAPN and EXCHANGE are supplied below. |
 | `forks/amsterdam/vm/instructions/memory.py::mstore` | 26–54 | `mstore` (supplied) | Two pops, paid 32-byte big-endian write, PC + 1 |
@@ -403,7 +429,7 @@ EELS `src/ethereum/forks/amsterdam/vm/instructions/environment.py:330–361` at 
 | `forks/amsterdam/vm/instructions/storage.py::*` | 37–216 | `sload` and `sstore` (supplied below), `tload` (supplied below), `tstore` (supplied below) | |
 | `forks/amsterdam/vm/instructions/control_flow.py::*` | 22–171 | `stop`, `jump`, `jumpi`, `pc`, `gasLeft`, `jumpdest` | The supplied standalone handlers and local contracts are recorded below. |
 | `forks/amsterdam/vm/instructions/log.py::*` | 32 | `logN` | The standalone handler and local laws cover all five aliases (§§3–5 and §7). |
-| `forks/amsterdam/vm/instructions/system.py::*` | 66–1023 | `genericCreate`, `create`, `create2`, `return_`, `GenericCall` (→ `CallRequest`), `genericCall`, `call`, `callcode`, `selfdestruct`, `delegatecall`, `staticcall`, `revert`, plus `resumeAfterCall`, `resumeAfterCreate` | the EELS functions are split at the dispatch point (§2.5–2.6) |
+| `forks/amsterdam/vm/instructions/system.py::*` | 66–1023 | `genericCreate`, `create`, `create2`, `return_`, `GenericCall` (→ `CallRequest`), `genericCall`, `call`, `callcode`, `selfdestruct` (supplied below), `delegatecall`, `staticcall`, `revert`, plus `resumeAfterCall`, `resumeAfterCreate` | the EELS functions are split at the dispatch point (§2.5–2.6) |
 | `forks/amsterdam/vm/__init__.py::CALL_SUCCESS` | 39 | `CALL_SUCCESS : U256 := 1` | |
 | `forks/amsterdam/vm/eoa_delegation.py::EOA_DELEGATION_MARKER` | 36 | `EOA_DELEGATION_MARKER` (supplied) | The complete byte sequence `0xEF0100`. |
 | `forks/amsterdam/vm/eoa_delegation.py::EOA_DELEGATION_MARKER_LENGTH` | 37 | `EOA_DELEGATION_MARKER_LENGTH` (supplied) | The size of `EOA_DELEGATION_MARKER`, 3 bytes. |
@@ -510,6 +536,12 @@ The Instructions facade exports both handlers from
 `STFSpec/Vm/Instructions/FeeWords.lean`. Sections 4, 5 and 7 record the
 controls, signatures and private ordered equations.
 
+### Supplied standalone BLOBBASEFEE handler (Q134)
+
+| EELS source at `59c1473d` | Lean declaration | Domain and effects | Laws and tests |
+|---|---|---|---|
+| `src/ethereum/forks/amsterdam/vm/instructions/environment.py:589–610`, `vm/gas.py:957–976` | `STFSpec.Vm.Instructions.blobBaseFee` in `FeeWords.lean`, exported by the Instructions facade | Every supplied context, frame and world. Follow the paid quotation and checked push order in §2. No State action, Keccak query or extra charge. | Five private stage equations and two Id accounting laws (§7). Complete returned-frame controls and paired pinned source comparisons (§4). |
+
 ### Supplied TLOAD handler
 
 | EELS source at `59c1473d` | Lean declaration | Effects and ordered failures | Laws and tests |
@@ -520,16 +552,16 @@ controls, signatures and private ordered equations.
 
 | EELS source at `59c1473d` | Lean declaration / exact type | Domain | Effects / ordered failures | Laws and tests | Status |
 |---|---|---|---|---|---|
-| `src/ethereum/forks/amsterdam/vm/instructions/arithmetic.py:25–49` (`add`) | `STFSpec.Vm.Instructions.add {m : Type → Type} [Monad m] : Handler m`, in `STFSpec/Vm/Instructions/Arithmetic.lean`, exported by the Instructions facade | Every supplied context, complete raw Frame and complete `VmWorld m`; price is exactly `ctx.config.costs.opcodeAdd`, any Nat including zero or beyond word width; no LawfulMonad, hash, WF, code-byte or schedule-coherence premise | First pop x, second pop y, execution charge, wrap `U256.add x y`, push, PC+1. Empty underflow keeps f; singleton underflow keeps the first pop; shortage after both pops keeps both pops with unchanged complete meter and PC. Success changes only stack, PC and execution gas. Every outcome has literal underlying pure of a successful VmM result with the complete supplied world | `add_run_empty`, `add_run_singleton`, `add_run_oog`, `add_run_success`, `add_continue_phi`, `add_continue_progress` (§7); facade clients and native/interpreted/source controls (§4) | Handler and six ordinary local laws discharged; conditional source entry/selected-price relation; whole source-model/trace/reachability/dispatch/settlement and composed gates remain open |
+| `src/ethereum/forks/amsterdam/vm/instructions/arithmetic.py:25–49` (`add`) | `STFSpec.Vm.Instructions.add {m : Type → Type} [Monad m] : Handler m`, in `STFSpec/Vm/Instructions/Arithmetic.lean`, exported by the Instructions facade | Every supplied context, complete raw Frame and complete `VmWorld m`; price is exactly `ctx.config.costs.opcodeAdd`, any Nat including zero or beyond word width; no LawfulMonad, hash, WF, code-byte or schedule-coherence premise | First pop x, second pop y, execution charge, wrap `U256.add x y`, push, PC+1. Empty underflow keeps f; singleton underflow keeps the first pop; shortage after both pops keeps both pops with unchanged complete meter and PC. Success changes only stack, PC and execution gas. Every outcome has literal underlying pure of a successful VmM result with the complete supplied world | `add_run_empty`, `add_run_singleton`, `add_run_oog`, `add_run_success`, `add_continue_phi`, `add_continue_progress` (§7); facade clients and native/interpreted/source controls (§4) | Handler and six ordinary local laws discharged; conditional source entry/selected-price relation; whole source-model/trace/reachability/runner integration/settlement and composed gates remain open |
 | `src/ethereum/forks/amsterdam/vm/instructions/arithmetic.py:52–76` (`sub`) | `STFSpec.Vm.Instructions.sub {m : Type → Type} [Monad m] : Handler m`, in the same leaf/facade | Same raw domain; selected price is independently `ctx.config.costs.opcodeSub` | Same order and complete failure-frame/world preservation; success pushes `U256.sub x y`, original top minus next word, modulo 2^256 | `sub_run_empty`, `sub_run_singleton`, `sub_run_oog`, `sub_run_success`, `sub_continue_phi`, `sub_continue_progress` (§7); same bounded controls | Handler and six ordinary local laws discharged; same explicit refinement limits |
 | `src/ethereum/forks/amsterdam/vm/instructions/arithmetic.py:79–103` (`mul`) | `STFSpec.Vm.Instructions.mul {m : Type → Type} [Monad m] : Handler m`, in the same leaf/facade | Same raw domain; selected price is independently `ctx.config.costs.opcodeMul` | Same order and complete failure-frame/world preservation; success pushes `U256.mul x y`, original top times next word, modulo 2^256 | `mul_run_empty`, `mul_run_singleton`, `mul_run_oog`, `mul_run_success`, `mul_continue_phi`, `mul_continue_progress` (§7); same bounded controls | Handler and six ordinary local laws discharged; same explicit refinement limits |
 | `src/ethereum/forks/amsterdam/vm/instructions/arithmetic.py:106–133` (`div`) | `STFSpec.Vm.Instructions.div {m : Type → Type} [Monad m] : Handler m`, in the same leaf/facade | Same raw domain; selected price is independently `ctx.config.costs.opcodeDiv` | Same order and complete failure-frame/world preservation; success pushes `U256.div x y`, original top divided by next word, or zero when the next word is zero. Charging precedes zero-divisor handling, so shortage still halts | `div_run_empty`, `div_run_singleton`, `div_run_oog`, `div_run_success`, `div_continue_phi`, `div_continue_progress` (§7); same bounded controls | Handler and six ordinary local laws discharged; same explicit refinement limits |
 | `src/ethereum/forks/amsterdam/vm/instructions/arithmetic.py:139–169` (`sdiv`) | `STFSpec.Vm.Instructions.sdiv {m : Type → Type} [Monad m] : Handler m`, in the same leaf/facade | Same raw domain; selected price is independently `ctx.config.costs.opcodeSdiv` | Same ordered pops and complete failure-frame/world preservation. Signed quotient truncates toward zero through `U256.sdiv x y`; zero divisor gives zero; signed min/−1 gives signed min. Special values still charge and can halt for shortage | `sdiv_run_empty`, `sdiv_run_singleton`, `sdiv_run_oog`, `sdiv_run_success`, `sdiv_continue_phi`, `sdiv_continue_progress` (§7); facade numeric-model clients and complete bounded controls (§4) | Handler and six ordinary local laws discharged; same explicit refinement limits |
 | `src/ethereum/forks/amsterdam/vm/instructions/arithmetic.py:172–199` (`mod`) | `STFSpec.Vm.Instructions.mod {m : Type → Type} [Monad m] : Handler m`, in the same leaf/facade | Same raw domain; selected price is independently `ctx.config.costs.opcodeMod` | Same ordered pops and complete failure-frame/world preservation. Unsigned remainder through `U256.mod x y`, including high-bit words; zero divisor gives zero. Special values still charge and can halt for shortage | `mod_run_empty`, `mod_run_singleton`, `mod_run_oog`, `mod_run_success`, `mod_continue_phi`, `mod_continue_progress` (§7); facade numeric-model clients and complete bounded controls (§4) | Handler and six ordinary local laws discharged; same explicit refinement limits |
 | `src/ethereum/forks/amsterdam/vm/instructions/arithmetic.py:202–229` (`smod`) | `STFSpec.Vm.Instructions.smod {m : Type → Type} [Monad m] : Handler m`, in the same leaf/facade | Same raw domain; selected price is independently `ctx.config.costs.opcodeSmod` | Same ordered pops and complete failure-frame/world preservation. Signed remainder through `U256.smod x y`, with the dividend sign; zero divisor gives zero. Special values still charge and can halt for shortage | `smod_run_empty`, `smod_run_singleton`, `smod_run_oog`, `smod_run_success`, `smod_continue_phi`, `smod_continue_progress` (§7); facade numeric-model clients and complete bounded controls (§4) | Handler and six ordinary local laws discharged; same explicit refinement limits |
-| `src/ethereum/forks/amsterdam/vm/instructions/arithmetic.py:232–260` (`addmod`) | `STFSpec.Vm.Instructions.addmod {m : Type → Type} [Monad m] : Handler m`, in the same leaf/facade | Every supplied context, complete raw Frame and complete `VmWorld m`; independent selected `ctx.config.costs.opcodeAddmod` admits every Nat, including zero and arbitrarily large prices, without LawfulMonad, hash, WF or schedule premises | Pop x, y, then z; charge; compute `U256.addmod x y z` using the unbounded sum before modulus z, or zero at z=0; push and PC+1. Empty/singleton/pair underflow retains exactly preceding pops and occurs before charge. OOG retains all three pops with complete unchanged meter and PC. Success changes only stack, PC and execution gas; every outcome retains the complete world under literal underlying pure | `addmod_run_empty`, `addmod_run_singleton`, `addmod_run_pair`, `addmod_run_oog`, `addmod_run_success`, `addmod_continue_phi`, `addmod_continue_progress` (§7); complete facade and public numeric-model clients, native/interpreted/parser/source controls (§4) | Handler and seven ordinary local laws discharged; selected source price 8 and explicit field relation; whole source-model/trace/reachability/dispatch/settlement and composed gates remain open |
-| `src/ethereum/forks/amsterdam/vm/instructions/arithmetic.py:263–291` (`mulmod`) | `STFSpec.Vm.Instructions.mulmod {m : Type → Type} [Monad m] : Handler m`, in the same leaf/facade | Every supplied context, complete raw Frame and complete `VmWorld m`; independent selected `ctx.config.costs.opcodeMulmod` admits every Nat, including zero and arbitrarily large prices, without LawfulMonad, hash, WF or schedule premises | Pop x, y, then z; charge; compute `U256.mulmod x y z` using the unbounded product before modulus z, or zero at z=0; push and PC+1. Empty/singleton/pair underflow retains exactly preceding pops and occurs before charge. OOG retains all three pops with complete unchanged meter and PC. Success changes only stack, PC and execution gas; every outcome retains the complete world under literal underlying pure | `mulmod_run_empty`, `mulmod_run_singleton`, `mulmod_run_pair`, `mulmod_run_oog`, `mulmod_run_success`, `mulmod_continue_phi`, `mulmod_continue_progress` (§7); complete facade and public numeric-model clients, native/interpreted/parser/source controls (§4) | Handler and seven ordinary local laws discharged; selected source price 8 and explicit field relation; whole source-model/trace/reachability/dispatch/settlement and composed gates remain open |
-| `src/ethereum/forks/amsterdam/vm/instructions/arithmetic.py:294–328` (`exp`) | `STFSpec.Vm.Instructions.exp {m : Type → Type} [Monad m] : Handler m`, in the same leaf/facade | Every supplied context, complete raw Frame and complete `VmWorld m`; independent `opcodeExpBase` and `opcodeExpPerByte` admit every Nat, including zero and prices above word width; no LawfulMonad, hash, WF, code-byte or schedule premise | Pop base, pop unsigned exponent, charge base plus per-byte price times `(U256.bitLength exponent + 7) / 8`, compute `U256.exp base exponent`, push and PC+1. Both underflow cases retain preceding pops before selecting gas. OOG retains both pops with complete unchanged meter and PC. Success changes only stack, PC and execution gas, including when exponent is zero. All outcomes retain the complete world under literal underlying pure | `exp_run_empty`, `exp_run_singleton`, `exp_run_oog`, `exp_run_success`, `exp_continue_phi`, `exp_continue_progress` (§7); complete facade, symbolic numeric-model and actual-input accounting clients; native/interpreted/parser/source controls (§4) | Handler and six ordinary local laws discharged; source prices 10/50 and explicit field relation; whole source-model/trace/reachability/dispatch/settlement and composed gates remain open |
+| `src/ethereum/forks/amsterdam/vm/instructions/arithmetic.py:232–260` (`addmod`) | `STFSpec.Vm.Instructions.addmod {m : Type → Type} [Monad m] : Handler m`, in the same leaf/facade | Every supplied context, complete raw Frame and complete `VmWorld m`; independent selected `ctx.config.costs.opcodeAddmod` admits every Nat, including zero and arbitrarily large prices, without LawfulMonad, hash, WF or schedule premises | Pop x, y, then z; charge; compute `U256.addmod x y z` using the unbounded sum before modulus z, or zero at z=0; push and PC+1. Empty/singleton/pair underflow retains exactly preceding pops and occurs before charge. OOG retains all three pops with complete unchanged meter and PC. Success changes only stack, PC and execution gas; every outcome retains the complete world under literal underlying pure | `addmod_run_empty`, `addmod_run_singleton`, `addmod_run_pair`, `addmod_run_oog`, `addmod_run_success`, `addmod_continue_phi`, `addmod_continue_progress` (§7); complete facade and public numeric-model clients, native/interpreted/parser/source controls (§4) | Handler and seven ordinary local laws discharged; selected source price 8 and explicit field relation; whole source-model/trace/reachability/runner integration/settlement and composed gates remain open |
+| `src/ethereum/forks/amsterdam/vm/instructions/arithmetic.py:263–291` (`mulmod`) | `STFSpec.Vm.Instructions.mulmod {m : Type → Type} [Monad m] : Handler m`, in the same leaf/facade | Every supplied context, complete raw Frame and complete `VmWorld m`; independent selected `ctx.config.costs.opcodeMulmod` admits every Nat, including zero and arbitrarily large prices, without LawfulMonad, hash, WF or schedule premises | Pop x, y, then z; charge; compute `U256.mulmod x y z` using the unbounded product before modulus z, or zero at z=0; push and PC+1. Empty/singleton/pair underflow retains exactly preceding pops and occurs before charge. OOG retains all three pops with complete unchanged meter and PC. Success changes only stack, PC and execution gas; every outcome retains the complete world under literal underlying pure | `mulmod_run_empty`, `mulmod_run_singleton`, `mulmod_run_pair`, `mulmod_run_oog`, `mulmod_run_success`, `mulmod_continue_phi`, `mulmod_continue_progress` (§7); complete facade and public numeric-model clients, native/interpreted/parser/source controls (§4) | Handler and seven ordinary local laws discharged; selected source price 8 and explicit field relation; whole source-model/trace/reachability/runner integration/settlement and composed gates remain open |
+| `src/ethereum/forks/amsterdam/vm/instructions/arithmetic.py:294–328` (`exp`) | `STFSpec.Vm.Instructions.exp {m : Type → Type} [Monad m] : Handler m`, in the same leaf/facade | Every supplied context, complete raw Frame and complete `VmWorld m`; independent `opcodeExpBase` and `opcodeExpPerByte` admit every Nat, including zero and prices above word width; no LawfulMonad, hash, WF, code-byte or schedule premise | Pop base, pop unsigned exponent, charge base plus per-byte price times `(U256.bitLength exponent + 7) / 8`, compute `U256.exp base exponent`, push and PC+1. Both underflow cases retain preceding pops before selecting gas. OOG retains both pops with complete unchanged meter and PC. Success changes only stack, PC and execution gas, including when exponent is zero. All outcomes retain the complete world under literal underlying pure | `exp_run_empty`, `exp_run_singleton`, `exp_run_oog`, `exp_run_success`, `exp_continue_phi`, `exp_continue_progress` (§7); complete facade, symbolic numeric-model and actual-input accounting clients; native/interpreted/parser/source controls (§4) | Handler and six ordinary local laws discharged; source prices 10/50 and explicit field relation; whole source-model/trace/reachability/runner integration/settlement and composed gates remain open |
 | `src/ethereum/forks/amsterdam/vm/instructions/arithmetic.py:331–371` (`signextend`) | `STFSpec.Vm.Instructions.signextend {m : Type → Type} [Monad m] : Handler m`, in the same leaf/facade | Same raw domain; selected price is independently `ctx.config.costs.opcodeSignextend` | Pop unsigned byte index k, then value x, charge, compute `U256.signextend k x`, push, PC+1. Shortage retains both pops and the unchanged complete meter/PC. Guard k>31 follows charge and returns x without width arithmetic. At k≤31 retain low 8(k+1) bits and fill from bit 8k+7. Index 31 also preserves x. Both identity cases still charge and can halt for shortage | `signextend_run_empty`, `signextend_run_singleton`, `signextend_run_oog`, `signextend_run_success`, `signextend_continue_phi`, `signextend_continue_progress` (§7); facade numeric/identity clients and complete bounded controls (§4) | Handler and six ordinary local laws discharged; same explicit refinement limits |
 
 The case laws retain actual public pop/push witnesses and complete residual stack
@@ -649,7 +681,7 @@ remains open (EthVmRunner §2.4). EELS
 
 | EELS source at `59c1473d` | Lean declaration | Domain | Effects and ordered failures | Laws and tests | Status |
 |---|---|---|---|---|---|
-| `src/ethereum/forks/amsterdam/vm/instructions/comparison.py:154–177` (`is_zero`) | `STFSpec.Vm.Instructions.isZero {m : Type → Type} [Monad m] : Handler m` in `STFSpec/Vm/Instructions/Comparison.lean`, exported by the Instructions facade | Every supplied context, frame and `VmWorld m`. The selected price is the raw Nat field `ctx.config.costs.opcodeIsZero`. | Pop one word, charge, push the word zero test and advance the PC. Empty underflow retains the entire frame. Gas denial retains the pop. Success changes stack, execution gas and PC. The three run equations retain the complete supplied world under literal underlying `pure`. | Five ordinary laws (§7), facade clients and eight complete frame controls (§4). | Local handler and laws supplied. The private stack worker agrees with the source-shaped reference definition (§7). Dispatch, reachable-entry and trace refinement remain open. |
+| `src/ethereum/forks/amsterdam/vm/instructions/comparison.py:154–177` (`is_zero`) | `STFSpec.Vm.Instructions.isZero {m : Type → Type} [Monad m] : Handler m` in `STFSpec/Vm/Instructions/Comparison.lean`, exported by the Instructions facade | Every supplied context, frame and `VmWorld m`. The selected price is the raw Nat field `ctx.config.costs.opcodeIsZero`. | Pop one word, charge, push the word zero test and advance the PC. Empty underflow retains the entire frame. Gas denial retains the pop. Success changes stack, execution gas and PC. The three run equations retain the complete supplied world under literal underlying `pure`. | Five ordinary laws (§7), facade clients and eight complete frame controls (§4). | Local handler and laws supplied. The private stack worker agrees with the source-shaped reference definition (§7). Runner integration, reachable-entry and trace refinement remain open. |
 
 Source agreement specializes the selected price to `GasCosts.OPCODE_ISZERO`
 (3) and relates the source stack in reverse to `Stack.toList`. Core owns the
@@ -895,7 +927,7 @@ their separate Q91 read and decode.
 
 | EELS source at `59c1473d` | Lean declaration / exact type | Domain | Effects / ordered failures | Law and tests | Status |
 |---|---|---|---|---|---|
-| `src/ethereum/forks/amsterdam/vm/instructions/control_flow.py:22–42` (`stop`) | `STFSpec.Vm.Instructions.stop {m : Type → Type} [Monad m] : Handler m`, in `STFSpec/Vm/Instructions/Stop.lean`, exported by the Instructions facade | Every supplied context, complete raw Frame and complete `VmWorld m`; no hash, LawfulMonad, WF, code-byte, bounds, gas, stack or settlement premise | PC becomes `f.pc + 1`; all eight other whole frame fields, including returnData, and the whole world are retained; `.stop` has empty output. The complete result is literal underlying `pure (.ok (.stop updatedFrame Bytes.empty, w))`; no handler failure branch or state/hash action | Exactly `stop_run` (§7); private generic and Id public-law clients in `StopCallerProofs.lean`; native/interpreted complete frame observations and the bounded authenticated source comparison in §4 | Supplied handler and ordinary complete run law discharged; local source agreement uses the explicit source-entry relation below; whole source-model/reachability/dispatch/trace refinement remains open |
+| `src/ethereum/forks/amsterdam/vm/instructions/control_flow.py:22–42` (`stop`) | `STFSpec.Vm.Instructions.stop {m : Type → Type} [Monad m] : Handler m`, in `STFSpec/Vm/Instructions/Stop.lean`, exported by the Instructions facade | Every supplied context, complete raw Frame and complete `VmWorld m`; no hash, LawfulMonad, WF, code-byte, bounds, gas, stack or settlement premise | PC becomes `f.pc + 1`; all eight other whole frame fields, including returnData, and the whole world are retained; `.stop` has empty output. The complete result is literal underlying `pure (.ok (.stop updatedFrame Bytes.empty, w))`; no handler failure branch or state/hash action | Exactly `stop_run` (§7); private generic and Id public-law clients in `StopCallerProofs.lean`; native/interpreted complete frame observations and the bounded authenticated source comparison in §4 | Supplied handler and ordinary complete run law discharged; local source agreement uses the explicit source-entry relation below; whole source-model/reachability/runner integration/trace refinement remains open |
 
 The source body writes `running := False` and then increments Uint PC by one.
 It preserves arbitrary existing source output and error. Empty result output
@@ -925,8 +957,9 @@ Constructors follow lowercase EELS member spelling (`iszero`, `calldataload`,
 existing handler convention. Source `KECCAK` is the single member at `0x20`.
 The two enum laws in §7 are its only authored public laws. The source checks in §4
 bind each constructor to its assigned byte, since both round trips would also hold
-for a consistent permutation. Dispatch, `step`, the remaining handlers and all
-composed execution, error and resource obligations remain open.
+for a consistent permutation. `Dispatch.lean` selects an existing action for
+all 153 opcodes. It supplies the one-step fetch in R-DSP-2. The composed runner,
+error and resource obligations remain open.
 
 ### Supplied raw creation suspension carrier
 
@@ -942,7 +975,7 @@ where they are consumed. The context and resume consumers are supplied below.
 
 | EELS split origin at `59c1473d` | Lean declaration | Domain | Effects / ordered failures | Laws and clients | Status |
 |---|---|---|---|---|---|
-| `src/ethereum/forks/amsterdam/vm/instructions/system.py:340–462` (`GenericCall`; `generic_call` dispatch `:395–441`, outcome `:443–462`) | `STFSpec.Vm.Instructions.CallRequest` in `STFSpec/Vm/Instructions/CallRequest.lean`, exported by `STFSpec.Vm.Instructions` | Exactly fourteen independent fields in §5 order: two unrestricted `Nat` grants, nominal `U256` value, three nominal `Address` values, four `Bool` flags, complete `Bytes` input/code and two nominal `U256` output-window words; no class/monad, WF, coherence or admission premise | Pure raw construction/projection; no preflight, state access, copying from memory, gas calculation, child execution or failure | Generated record infrastructure only; private `CallRequestCallerProofs` facade clients prove complete constructor preservation, reconstruction, all-field determination and all fourteen independent updates. Public Base observations/laws retain all nominal values and ordered bytes; complete asymmetric and negative controls below | Supplied raw carrier and private clients. The immutable context and standalone CALL-family producers are supplied below. CALL resume and whole `generic_call` correspondence remain open. |
+| `src/ethereum/forks/amsterdam/vm/instructions/system.py:340–462` (`GenericCall`; `generic_call` dispatch `:395–441`, outcome `:443–462`) | `STFSpec.Vm.Instructions.CallRequest` in `STFSpec/Vm/Instructions/CallRequest.lean`, exported by `STFSpec.Vm.Instructions` | Exactly fourteen independent fields in §5 order: two unrestricted `Nat` grants, nominal `U256` value, three nominal `Address` values, four `Bool` flags, complete `Bytes` input/code and two nominal `U256` output-window words; no class/monad, WF, coherence or admission premise | Pure raw construction/projection; no preflight, state access, copying from memory, gas calculation, child execution or failure | Generated record infrastructure only; private `CallRequestCallerProofs` facade clients prove complete constructor preservation, reconstruction, all-field determination and all fourteen independent updates. Public Base observations/laws retain all nominal values and ordered bytes; complete asymmetric and negative controls below | Supplied raw carrier and private clients. The immutable context and standalone CALL-family producers are supplied below. CALL resume is supplied below. Whole `generic_call` correspondence remains open. |
 
 This is the Lean-side suspension carrier of §5. EELS has `GenericCall`, rather
 than a Python `CallRequest` class. Source contexts identify grants at `:422–424`,
@@ -956,7 +989,7 @@ Q108 guides producers and the child constructor in §§2.6 and 7.
 | Source context at `59c1473d` | Lean declaration / exact type | Domain | Effects / ordered failures | Laws and clients | Status |
 |---|---|---|---|---|---|
 | Project control abstraction of `src/ethereum/forks/amsterdam/vm/__init__.py:147–185`; execution control in `interpreter.py:438–465`; suspension splits in `I/system.py:133–185,395–462` | `STFSpec.Vm.Instructions.StepResult` in `STFSpec/Vm/Instructions/StepResult.lean`, exported by the Instructions facade | Exactly six constructors in §5 order under the original `ctx : FrameCtx`; complete Frame/Bytes/ExceptionalHalt/request payloads. Only call/create require the two existing strict literal depth and parent-stack proofs | Pure typed control carrier; no opcode, admission, state, gas, settlement or failure computation | Generated inductive infrastructure only; private `StepResultCallerProofs` checks exact signatures, complete payload retention/injectivity, all fifteen case distinctions, dependent elimination/reconstruction and both local proof boundaries | Supplied typed carrier; whole source-Evm/control refinement and remaining producers/consumers unimplemented |
-| Project handler interface for the R-ENV-3 partition and D17 suspension split; no Python Handler alias | `STFSpec.Vm.Instructions.Handler` in `STFSpec/Vm/Instructions/Handler.lean`, exported by the Instructions facade | Exactly `(ctx : FrameCtx) → Frame → VmM m (StepResult ctx)` for arbitrary `m : Type → Type`, without a Monad or hash instance | Alias formation only; no execution or changed context returned | Private exact alias/application/run-type clients form the alias without class premises, retaining the original ctx index and Core's existing state/error transformer order | Supplied signature. The handler rows above identify the supplied operations. `step` and dispatch remain open |
+| Project handler interface for the R-ENV-3 partition and D17 suspension split; no Python Handler alias | `STFSpec.Vm.Instructions.Handler` in `STFSpec/Vm/Instructions/Handler.lean`, exported by the Instructions facade | Exactly `(ctx : FrameCtx) → Frame → VmM m (StepResult ctx)` for arbitrary `m : Type → Type`, without a Monad or hash instance | Alias formation only; no execution or changed context returned | Private exact alias/application/run-type clients form the alias without class premises, retaining the original ctx index and Core's existing state/error transformer order | Supplied signature. The handler rows above identify the supplied operations. R-DSP-2 supplies the single-step fetch. Runner integration remains open |
 
 These are the guided Lean control interfaces, not Python counterparts or opcode
 implementations. Call/create retain independent complete supplied requests and
@@ -1019,6 +1052,12 @@ share `error.isSome = true` while retaining their distinct complete payloads.
 | `src/ethereum/forks/amsterdam/vm/instructions/system.py:592–704` | `STFSpec.Vm.Instructions.callcode` in `STFSpec/Vm/Instructions/Call.lean` | Seven pops. Quote and read the selected code, pay the combined execution debit, drain and expand, then read the sender. Admit the self-call in a static parent when the depth and balance checks pass. | Shared private early-exit equations, complete State and request controls and archived reached cases (§§4 and 7). |
 | `src/ethereum/forks/amsterdam/vm/instructions/system.py:781–882` | `STFSpec.Vm.Instructions.delegatecall` in `STFSpec/Vm/Instructions/Call.lean` | Six pops. Quote and read the selected code, pay the combined execution debit, drain and expand, then check depth. Forward the inherited caller and value without transfer. | Shared private early-exit equations, complete State and request controls and archived reached cases (§§4 and 7). |
 | `src/ethereum/forks/amsterdam/vm/instructions/system.py:884–985` | `STFSpec.Vm.Instructions.staticcall` in `STFSpec/Vm/Instructions/Call.lean` | Six pops. Quote and read the selected code, pay the combined execution debit, drain and expand, then check depth. Forward a static child with zero value. | Shared private early-exit equations, complete State and request controls and archived reached cases (§§4 and 7). |
+
+### Supplied CALL-family resume
+
+| EELS source at `59c1473d` | Lean declaration | Domain and effects | Laws and tests |
+|---|---|---|---|
+| `src/ethereum/forks/amsterdam/vm/instructions/system.py:443–462,588–589,702–703,880–881,983–984`, `src/ethereum/forks/amsterdam/vm/__init__.py:218–244`, `src/ethereum/forks/amsterdam/vm/memory.py:20–36`, `src/ethereum/forks/amsterdam/vm/gas.py:54–56,594–616` | `STFSpec.Vm.Instructions.resumeAfterCall` in `STFSpec/Vm/Instructions/CallResume.lean`, exported by the Instructions facade | A supplied settled child, stack room and the exact copied-window proof (F10, §5). Pure incorporation, optional failure credit, result push, exact overwrite, complete return data and PC increment (§2.6). | Private ordinary full-field laws and facade controls (§§4 and 7). The production proof handoff remains open. |
 
 ### Supplied CREATE and CREATE2 handlers
 
@@ -1095,7 +1134,31 @@ Memory laws supply expansion alignment and the local write proof.
 |---|---|---|
 | `vm/instructions/log.py:28–86` | `logN (n : Fin 5)` in `LogOpcode.lean` | Pop the window and exactly `n` topics. Charge the full configured cost. Expand before checking static mode. A successful call appends the whole log in pop order and advances PC. |
 
+### Standalone SELFDESTRUCT (Q131, Q132)
+
+| EELS source at the pin | Lean declaration | Complete local effect |
+|---|---|---|
+| `src/ethereum/forks/amsterdam/vm/instructions/system.py:706–778` | `selfdestruct` in `STFSpec/Vm/Instructions/Selfdestruct.lean`, exported by the Instructions facade | The handler uses the Core execution and state charges in §2.7 order and the Q132 observer for a creating sweep. It lifts State liveness, account and balance-move operations and uses the existing F8 log helper. The private equations and controls are in §§4 and 7. |
+
+Runner integration and settlement remain open.
+
 ## 4. Tests
+
+**Opcode dispatch and fetch (R-DSP-1, R-DSP-2).** `DispatchControls.lean`
+binds all 153 source-known bytes to complete handler actions, with 70 literal
+PUSH, DUP, SWAP and LOG parameters. In particular SWAP1 selects `swapN 0`.
+The private route laws apply at any available program counter. Interpreted
+controls check all 103 unassigned bytes, an empty program, the exact end of a
+nonempty program and a program counter above `2^256`. Fetch exits keep the
+original frame and world, and retain the offending byte when applicable.
+Changing any route breaks its `rfl` fields at compile time. The private route
+law shows that `step` equals a route's handler in every monad when the byte at
+the program counter is that route's byte, so it carries each handler's
+equations to `step` at a matching byte. Out of
+tree, 104 adapted handler scenarios also ran through `step`, covering paid and
+denied actions, real CALL and CREATE suspensions, State and Keccak actions and
+outer fault routing. No repository control reproduces them, and they are not a
+whole-source or guest comparison.
 
 **Standalone CALL controls.**
 `STFSpec/Conformance/Vm/Instructions/CallControls.lean` checks each failed
@@ -1143,6 +1206,17 @@ last fitting and first wider values, exact fault sites, all returned frame
 fields and sampled world values. The private equations retain the whole
 world whenever the result carries it (§7). Pinned source comparisons
 check the charged prefix and stack and PC updates.
+
+**Supplied BLOBBASEFEE controls (Q134).** `FeeWordControls.lean` checks
+denial with a zero denominator and with an expensive positive-denominator
+quote, paid zero denominators with both zero and nonzero factors, and
+the two adjacent raw excess values at the pinned U256 threshold. It also checks
+paid fitting and overflowing results on full stacks, zero tariffs and raw
+repricing. Compare the whole returned frame, including all six meter fields,
+and sampled world values. The equations in §7 retain the complete world.
+Paired pinned source modes check the raw order and complete stack, PC and
+meter observations where the Lean result carries a frame. The source retains
+its mutated frame on an outer fault. The Lean fault result carries no frame.
 
 **RETURN and REVERT controls (Q92).**
 
@@ -1223,6 +1297,27 @@ complete mutable parent and child frames, the request fields and the sender
 nonce. Ten further cases compare exact ordered pre-state queries and hash
 preimages, including failures on the sender or destination lookup. The pinned
 Python probes produce byte-identical records in normal and optimized modes.
+
+**CALL-family resume controls.**
+`STFSpec/Conformance/Vm/Instructions/CallResumeControls.lean` checks the complete
+resumed frame on supplied settled outcomes. It covers both incorporation
+branches, success, revert, halt, both failure charge flags and different
+positive configured prices. The memory checks include an overwrite with
+untouched bytes on both sides, a one-byte copy from a request that does not
+fit in full, an output longer than the request, and empty copies at a
+full-width offset. A two-byte output at offset 31 in 32 bytes disproves the
+admission premise for a two-byte request. The supplied-frame controls are not
+source runs. A separate concrete invocation of the Lean CALL handler produces
+a suspension whose requested window is proved to fit. That stronger proof
+supplies the resume premise for a supplied settled outcome. This is a bounded
+client, not a proof carried by the raw `StepResult.call` or runner integration.
+
+Out of tree, eleven bounded probes at EELS `59c1473d` ran the original four
+CALL-family wrappers and child interpreter. The observer recorded the
+suspended parent, settled child and resumed parent without replacing
+execution, and the two Python modes gave identical observations. These
+observations were compared with the Lean resume once. No repository control
+reproduces them, and they are not whole transaction or EEST fixture runs.
 
 **CREATE and CREATE2 resume controls.**
 `STFSpec/Conformance/Vm/Instructions/CreateResumeControls.lean` calls the public
@@ -1868,13 +1963,28 @@ limit. Changing either grant, the account-charge marker or either output
 word leaves the whole context unchanged. Pinned checks observe the immutable
 child at the internal call boundary. Producer and execution checks remain open.
 
-**Remaining F8 inheritance and SELFDESTRUCT controls.** Vary the inherited
-system address and the F20 topic independently for SELFDESTRUCT. Compare complete logs for zero/nonzero balances
-and equal/unequal beneficiaries, including all existing static/gas/state-fault
-precedence and runner-owned revert/halt discard. For Q131, exercise an ordinary
-sweep that passes the early check and fails the final execution payment under
-nonzero configured ZERO. Vary ZERO in reached creating sweeps and check the
-execution debit, selected state charge and their failure order.
+**Standalone SELFDESTRUCT controls.** The 18 interpreted guards in
+`SelfdestructControls.lean` cover cold and warm sweeps, self-sweeps,
+beneficiary masking, zero balance, beneficiary creation and deletion registration. They compare
+the complete log with a supplied nonliteral address and topic. Repricing
+controls check the Q132 state amount and show that nonzero configured ZERO
+can deny an ordinary payment after the early check. The guards also cover
+static failure before pop, stack underflow before affordability, cold
+denial before warming and reads, creation execution denial versus state
+denial, exact spill, and outer State faults at the beneficiary and origin
+lookups. The denial guards check every meter field and preserve the account
+writes and deletion set.
+
+Five out-of-tree pinned EELS comparisons in both Python modes cover two
+distinct-beneficiary cases, a self-sweep, a zero-balance sweep and beneficiary
+creation. They compare the captured frame, empty output, account reads and
+writes, and deletion set. These are bounded observations, not a general
+source correspondence theorem.
+
+Composed F8 controls must still vary the inherited address and F20 topic
+independently through the runner. The runner must relate the reached State
+and gas failures to snapshot restoration and log discard. Extend the source
+comparison to all failure prefixes and general raw-price inputs.
 
 **Standalone TSTORE controls.** `TstoreChecks.lean` checks static precedence,
 both pop failures, a failed charge after both pops, exact and surplus gas,
@@ -2144,7 +2254,8 @@ def extcodecopy {m : Type → Type} [Monad m] : Handler m
 The opcode enumeration and byte conversions below are **supplied** through
 `STFSpec.Vm.Instructions`, with exactly 153 constructors, two total conversions
 and the two ordinary laws in §7. No deriving, instance, alias or public
-convenience declaration is added. Opcode dispatch and `step` are targets.
+convenience declaration is added. The facade also supplies `opImplementation`
+and `step` under `Monad` and `KeccakQuery`, without a new public law.
 
 The exact seven-field `CreateRequest` below is **supplied** through the public
 `STFSpec.Vm.Instructions` facade. It has generated record infrastructure only:
@@ -2165,9 +2276,9 @@ Call/create carry exactly the two displayed strict proofs against the existing
 literal limit. The other four cases impose no such proofs. Handler returns only
 mutable frame/control data at the original ctx index; its alias forms without a
 Monad instance. Section 3 records the supplied standalone handlers and their
-local laws. The mutable child frame, immutable CALL and CREATE contexts, and
-CREATE resume are supplied separately. CALL resume, remaining handlers,
-dispatch and step remain open.
+local laws. It also records the supplied mutable child frame, immutable CALL
+and CREATE contexts and both resume operations. Runner integration remains
+open.
 
 The exact four-field `ChildOutcome` is also supplied, retaining its complete frame,
 output, optional error and supplied Core `ChildSettled frame error.isSome` proof.
@@ -2176,9 +2287,9 @@ F11 assigns proof production to the internal non-top runner return
 
 Core §3/§4/§5/§7 supplies nominal OverflowSite/VmFault values.
 BLOCKHASH uses the ancestor fault at the missing array access and the State R27
-action on a hit. The remaining R-GEN-7 obligations include checked conversion
-for BLOBBASEFEE and propagation through dispatch and the guest. The Q93 raw
-fee handlers are supplied below.
+action on a hit. BLOBBASEFEE uses the Q134 zero-denominator fault and the
+distinct paid conversion site. The selected step returns the handler action
+unchanged. Runner and guest fault propagation remain open.
 
 ```lean
 -- Opcodes and dispatch (public)
@@ -2191,8 +2302,8 @@ abbrev OpM (m : Type → Type) := ExceptT FrameExit (StateT Frame (VmM m))   -- 
 inductive FrameExit | stop (output : Bytes) | revert (output : Bytes) | halt (e : ExceptionalHalt)
                     | call (req : CallRequest) | create (req : CreateRequest)
 abbrev Handler (m : Type → Type) := (ctx : FrameCtx) → Frame → VmM m (StepResult ctx)
-def opImplementation : Ops → Handler m                    -- total match
-def step : Handler m                                      -- R-DSP-2
+def opImplementation {m : Type → Type} [Monad m] [KeccakQuery m] : Ops → Handler m
+def step {m : Type → Type} [Monad m] [KeccakQuery m] : Handler m
 
 -- Step results and child requests (public)
 inductive StepResult (ctx : FrameCtx) where
@@ -2216,9 +2327,12 @@ structure ChildOutcome where
   settled : ChildSettled frame error.isSome                -- EthVmCore L-SETTLE; internal runner
                                                            -- return supplies it (F11, EthVmRunner §7)
 
--- Named resume operations (public, pure, total). CREATE resume is supplied.
--- The config supplies the new-account price (F10). The StepResult constructor supplies hs.
-def resumeAfterCall   (cfg : VmConfig) (parent : Frame) (req : CallRequest)   (c : ChildOutcome) (hs : parent.stack.size < STACK_DEPTH_LIMIT) : Frame
+-- Supplied pure resume operations. The config supplies the new-account price.
+-- StepResult supplies hs. CALL's caller separately supplies hw (F10).
+def resumeAfterCall (cfg : VmConfig) (parent : Frame) (req : CallRequest)
+    (c : ChildOutcome) (hs : parent.stack.size < STACK_DEPTH_LIMIT)
+    (hw : let n := min req.outSize.toNat c.output.size
+          n = 0 ∨ req.outOffset.toNat + n ≤ parent.memory.size) : Frame
 def resumeAfterCreate (cfg : VmConfig) (parent : Frame) (req : CreateRequest) (c : ChildOutcome) (hs : parent.stack.size < STACK_DEPTH_LIMIT) : Frame
 def childCtxOfCreate (ctx : FrameCtx) (req : CreateRequest) (h : ctx.depth < STACK_DEPTH_LIMIT) : FrameCtx
 
@@ -2321,6 +2435,9 @@ def gasLeft {m : Type → Type} [Monad m] : Handler m
 def number {m : Type → Type} [Monad m] : Handler m
 def gasLimit {m : Type → Type} [Monad m] : Handler m
 
+-- Supplied standalone BLOBBASEFEE handler (Q134).
+def blobBaseFee {m : Type → Type} [Monad m] : Handler m
+
 -- Supplied standalone byte-size handlers (Q94).
 def calldatasize {m : Type → Type} [Monad m] : Handler m
 def codesize {m : Type → Type} [Monad m] : Handler m
@@ -2342,7 +2459,9 @@ def create2 {m : Type → Type} [Monad m] [KeccakQuery m] : Handler m
 -- Supplied standalone EXTCODESIZE (Q107).
 def extcodesize {m : Type → Type} [Monad m] : Handler m
 
--- Planned handlers: blobBaseFee and selfdestruct.
+-- Supplied standalone SELFDESTRUCT handler (Q131, Q132).
+def selfdestruct {m : Type → Type} [Monad m] : Handler m
+
 def genericCall …                    -- internal, return FrameExit
 
 -- Supplied EIP-7702 designator and resolution interface
@@ -2392,7 +2511,10 @@ EthState R23. Its transient pair key uses the full slot word.
 | `ChildOutcome` (supplied) | four-field record; complete Frame/Bytes/Option FrameError and local proof | complete payload fields | only `ChildSettled frame error.isSome`; no output or execution-gas condition | value | fixed-field construction/projection; no execution/resource claim |
 | handlers | functions in `VmM m` (pure at `m := Id`) | — | preserve `Frame` invariants (stack ≤ 1024, memory size % 32 = 0) | — | O(1) for word ops; O(k) for copies/hashes of k bytes, k bounded by gas |
 
-The suspended parent frame (in `.call/.create`) is linear: the runner holds the only reference while the child runs, so memory writes in `resumeAfterCall` are in place (ARCHITECTURE §7: diagnostics must not retain frames).
+Only the runner should retain the suspended frame while the child runs
+(ARCHITECTURE §7). This permits in-place memory updates at CALL resume
+when unique ownership is established. The pure operation does not prove a
+compiled allocation bound.
 
 ## 7. Contract and laws
 
@@ -2546,6 +2668,27 @@ reservoir draining preserve Φ, while a collision consumes the execution
 grant. The same bound holds through `resumeAfterCreate` when the settled
 child's returned Φ is at most its initial `childFrame` Φ. Proving that
 premise for runner execution remains part of G2.
+
+**Supplied CALL-family resume.** Take the result of `incorporateChild` and
+update the five fields in §2.6. Core's success branch appends logs, combines
+the three sets and repays pending spill. On failure it retains the parent's
+logs and sets. The optional credit uses `cfg.stateCosts.newAccount` only
+when the child failed and the request records payment. This is not the local
+credit on preflight refusal.
+
+Private proofs cover both incorporation branches and all resumed fields.
+The failing stack push would require a full parent stack, contradicting
+`hs`. Let `n` be the minimum in §5. By Base's `Bytes.size_extract` and
+`n ≤ c.output.size`, the unpadded slice has size exactly `n`, so `hw`
+discharges Core's `Memory.write` premise. Core's write model leaves the
+memory size and all bytes outside the prefix unchanged. When `n = 0`, even
+an out-of-range offset leaves memory itself unchanged. Return data always
+keeps `c.output`, not the slice. There is no second clipping rule.
+
+Core's incorporation and credit equations give a private resumed-potential
+equation. Resumed potential is the sum of the suspended parent and returned
+child potentials. Bounding that child contribution by the actual grant
+remains a separate G2 obligation.
 
 **Supplied CREATE and CREATE2 resume.** The operation takes the existing
 `ChildOutcome` proof and strict stack bound in §5. Failure means
@@ -3751,10 +3894,21 @@ unrelated observation sets, including code reads. It adds precisely
 the masked account read. Source agreement instantiates the supplied
 F20 constants to the pin.
 
+**Local fetch action (R-DSP-2).** The three private equations in `Dispatch.lean`
+cover the complete action. At or beyond the original code size, return a
+`pure` stop with the original frame and empty output. At an in-bounds
+unassigned byte, return a `pure` halt with the original frame and exact
+invalid byte. At an in-bounds assigned byte, return the selected complete
+handler action on the unchanged context and frame. The comparison uses the
+full Nat program counter. There is no State or Keccak call at either fetch
+exit, and no extra action or bind around a selected handler. The caller still
+owns source loop and precompile entry, trace, recursion and settlement.
+
 **Remaining per-opcode semantic lemmas** [R] (for evm-asm and pancaketh) use the
 public Core/State contracts and never unfold their representations. ADD/SUB/MUL/DIV/SDIV/MOD/SMOD/SIGNEXTEND/ADDMOD/MULMOD/EXP use
 the supplied handler laws above, replacing the former literal-3 `step_add` sketch.
-LT/GT/SLT/SGT/EQ/ISZERO, AND/OR/XOR/NOT/BYTE/SHL/SHR/SAR/CLZ, POP, JUMP, JUMPI, JUMPDEST, PUSH, fixed DUP, DUPN and fixed SWAP use their supplied local laws. Actual `step`, its code-byte premises, `step_iff` and determinism remain unimplemented.
+LT/GT/SLT/SGT/EQ/ISZERO, AND/OR/XOR/NOT/BYTE/SHL/SHR/SAR/CLZ, POP, JUMP, JUMPI, JUMPDEST, PUSH, fixed DUP, DUPN and fixed SWAP use their supplied local laws. R-DSP-2 supplies the single fetch. The per-opcode source relation, `step_iff`
+and determinism remain open.
 
 **Supplied fixed-width memory laws.** For the offset returned by the first
 actual pop, take `e = calculateGasExtendMemory ctx.config f.memory [(off, width)]`.
@@ -3899,8 +4053,10 @@ requires only `Monad m`. Caller account presence, R15 reachability, O13
 and G2–G7 remain open.
 
 The CREATE laws above give the
-request fields, parent meter and resume equations. The corresponding CALL
-laws are still required. The remaining local laws must give exception
+request fields, parent meter and resume equations. CALL resume has private PC,
+stack, return-data, memory and potential equations (`CallResume.lean`). The
+CALL-family handler laws for request fields and the parent meter are still
+required. The remaining local laws must give exception
 precedence (R-GEN-2), as in powdr's `StepDeterminism.lean`.
 
 **CREATE context** [C]. For every parent `ctx`, raw request `req` and
@@ -3942,14 +4098,23 @@ The grants go to `childFrame`. The account-charge flag and output window go
 to the resume operation on the admitted path. Section 4 records the private
 controls.
 
-**Remaining SELFDESTRUCT policy** [C] (F8). SELFDESTRUCT uses the inherited
-context address and the stored F20 topic after the ordered gas charges and balance
-move, before deletion registration. Its source agreement separately instantiates
-the pinned address and topic. Local Step, gas-progress and inheritance laws
-require no new global address/source predicate.
+**Supplied standalone SELFDESTRUCT** (Q131, Q132, F8). On payment, the
+private continuation equation retains the ordered account read and State
+balance move, with outer State faults in the existing fault channel. A
+successful move uses the context address and stored F20 topic for the
+existing nonzero unequal-beneficiary log. Deletion registration reads
+the reached transaction's created set. The local successful continuation
+stops with empty output and keeps the paid meter and PC.
 
-**Planned SELFDESTRUCT charge law (Q131).** Quantify over the supplied prices
-and reached creation test. The early affordability quote depends on the opcode
+At Id, a returned step is a halt or stop. Its meter retains the entry
+committed spill and its potential is at most the entry potential. The
+direct source comparisons supply the address and topic from each harness
+case and use the pinned effective prices. The private terminal law has no
+global address or source premise. Actual dispatch, composed F8 inheritance
+and runner settlement retain their own obligations.
+
+**Remaining source charge correspondence (Q131, Q132).** Quantify over
+the supplied prices and reached creation test. The early affordability quote depends on the opcode
 base and selected access price. The ordinary final execution payment is that
 quote plus ZERO. A creating sweep uses the quote plus the account-write price.
 A reached lookup fault in the creation test precedes that payment.
@@ -3957,7 +4122,7 @@ The originator lookup for the transfer follows both payments.
 The final execution denial leaves
 the state charge and subsequent balance, log and deletion effects unperformed.
 A state-charge denial occurs after the successful execution debit. The
-creation state price follows its separate contract.
+reached creation debit uses the effective source amount bound by Q132.
 
 **Supplied local EXTCODESIZE equations (Q107).** The private underflow
 and denial equations retain the complete entry frame on underflow and the
@@ -4095,7 +4260,7 @@ context's fields. EthVmRunner §7 owns child settlement proof production (F11).
 The implementations and ordered local proofs are supplied. Section 4
 records the bounded frame comparisons and raw condition controls.
 
-**Gas progress** [T] (feeds EthVmRunner G2). The local strict progress laws require a positive actual charge on raw configurations. The whole-iteration target uses a related positive pinned schedule. For every handler, if the result is `.continue f'` then `f'.gasMeter.phi + 1 ≤ f.gasMeter.phi` (every non-terminal opcode has execution cost ≥ 1 [V: minimum costs are JUMPDEST 1, `BASE` 2; the only zero-cost handlers, STOP/RETURN/REVERT, are terminal]; state-gas charges, credits and repays leave Φ unchanged). For `.call parent req`: `parent.gasMeter.phi + req.gas + 100 ≤ f.gasMeter.phi`, where `req.gas` already includes the stipend: the charge is `access + transfer + delegation + mem + g'` and `req.gas = g' + stipend`, with `access ≥ 100` and `transfer − stipend = 11300 − 2300` when a stipend is paid [I]. The preflight-failure path (`.continue`) satisfies the same bound through `restore_child_gas`. The supplied CREATE bounds appear above. CALL resume needs the same potential equation as the supplied CREATE resume above (EthVmCore L-INC).
+**Gas progress** [T] (feeds EthVmRunner G2). The local strict progress laws require a positive actual charge on raw configurations. The whole-iteration target uses a related positive pinned schedule. For every handler, if the result is `.continue f'` then `f'.gasMeter.phi + 1 ≤ f.gasMeter.phi` (every non-terminal opcode has execution cost ≥ 1 [V: minimum costs are JUMPDEST 1, `BASE` 2; the only zero-cost handlers, STOP/RETURN/REVERT, are terminal]; state-gas charges, credits and repays leave Φ unchanged). For `.call parent req`: `parent.gasMeter.phi + req.gas + 100 ≤ f.gasMeter.phi`, where `req.gas` already includes the stipend: the charge is `access + transfer + delegation + mem + g'` and `req.gas = g' + stipend`, with `access ≥ 100` and `transfer − stipend = 11300 − 2300` when a stipend is paid [I]. The preflight-failure path (`.continue`) satisfies the same bound through `restore_child_gas`. The supplied CREATE bounds appear above. The local CALL and CREATE resume potential equations are supplied above. Composed progress still needs the actual child-return bound (EthVmCore L-INC).
 
 
 **Supplied PUSH laws.** The three run equations describe the complete
@@ -4154,7 +4319,7 @@ and PC incremented by one. The local `swapN_continue_phi` equation gives
 the exact configured cost for each continuing Id run.
 `swapN_continue_progress` needs only positivity of that cost.
 Source agreement specializes the tariff and identifies input and result
-frame fields. Dispatch and halt settlement remain open.
+frame fields. Runner integration and halt settlement remain open.
 
 **Supplied fixed DUP and DUPN laws.** Each outcome retains the supplied
 world. A successful duplication exposes the actual peek and push,
@@ -4398,7 +4563,7 @@ Success retains the world and returns the paid meter, the exact top-first
 stack with the new U256 word at its head, and the Nat PC incremented by one.
 The private Id accounting equation says that successor potential plus the
 selected price equals entry potential. A positive selected price then gives
-strict decrease. The caller and dispatch obligations remain in §10.
+strict decrease. The caller and runner integration obligations remain in §10.
 
 **Byte-size local laws (Q94)** [C], supplied. The private run equations
 preserve the world and give the complete entry frame on denial and the
@@ -4465,6 +4630,25 @@ The standalone handlers accept every supplied context, frame and
 world. The Id continuation spends exactly the selected price from
 meter potential. A positive price gives strict local progress. The exact
 fitting premises for the guest caller are in EthVmCore R-EXC-2.
+
+**Supplied BLOBBASEFEE local laws (Q134).** The private ordinary equations
+in `FeeWords.lean` cover the following stages under `Monad m` alone.
+
+- Denial returns the complete entry frame and world with `.outOfGas`,
+  without reaching the denominator or quote.
+- After payment, a zero denominator gives `.error .blobBaseFeeDenominatorZero`.
+- After payment at a positive denominator, an oversized quote gives
+  `.error (.u256Overflow .blobBaseFee)`, even on a full stack.
+- A fitting quote with a full stack gives `.stackOverflow`. It returns
+  the paid meter, the rest of the entry frame and the entire world.
+- A fitting quote with space pushes the complete word, advances the PC by
+  one and returns the paid meter, the other entry frame fields and the entire
+  world.
+
+Neither outer fault carries a frame or world. A successful Id continuation
+spends exactly the selected tariff from meter potential. A positive tariff
+gives strict local progress. The positive denominator proof belongs only
+to the reached quote. It is not a handler premise or a resource bound.
 
 **Resume laws** [C]: return-data rules of ARCHITECTURE §6 (`CALL`: child output in all three outcomes; `CREATE`: ∅ on success, child output on failure); stack effect (one push); memory: only the window `[outOffset, outOffset + min(outSize, |output|))` changes; logs/deletions/warm sets merged iff success; `pc` advanced by 1.
 
@@ -4553,7 +4737,7 @@ charge gives strict decrease.
 
 **Argument.** For an opcode, symbolically execute the Python checks and the handler in the same order. Relate popped operands through Stack.toList, memory through its window observer and state through overlay lookups. At each guard, prove that both sides select the same failing branch, including observations made before that failure. Successful primitives preserve the relation and yield the same next PC, stack, output and meter. CALL/CREATE stop at a request containing the already withheld gas, child context and resume data. Child execution is supplied by the runner; resume then uses the child settlement contract to update return data, memory, stack, logs and gas. This factorisation covers the source operation without adding a second opcode implementation. The executable step/relation equivalence follows by cases on StepResult; fidelity to EELS is a separate per-handler obligation.
 
-**Open obligations.** Expand every source-map group into exact guard/effect equations, finish CALL resume preconditions and cross-call gas inequalities, and audit implicit Python failures. Proofs must compare selected observations and error priority, not only successful whole-state results.
+**Open obligations.** Expand every source-map group into exact guard/effect equations, establish the CALL resume proof handoff and cross-call gas inequalities, and audit implicit Python failures. Proofs must compare selected observations and error priority, not only successful whole-state results.
 
 See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [REVIEW](../REVIEW.md) for implementation gates. This is a conditional informal argument, not a completed Lean proof.
 
@@ -4561,7 +4745,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Depends on:** `EthVmCore`, `EthHash`, `EthCodec`
 - **Used by:** `EthVmRunner` (calls `step`, `childCtxOf*`, `childFrame`, the resume operations and `resolveDelegatedCodeAddress`); `EthBlock` (uses `isValidDelegation`).
-- **Seams:** supplies `Handler`, `StepResult`, the request carriers, `call`, `callcode`, `delegatecall`, `staticcall`, `create`, `create2`, `childFrame`, `childCtxOfCall`, `childCtxOfCreate`, `resumeAfterCreate` and `resolveDelegatedCodeAddress`. The standalone Q107 handler is supplied. The `step` and `resumeAfterCall` interfaces are targets. Consumes EthVmCore's frame, meter and memory contracts, EthState's lookup/overlay laws (through `VmM m`), `KeccakQuery` (KECCAK; CREATE and CREATE2 addresses through EthCodec's `…Q` forms), RLP (CREATE address). Relies on: the frame it receives satisfies the EthVmCore invariants; the runner passes back a `ChildOutcome` built from a frame with `ChildSettled`. The supplied `.call/.create` types guarantee only `depth < STACK_DEPTH_LIMIT` and room in the parent stack for the result (`hs`). CREATE and CREATE2 additionally check balance and nonce and withhold the actual grant before suspension (§7). The CALL-family handlers supply their local requests. Whole producer refinement and runner integration remain open.
+- **Seams:** supplies `Handler`, `StepResult`, the request carriers, `call`, `callcode`, `delegatecall`, `staticcall`, `create`, `create2`, `childFrame`, `childCtxOfCall`, `childCtxOfCreate`, `resumeAfterCall`, `resumeAfterCreate` and `resolveDelegatedCodeAddress`. The standalone Q107 handler and `step` are supplied. Consumes EthVmCore's frame, meter and memory contracts, EthState's lookup/overlay laws (through `VmM m`), `KeccakQuery` (KECCAK; CREATE and CREATE2 addresses through EthCodec's `…Q` forms), RLP (CREATE address). Relies on: the frame it receives satisfies the EthVmCore invariants; the runner passes back a `ChildOutcome` built from a frame with `ChildSettled`. The supplied `.call/.create` types guarantee only `depth < STACK_DEPTH_LIMIT` and room in the parent stack for the result (`hs`). CREATE and CREATE2 additionally check balance and nonce and withhold the actual grant before suspension (§7). The CALL-family handlers supply their local requests. To call `resumeAfterCall`, the runner also supplies the copied-window proof. EthVmRunner §2.6 owns the handoff. Whole producer refinement and runner integration remain open.
 
 ## 9. Open decisions
 
@@ -4593,50 +4777,58 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **MCOPY integration.** The local snapshot handler and action, byte and
   accounting laws are supplied (§§3–5 and §7). Prove the source relation,
-  dispatch and composed progress and resource bounds. O12 remains open.
+  runner integration and composed progress and resource bounds. O12 remains open.
 
 - **Local copies supplied.** CALLDATACOPY and CODECOPY have complete local
   run, memory and accounting laws (§7) and both source and facade controls
-  (§4). Dispatch, trace refinement, composed progress and the resource
+  (§4). Runner integration, trace refinement, composed progress and the resource
   bound for paid large windows remain open.
 
 - **RETURNDATACOPY integration.** The local handler, ordered action,
   exact slice and accounting laws are supplied (§§3–5 and §7). The caller
-  source relation, dispatch, halt settlement, trace refinement, composed
+  source relation, runner integration, halt settlement, trace refinement, composed
   progress and O12 remain open.
 
 - **Bounded context words.** §§3, 4 and 7 record the nine supplied standalone
   handlers and their local laws and controls, including NUMBER, GASLIMIT and
   the Q93 and Q95 handlers. Actual caller conversion bounds and source
-  context assembly remain open, as do dispatch, trace refinement, settlement,
+  context assembly remain open, as do runner integration, trace refinement, settlement,
   composed gas progress and guest execution.
 
 - **Stack handlers.** PUSH0–PUSH32, DUP1–DUP16, DUPN, SWAP1–SWAP16,
   SWAPN and EXCHANGE have local run and accounting laws (§7)
   and the §4 facade controls. The full paid source correspondence and its
   fetch premise (§7) still need proofs.
-  R25 observation order, dispatch, whole trace, O13 classification and
+  R25 observation order, runner integration, whole trace, O13 classification and
   guest composition retain their own obligations.
 
 - **RETURN and REVERT supplied.** §§3/4/5/7 own the two Q92
   handlers, the eight ordinary local laws and bounded raw and pinned
-  frame controls. Runner settlement, trace, dispatch, composed
+  frame controls. Runner settlement, trace, runner integration, composed
   ownership, gas and resource gates remain open.
 
-- **Opcode bytes supplied; dispatch open:** §3 owns the exact 153-member enum, total conversions, two discharged ordinary laws and complete literal byte controls. `opImplementation`, `step`, invalid-opcode halting and the remaining handlers and laws are open. The handler contracts own the `swapN` argument interpretation. Q108 guides CALL staticness. EthVmRunner §7 owns settlement proof production (F11). Source-runtime, composed resource, fuel and guest obligations remain open.
+- **Opcode dispatch and fetch supplied.** Sections 3–5 and 7 supply the
+  complete opcode mapping, literal byte controls, exact fetch exits and local
+  action equations. The `Step` relation, per-opcode source and trace refinement,
+  runner integration, F10/F11 certificates, G2–G7, resources and guest execution
+  remain open.
 
 - **Raw request carriers supplied.** Section 3 owns the exact `CreateRequest`
-  and `CallRequest` types and their facade controls. CALL resume
-  and child-outcome producers remain open.
+  and `CallRequest` types and their facade controls. Child-outcome producers
+  remain open.
 - **Standalone CALL-family handlers supplied.** Sections 3, 4 and 7 own
-  the local actions, private early-exit equations and bounded source controls. Dispatch,
+  the local actions, private early-exit equations and bounded source controls. Runner integration,
   whole source and trace refinement, nested execution, settlement, the
   composed gas and resource proofs, and the guest gates remain open.
+- **CALL-family resume supplied.** Sections 3, 4 and 7 own the operation,
+  local laws and controls. The runner must still transport the reached
+  memory bound and settled child, restore reversible state on failure, and
+  prove composed source agreement and G2.
 - **Supplied CALL child context (Q108).** The constructor, sole complete law
   and private controls are in §§3–5 and 7. Source producer agreement, runner
   integration and nested execution remain open.
 - **CREATE and CREATE2 handlers supplied.** Sections 3, 4 and 7 own their
-  ordered effects, local laws and bounded pinned controls. Dispatch to these
+  ordered effects, local laws and bounded pinned controls. Runner integration to these
   handlers, whole source and admission refinement, child execution and
   settlement, proof production (F11), the child-return Φ bound (G2),
   L-MEM-BOUND and the resource, guest and EEST gates remain open.
@@ -4655,7 +4847,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   to assemble context and frame, prove the committed-spill clause through
   execution, and bound the returned potential by the child's grant (G2).
 
-- **Typed results/signature supplied; execution open:** §3/§5/§7 own the exact six-constructor indexed `StepResult`, class-free `Handler` alias and private complete facade clients. Only the two strict local child bounds are carried. Section 3 records the supplied standalone handlers and their local laws. Remaining opcode effects, dispatch/step/Step relation, whole source-Evm/control refinement, child execution and settlement, proof production (F11), runner resume integration and gas/staticness/admission remain open; these types close no fuel, resource, guest or readiness gate.
+- **Typed results/signature supplied; execution open:** §3/§5/§7 own the exact six-constructor indexed `StepResult`, class-free `Handler` alias and private complete facade clients. Only the two strict local child bounds are carried. Sections 3 and 7 give the standalone handlers and local fetch. The `Step` relation, per-opcode source refinement, whole source-Evm/control refinement, child execution and settlement, proof production (F11), runner resume integration and gas/staticness/admission remain open; these types close no fuel, resource, guest or readiness gate.
 
 - **Settled child outcome supplied, production open.** §3/§4/§5/§7 own exactly the four-field `ChildOutcome` and private full-payload, dependent-proof, clause/boundary and negative elaboration controls. EthVmRunner §3 supplies the proof-taking result adapter. Actual producer reachability, rollback, source-Evm refinement, runner settlement and proof production (F11) remain open.
 
@@ -4666,47 +4858,54 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   EthVmRunner §7 owns the adopted proof-carrying route. The settled executor
   and generic Q83 effect bridge remain open.
 
-- **F8 address inheritance and SELFDESTRUCT:** The Q108 local CALL context is supplied. Composed inheritance through nested execution and actual SELFDESTRUCT emission remain unimplemented. Require complete logs under independently varied nonliteral address and topic, zero balance, unequal/equal beneficiary and existing gas/static/state-fault ordering. Preserve revert/halt log discard through the runner.
+- **F8 address inheritance and SELFDESTRUCT:** The Q108 local CALL context
+  and standalone SELFDESTRUCT emission are supplied. Connect runner integration,
+  composed inheritance through nested execution and State/provider
+  correspondence at the reached failure prefixes. Compare complete logs
+  under independently varied address and topic through the runner.
+  Preserve revert/halt log discard and post-transaction deletion.
 
-- **SELFDESTRUCT execution charge (Q131).** Implement the ordered handler and
-  its local charge and effect laws. Compare the raw seed cases in §4 and the
-  pinned source. Creation state-price ownership is specified separately.
+- **SELFDESTRUCT charge correspondence (Q131, Q132).** The standalone
+  handler, private paid-continuation and terminal funding laws, and §4
+  controls are supplied. Relate the complete ordered charge and effect
+  prefixes to the pinned source, including the reached Q132 source
+  binding and wider raw-price cases.
 
 - **SSTORE (Q102).** §§3–5 and 7 supply the charge calculation, its
   whole-result law, and the standalone handler with private ordered
   action equations and bounded controls. The state debit and credit
-  use the Q132 storage-set observer. Dispatch, reachable provider and
+  use the Q132 storage-set observer. Runner integration, reachable provider and
   runner relations, caller account presence, R15 reachability, O13 and
   G2–G7 remain open.
 
 - **Standalone SLOAD supplied.** §3/§4/§5/§7 own the handler, private
-  action and accounting laws, and bounded direct-source controls. Dispatch,
+  action and accounting laws, and bounded direct-source controls. Runner integration,
   reachable source-world refinement and composed execution remain open.
 
 - **Standalone BLOBHASH supplied.** §3/§4/§5/§7 own the handler, local
-  laws and bounded direct-source and ownership controls. Dispatch,
+  laws and bounded direct-source and ownership controls. Runner integration,
   reachable source-world refinement and composed execution remain open.
 
 - **Standalone CALLDATALOAD supplied.** §3/§4/§5/§7 own the handler, its
-  private ordinary laws and local controls. Dispatch, composed source
+  private ordinary laws and local controls. Runner integration, composed source
   refinement and guest replay remain open.
 
 - **Standalone TLOAD supplied.** §3/§4/§5/§7 own the handler, its private local
-  laws and isolated direct-source tests. Dispatch, interpreter traces, reachable
+  laws and isolated direct-source tests. Runner integration, interpreter traces, reachable
   source-world refinement and composed execution remain open.
 
 - **Standalone TSTORE supplied.** §3/§4/§5/§7 own the handler, its private
-  action and order laws, and paired direct-source controls. Dispatch,
+  action and order laws, and paired direct-source controls. Runner integration,
   rollback and transaction lifetime, composed allocation and guest
   execution remain open.
 
 - **Standalone MLOAD, MSTORE and MSTORE8 supplied.** §3/§4/§5/§7 own the
   ordered run equations, exact paid windows, local G2 laws and complete
-  standalone controls. Dispatch, trace and whole-runner refinement, composed
+  standalone controls. Runner integration, trace and whole-runner refinement, composed
   ownership and resource bounds, and guest execution remain open.
 
 - **Standalone KECCAK supplied.** §§3/4/5/7 own its ordered run, byte and
-  local Id accounting laws and bounded controls. Source dispatch and trace,
+  local Id accounting laws and bounded controls. Source runner integration and trace,
   generic oracle coupling, whole-runner G2 and resource bounds, and guest
   execution remain open.
 - **Standalone EXTCODECOPY supplied.** §§3/4/5/7 own the ordered local
@@ -4727,55 +4926,58 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **STOP/ADD/SUB/MUL/DIV/SDIV/MOD/SMOD/SIGNEXTEND/ADDMOD/MULMOD/EXP supplied; remaining per-opcode laws open.** §3/§7 own `stop_run` and the sixty-eight ADD/SUB/MUL/DIV/SDIV/MOD/SMOD/SIGNEXTEND/ADDMOD/MULMOD/EXP local laws, including raw selected-cost accounting and conditional Id progress. Their local source-entry/price boundaries and bounded direct-source tests are explicit; complete source-model, reachable-entry and trace refinement remain open. Remaining per-opcode/precedence lemmas, `step_iff` and determinism are specifications only; private raw-carrier and typed-result/signature clients prove no execution semantics.
-- **LT/GT/SLT/SGT/EQ and ISZERO local handlers supplied.** §§3/4/7 own the thirty binary comparison laws, five ISZERO laws and their complete frame controls. The general handler differential, source-model, trace and reachability refinement, dispatch and settlement remain open.
-- **AND/OR/XOR/NOT/BYTE/SHL/SHR/SAR/CLZ standalone handlers supplied.** §§3/4/7 own the 52 local laws and complete frame controls. The source entry relation, trace, reachable-world refinement, dispatch, settlement, interpreter ownership, composed G2 and guest replay remain open.
+- **LT/GT/SLT/SGT/EQ and ISZERO local handlers supplied.** §§3/4/7 own the thirty binary comparison laws, five ISZERO laws and their complete frame controls. The general handler differential, source-model, trace and reachability refinement, runner integration and settlement remain open.
+- **AND/OR/XOR/NOT/BYTE/SHL/SHR/SAR/CLZ standalone handlers supplied.** §§3/4/7 own the 52 local laws and complete frame controls. The source entry relation, trace, reachable-world refinement, runner integration, settlement, interpreter ownership, composed G2 and guest replay remain open.
 
-- **POP standalone handler supplied.** §§3/4/7 own the five local laws and complete frame controls. The source entry relation and trace, reachable-world refinement, dispatch, settlement, interpreter ownership, composed G2 and guest replay remain open.
+- **POP standalone handler supplied.** §§3/4/7 own the five local laws and complete frame controls. The source entry relation and trace, reachable-world refinement, runner integration, settlement, interpreter ownership, composed G2 and guest replay remain open.
 
-- **JUMPDEST standalone handler supplied.** §§3/4/7 own its four local laws and complete frame controls. Source trace, dispatch, settlement, composed G2 and guest execution remain open.
-- **JUMP and JUMPI standalone handlers supplied.** §§3/4/7 own the twelve local laws and complete frame controls. Destination-map provenance, whole source trace and reachability refinement, dispatch, settlement, composed G2 and guest execution remain open.
+- **JUMPDEST standalone handler supplied.** §§3/4/7 own its four local laws and complete frame controls. Source trace, runner integration, settlement, composed G2 and guest execution remain open.
+- **JUMP and JUMPI standalone handlers supplied.** §§3/4/7 own the twelve local laws and complete frame controls. Destination-map provenance, whole source trace and reachability refinement, runner integration, settlement, composed G2 and guest execution remain open.
 - **Gas progress for the CALL family** is [I]: the inequality "execution charge of the calling opcode ≥ stipend + 1" must be proved for all four call opcodes, both preflight-failure paths, and the EIP-150 branch where `gas_left < extra + mem` (which fails the charge, so it is a halt, not a continue).
 - **Standalone BLOCKHASH supplied.** §3/§4/§5/§7 own the availability
   check, exact fault offset and R27 action. CONTRACT O13 classifies the
   missing-header case and records its pinned witness fixture.
-  Dispatch, guest fault propagation, composed source refinement and
+  Runner integration, guest fault propagation, composed source refinement and
   constructor freezing (DECISIONS B14) remain open.
-- **BLOBBASEFEE `U256` overflow** (`I/environment.py:607`) is argued reachable on an unanchored parent header (O13), but not witnessed. It also costs `taylor_exponential` time proportional to its result (DISC-002). The Q109 guest bounds are in EthVmCore R-EXC-2.
+- **Supplied standalone BLOBBASEFEE (Q134).** Runner integration, guest fault
+  propagation and the selected-denominator caller proof in EthVmCore R-EXC-2
+  remain open. The raw threshold control witnesses the local conversion fault,
+  not its reachability on an admitted guest path. DISC-002 owns the cost gap.
 - **GASPRICE and BASEFEE standalone handlers supplied (Q93).** §§3/4/7 own
   the ordered action equations and complete controls. Actual source entry
-  refinement and trace, dispatch, runner propagation and composed progress
+  refinement and trace, runner integration, fault propagation and composed progress
   remain open. EthVmCore R-EXC-2 owns the caller-bound obligations.
 - **PC and GAS integration (Q95).** The standalone handlers, local laws
   and controls are supplied (§§3–5 and §7). Prove the pinned source relation,
-  the actual caller bounds in EthVmCore R-EXC-2, dispatch, runner fault
+  the actual caller bounds in EthVmCore R-EXC-2, runner integration, fault
   propagation and composed progress.
 - **Supplied NUMBER and GASLIMIT (Q109).** The handlers, private equations
-  and controls are supplied (§§3–5 and 7). Dispatch, runner fault propagation,
+  and controls are supplied (§§3–5 and 7). Runner integration, runner fault propagation,
   interpreter trace correspondence and the actual caller bounds remain open.
 - **Byte-size handlers supplied (Q94).** §§2–5 and §7 cover the three
   standalone entries, local laws and controls. Actual caller field
-  relations, dispatch and proof of the pinned source relation remain open.
+  relations, runner integration and proof of the pinned source relation remain open.
 - **Supplied standalone MSIZE (Q130).** Sections 2–5 and 7 supply the
   modular handler, private local laws and bounded controls. Prove the
   pinned source relation, dispatcher and production caller bounds,
   trace correspondence and composed progress.
 - **Standalone EXTCODESIZE supplied (Q107).** Sections 3–5 and 7 cover
   the ordered handler, private equations and bounded source and facade
-  controls. Dispatch, trace correspondence and composed execution remain open.
+  controls. Runner integration, trace correspondence and composed execution remain open.
 - **Standalone SELFBALANCE supplied.** §§3/4/5/7 own the handler,
   complete private run equations and bounded direct controls. Interpreter
-  traces, dispatch, composed State, fuel and resource gates remain open.
+  traces, runner integration, composed State, fuel and resource gates remain open.
 - **Read-order fidelity** (R-GEN-1). §§3/4/5/7 supply BALANCE and
   EXTCODEHASH with their local laws and direct source and ownership
   controls. Section 4 supplies the SELFBALANCE leaf controls. Interpreter
-  traces, dispatch, reachable State and composed fuel, ownership and guest
+  traces, runner integration, reachable State and composed fuel, ownership and guest
   gates remain open. EEST `eip7928_block_level_access_lists`
   (211 fixtures) indirectly exercises the wider BAL and witness read order.
 - **`to_address_masked`** is owned by `EthBase`, and **`compute_contract_address`, `compute_create2_contract_address`** by `EthCodec` (A1, A2) (`utils/address.py`); this spec assumes their behaviour (low 20 bytes; `keccak(rlp([sender, nonce]))[12:]`; `keccak(0xff ‖ sender ‖ salt ‖ keccak(init))[12:]`) [I: not re-read].
 - **`account_deployable` ignores storage** [V], so a CREATE to an address with only storage succeeds after `destroy_storage` in `process_create`; relies on EthState's `destroy_storage` semantics.
 - **EIP-8246 detail**: the balance-preserving clear is in `fork.py`/`state_tracker.py` (not read here in full); the SELFDESTRUCT handler spec depends on it only through `accounts_to_delete`.
 - **LOG integration.** The local action returns the paid expanded frame on
-  static failure (§§3–5 and §7). Prove the pinned source relation, dispatch,
+  static failure (§§3–5 and §7). Prove the pinned source relation, runner integration,
   runner rollback and receipt incorporation. Composed progress and resource
   bounds remain open.
 - **`Ops` enum line numbers**: the constant block spans `I/__init__.py:32–220`; the `partial` aliases (push1…) are not inventory items and are covered by `pushN`/`dupN`/`swapN`/`logN`.

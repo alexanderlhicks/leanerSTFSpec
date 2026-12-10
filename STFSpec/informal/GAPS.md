@@ -91,8 +91,8 @@ The spec guidance documents' Lean-like signatures are informal by design (`CONTR
 All 24 module documents and COMPOSITION contain conditional arguments. Implemented components prove only local ordinary laws (module §3 and §7). COMPOSITION §7 records which premises are partly discharged. REACHABLE caller invariants, code authenticity, rootability/encodability domains and backend progress must be established independently; document-structure checks cannot prove them. **Owners:** the producers/consumers in COMPOSITION §7 and REVIEW §3.
 
 ### X15. Open interface obligations from the interface prototype
-Three items from the interface-composition prototype are open (`STFSpec/informal/DECISIONS.md` §3):
-- **F6:** memo ownership, lifetime and decode triggers for storage tries (EthStateWitness). Cache mechanics stay outside semantic state; this is a DEBT candidate until settled.
+Implementation and proof obligations remain from the interface prototype (DECISIONS §3).
+- **F6:** the concrete read-memo policy is adopted. Its implementation and refinement remain open (EthStateWitness §10).
 - **F7:** the iteration order of storage clears in the witness root replay (EthState, EthStateWitness). It must agree on failures and observations, not only on roots.
 - **O2:** the proof that request-root computation cannot fail on decoded values (EthStateless).
 
@@ -102,7 +102,7 @@ Three items from the interface-composition prototype are open (`STFSpec/informal
 The pin moved from `tests-zkevm@v21.0.0` (`e1a316a0`) to `tests-zkevm@v21.0.6` (`59c1473d`) in one metadata change (DECISIONS P1). That change regenerated the inventory, the reference records and the fixture index, and updated CONTRACT; it changed no Lean semantics. What remains:
 - **Citations.** CONTRACT and the generated files cite `59c1473d`. The mechanical remap (`scripts/remap_citations.py`) covers the informal documents (except CONTRACT and the generated files) and Lean comments: it moved to `59c1473d` every EELS `file:line` citation, bare `:N` and §3 line column there that it could map exactly, and citations into unchanged files needed no change. The rest are listed with their reasons in `STFSpec/informal/citation-remap-manual.txt`: they touch changed lines or lie past the end of the file, name no execution-specs file or no determinable one, have an ambiguous path, would read as another listed citation once rewritten, or sit in a block that mentions `e1a316a0`. A listed citation stays at `e1a316a0` until a manual review resolves it, even inside a marked block. The tool tracks it by its text and context, so any edit to either fails the check until the entry is resolved explicitly: `--apply --drop-resolved DOC:LINE` once it is fixed or removed, `--apply --relist DOC:LINE DOC:NEWLINE` if it is still at `e1a316a0` but was moved within its document, edited around or reformatted, or `--apply --confirm DOC:LINE` if it is already correct at `59c1473d` (recorded, and never listed again). Any other citation in that scope is at `59c1473d` unless marked. Entries whose reason ends "on a line with rewritten citations" mark lines that now mix the two commits. Resolving an entry does not recompute that flag for the entries left on its line, so a few unflagged lines also mix the two commits. A manual review has resolved the entries whose code and surrounding prose still hold at `59c1473d`, by rewriting them or recording them as correct. An entry is still listed because its code changed between the two commits, because the prose around it describes changed or removed code or a driver pinned to `e1a316a0`, or because its block or record is dated to `e1a316a0`. Most wait for the modules' re-pin items or the driver re-pin (below). A citation listed because its block or record is dated to `e1a316a0` stays listed until that block is re-verified, and the few others wait for a later manual review. CI runs the tool's `--check`, which catches a pre-remap citation only where its recorded document and surrounding context are unchanged, and a listed citation that disappears; it cannot recognise old line numbers in new or edited prose. A branch cut before the remap must therefore, after merging main, resolve conflicted lines to its own pre-remap numbers and run `--apply --since` with the merged main commit (CONTRIBUTING §6.3). Citations in Python docstrings (the conformance drivers) are not remapped and stay at `e1a316a0` until the drivers are re-pinned (below). Verified observations remain at `e1a316a0` unless marked as at `59c1473d`. Each module that cites EELS states the rule in its conventions line.
 - **Differential evidence.** The Jumpdest, BufferRead and KZG comparison drivers (`Vm/Core/{jumpdest,buffer_read}_differential.py` and `Precompiles/kzg_versioned_hash_differential.py`) use `e1a316a0` to identify their historical catalogues or controls. Separate original-source runs at `59c1473d` cover the bounded comparisons in EthVmCore and EthPrecompiles. More drivers and catalogues carry the old commit in their metadata, including `Commit/{update,delete}_differential.py`, `Vm/Core/{memory_gas,call_init,transaction_gas_allocation,transaction_gas_settlement}_differential.py` and `Fork/amsterdam_vm_catalogue.json`. Keep the original catalogues identified by their acquisition commit. Each module's re-pin gap lists the changed EELS targets that still need regenerated evidence.
-- **Semantic deltas.** Each is a re-pin item in its owning module's §10: EthState, EthCommit, EthStateWitness, EthStateless, EthBlock, EthVmCore and EthConformance. EthState §3/§5 supplies the two hash-only codeReads carriers and the hash-only future getCode signature; actual code lookup and tracker/lifecycle refinement remain open. EthStateCommit §3 supplies the current-pin encoder observations and the strict storage-leaf semantic migration. Its §10 retains backend and trie re-pin work.
+- **Semantic deltas.** Each is a re-pin item in its owning module's §10: EthState, EthCommit, EthStateWitness, EthStateless, EthBlock, EthVmCore and EthConformance. EthState §§3 and 5 supply the hash-only tracker entry and its observation carriers. EthStateWitness supplies the standalone W5 read (Q133). Witness provider composition and tracker lifetime refinement remain open. EthStateCommit §3 supplies the current-pin encoder observations and the strict storage-leaf semantic migration. Its §10 retains backend and trie re-pin work.
 
 **Owners:** EthConformance (drivers and corpus evidence); each module for its citations and re-pin item.
 
@@ -118,7 +118,7 @@ None: every inventory item is claimed by a module or excluded with a reason.
 - **Remaining primitive APIs.** Implemented declarations and laws, including Taylor's positive-denominator operation/two zero-value laws, are owned by §3. U8/U16/U32 byte APIs remain unspecified/unimplemented; the remaining unbounded integer helpers and Envelope remain unimplemented; hash acquisition and its concrete byte-field equality guards are owned by EthHash §3; F20 production entry seams and coherence remain open. The narrow widths still lack checked division, modulo, power and left shift, right shift, bitwise operators, wrapping power and signed conversions required by R2; §5 does not yet specify these missing APIs fully. In particular `forks/amsterdam/vm/gas.py:132,135,926,930` uses U64 operands and constants in a checked quotient. Add/Sub/Mul contracts do not discharge that consumer. Full R4 alternative-representation and opcode-loop cost evidence remains open.
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
-- **Implicit-exception sites not all closed.** A static pass over the pinned EELS (X1) enumerates the EELS sites where a checked `U256`/`U64`/`Uint` operation or constructor can raise. Reachable, unrowed ones are O13 (CONTRACT §4): witnessed, the legacy-`v` `U64` chain-id overflow (`transactions.py:873`); argued reachable, balance overflow (`state_tracker.py:644,668`), the parent-header `U64` blob-field overflows (`forks/amsterdam/vm/gas.py:916, 930`) and the BLOBBASEFEE `U256` overflow (`vm/instructions/environment.py:607`). For the final addition at `forks/amsterdam/vm/gas.py:929`, see [EthBlock §2.12](modules/EthBlock.md#212-failure-mapping). The EthBase-owned helper sites (`utils/numeric.py:204,208`, `forks/amsterdam/utils/address.py:39,60,63,93`, `utils/byte.py:37,59`) are still unresolved (neither shown reachable nor proved unreachable). Until a consumer's sites are closed, it can accidentally use wrapping or `Nat.sub` and diverge on untested inputs. The `ceil32` divisor/subtraction sites at `utils/numeric.py:61,65` are locally discharged for all `Uint`/`Nat` inputs by the source-reference equality in §3; the remaining sites stay open. This is the largest semantic risk in this module.
+- **Implicit-exception sites not all closed.** A static pass over the pinned EELS (X1) enumerates the EELS sites where a checked `U256`/`U64`/`Uint` operation or constructor can raise. Reachable, unrowed ones are O13 (CONTRACT §4): witnessed, the legacy-`v` `U64` chain-id overflow (`transactions.py:873`); argued reachable, balance overflow (`state_tracker.py:644,668`), and the parent-header `U64` blob-field overflows (`forks/amsterdam/vm/gas.py:916, 930`). EthVmInstructions §§3 and 7 supply the standalone BLOBBASEFEE conversion check. Its guest reachability remains separate. For the final addition at `forks/amsterdam/vm/gas.py:929`, see [EthBlock §2.12](modules/EthBlock.md#212-failure-mapping). The EthBase-owned helper sites (`utils/numeric.py:204,208`, `forks/amsterdam/utils/address.py:39,60,63,93`, `utils/byte.py:37,59`) are still unresolved (neither shown reachable nor proved unreachable). Until a consumer's sites are closed, it can accidentally use wrapping or `Nat.sub` and diverge on untested inputs. The `ceil32` divisor/subtraction sites at `utils/numeric.py:61,65` are locally discharged for all `Uint`/`Nat` inputs by the source-reference equality in §3; the remaining sites stay open. This is the largest semantic risk in this module.
 - **`taylor_exponential` feasibility (DISC-002).** Ordinary positive-denominator totality, the two zero-value laws and bounded source/interpreted/native controls are supplied in §3/§7. The private logical lexicographic measure is not a runtime budget. The EELS loop has no bound on iterations beyond arithmetic decay, and DISC-002 measured about 2.7·(excess/11684671) iterations, extrapolating to about 4×10¹² for an adversarial parent with `excess ≈ 2^64`. Practical large-input cost/stack/cycle feasibility and actual consumer exception/reachability obligations remain open; mathematical totality and 28 finite results do not discharge them.
 - **`exp` performance.** The implementation is mapped in §3; opcode-loop allocation, throughput and target-zkVM/native comparisons remain unmeasured (R4). Completing maximum-exponent guards does not establish the performance target.
 - **Observation-key support costs (Q84).** The §3 functional provider and private
@@ -575,7 +575,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   current-pin full-state refinement remains open.
   Caller initialization and coherence, the remaining tracker operations,
   observation lifetimes, other StateError semantics and freezing, S1/S2/W1,
-  generic D5, F6/F7, runner settlement proof production (F11) and C1–C4 remain
+  generic D5, F6 refinement, F7, runner settlement proof production (F11) and C1–C4 remain
   open.
 - **Raw TxRevertible boundary:** §3/§4/§5/§7 supplies storage and private complete
   clients for the carrier; the separate mathematical transaction view and private
@@ -586,7 +586,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   AccountWritesLookedUp, errors/adapters and provider progress remain open.
   TxObs/BlockState's specified HashSet fields use the Q84 canonical Address/Bytes32
   dictionaries (EthBase §3); no replacement dictionary is chosen.
-  S1/S2/W1, F6/F7, the runner settlement producer proof (F11), generic D5 and
+  S1/S2/W1, F6 refinement, F7, the runner settlement producer proof (F11), generic D5 and
   C1–C4 require evidence beyond the raw fields and finite retained-value
   controls. Whole-State readiness is unchanged.
 - **Order-index integration:** §7.5 supplies the internal `WriteOrder` laws
@@ -819,13 +819,20 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthStateWitness`](modules/EthStateWitness.md)
 
-- **Backend construction and code access** (W1, W5). Compose the authenticated databases, parent state root and caller's constants into a backend. Implement the empty-code sentinel and missing-code error at the code access boundary.
+- **Backend construction and provider code access** (W1, W5). Compose the authenticated databases, parent state root and caller's constants into a backend. Connect the supplied W5 read to the actual provider using its stored constants and table. Agreement, provider availability and guest error classification remain open.
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **Order equivalences** (W8 step 3, which is F7, open; insert/delete groups) are unproved. A minimal example establishes step-4 order dependence [executed at `e1a316a0`]. No fixture in `tests-zkevm@v21.0.0` tests it on the account trie.
-- **Generic action lifetime (Q55):** implement/prove decoder sequencing at W2, Id-run thunk agreement and its error adapter, read-cache versus fresh root-computation behavior, successful-result ownership/lifetime, first failure and F6 refinement. Stable Id value comparisons do not establish generic stateful/failing-query equivalence.
+- **Generic action lifetime (Q55).** Prove sequencing at reached W2 decoder calls, successful-result ownership and lifetime, first-failure behavior and
+  the adapter. Stable Id results do not prove generic stateful or failing-query
+  equivalence.
 - **History condition** (W7) depends on an `EthState` invariant whose formal statement for a pure provider is not settled.
-- **Storage-trie memo** (F6, open): ownership, lifetime and decode triggers are unspecified; until then storage tries are decoded per query (a DEBT candidate). Any precomputation must be shown not to reject anything EELS accepts, in particular storage tries reachable only from account leaves that EELS never reads (B4).
+- **Read-memo implementation and refinement (F6).** Implement the W2/W10
+  policy without changing semantic State or choosing a public memo type here.
+  Realize it through pure `PreState Id`, prove the fixed-context invariant and
+  error precedence, and keep W6's acquisitions fresh. Representation, the
+  TrieError adapter, relative costs, replacement checks and backend availability
+  remain open. No W1 or S2 gate is discharged.
 - **Leaf-failure fidelity.** CONTRACT O4(e) records the SC5/SC6 failures. Implement the error adapters and the order in W3–W4. X1 tracks the individual failure sites.
 - **Exponential decode on DAG witnesses** (`EthCommit` C17) remains a host-resource question (DISC-004, DISC-001, O12 unresolved). The single-node RLP-nesting probes exceed guest SSZ admission and establish no admitted-guest divergence (DISC-001). Deep chains of trie nodes no longer give the recorded recursion-output divergence once every decode here is secured (Q90, below; EthCommit C17); executable memory costs remain separate. Q55's total mathematical baseline and any unselected B15 memo remain unreconciled with the remaining host-resource behavior.
 - **Re-pin to `tests-zkevm@v21.0.6` (GAPS-CROSSCUTTING X16).** The two unimplemented `computeStateRootAndTrieChanges` signatures in §5 specify a tuple result. W6's `compute_state_root` returns only the state root, and `PreState.stateRoot` already returns `Hash32` on success. Resolve the public helper target separately (CONTRIBUTING §6.5). Apply Q90 in the backend by using `decodeWitnessToMpt … (secured := true)` or `decodeRoot` followed by the Q90 check. The TrieError-to-WitnessError adapter must map `.malformed .securedPathLength` to O4(b). Storage reads must use the strict SC6 decoder.
@@ -850,7 +857,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   observation lifetimes, provider/context acquisition/coherence, actual
   handlers/runner and full-current-source refinement remain open. EthState R24
   supplies the standalone snapshot and restore operations.
-  F6/F7, the runner settlement producer proof (F11), generic D5/S1/S2/W1, G1–G7,
+  F6 refinement, F7, the runner settlement producer proof (F11), generic D5/S1/S2/W1, G1–G7,
   C1–C4 and VM/guest/EEST/readiness remain open.
 
 - **Raw FrameError vocabulary is supplied:** §3/§4/§5 own the exact halt/revert carrier,
@@ -880,9 +887,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Nominal non-frame fault vocabulary is supplied:** §3/§4/§5/§7 own exactly
   OverflowSite and VmFault with private complete facade clients/controls. Actual
-  tracker error production, BLOCKHASH availability/ancestor tracking, BLOBBASEFEE and both
+  tracker error production, BLOCKHASH availability/ancestor tracking and both
   original refund checked casts, error propagation/outcome adapters, reachability
   and B14 failure-ledger classification/freezing remain unimplemented or unproved.
+  EthVmInstructions §§3 and 7 supply the standalone BLOBBASEFEE producer.
   Raw VmWorld/VmM wiring is supplied separately above. The runner settlement
   producer proof (F11), G1–G7, resource and VM/guest/EEST/readiness gates remain
   open.
@@ -943,11 +951,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   operation and exactly two ordinary complete-Frame laws, private public-facade clients
   (including the exact padding bridge) and complete controls. The raw immutable
   `FrameCtx.systemAddress` field is supplied above. EthVmInstructions §7 supplies
-  local CALL and CREATE inheritance, and EthVmRunner §§2.2 and 7 supply the
-  standalone depth-0 context construction in `createEvm`. RunnerEnv assembly,
-  checked execution, nested child transport, both producer refinements,
-  transfer/static/gas ordering and composed Fork→Block→Runner transport remain
-  open. F20 acquisition/lifetime,
+  local CALL and CREATE inheritance and standalone SELFDESTRUCT emission.
+  EthVmRunner §§2.2 and 7 supply the standalone depth-0 context construction in
+  `createEvm`. RunnerEnv assembly, checked execution, composed address transport,
+  `processCall` emission and both producer refinements remain open. F20 acquisition/lifetime,
   generic D5 coupling, the runner settlement producer proof (F11), fuel, C1–C4
   and VM/guest/EEST/readiness remain open. No Core literal, global admission predicate or new runtime policy is introduced.
 
@@ -1031,13 +1038,14 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **State-gas amount callers (Q132).** Every supplied caller reads the
   §5 observers. The standalone SSTORE debit and credit use the storage-set
-  observer. The standalone CALL and CREATE charges and credits, the
+  observer. The standalone CALL and CREATE charges and credits, including
+  both resume credits, the standalone SELFDESTRUCT creation charge, the
   top-level value-transfer and creation charges and the authorization fold
-  use the new-account observer, and the fold also uses the authorization
-  observer (EthVmInstructions and EthVmRunner §7). The CALL resume credit,
-  the SELFDESTRUCT creation charge and the system-transaction reservoir have
-  no implementation yet, and they must use the same observers. Establish
-  the reached comparisons with the effective Python bindings.
+  use the new-account observer. The fold also uses the authorization
+  observer (EthVmInstructions and EthVmRunner §7). The system-transaction
+  reservoir still needs an implementation using the same observers.
+  Establish the remaining reached comparisons with the effective Python
+  bindings.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
@@ -1068,50 +1076,58 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **MCOPY integration.** The local snapshot handler and action, byte and
   accounting laws are supplied (§§3–5 and §7). Prove the source relation,
-  dispatch and composed progress and resource bounds. O12 remains open.
+  runner integration and composed progress and resource bounds. O12 remains open.
 
 - **Local copies supplied.** CALLDATACOPY and CODECOPY have complete local
   run, memory and accounting laws (§7) and both source and facade controls
-  (§4). Dispatch, trace refinement, composed progress and the resource
+  (§4). Runner integration, trace refinement, composed progress and the resource
   bound for paid large windows remain open.
 
 - **RETURNDATACOPY integration.** The local handler, ordered action,
   exact slice and accounting laws are supplied (§§3–5 and §7). The caller
-  source relation, dispatch, halt settlement, trace refinement, composed
+  source relation, runner integration, halt settlement, trace refinement, composed
   progress and O12 remain open.
 
 - **Bounded context words.** §§3, 4 and 7 record the nine supplied standalone
   handlers and their local laws and controls, including NUMBER, GASLIMIT and
   the Q93 and Q95 handlers. Actual caller conversion bounds and source
-  context assembly remain open, as do dispatch, trace refinement, settlement,
+  context assembly remain open, as do runner integration, trace refinement, settlement,
   composed gas progress and guest execution.
 
 - **Stack handlers.** PUSH0–PUSH32, DUP1–DUP16, DUPN, SWAP1–SWAP16,
   SWAPN and EXCHANGE have local run and accounting laws (§7)
   and the §4 facade controls. The full paid source correspondence and its
   fetch premise (§7) still need proofs.
-  R25 observation order, dispatch, whole trace, O13 classification and
+  R25 observation order, runner integration, whole trace, O13 classification and
   guest composition retain their own obligations.
 
 - **RETURN and REVERT supplied.** §§3/4/5/7 own the two Q92
   handlers, the eight ordinary local laws and bounded raw and pinned
-  frame controls. Runner settlement, trace, dispatch, composed
+  frame controls. Runner settlement, trace, runner integration, composed
   ownership, gas and resource gates remain open.
 
-- **Opcode bytes supplied; dispatch open:** §3 owns the exact 153-member enum, total conversions, two discharged ordinary laws and complete literal byte controls. `opImplementation`, `step`, invalid-opcode halting and the remaining handlers and laws are open. The handler contracts own the `swapN` argument interpretation. Q108 guides CALL staticness. EthVmRunner §7 owns settlement proof production (F11). Source-runtime, composed resource, fuel and guest obligations remain open.
+- **Opcode dispatch and fetch supplied.** Sections 3–5 and 7 supply the
+  complete opcode mapping, literal byte controls, exact fetch exits and local
+  action equations. The `Step` relation, per-opcode source and trace refinement,
+  runner integration, F10/F11 certificates, G2–G7, resources and guest execution
+  remain open.
 
 - **Raw request carriers supplied.** Section 3 owns the exact `CreateRequest`
-  and `CallRequest` types and their facade controls. CALL resume
-  and child-outcome producers remain open.
+  and `CallRequest` types and their facade controls. Child-outcome producers
+  remain open.
 - **Standalone CALL-family handlers supplied.** Sections 3, 4 and 7 own
-  the local actions, private early-exit equations and bounded source controls. Dispatch,
+  the local actions, private early-exit equations and bounded source controls. Runner integration,
   whole source and trace refinement, nested execution, settlement, the
   composed gas and resource proofs, and the guest gates remain open.
+- **CALL-family resume supplied.** Sections 3, 4 and 7 own the operation,
+  local laws and controls. The runner must still transport the reached
+  memory bound and settled child, restore reversible state on failure, and
+  prove composed source agreement and G2.
 - **Supplied CALL child context (Q108).** The constructor, sole complete law
   and private controls are in §§3–5 and 7. Source producer agreement, runner
   integration and nested execution remain open.
 - **CREATE and CREATE2 handlers supplied.** Sections 3, 4 and 7 own their
-  ordered effects, local laws and bounded pinned controls. Dispatch to these
+  ordered effects, local laws and bounded pinned controls. Runner integration to these
   handlers, whole source and admission refinement, child execution and
   settlement, proof production (F11), the child-return Φ bound (G2),
   L-MEM-BOUND and the resource, guest and EEST gates remain open.
@@ -1130,7 +1146,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   to assemble context and frame, prove the committed-spill clause through
   execution, and bound the returned potential by the child's grant (G2).
 
-- **Typed results/signature supplied; execution open:** §3/§5/§7 own the exact six-constructor indexed `StepResult`, class-free `Handler` alias and private complete facade clients. Only the two strict local child bounds are carried. Section 3 records the supplied standalone handlers and their local laws. Remaining opcode effects, dispatch/step/Step relation, whole source-Evm/control refinement, child execution and settlement, proof production (F11), runner resume integration and gas/staticness/admission remain open; these types close no fuel, resource, guest or readiness gate.
+- **Typed results/signature supplied; execution open:** §3/§5/§7 own the exact six-constructor indexed `StepResult`, class-free `Handler` alias and private complete facade clients. Only the two strict local child bounds are carried. Sections 3 and 7 give the standalone handlers and local fetch. The `Step` relation, per-opcode source refinement, whole source-Evm/control refinement, child execution and settlement, proof production (F11), runner resume integration and gas/staticness/admission remain open; these types close no fuel, resource, guest or readiness gate.
 
 - **Settled child outcome supplied, production open.** §3/§4/§5/§7 own exactly the four-field `ChildOutcome` and private full-payload, dependent-proof, clause/boundary and negative elaboration controls. EthVmRunner §3 supplies the proof-taking result adapter. Actual producer reachability, rollback, source-Evm refinement, runner settlement and proof production (F11) remain open.
 
@@ -1141,47 +1157,54 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   EthVmRunner §7 owns the adopted proof-carrying route. The settled executor
   and generic Q83 effect bridge remain open.
 
-- **F8 address inheritance and SELFDESTRUCT:** The Q108 local CALL context is supplied. Composed inheritance through nested execution and actual SELFDESTRUCT emission remain unimplemented. Require complete logs under independently varied nonliteral address and topic, zero balance, unequal/equal beneficiary and existing gas/static/state-fault ordering. Preserve revert/halt log discard through the runner.
+- **F8 address inheritance and SELFDESTRUCT:** The Q108 local CALL context
+  and standalone SELFDESTRUCT emission are supplied. Connect runner integration,
+  composed inheritance through nested execution and State/provider
+  correspondence at the reached failure prefixes. Compare complete logs
+  under independently varied address and topic through the runner.
+  Preserve revert/halt log discard and post-transaction deletion.
 
-- **SELFDESTRUCT execution charge (Q131).** Implement the ordered handler and
-  its local charge and effect laws. Compare the raw seed cases in §4 and the
-  pinned source. Creation state-price ownership is specified separately.
+- **SELFDESTRUCT charge correspondence (Q131, Q132).** The standalone
+  handler, private paid-continuation and terminal funding laws, and §4
+  controls are supplied. Relate the complete ordered charge and effect
+  prefixes to the pinned source, including the reached Q132 source
+  binding and wider raw-price cases.
 
 - **SSTORE (Q102).** §§3–5 and 7 supply the charge calculation, its
   whole-result law, and the standalone handler with private ordered
   action equations and bounded controls. The state debit and credit
-  use the Q132 storage-set observer. Dispatch, reachable provider and
+  use the Q132 storage-set observer. Runner integration, reachable provider and
   runner relations, caller account presence, R15 reachability, O13 and
   G2–G7 remain open.
 
 - **Standalone SLOAD supplied.** §3/§4/§5/§7 own the handler, private
-  action and accounting laws, and bounded direct-source controls. Dispatch,
+  action and accounting laws, and bounded direct-source controls. Runner integration,
   reachable source-world refinement and composed execution remain open.
 
 - **Standalone BLOBHASH supplied.** §3/§4/§5/§7 own the handler, local
-  laws and bounded direct-source and ownership controls. Dispatch,
+  laws and bounded direct-source and ownership controls. Runner integration,
   reachable source-world refinement and composed execution remain open.
 
 - **Standalone CALLDATALOAD supplied.** §3/§4/§5/§7 own the handler, its
-  private ordinary laws and local controls. Dispatch, composed source
+  private ordinary laws and local controls. Runner integration, composed source
   refinement and guest replay remain open.
 
 - **Standalone TLOAD supplied.** §3/§4/§5/§7 own the handler, its private local
-  laws and isolated direct-source tests. Dispatch, interpreter traces, reachable
+  laws and isolated direct-source tests. Runner integration, interpreter traces, reachable
   source-world refinement and composed execution remain open.
 
 - **Standalone TSTORE supplied.** §3/§4/§5/§7 own the handler, its private
-  action and order laws, and paired direct-source controls. Dispatch,
+  action and order laws, and paired direct-source controls. Runner integration,
   rollback and transaction lifetime, composed allocation and guest
   execution remain open.
 
 - **Standalone MLOAD, MSTORE and MSTORE8 supplied.** §3/§4/§5/§7 own the
   ordered run equations, exact paid windows, local G2 laws and complete
-  standalone controls. Dispatch, trace and whole-runner refinement, composed
+  standalone controls. Runner integration, trace and whole-runner refinement, composed
   ownership and resource bounds, and guest execution remain open.
 
 - **Standalone KECCAK supplied.** §§3/4/5/7 own its ordered run, byte and
-  local Id accounting laws and bounded controls. Source dispatch and trace,
+  local Id accounting laws and bounded controls. Source runner integration and trace,
   generic oracle coupling, whole-runner G2 and resource bounds, and guest
   execution remain open.
 - **Standalone EXTCODECOPY supplied.** §§3/4/5/7 own the ordered local
@@ -1202,55 +1225,58 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **STOP/ADD/SUB/MUL/DIV/SDIV/MOD/SMOD/SIGNEXTEND/ADDMOD/MULMOD/EXP supplied; remaining per-opcode laws open.** §3/§7 own `stop_run` and the sixty-eight ADD/SUB/MUL/DIV/SDIV/MOD/SMOD/SIGNEXTEND/ADDMOD/MULMOD/EXP local laws, including raw selected-cost accounting and conditional Id progress. Their local source-entry/price boundaries and bounded direct-source tests are explicit; complete source-model, reachable-entry and trace refinement remain open. Remaining per-opcode/precedence lemmas, `step_iff` and determinism are specifications only; private raw-carrier and typed-result/signature clients prove no execution semantics.
-- **LT/GT/SLT/SGT/EQ and ISZERO local handlers supplied.** §§3/4/7 own the thirty binary comparison laws, five ISZERO laws and their complete frame controls. The general handler differential, source-model, trace and reachability refinement, dispatch and settlement remain open.
-- **AND/OR/XOR/NOT/BYTE/SHL/SHR/SAR/CLZ standalone handlers supplied.** §§3/4/7 own the 52 local laws and complete frame controls. The source entry relation, trace, reachable-world refinement, dispatch, settlement, interpreter ownership, composed G2 and guest replay remain open.
+- **LT/GT/SLT/SGT/EQ and ISZERO local handlers supplied.** §§3/4/7 own the thirty binary comparison laws, five ISZERO laws and their complete frame controls. The general handler differential, source-model, trace and reachability refinement, runner integration and settlement remain open.
+- **AND/OR/XOR/NOT/BYTE/SHL/SHR/SAR/CLZ standalone handlers supplied.** §§3/4/7 own the 52 local laws and complete frame controls. The source entry relation, trace, reachable-world refinement, runner integration, settlement, interpreter ownership, composed G2 and guest replay remain open.
 
-- **POP standalone handler supplied.** §§3/4/7 own the five local laws and complete frame controls. The source entry relation and trace, reachable-world refinement, dispatch, settlement, interpreter ownership, composed G2 and guest replay remain open.
+- **POP standalone handler supplied.** §§3/4/7 own the five local laws and complete frame controls. The source entry relation and trace, reachable-world refinement, runner integration, settlement, interpreter ownership, composed G2 and guest replay remain open.
 
-- **JUMPDEST standalone handler supplied.** §§3/4/7 own its four local laws and complete frame controls. Source trace, dispatch, settlement, composed G2 and guest execution remain open.
-- **JUMP and JUMPI standalone handlers supplied.** §§3/4/7 own the twelve local laws and complete frame controls. Destination-map provenance, whole source trace and reachability refinement, dispatch, settlement, composed G2 and guest execution remain open.
+- **JUMPDEST standalone handler supplied.** §§3/4/7 own its four local laws and complete frame controls. Source trace, runner integration, settlement, composed G2 and guest execution remain open.
+- **JUMP and JUMPI standalone handlers supplied.** §§3/4/7 own the twelve local laws and complete frame controls. Destination-map provenance, whole source trace and reachability refinement, runner integration, settlement, composed G2 and guest execution remain open.
 - **Gas progress for the CALL family** is [I]: the inequality "execution charge of the calling opcode ≥ stipend + 1" must be proved for all four call opcodes, both preflight-failure paths, and the EIP-150 branch where `gas_left < extra + mem` (which fails the charge, so it is a halt, not a continue).
 - **Standalone BLOCKHASH supplied.** §3/§4/§5/§7 own the availability
   check, exact fault offset and R27 action. CONTRACT O13 classifies the
   missing-header case and records its pinned witness fixture.
-  Dispatch, guest fault propagation, composed source refinement and
+  Runner integration, guest fault propagation, composed source refinement and
   constructor freezing (DECISIONS B14) remain open.
-- **BLOBBASEFEE `U256` overflow** (`I/environment.py:607`) is argued reachable on an unanchored parent header (O13), but not witnessed. It also costs `taylor_exponential` time proportional to its result (DISC-002). The Q109 guest bounds are in EthVmCore R-EXC-2.
+- **Supplied standalone BLOBBASEFEE (Q134).** Runner integration, guest fault
+  propagation and the selected-denominator caller proof in EthVmCore R-EXC-2
+  remain open. The raw threshold control witnesses the local conversion fault,
+  not its reachability on an admitted guest path. DISC-002 owns the cost gap.
 - **GASPRICE and BASEFEE standalone handlers supplied (Q93).** §§3/4/7 own
   the ordered action equations and complete controls. Actual source entry
-  refinement and trace, dispatch, runner propagation and composed progress
+  refinement and trace, runner integration, fault propagation and composed progress
   remain open. EthVmCore R-EXC-2 owns the caller-bound obligations.
 - **PC and GAS integration (Q95).** The standalone handlers, local laws
   and controls are supplied (§§3–5 and §7). Prove the pinned source relation,
-  the actual caller bounds in EthVmCore R-EXC-2, dispatch, runner fault
+  the actual caller bounds in EthVmCore R-EXC-2, runner integration, fault
   propagation and composed progress.
 - **Supplied NUMBER and GASLIMIT (Q109).** The handlers, private equations
-  and controls are supplied (§§3–5 and 7). Dispatch, runner fault propagation,
+  and controls are supplied (§§3–5 and 7). Runner integration, runner fault propagation,
   interpreter trace correspondence and the actual caller bounds remain open.
 - **Byte-size handlers supplied (Q94).** §§2–5 and §7 cover the three
   standalone entries, local laws and controls. Actual caller field
-  relations, dispatch and proof of the pinned source relation remain open.
+  relations, runner integration and proof of the pinned source relation remain open.
 - **Supplied standalone MSIZE (Q130).** Sections 2–5 and 7 supply the
   modular handler, private local laws and bounded controls. Prove the
   pinned source relation, dispatcher and production caller bounds,
   trace correspondence and composed progress.
 - **Standalone EXTCODESIZE supplied (Q107).** Sections 3–5 and 7 cover
   the ordered handler, private equations and bounded source and facade
-  controls. Dispatch, trace correspondence and composed execution remain open.
+  controls. Runner integration, trace correspondence and composed execution remain open.
 - **Standalone SELFBALANCE supplied.** §§3/4/5/7 own the handler,
   complete private run equations and bounded direct controls. Interpreter
-  traces, dispatch, composed State, fuel and resource gates remain open.
+  traces, runner integration, composed State, fuel and resource gates remain open.
 - **Read-order fidelity** (R-GEN-1). §§3/4/5/7 supply BALANCE and
   EXTCODEHASH with their local laws and direct source and ownership
   controls. Section 4 supplies the SELFBALANCE leaf controls. Interpreter
-  traces, dispatch, reachable State and composed fuel, ownership and guest
+  traces, runner integration, reachable State and composed fuel, ownership and guest
   gates remain open. EEST `eip7928_block_level_access_lists`
   (211 fixtures) indirectly exercises the wider BAL and witness read order.
 - **`to_address_masked`** is owned by `EthBase`, and **`compute_contract_address`, `compute_create2_contract_address`** by `EthCodec` (A1, A2) (`utils/address.py`); this spec assumes their behaviour (low 20 bytes; `keccak(rlp([sender, nonce]))[12:]`; `keccak(0xff ‖ sender ‖ salt ‖ keccak(init))[12:]`) [I: not re-read].
 - **`account_deployable` ignores storage** [V], so a CREATE to an address with only storage succeeds after `destroy_storage` in `process_create`; relies on EthState's `destroy_storage` semantics.
 - **EIP-8246 detail**: the balance-preserving clear is in `fork.py`/`state_tracker.py` (not read here in full); the SELFDESTRUCT handler spec depends on it only through `accounts_to_delete`.
 - **LOG integration.** The local action returns the paid expanded frame on
-  static failure (§§3–5 and §7). Prove the pinned source relation, dispatch,
+  static failure (§§3–5 and §7). Prove the pinned source relation, runner integration,
   runner rollback and receipt incorporation. Composed progress and resource
   bounds remain open.
 - **`Ops` enum line numbers**: the constant block spans `I/__init__.py:32–220`; the `partial` aliases (push1…) are not inventory items and are covered by `pushN`/`dupN`/`swapN`/`logN`.
@@ -1339,7 +1365,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   integration remain open. EthVmInstructions §7 proves local CREATE progress
   through resume under the separately required child-return Φ bound (G2).
   F11 chooses the proof-carrying return. Implement the producer and the
-  generic Q83 effect bridge.
+  generic Q83 effect bridge. For CALL, supply the distinct F10 copied-window
+  proof through the R-LOOP-2 handoff.
 
 - **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. The F11 producer and G2–G7 proofs remain open, including exhaustion unreachability.
 

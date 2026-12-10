@@ -82,6 +82,7 @@ import STFSpec.Conformance.Vm.Instructions.ChildFrameCallerProofs
 import STFSpec.Conformance.Vm.Instructions.ChildOutcomeCallerProofs
 import STFSpec.Conformance.Vm.Instructions.CreateRequestCallerProofs
 import STFSpec.Conformance.Vm.Instructions.OpsCallerProofs
+import STFSpec.Conformance.Vm.Instructions.DispatchControls
 import STFSpec.Conformance.Vm.Instructions.StepResultCallerProofs
 import STFSpec.Conformance.Vm.Instructions.StopCallerProofs
 import STFSpec.Conformance.Vm.Instructions.ReturnRevertControls
@@ -109,6 +110,7 @@ import STFSpec.Conformance.Vm.Instructions.DelegationDesignatorControls
 import STFSpec.Conformance.Vm.Instructions.DelegationResolutionControls
 import STFSpec.Conformance.Vm.Instructions.SelfBalanceControls
 import STFSpec.Conformance.Vm.Instructions.SloadControls
+import STFSpec.Conformance.Vm.Instructions.SelfdestructControls
 import STFSpec.Conformance.Vm.Instructions.SstoreChargesChecks
 import STFSpec.Conformance.Vm.Instructions.SstoreControls
 import STFSpec.Conformance.Vm.Instructions.ExtCodeHashControls
@@ -121,6 +123,7 @@ import STFSpec.Conformance.Vm.Instructions.LogOpcodeControls
 import STFSpec.Conformance.Vm.Instructions.CreateChildContextControls
 import STFSpec.Conformance.Vm.Instructions.CallChildContextControls
 import STFSpec.Conformance.Vm.Instructions.CallControls
+import STFSpec.Conformance.Vm.Instructions.CallResumeControls
 import STFSpec.Conformance.Vm.Instructions.CreateControls
 import STFSpec.Conformance.Vm.Instructions.CreateResumeControls
 import STFSpec.Conformance.Vm.Instructions.FeeWordControls
@@ -143,6 +146,7 @@ import STFSpec.Conformance.Block.ReceiptRlpControls
 import STFSpec.Conformance.Block.ReceiptEnvelopeControls
 import STFSpec.Conformance.Block.ReceiptProductionControls
 import STFSpec.Conformance.Block.TransitionReceiptControls
+import STFSpec.Conformance.Block.TransferReceiptControls
 import STFSpec.Conformance.Block.WithdrawalCallerProofs
 import STFSpec.Conformance.Block.WithdrawalGuards
 import STFSpec.Conformance.Block.WithdrawalSszControls
@@ -316,6 +320,7 @@ import STFSpec.Conformance.Commit.TypedRootGuards
 import STFSpec.Conformance.Commit.TypedRootCallerProofs
 import STFSpec.Conformance.Commit.PreparationCallerProofs
 import STFSpec.Conformance.StateWitness.CodeDBCallerProofs
+import STFSpec.Conformance.StateWitness.CodeDBGetCodeControls
 import STFSpec.Conformance.StateWitness.CodeDBGuards
 import STFSpec.Conformance.State.AccountCallerProofs
 import STFSpec.Conformance.State.AccountGuards

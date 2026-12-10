@@ -1,6 +1,6 @@
 # Spec architecture
 
-*Status: current (v2.6, 2026-12-01). Decision statuses and question dispositions are owned by [DECISIONS](DECISIONS.md); the acceptance criteria are in [REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks). Project status is in the README.*
+*Status: current (v2.6, 2026-12-10). Decision statuses and question dispositions are owned by [DECISIONS](DECISIONS.md); the acceptance criteria are in [REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks). Project status is in the README.*
 
 This document is the intended breakdown of the spec: the libraries, what each may depend on, the data structures each starts with, the *boundary* each must preserve when its implementation changes, and the properties to be proved. It follows [`CONTRIBUTING.md`](../../CONTRIBUTING.md): EEST zkevm conformance is mandatory and decisive, legibility is first-class, and performance comes from asymptotically good data structures. Everything here is a design contract, not a proved result; for example, the source-checked gas accounting in §5.5 is evidence for a proof obligation, not a termination theorem.
 
@@ -241,7 +241,7 @@ root and availability premises remain separate obligations.
 | Component | Initial representation | Boundary to preserve | Proofs |
 |---|---|---|---|
 | Witness/code DBs | read-only `Std.HashMap Hash32 ByteArray` after construction, built through the hash oracle | `lookup`, and the separate predicates `NodeDB.Authentic`/`CodeDB.Authentic` ("a stored value hashes to its key", F4) | [C] authenticated-content invariant |
-| Witness decoding | **eager**, matching the reference: decoding a root decodes everything reachable from it through the node DB (`incremental_mpt.py` `decode_witness_to_mpt`/`_decode_witness_node`/`_resolve_child_ref` at e1a316a0). It is triggered where the reference triggers it: the account trie at first account access; each storage trie at first access to that account's storage; and, in state-root computation, the storage trie of every account with storage changes and the account trie (`witness_state.py` `_get_decoded_secure_root`, `compute_state_root_and_trie_changes`). The source caches read decodings by root hash; Q55 leaves generic successful-result ownership/lifetime and F6 open, and root computation decodes afresh. A malformed node *anywhere* reachable makes validation fail (O4), even if no lookup would reach it; a lazy path walk would accept witnesses the reference rejects. | `decodeRoot {m} [Monad m] [KeccakQuery m] (emptyRoot : Hash32) (db : NodeDB) (r : Hash32) : m (Except TrieError Ref)` (Q55 local operation/laws owned by EthCommit §3; witness adapter separate; empty root short-circuits without a local query, `incremental_mpt.py:1024–1030`) | [T] see "Termination of witness decoding" below; [C] actual raw-preimage answer/cache provenance; equality to a DB reference only under `Authentic keccak256` and raw length ≥32 at concrete Id |
+| Witness decoding | **Eager** for reachable available preimages, with unavailable child references retained. F6 and EthStateWitness W2/W10 own the shared concrete read scope. W6 owns separate fresh changed-storage and account replay acquisitions. A path-only traversal would miss malformed available off-path nodes (O4). | `decodeRoot {m} [Monad m] [KeccakQuery m] (emptyRoot : Hash32) (db : NodeDB) (r : Hash32) : m (Except TrieError Ref)` (Q55 local decoder and laws in EthCommit §3, witness adapter separate). EELS `witness_state.py:83–127,151–178` and `incremental_mpt.py:885–907,1046–1065` at the pin. | [T] see “Termination of witness decoding” below. [C] Actual raw-preimage answer/cache provenance. Equality to a DB reference requires `Authentic keccak256` and raw length ≥32 at concrete Id. |
 | Partial trie | explicit `Node.leaf/ext/branch/hashed` carriers and `Ref := Option Node` (EthCommit §3/§5): `none` is absence, and inline/cached references retain encoding context rather than separate Ref variants. B3 requires representation hiding and demonstrated DISC-003 provenance sufficiency before semantic adoption (EthCommit §10). Branch children are an `Array (Option Node)` with a separately stated size-16 invariant, because the kernel rejects `Vector` in this nested inductive (F5, [DECISIONS §3](DECISIONS.md)). Each resolved node carries completed immutable `Enc` fields; acquisition/cache interpretation and operational refinement are owned by EthCommit §5/§6/§7.6. geth, remerkleable and milhouse do the same, and snapshots never invalidate it. | `lookup`/`update`/`delete`/`root`, with **agreement with the mathematical root** | [T] bare lookup uses supplied proper-child descent (Q59); total bare mutations target private proper-child descent (Q60), with a separate canonical nonempty-path key measure; [C] **agreement theorem** (shape below); [S] ROM lift |
 
 **MPT proof pattern.**
@@ -387,7 +387,7 @@ Preflight failures and CREATE collisions do not spawn a child; their nonce, gas,
 
 ## 7. Caches and diagnostics are not semantic state
 
-- **Caches** (jumpdest bitmaps keyed by code hash, decoded-node caches, zero-hash tables) live outside semantic state. Each has an invariant that its answers equal those computed from the underlying data, in the form of Nipkow et al. Ch. 18's memoisation-consistency invariant. Removing or replacing a cache requires an observer/refinement proof. For Q55 decoder actions, stable interpreted value equality alone does not prove unchanged generic query effects or first failures; a thunk of an action does not cache its executed result. In particular, the reference witness storage-root cache affects arbitrary helper calls: the pure replacement is justified only on reachable read-before-write traces (COMPOSITION §3). Raw node encodings must also be preserved. (A hash cached *inside* an immutable trie node, §5.4, is part of that node, not a separate cache.)
+- **Caches** (jumpdest bitmaps keyed by code hash, decoded-node caches, zero-hash tables) live outside semantic state. Each has an invariant that its answers equal those computed from the underlying data, in the form of Nipkow et al. Ch. 18's memoisation-consistency invariant. Removing or replacing a cache requires an observer/refinement proof. For Q55 decoder actions, stable interpreted value equality alone does not prove unchanged generic query effects or first failures; a thunk of an action does not cache its executed result. In particular, the reference address-to-storage-root cache affects arbitrary helper calls: the pure replacement is justified only on reachable read-before-write traces (COMPOSITION §3). Raw node encodings must also be preserved. (A hash cached *inside* an immutable trie node, §5.4, is part of that node, not a separate cache.)
 - **Diagnostics** (tracing, EIP-3155-style step traces) go through an **event interface**: the runner emits events, and a consumer folds them. Diagnostics must never retain whole previous frames, since that would break the linear use of the memory buffer and silently make memory writes quadratic. The event type carries copies of small values only. A linearity check, to be added with the runner, must run with tracing both on and off and **on a compiled `lake build` executable**: `#eval` in the interpreter shows far more sharing, so linearity observed there is not representative.
 
 ---
@@ -607,8 +607,24 @@ The current-path/inline structural measure above is unchanged. The mathematical
 baseline has no completed-node memo, so diamond siblings enter distinct raw
 occurrences. B15 sharing needs path, cache, effects and first-error refinement;
 a hash-only cycle-error table is not justified. Generic backend result ownership,
-lifetime and F6 remain open. Coherent F20 constants are caller supplied; Q55 adds
+lifetime and F6 refinement remain open. F6 selects a read policy only in stable
+concrete Id. Coherent F20 constants are caller supplied. Q55 adds
 no local constant acquisition, host policy, production cost exception or readiness.
+
+**Witness read-memo ownership options (F6).** DECISIONS F6 owns the
+selection. EthStateWitness W2/W10 specifies the read triggers and fixed scope.
+
+| Option | Concrete read ownership | Consequence |
+|---|---|---|
+| A. Fresh storage reads | Keep the historical account thunk and decode each reached nonempty storage trie afresh. | No shared storage result. A repeated storage read repeats eager validation. The thunk comparison concerns stable values and a fail-stop caller, since the thunk can retain a failed acquisition. |
+| B. Shared read memo | Keep one backend-owned success-only memo for read acquisitions under one secured byte-default interpretation. | Matches the source's sharing across read kinds and addresses, and its retry after an acquisition failure. |
+| C. Storage-only memo | Keep the historical account thunk and memoize only successful nonempty storage acquisitions. | Keeps sharing between storage reads, but cannot share with the account path. The thunk has the same retry limit as in A. |
+
+B follows the pinned read acquisition lifetime and leaves the memo outside
+reversible and observed State. A memo hit is not EVM warmth. W6 replay uses
+fresh acquisitions under separate defaults in every option. Representation,
+generic Q55 effects and relative cost remain open. EELS `witness_state.py:75–127,151–178`
+at the pin.
 
 **Logical Patricia RLP-domain options (Q56).** Total noncomputable logical folds
 state exact widths and descendant/complete domains without executable extraction.
@@ -1360,6 +1376,23 @@ Both policy options keep the block limit in the existing environment.
 B8 owns derivation of the pinned maximum. EthBlock R-CT specifies the
 actual call and index attachment.
 
+**CALL resume copied-window options (F10).** DECISIONS F10 owns the
+selection. EthVmInstructions §5 owns the signature and EthVmRunner §2.6 owns
+the proof handoff. For a CALL request `req`, settled child output `c.output`
+and suspended parent memory, the options are:
+
+| Option | Resume precondition | Effect on raw inputs |
+|---|---|---|
+| A. Prove the copied prefix | For `n = min req.outSize.toNat c.output.size`, `n = 0` or `req.outOffset.toNat + n ≤ parent.memory.size`. | Admits a requested window that exceeds memory when the copied prefix fits. |
+| B. Prove the full requested window | `req.outSize.toNat = 0` or `req.outOffset.toNat + req.outSize.toNat ≤ parent.memory.size`. | Rejects a raw input whose requested window exceeds memory even when the copied prefix fits. |
+| C. Keep the old arity and clip again | No proof; clip the copy to the available memory. | Defines a shorter copy when even the prefix does not fit, which the source never performs. |
+
+All three agree when the full requested window fits. The CALL-family
+wrappers expand memory over a nonempty requested window before suspension,
+and a child cannot shrink parent memory. EELS
+`vm/instructions/system.py:490–496,562,616–622,677,802–808,858,905–911,961`
+at the pin performs the expansion and `:443–462` the copy.
+
 **Non-top child settlement options (F11).** DECISIONS F11 adopts option B.
 EthVmRunner §7 owns the producer and continuation contracts.
 
@@ -1595,6 +1628,30 @@ changes when its binding is updated. EthVmCore §§5 and 7 own the
 consumer-facing contract. EELS `src/ethereum/forks/amsterdam/vm/gas.py:38–59` and
 `src/ethereum/forks/amsterdam/vm/interpreter.py:369–379` at the pin.
 
+**Witness code read options (Q133).** DECISIONS Q133 owns the selection.
+Both options retain EthStateWitness W5, the caller's F20 constants and the
+existing B2 error. Neither changes the code database or chooses a cache policy.
+
+| Option | Public interface | Scope |
+|---|---|---|
+| A. Named read | `CodeDB.getCode` (EthStateWitness §5) | Supply the pure read without waiting for the account and storage backend. |
+| B. Private read | The existing `PreState.getCode` field | Keep the helper private until the actual witness provider uses it. |
+
+**Raw BLOBBASEFEE denominator options (Q134).** DECISIONS Q134 owns the
+selection. Each option charges first on its stated domain, and uses the same
+Taylor quote, checked conversion and stack rules for positive denominators.
+
+| Option | Raw zero denominator | Effect on callers |
+|---|---|---|
+| A. Require a positive proof | Outside the raw entry domain, even if payment would be denied. | Dispatch needs a proof at entry or a separate raw rule. |
+| B. Distinct paid fault | Return `VmFault.blobBaseFeeDenominatorZero` only after successful payment. | Keep the ordinary `Handler`. A paid invalid schedule stops before quotation, conversion or stack access. |
+| C. Complete the quote with zero | Attempt to push zero after payment. | Keep the ordinary `Handler`, but reach a push where the pinned raw calculation raises. |
+
+The source calculates only after payment and divides the completed sum even
+when the factor is zero. EELS `vm/instructions/environment.py:589–610`,
+`vm/gas.py:957–976` and `src/ethereum/utils/numeric.py:177–208` at the pin.
+EthVmCore R-EXC-2 owns the nominal fault and the caller boundary.
+
 **Raw P-256 key interpretation options (Q128).** DECISIONS Q128 owns
 the selection. Both options retain the public verification signature
 and the separate P256VERIFY admission checks.
@@ -1625,7 +1682,7 @@ projects signature errors to `none`.
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).
-- Open obligations from the interface prototype (DECISIONS §3) include **F6** for storage-trie memo ownership, lifetime and triggers, **F7** for clear iteration order in the witness root, and **O2** for the request-root unreachability proof.
+- **F7** (clear iteration order in the witness root) and **O2** (request-root unreachability) remain open in DECISIONS §3. F6 selects the concrete read-memo policy. Its realization and refinement remain open in EthStateWitness §10.
 - The fuel budget policy Φ + 1 (B11; the fuel-adequacy investigation, [REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks) G2–G7).
 - **Compilation (future work).** A compiler from the spec to a verified assembly shape comes only after the guest assembly (evm-asm, or Pancake with autoresearch-style optimisation) has been fine-tuned and verified; veir or Lean's IR become relevant then. Nothing in the current phase depends on it. Keep abstract types behind interfaces so that implementations can refine representations locally.
 

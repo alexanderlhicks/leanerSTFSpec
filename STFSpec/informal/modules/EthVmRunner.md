@@ -1,6 +1,6 @@
 # `EthVmRunner`: message-call and create execution, child frames, precompile dispatch, termination
 
-*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, local precompile adapter, top-level value-transfer charge, authorization fold and top-level frame preparation with the shared Q132 price supplied. Date: 2026-12-06. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, local precompile adapter, top-level value-transfer charge, authorization fold and top-level frame preparation with the shared Q132 price supplied. Date: 2026-12-10. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F3, F8, F10, F11, F12, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D13, D14, D17, D22, D23, D24, D26 · questions: B11/Q28, B12/Q4, B14, F11, Q6/Q20, Q83, Q91, Q108, Q121, Q129.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference not yet checked by proof or execution. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -117,12 +117,21 @@ In this order:
   `childFrame parent req.gas req.stateGasReservoir`. The frame inherits the
   parent's warm sets. Use the strict depth proof from the request result
   and the complete context equation in EthVmInstructions §7 (F8, Q108).
-  Run the internal non-top CALL route (F11, §7). For the returned frame result,
-  pass its settlement proof to `FrameResult.toChildOutcome`, then continue with
-  `resumeAfterCall ctx.config parent req outcome hs` (F10). On `.create`,
-  use the corresponding internal CREATE route and `resumeAfterCreate`
-  (EELS: `I/system.py:133–185, 402–462`). The parent frame is suspended
-  unchanged while the child runs.
+  Retain or recover the proof that the full requested output window is empty
+  or fits in the suspended memory. The reached instruction's quote and
+  expansion establish this stronger bound. A bare `StepResult.call` or
+  generic `Handler` bind does not carry it. The production integration must
+  preserve it through a proof-aware internal route or recover it from
+  sufficient producer provenance.
+  Run the internal non-top CALL route (F11, §7), including snapshot
+  restoration on child frame error (R-CALL-4). Pass the returned settlement
+  proof to `FrameResult.toChildOutcome`. The requested-window proof gives
+  `hw` for the actual copied prefix once the child output is known. Continue
+  with `resumeAfterCall ctx.config parent req outcome hs hw` (F10; EELS
+  `instructions/system.py:402–462`). The parent frame is suspended
+  unchanged while the child runs. An outer `VmFault` does not enter resume.
+  On `.create`, use the corresponding internal CREATE route and
+  `resumeAfterCreate` (EELS `instructions/system.py:133–185`).
   The supplied CREATE and CREATE2 handlers provide the suspended frame, request,
   strict depth proof and stack-room proof (EthVmInstructions §§3 and 7). Start
   the child from that frame and the post-handler world, which already carries
@@ -566,7 +575,8 @@ committed spill through rollback as well. The CALL and CREATE snapshot,
 revert, halt and code deposit contracts still apply. Share the operation
 bodies wherever the top-level and child routes have the same semantics. The
 exact private recursion, producer proof and generic Q83 effect bridge remain
-implementation work.
+implementation work. The CALL copied-window proof uses the separate suspension
+handoff in R-LOOP-2, not the F11 settlement evidence.
 The returned-child potential bound and strict parent-iteration progress are
 separate G2 obligations.
 
@@ -795,7 +805,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   integration remain open. EthVmInstructions §7 proves local CREATE progress
   through resume under the separately required child-return Φ bound (G2).
   F11 chooses the proof-carrying return. Implement the producer and the
-  generic Q83 effect bridge.
+  generic Q83 effect bridge. For CALL, supply the distinct F10 copied-window
+  proof through the R-LOOP-2 handoff.
 
 - **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. The F11 producer and G2–G7 proofs remain open, including exhaustion unreachability.
 
