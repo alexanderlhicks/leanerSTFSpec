@@ -423,12 +423,14 @@ namespace STFSpec.Curve.Proj.Internal
 
 variable {F : Type} [Field F] [DecidableEq F]
 
-private def affineCoordinates (curve : Weierstrass F) :
+/-- Observe the infinity tag and both coordinates of an affine group element. -/
+def affineCoordinates (curve : Weierstrass F) :
     (toMathlib curve).toAffine.Point → Affine F
   | .zero => .infinity
   | .some x y _ => .point x y
 
-private theorem affineCoordinates_toPoint (curve : Weierstrass F)
+/-- The model point has exactly the coordinates of the executable normalization. -/
+theorem affineCoordinates_toPoint (curve : Weierstrass F)
     (disc : (toMathlib curve).Δ ≠ 0) (p : Proj F) (valid : isOnCurve curve p = true) :
     affineCoordinates curve (p.toPoint curve disc valid) = p.toAffine Inv.inv := by
   cases normalized : p.toAffine Inv.inv with

@@ -4,6 +4,7 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 
 import STFSpec.Precompiles.BlsAdd
 import STFSpecMathlib.Curve.Internal.MsmPaid
+import STFSpecMathlib.Precompiles.BlsMsm.Internal.G1Subgroup
 
 /-!
 # BLS12-381 MSM standalone agreement
@@ -31,7 +32,8 @@ theorem bls12G1Msm_eq_reference {m : Type → Type} [Monad m] [KeccakQuery m]
     (divisorReady : 0 < cfg.costs.blsMultiplier) :
     bls12G1Msm (m := m) cfg discountReady divisorReady =
       fun input entry => pure (g1ReferenceResult cfg discountReady divisorReady input entry) :=
-  g1Standalone_eq_reference g1Agreement cfg discountReady divisorReady
+  g1Standalone_eq_reference STFSpecMathlib.Internal.BlsG1Subgroup.agrees
+    g1Agreement cfg discountReady divisorReady
 
 /-- Complete G2 standalone wire equality, with no arithmetic premise on callers. -/
 theorem bls12G2Msm_eq_reference {m : Type → Type} [Monad m] [KeccakQuery m]

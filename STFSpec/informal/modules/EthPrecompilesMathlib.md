@@ -64,7 +64,16 @@ point and word observations. No additional premises are imposed on the
 public input or gas meter.
 
 **Argument.** Use the exact payment and decoder equations through the
-first rejected pair. For a successful list, the bounded window theorem
+first rejected pair. For G1, the paid decoder supplies curve membership
+before the subgroup check. Transport the projective cross products to
+complete affine observations using EthCurveMathlib §5. The beta
+endomorphism has the expected eigenvalue on the certified generator.
+A cardinality bound below the square of the prime subgroup order shows
+the generator spans the points killed by that order. The endomorphism
+identity proves the converse. This equates the two subgroup decisions
+on every admitted G1 point and requires no new caller premise.
+
+For a successful list, the bounded window theorem
 and the scalar read preserve the full word. Interpret the curve
 operations in the affine group. The first-product reference fold and
 bucket accumulation have the same group sum. Translate back the full

@@ -139,6 +139,12 @@ validity of `Proj.mulNat curve point scalar` and equates its image to
 `Proj.inSubgroup curve scalar point = true` with
 `scalar • point.toPoint curve discriminant onCurve = 0`.
 
+The proof-only `Proj.Internal.affineCoordinates` observes an affine model
+point's infinity tag and both coordinates. Its `affineCoordinates_toPoint`
+equation gives exactly the executable normalization of an admitted
+projective point. The G1 MSM proof uses this equation without changing
+the raw subgroup contract.
+
 The remaining signatures are schematic.
 
 ```lean

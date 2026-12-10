@@ -1160,6 +1160,94 @@ theorem g2SelectedResult_eq_reference (supplied : G2NormalizedAgreement)
       (Proj.add g2Curve) g2ToBytes result folded
     simpa only [g2FinishReference, g2FastBytes, g2ToBytes, Proj.toXY_eq, normal] using reference
 
+/-- The nontrivial cube root used in the paid G1 subgroup comparison. -/
+private def g1Beta : Fq :=
+  0x5f19672fdf76ce51ba69c6076a0f77eaddb3a93be6f89688de17d813620a00022e01fffffffefffe
+
+private def g1AbsX : Nat := 0xd201000000010000
+
+-- Compare the two affine coordinates without normalizing either point.
+private def sameG1Point (p q : Proj Fq) : Bool :=
+  if p.z = 0 then decide (q.z = 0)
+  else if q.z = 0 then false
+  else decide (p.x * q.z = q.x * p.z ∧ p.y * q.z = q.y * p.z)
+
+private def g1FastSubgroup (p : Proj Fq) : Bool :=
+  sameG1Point ⟨g1Beta * p.x, p.y, p.z⟩ (Proj.mulNat g1Curve p (g1AbsX ^ 2)).neg
+
+/-- The only subgroup premise needed by the paid decoder after curve admission. -/
+def G1SubgroupAgreement : Prop :=
+  ∀ p : Proj Fq, Proj.isOnCurve g1Curve p = true →
+    g1FastSubgroup p = Proj.inSubgroup g1Curve Bls12381.r p
+
+private def g1FastDecode : Bytes → Except PairFault (Proj Fq × Nat) :=
+  decodePair 128 bytesToG1 g1FastSubgroup
+
+private theorem g1FastDecode_eq (exact : G1SubgroupAgreement) : g1FastDecode = decodeG1Pair := by
+  funext data
+  unfold g1FastDecode decodeG1Pair decodePair
+  split
+  · cases h : bytesToG1 (data.extract 0 128) with
+    | error err => rfl
+    | ok p =>
+      have valid := bytesToPointAccepted 64 g1Curve bytesToFq _ _ h
+      dsimp only
+      rw [exact p valid]
+  · rfl
+
+private theorem g1FastDecodeFacts (data : Bytes) (p : Proj Fq) (n : Nat)
+    (accepted : g1FastDecode data = .ok (p, n)) :
+    Proj.isOnCurve g1Curve p = true ∧ n < 2^256 := by
+  have reached := acceptedShape 128 data bytesToG1 g1FastSubgroup p n accepted
+  exact ⟨bytesToPointAccepted 64 g1Curve bytesToFq _ _ reached.2.1, reached.2.2.2.2⟩
+
+private def g1FastWord : Bytes → Except PairFault (U256 × G1Admitted) :=
+  certify _ g1FastDecode g1FastDecodeFacts
+
+private theorem certify_congr {P : Type} (legal : P → Prop)
+    (a b : Bytes → Except PairFault (P × Nat))
+    (factsA : ∀ data p n, a data = .ok (p, n) → legal p ∧ n < 2^256)
+    (factsB : ∀ data p n, b data = .ok (p, n) → legal p ∧ n < 2^256)
+    (eq : a = b) : certify legal a factsA = certify legal b factsB := by
+  subst b
+  rfl
+
+private theorem g1FastWord_eq (exact : G1SubgroupAgreement) : g1FastWord = wordG1 :=
+  certify_congr _ _ _ _ _ (g1FastDecode_eq exact)
+
+private def g1FastPaidWords (data : Bytes) (pairs : Pairs 160 data.size) :
+    Except (Nat × PairFault) (List (U256 × G1Admitted)) :=
+  readList (fun i => g1FastWord (window data 160 i)) 0 (pairCount pairs)
+
+private theorem g1FastPaidWords_eq (exact : G1SubgroupAgreement) (data : Bytes) :
+    g1FastPaidWords data = paidWordsG1 data := by
+  unfold g1FastPaidWords paidWordsG1
+  rw [g1FastWord_eq exact]
+
+private def g1FastFinish (data : Bytes) (pairs : Pairs 160 data.size) (paid : GasMeter) : PrecompileResult :=
+  finishPaid data pairs paid g1FastDecode (Proj.mulNat g1Curve) (Proj.add g1Curve) g1ToBytes
+
+private theorem g1FastFinish_eq (exact : G1SubgroupAgreement) (data : Bytes) :
+    g1FastFinish data = g1FinishReference data := by
+  funext pairs paid
+  unfold g1FastFinish g1FinishReference
+  rw [g1FastDecode_eq exact]
+
+private def g1AcceleratedResult (choose : Nat → Option WindowWidth) (cfg : VmConfig)
+    (ready : 128 ≤ cfg.costs.blsG1KDiscount.size) (positive : 0 < cfg.costs.blsMultiplier)
+    (input : Bytes) (entry : GasMeter) : PrecompileResult :=
+  runSelected (g1Admission cfg ready positive input entry) pairCount choose
+    (g1FastFinish input) (g1FastPaidWords input) g1FastBytes
+
+private theorem g1AcceleratedResult_eq_selected (exact : G1SubgroupAgreement)
+    (choose : Nat → Option WindowWidth) (cfg : VmConfig)
+    (ready : 128 ≤ cfg.costs.blsG1KDiscount.size) (positive : 0 < cfg.costs.blsMultiplier)
+    (input : Bytes) (entry : GasMeter) :
+    g1AcceleratedResult choose cfg ready positive input entry =
+      g1SelectedResult choose cfg ready positive input entry := by
+  unfold g1AcceleratedResult g1SelectedResult g1Selected
+  rw [g1FastFinish_eq exact input, g1FastPaidWords_eq exact input]
+
 end Internal
 
 end Msm
@@ -1176,7 +1264,7 @@ Pinned EELS `vm/precompiled_contracts/bls12_381/bls12_381_g1.py:89–118`. -/
 def bls12G1Msm {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig)
     (discountReady : 128 ≤ cfg.costs.blsG1KDiscount.size)
     (divisorReady : 0 < cfg.costs.blsMultiplier) : PrecompileFn m :=
-  fun input entry => pure (Msm.Internal.g1SelectedResult msmWindow cfg discountReady divisorReady input entry)
+  fun input entry => pure (Msm.Internal.g1AcceleratedResult msmWindow cfg discountReady divisorReady input entry)
 
 /-- Admit and pay for a BLS12-381 G2 MSM before decoding its pairs.
 Pinned EELS `vm/precompiled_contracts/bls12_381/bls12_381_g2.py:90–119`. -/
@@ -1189,14 +1277,15 @@ namespace Msm.Internal
 
 /-- Lift the complete G1 wire law through `pure` with the selected internal width. -/
 theorem g1Standalone_eq_reference {m : Type → Type} [Monad m] [KeccakQuery m]
-    (agreement : G1NormalizedAgreement) (cfg : VmConfig)
+    (subgroup : G1SubgroupAgreement) (agreement : G1NormalizedAgreement) (cfg : VmConfig)
     (discountReady : 128 ≤ cfg.costs.blsG1KDiscount.size)
     (divisorReady : 0 < cfg.costs.blsMultiplier) :
     bls12G1Msm (m := m) cfg discountReady divisorReady =
       fun input entry => pure (g1ReferenceResult cfg discountReady divisorReady input entry) := by
   funext input entry
   exact congrArg (fun result : PrecompileResult => (pure result : m PrecompileResult))
-    (g1SelectedResult_eq_reference agreement msmWindow cfg discountReady divisorReady input entry)
+    ((g1AcceleratedResult_eq_selected subgroup msmWindow cfg discountReady divisorReady input entry).trans
+      (g1SelectedResult_eq_reference agreement msmWindow cfg discountReady divisorReady input entry))
 
 /-- Lift the complete G2 wire law through `pure` with the selected internal width. -/
 theorem g2Standalone_eq_reference {m : Type → Type} [Monad m] [KeccakQuery m]
@@ -1237,7 +1326,7 @@ private theorem g1Standalone_priceCongr {m : Type → Type} [Monad m] [KeccakQue
   have stage : g1Admission cfg ready positive input entry = g1Admission other otherReady otherPositive input entry :=
     samePriceStage 160 _ _ _ _ _ _ _ _ ready otherReady positive otherPositive
       sameTable sameFallback sameMul sameDivisor input entry
-  simp only [bls12G1Msm, g1SelectedResult, g1Selected, stage]
+  simp only [bls12G1Msm, g1AcceleratedResult, stage]
 
 private theorem g2Standalone_priceCongr {m : Type → Type} [Monad m] [KeccakQuery m]
     (cfg other : VmConfig) (ready : 128 ≤ cfg.costs.blsG2KDiscount.size)
