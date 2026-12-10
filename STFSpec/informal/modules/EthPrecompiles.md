@@ -1,6 +1,6 @@
 # `EthPrecompiles`: the Amsterdam precompiled contracts
 
-*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY, BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD, BLS12-381 G2ADD and MODEXP entries and the KZG versioned-hash helper are supplied. The address identifiers and three PointEvaluation constants are supplied. Date: 2026-12-10. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY, BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD, G2ADD, G1MSM, G2MSM and MODEXP entries and the KZG versioned-hash helper are supplied. The address identifiers and three PointEvaluation constants are supplied. Date: 2026-12-10. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F3, F8, F9, F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D4, D5, D6, D7, D12, D14, D15, D17, D18, D21 · questions: B8/Q43, B13/Q40–Q42, Q19, Q46, Q73, Q83, Q135, Q136.*
 
 Tags: **[V]** verified by reading the pinned source (or running the pinned dependency);
@@ -219,7 +219,7 @@ U256(BLS_MODULUS).to_be_bytes32()` (`:69–72`).
 - MAP_FP2_TO_G2: `bytes_to_fq2(data)` (twice; the duplicate call and the `assert isinstance` at
   `g2.py:145–148` are no-ops); output `clearCofactorG2 (mapToCurveG2 u)`.
 
-**Standalone BLS12-381 MSM pricing (Q136, planned).** Each constructor
+**Standalone BLS12-381 MSM pricing (Q136).** Each constructor
 takes the two local proofs in §5. It does not need the other curve's array.
 No proof bounds the selected array from above, requires monotonic discounts
 or requires a positive price. The raw `VmConfig` and its fields stay
@@ -232,7 +232,7 @@ For `k ≤ 128` select slot `k - 1` in the selected array. For `k > 128`
 use the selected fallback without indexing the array. Use the selected
 `precompileBlsG1Mul` or `precompileBlsG2Mul` and compute
 `k * mulCost * discount / cfg.costs.blsMultiplier` with natural division.
-The source uses its pinned `MULTIPLIER`. The planned closure uses the
+The source uses its pinned `MULTIPLIER`. The standalone closure uses the
 configured counterpart. EthFork R-F4 owns the Amsterdam prices. In the
 source with overridden tariff constants, a missing reached slot fails
 before division, and a zero divisor fails before payment. The construction
@@ -243,8 +243,11 @@ After payment, visit the pairs in input order. Check point fields, curve
 membership and subgroup membership, then use the full unreduced scalar.
 Stop at the first invalid pair with `.invalidParameter`. On success return
 the encoded sum `Σ mᵢ·Pᵢ` and the complete paid meter. The source interleaves
-each pair's decode with its multiplication and accumulation. This guidance
-preserves the ordered failures and result without selecting an algorithm.
+each pair's decode with its multiplication and accumulation. The executable
+keeps the first rejected pair and all returned values. It retains the
+reference fold for one pair and uses the Array bucket kernel on larger
+lists. The selected width depends only on the admitted count and does not
+affect pricing or wire admission. The complete result laws are in §7.
 See `bls12_381/bls12_381_g1.py:89–118`,
 `bls12_381/bls12_381_g2.py:90–119` and
 `bls12_381/__init__.py:394–423,594–622` [V at `59c1473d`].
@@ -260,7 +263,7 @@ frame (`vm/interpreter.py:229–230`).
 **R-total.** Every function is total on all byte inputs and all gas values; no Python exception
 other than `ExceptionalHalt` is reachable from these files on EELS's own paths [I: checked by
 reading for each file; residual risk is host-level, §10]. The MSM totality
-requirement concerns the planned closures constructed with Q136's proofs.
+requirement concerns the standalone closures constructed with Q136's proofs.
 It does not extend to modified source tables or divisors. The failure ledger (maintained outside this repository)
 holds the conservative superset of candidate sites: the
 frame-exit consumer set is fully witnessed on the fixture corpus, and some static
@@ -357,11 +360,11 @@ a shared lower owner for the tag remains open.
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::decode_g2_scalar_pair` | 594 | `Bls12.decodeG2ScalarPair` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py::LENGTH_PER_PAIR` | 36 | `Bls12.g1PairLength = 160` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py::bls12_g1_add` | 39–67 | `bls12G1Add (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/BlsAdd.lean` | Supplied. Require 256 bytes before payment, then decode the two canonical G1 points in order and return the complete normalized sum. |
-| `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py::bls12_g1_msm` | 70–118 | `bls12G1Msm` (§5) | Planned. Use the G1 discount-array and divisor proofs (Q136). Admit 160-byte pairs, quote, pay and decode in that order. |
+| `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py::bls12_g1_msm` | 70–118 | `bls12G1Msm` in `STFSpec/Precompiles/BlsAdd.lean` | Supplied under Q136. Use the selected G1 discount-array and divisor proofs. Admit 160-byte pairs, quote, pay and decode in that order. |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py::bls12_map_fp_to_g1` | 121 | `bls12MapFpToG1 : Precompile` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::LENGTH_PER_PAIR` | 37 | `Bls12.g2PairLength = 288` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::bls12_g2_add` | 40–68 | `bls12G2Add (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/BlsAdd.lean` | Supplied. Require 512 bytes before payment, then decode the two canonical G2 points in order and return the complete normalized sum. |
-| `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::bls12_g2_msm` | 71–119 | `bls12G2Msm` (§5) | Planned. Use the G2 discount-array and divisor proofs (Q136). Admit 288-byte pairs, quote, pay and decode in that order. |
+| `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::bls12_g2_msm` | 71–119 | `bls12G2Msm` in `STFSpec/Precompiles/BlsAdd.lean` | Supplied under Q136. Use the selected G2 discount-array and divisor proofs. Admit 288-byte pairs, quote, pay and decode in that order. |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::bls12_map_fp2_to_g2` | 122 | `bls12MapFp2ToG2 : Precompile` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_pairing.py::bls12_pairing` | 25 | `bls12Pairing : Precompile` | |
 | `forks/amsterdam/vm/precompiled_contracts/p256verify.py::p256verify` | 31–90 | `p256verify (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/P256Verify.lean` | Supplied charge, exact-width input, ordered checks, Q128 verification and complete output. Amsterdam selects 6,900 through configuration. |
@@ -445,15 +448,25 @@ reached addition leaves from eight golden block members. It checks all
 16,512 successful output bytes, nominal halt tags and raw meter observations
 at the payment boundary in both reference modes.
 
-**Planned standalone MSM controls (Q136).** Check both curve signatures
-with an empty opposite array. Check that the selected array with 127
-entries and the zero divisor do not supply the respective construction
-proofs. These are construction cases, not runtime halts. Check exact
-quotes for `k = 1, 128, 129` with distinct slot and fallback values, an
-array longer than 128, a non-pinned positive divisor, and a legal zero
-price. Check invalid length before quote and denied payment before any
-decode. A paid multi-pair case must retain the first rejection in input
-order. Success checks cover every output byte and all six meter fields.
+**Standalone MSM controls (Q136).**
+`STFSpec/Conformance/Precompiles/BlsMsmControls.lean` uses both standalone
+signatures with an empty opposite array. Construction checks distinguish
+a selected array with 127 entries and a zero divisor from runtime halts.
+Examples at `k = 1, 128, 129` distinguish the reached slot from fallback.
+They use arrays longer than 128, non-pinned positive divisors and legal
+zero prices. The controls check length before payment, denial before
+point decoding, subgroup rejection and unchanged optional query counters.
+Successful controls compare every byte and all six meter fields.
+The ordinary equality in §7 covers the first invalid paid pair.
+
+The pinned archive comparison covers 425 successful single-call MSM and
+MUL fixtures over both curves, with every pair count from 1 through 149.
+It checks the selected quote, all six paid meter fields and archived output
+digests over 81,664 returned bytes. The eleven selected fixture rows also
+match complete raw source bytes in both pinned Python modes. Sixteen fresh
+raw source controls distinguish malformed length, denied payment and
+paid subgroup failure, and compare complete bytes on success. These
+comparisons exercise the standalone calls, not guest fixture replay.
 
 - **EEST fixture areas** (`blockchain_tests`, from `STFSpec/informal/eest-fixture-index.txt`; the
   `blockchain_tests_engine` copies cover the same areas with their own guest records,
@@ -647,7 +660,7 @@ def bls12G2Add {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : 
 
 def modexp {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
 
--- Planned standalone MSM entries (Q136).
+-- Supplied standalone MSM entries (Q136).
 def bls12G1Msm {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig)
     (discountReady : 128 ≤ cfg.costs.blsG1KDiscount.size)
     (divisorReady : 0 < cfg.costs.blsMultiplier) : PrecompileFn m
@@ -740,6 +753,13 @@ not a bound from forwarded gas on every raw configuration. MODEXP uses up to
 three 8192-bit operands; BLS12-381 MSM of `k` pairs, about `O(k·256/c + 2^c·256/c)` G1/G2 operations with Pippenger (`EthCurve` §6; naive would be `O(k·256)`) plus `k`
 subgroup checks; pairings. These dominate guest runtime on precompile-heavy fixtures.
 
+**Measured standalone MSM cost (Q136).** In four alternating native
+samples on one host, the dense 128-pair G1 median fell from 1,030 ms to
+540 ms and G2 from 5,167 ms to 2,674 ms. A varied eight-pair G1 fixture
+improved from 50.6 ms to 37.3 ms. The 149-pair zero fixtures were
+effectively flat. Some small sparse cases were slower. These timings do
+not change the pinned tariff or establish a universal cutoff.
+
 ## 7. Contract and laws
 
 **Supplied standalone ECRECOVER laws.** Private equations state the three
@@ -826,15 +846,24 @@ X and Y with each coordinate's real coefficient first. Infinity encodes to
 all zeros. The private quadratic arithmetic uses the nonresidue −1.
 Transport of the concrete arithmetic to the Mathlib group model remains open.
 
-**Planned standalone MSM laws (Q136).** Valid length gives a positive
-pair count. At `k ≤ 128`, the selected construction proof gives a valid
-slot `k - 1`. A private per-call quote needs that slot proof only on this
-branch. At `k > 128`, only the positive divisor is needed after selecting
-the fallback. The quote must agree with the source order on the selected
-domain. Replacing the other curve's pricing fields or unrelated fields
-must not change the result. Prove the rejection order, exact paid meter
-and complete output bytes of §2.3, and that the body issues no Keccak
-query. These local laws and Q83 certification remain open.
+**Supplied standalone MSM laws (Q136).** Valid length gives a positive
+pair count. At `k ≤ 128` the selected proof gives the slot `k - 1`. Above
+128, the private quote uses the selected fallback. The exact length,
+price and paid-decode equations follow the order in §2.3. The other
+curve's schedule and unrelated fields do not affect the action. The
+standalone bodies lift their pure results without a Keccak query.
+
+`STFSpecMathlib/STFSpecMathlib/Precompiles/BlsMsm.lean` proves
+`bls12G1Msm_eq_reference` and `bls12G2Msm_eq_reference` under the
+constructor's existing proofs and class arguments. The ordinary
+equations identify the complete `PrecompileFn m` with its reference.
+The Array kernel and the readable first-product fold agree after
+affine normalization, retaining the infinity tag and both coordinates.
+The shared encoder then preserves every byte. The result equality also
+retains the complete paid meter and the nominal halt on the first invalid
+pair. No equality of raw projective representatives is needed. The
+executable has no Mathlib import. The Q83 certification and installed
+table remain separate.
 
 **Supplied raw KZG law** (ordinary Lean theorem; discharged):
 `Kzg.commitmentToVersionedHash_toBytes (commitment : ByteArray)` states
@@ -1003,10 +1032,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   comparisons and the standalone controls leave the host, security and resource
   gates open.
 
-- **Standalone BLS12-381 MSM (Q136):** The configured quote, ordered decoding
-  and exact action laws, standalone entries and controls remain open.
-  Algorithm and cutoff selection, compiled cost evidence, Q83
-  certification and table installation remain separate obligations.
+- **Standalone BLS12-381 MSM composition (Q136):** The standalone
+  entries and complete source-fold equations are supplied (§§3–7).
+  Q83 certification, table installation, full runner/guest composition
+  and production-client and resource cost gates remain open.
 
 - **KZG tag owner:** The PointEvaluation tag aliases `Kzg.versionedHashVersionKzg`.
   Pinned EELS also defines the tag in `forks/amsterdam/transactions.py:64`.
@@ -1039,8 +1068,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   suite exists in EEST sources but not in the zkevm corpus; `test_bls12_precompiles_before_fork`
   and `test_eip_mainnet` fixtures are absent; there is no ECRECOVER area beyond `frontier` and
   `stPreCompiledContracts2` [V: fixture index and file list].
-- **Performance unmeasured.** No numbers exist for pure-Lean MODEXP at 8192 bits, BLS12-381 MSM
-  at `k = 128`, or pairings; the cost envelope in §6 is analytical.
+- **Performance scope.** Pure-Lean MODEXP at 8192 bits and pairing costs
+  remain unmeasured. The standalone MSM measurements in §6 are bounded
+  host observations, not a production-client or resource comparison.
+
 - **Mathematical-correctness proofs (ii)** inherit every gap of `EthCurveMathlib` and
   `EthPairingMathlib` (group orders, pairing bilinearity).
 - **Discount-table monotonicity** and exact agreement with EIP-2537's published table are not

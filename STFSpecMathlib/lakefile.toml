@@ -3,7 +3,7 @@
 # the core never depends on it. Security results are in ../STFSpecSecurity.
 name = "STFSpecMathlib"
 version = "0.0.0"
-defaultTargets = ["EthFieldMathlib", "EthCurveMathlib", "EthPairingMathlib"]
+defaultTargets = ["EthFieldMathlib", "EthCurveMathlib", "EthPairingMathlib", "EthPrecompilesMathlib"]
 # Mathlib sets `requiresModuleSystem`, so Lake warns (an error under `--wfail`) when a classic
 # file imports it. This package stays classic (DECISIONS D28) and permits that import.
 allowNonModules = true
@@ -32,3 +32,7 @@ roots = ["STFSpecMathlib.Curve"]
 [[lean_lib]]
 name = "EthPairingMathlib"
 roots = ["STFSpecMathlib.Pairing"]
+
+[[lean_lib]]
+name = "EthPrecompilesMathlib"
+roots = ["STFSpecMathlib.Precompiles.BlsMsm"]
