@@ -186,8 +186,9 @@ The source refund is U256 after the checked casts in R-TOP-2/R-TOP-3. This raw
 Nat storage performs no cast or range check; actual source correspondence needs
 the successful unsigned range and exact U256 reconstruction (Q66). Raw error
 presence implies neither empty logs/deletions nor ChildSettled. Frame output and
-frame.returnData are independent. Actual producers, the settlement producer
-proof (F11) and execution/fuel/resource/readiness obligations remain open.
+frame.returnData are independent. Actual producers, wiring the supplied local
+settlement producer into CALL and CREATE (F11) and
+execution/fuel/resource/readiness obligations remain open.
 
 ### Supplied child outcome conversion
 
@@ -199,7 +200,7 @@ proof (F11) and execution/fuel/resource/readiness obligations remain open.
 
 | Source | Lean declaration | Domain, effects and ordered failures | Validation |
 |---|---|---|---|
-| `src/ethereum/forks/amsterdam/vm/interpreter.py:448–469` and `vm/gas.py:493–517,650–663` at the pin | Internal `settleNonTop` in `STFSpec/Vm/Runner/Settlement.lean` | Consumes the caller's saved revertible state and a reached terminal frame with zero committed spill. Returns a proof of the F11 postcondition. Rules in §7. | Supplied, with `SettlementControls` (§4). Actual call and create wiring remains open. |
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:450–469` and `vm/gas.py:493–517,650–663` at the pin | Internal `settleNonTop` in `STFSpec/Vm/Runner/Settlement.lean` | Consumes the caller's saved revertible state and a reached terminal frame with zero committed spill. Returns a proof of the F11 postcondition. Rules in §7. | Supplied, with `SettlementControls` (§4). Actual call and create wiring remains open. |
 
 ### Supplied local precompile adapter
 
@@ -816,7 +817,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Supplied checked-carrier seam:** the Runner facade exports `InternalError`,
   `CheckedResult` and `CheckedT`; EthConformance imports their private clients. The
   F14 RunM/runVmChecked adapter and ordinary equation are supplied; actual caller
-  propagation, the F11 producer and O11 projection remain open.
+  propagation, wiring the supplied local settlement producer into CALL and
+  CREATE (F11) and O11 projection remain open.
 - **Depends on:** `EthVmInstructions`, `EthCurve` (secp256k1 recovery for EIP-7702 authorities, D26; the runner calls `secp256k1Recover` directly, as EELS does).
 - **Used by:** `EthBlock` (`processTopLevelChecked` for user and system transactions; `TransactionOutput`), transitively `EthFork` (supplies `RunnerEnv`: the precompile table from `EthPrecompiles`, one `VmConfig` and `systemAddress` through BlockConfig.runnerEnv; recovery is a direct `EthCurve` call).
 - **Seams:** consumes `step`, the request/resume operations and delegation resolution (EthVmInstructions), the meter and settlement laws (EthVmCore), EthState snapshot/restore and account operations; provides the transaction-level execution function and the four fuel guarantees. Cross-module invariants relied on: `EthBlock` validates the transaction before calling (intrinsic gas affordable, sender balance and nonce, `is_create → authorizations = ()`); `EthFork`'s table satisfies `lookup_iff`/`meter_law`. Guaranteed: settlement post-conditions above; `InternalError` is the only non-`VmFault` failure.

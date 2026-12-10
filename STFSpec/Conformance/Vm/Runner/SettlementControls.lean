@@ -129,10 +129,12 @@ private def scenario (error : Option FrameError) (holds : Option FrameError → 
   | _ => false
 
 #guard scenario none Option.isNone entryMeter rawOutput
-#guard scenario (some .revert) (fun | some .revert => true | _ => false) ⟨24,31,31,0,0,0⟩ rawOutput
+#guard scenario (some .revert) (fun | some .revert => true | _ => false)
+  ⟨24,31,31,0,0,0⟩ rawOutput
 #guard scenario (some (.halt .outOfGas)) (fun | some (.halt .outOfGas) => true | _ => false)
   ⟨0,31,31,0,0,0⟩ Bytes.empty
-#guard scenario (some (.halt (.invalidOpcode 0xfe))) (fun | some (.halt (.invalidOpcode b)) => b == 0xfe | _ => false)
+#guard scenario (some (.halt (.invalidOpcode 0xfe)))
+  (fun | some (.halt (.invalidOpcode b)) => b == 0xfe | _ => false)
   ⟨0,31,31,0,0,0⟩ Bytes.empty
 
 end STFSpec.Conformance.Vm.Runner.SettlementControls

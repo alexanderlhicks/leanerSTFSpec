@@ -22,7 +22,8 @@ private theorem prepare_run {m : Type → Type} [Monad m] (ctx : FrameCtx) (f : 
     (world : VmWorld m) :
     ((prepareMessageTransfer ctx f).run world).run =
       if ctx.shouldTransferValue && decide (ctx.value ≠ U256.zero) then
-        ((liftState (moveEther ctx.caller ctx.currentTarget ctx.value)).run world).run >>= fun result ↦
+        ((liftState (moveEther ctx.caller ctx.currentTarget ctx.value)).run world).run >>=
+          fun result ↦
           match result with
           | .error fault => pure (.error fault)
           | .ok ((), reached) =>
@@ -52,7 +53,8 @@ private def unavailable : Hash32 := hash 97
 private def account (nonce balance : Nat) : Account :=
   ⟨nonce, U256.ofNat balance, HashConsts.literals.emptyCodeHash⟩
 
-private def source (lookup : Address → Except WitnessError (Option Account)) : PreState Trace where
+private def source (lookup : Address → Except WitnessError (Option Account)) :
+    PreState Trace where
   getAccount? address := do
     modify (· ++ [.account address])
     pure (lookup address)
@@ -85,16 +87,19 @@ private def block : BlockEnvironment :=
 
 private def context (recipient system : Address) (value : U256) (transfer : Bool) : FrameCtx :=
   let tx : TransactionEnvironment :=
-    ⟨caller, caller, false, Bytes.empty, U256.zero, 0, 0, 0, 0, 0, ∅, ∅, #[], #[], none, none⟩
+    ⟨caller, caller, false, Bytes.empty, U256.zero, 0, 0, 0, 0, 0, ∅, ∅, #[], #[], none,
+      none⟩
   ⟨STFSpec.Fork.Amsterdam.vmConfig, block, tx, caller, recipient, value,
-    Bytes.ofList [0xaa], some (addr 67), Bytes.empty, validJumpDestinations Bytes.empty, STACK_DEPTH_LIMIT, Nat.le_refl _,
+    Bytes.ofList [0xaa], some (addr 67), Bytes.empty, validJumpDestinations Bytes.empty,
+    STACK_DEPTH_LIMIT, Nat.le_refl _,
     transfer, true, true, system⟩
 
 private def entryLog : Log := ⟨addr 91, #[hash 92], Bytes.ofList [0xaa, 0xbb]⟩
 
 private def entry : Frame :=
   let stack := (Stack.empty.push (U256.ofNat 31)).toOption.getD Stack.empty
-  let memory := (Memory.empty.expand 32 (by decide)).write 0 (Bytes.ofList [0x12, 0x34]) (by decide)
+  let memory :=
+    (Memory.empty.expand 32 (by decide)).write 0 (Bytes.ofList [0x12, 0x34]) (by decide)
   ⟨17, stack, memory, ⟨7, 11, 101, -5, 19, 23⟩, LogRope.leaf [entryLog], {marker},
     Bytes.ofList [0xcc], {addr 41}, {(addr 43, slot)}⟩
 
@@ -103,10 +108,12 @@ private def meterView (g : GasMeter) : Nat × Nat × Nat × Int × Nat × Nat :=
     g.stateGasSpilled, g.stateGasCommittedSpill)
 
 private def frameKept (f : Frame) : Bool :=
-  f.pc == entry.pc && f.stack.toList == entry.stack.toList && f.memory.toBytes == entry.memory.toBytes &&
+  f.pc == entry.pc && f.stack.toList == entry.stack.toList &&
+    f.memory.toBytes == entry.memory.toBytes &&
     meterView f.gasMeter == (7, 11, 101, -5, 19, 23) &&
     f.accountsToDelete.toList == entry.accountsToDelete.toList &&
-    f.returnData.toList == entry.returnData.toList && f.accessedAddresses.toList == entry.accessedAddresses.toList &&
+    f.returnData.toList == entry.returnData.toList &&
+    f.accessedAddresses.toList == entry.accessedAddresses.toList &&
     f.accessedStorageKeys.toList == entry.accessedStorageKeys.toList
 
 private def accountAt (writes : TxRevertible) (a : Address) (nonce balance : Nat) : Bool :=
@@ -123,11 +130,13 @@ private def markerKept (rev : TxRevertible) : Bool :=
 private def snapshotKept (rev : TxRevertible) : Bool :=
   markerKept rev && rev.accountOrder.toList == [marker] && rev.accountWrites.size == 1
 
-private def observationsKept (world : VmWorld Trace) (reads : List Address) (topic : Hash32) : Bool :=
+private def observationsKept (world : VmWorld Trace) (reads : List Address) (topic : Hash32) :
+    Bool :=
   let obs := world.tx.obs
   obs.createdAccounts.contains marker && obs.createdAccounts.size == 1 &&
     obs.accountReads.size == reads.length && reads.all obs.accountReads.contains &&
-    obs.storageReads.isEmpty && obs.codeReads.isEmpty && world.tx.block.consts.transferTopic == topic
+    obs.storageReads.isEmpty && obs.codeReads.isEmpty &&
+    world.tx.block.consts.transferTopic == topic
 
 private def sameLog (l r : Log) : Bool :=
   l.address == r.address && l.topics.toList == r.topics.toList && l.data.toList == r.data.toList
@@ -135,7 +144,8 @@ private def sameLog (l r : Log) : Bool :=
 private def expectedLogs (f : Frame) (system : Address) (topic : Hash32) : Bool :=
   match f.logs.toList with
   | [prior, next] =>
-    sameLog prior entryLog && next.address == system && next.topics.toList == [topic, hash 11, hash 22] &&
+    sameLog prior entryLog && next.address == system &&
+      next.topics.toList == [topic, hash 11, hash 22] &&
       next.data.toList == List.replicate 31 0 ++ [7]
   | _ => false
 
@@ -149,12 +159,14 @@ private def basicLookup (a : Address) : Except WitnessError (Option Account) :=
   else if a == target then .ok (some (account 2 31))
   else .error (.missing .leaf)
 
-private def run (ctx : FrameCtx) (lookup : Address → Except WitnessError (Option Account)) (topic : Hash32) :=
+private def run (ctx : FrameCtx) (lookup : Address → Except WitnessError (Option Account))
+    (topic : Hash32) :=
   (((prepareMessageTransfer ctx entry).run (initial lookup topic)).run).run [.root]
 
 private def skips (transfer : Bool) (value : U256) : Bool :=
   let topic := hash 101
-  match run (context target (addr 67) value transfer) (fun _ ↦ .error (.missing .leaf)) topic with
+  match run (context target (addr 67) value transfer) (fun _ ↦ .error (.missing .leaf)) topic
+  with
   | (.ok ((f, snapshot), reached), effects) =>
     frameKept f && entryLogOnly f && snapshotKept snapshot && snapshotKept reached.tx.rev &&
       observationsKept reached [] topic && effects == [.root]
@@ -165,17 +177,22 @@ private def selfTransfer : Bool :=
   match run (context caller (addr 67) (U256.ofNat 19) true) basicLookup topic with
   | (.ok ((f, snapshot), reached), effects) =>
     frameKept f && entryLogOnly f && snapshotKept snapshot && markerKept reached.tx.rev &&
-      accountAt reached.tx.rev caller 1 19 && reached.tx.rev.accountOrder.toList == [marker, caller] &&
-      reached.tx.rev.accountWrites.size == 2 && observationsKept reached [caller] topic && effects == [.root, .account caller]
+      accountAt reached.tx.rev caller 1 19 &&
+      reached.tx.rev.accountOrder.toList == [marker, caller] &&
+      reached.tx.rev.accountWrites.size == 2 && observationsKept reached [caller] topic &&
+      effects == [.root, .account caller]
   | _ => false
 
 private def distinctTransfer (system : Address) (topic : Hash32) : Bool :=
   match run (context target system (U256.ofNat 7) true) basicLookup topic with
   | (.ok ((f, snapshot), reached), effects) =>
-    frameKept f && expectedLogs f system topic && snapshotKept snapshot && markerKept reached.tx.rev &&
+    frameKept f && expectedLogs f system topic && snapshotKept snapshot &&
+      markerKept reached.tx.rev &&
       accountAt reached.tx.rev caller 1 12 && accountAt reached.tx.rev target 2 38 &&
-      reached.tx.rev.accountOrder.toList == [marker, caller, target] && reached.tx.rev.accountWrites.size == 3 &&
-      observationsKept reached [caller, target] topic && effects == [.root, .account caller, .account target]
+      reached.tx.rev.accountOrder.toList == [marker, caller, target] &&
+      reached.tx.rev.accountWrites.size == 3 &&
+      observationsKept reached [caller, target] topic &&
+      effects == [.root, .account caller, .account target]
   | _ => false
 
 #guard skips false (U256.ofNat 7)
@@ -184,12 +201,14 @@ private def distinctTransfer (system : Address) (topic : Hash32) : Bool :=
 #guard distinctTransfer (addr 67) (hash 101) && distinctTransfer (addr 71) (hash 101) &&
   distinctTransfer (addr 67) (hash 103)
 
-#guard match run (context target (addr 67) (U256.ofNat 7) true) (fun _ ↦ .error (.missing .leaf)) (hash 101) with
+#guard match run (context target (addr 67) (U256.ofNat 7) true)
+    (fun _ ↦ .error (.missing .leaf)) (hash 101) with
   | (.error (.state (.witness (.missing .leaf))), effects) => effects == [.root, .account caller]
   | _ => false
 
 #guard match run (context target (addr 67) (U256.ofNat 7) true)
-    (fun a ↦ if a == target then .error (.missing (.node unavailable)) else basicLookup a) (hash 101) with
+    (fun a ↦ if a == target then .error (.missing (.node unavailable)) else basicLookup a)
+    (hash 101) with
   | (.error (.state (.witness (.missing (.node h)))), effects) =>
     h == unavailable && effects == [.root, .account caller, .account target]
   | _ => false
@@ -199,8 +218,10 @@ private def distinctTransfer (system : Address) (topic : Hash32) : Bool :=
   | _ => false
 
 #guard match run (context target (addr 67) (U256.ofNat 7) true)
-    (fun a ↦ if a == target then .ok (some (account 2 (2^256 - 1))) else basicLookup a) (hash 101) with
-  | (.error (.state .balanceOverflow), effects) => effects == [.root, .account caller, .account target]
+    (fun a ↦ if a == target then .ok (some (account 2 (2^256 - 1))) else basicLookup a)
+    (hash 101) with
+  | (.error (.state .balanceOverflow), effects) =>
+    effects == [.root, .account caller, .account target]
   | _ => false
 
 end STFSpec.Conformance

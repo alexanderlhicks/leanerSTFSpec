@@ -3,7 +3,9 @@
 
 No EELS import or source recomputation. Every expected stored value, including both
 full ordered tables, is literal data authenticated by CATALOGUE_SHA256. Provenance
-in that file binds its rows to the independent preimplementation packet.
+in that file binds the original rows to the independent preimplementation packet
+and the appended MODEXP row to the pinned source blob, digest and operand
+positions.
 """
 
 import argparse

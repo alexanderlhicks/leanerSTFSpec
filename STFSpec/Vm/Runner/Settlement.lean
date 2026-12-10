@@ -36,7 +36,7 @@ private def settleResult :
 Revert preserves its output and returns restored gas. Exceptional halt clears
 output and forfeits execution gas after restoring state gas. Either failure
 installs the snapshot and retains current observations. Successful return
-leaves meter and world untouched. EELS `vm/interpreter.py:448–469` at the pin. -/
+leaves meter and world untouched. EELS `vm/interpreter.py:450–469` at the pin. -/
 def settleNonTop {m : Type → Type} [Monad m] (saved : TxRevertible)
     (raw : FrameResult) (zero : raw.frame.gasMeter.stateGasCommittedSpill = 0) :
     VmM m {r : FrameResult // ChildSettled r.frame r.error.isSome} :=
