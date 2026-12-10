@@ -1679,6 +1679,24 @@ recovery. B gives direct callers a single tag even if the curve provider
 refines its diagnostics. Both produce the same result after the validator
 projects signature errors to `none`.
 
+**MODEXP tariff options (Q135).** DECISIONS Q135 owns the selection.
+EthVmCore §§5 and 7 own the record seam, EthFork R-F4 the Amsterdam values,
+and EthPrecompiles §2.3 the configured quote.
+
+| Option | Selection from `cfg.costs` | Effect on whole schedules |
+|---|---|---|
+| A. Group the tariff fields | Read `modexp` to select the minimum, short-width limit, short complexity, long complexity factor and exponent tail factor. | Append one five-Nat group. Migrate complete constructors, record laws and full schedule observations. |
+| B. Configure the minimum only | Read a scalar `modexpMinimum`. The other coefficients and width breakpoint stay fixed. | Append one Nat and migrate the same whole-record boundaries. This cannot express independent changes to the other four values. |
+| C. Preserve the fixed EELS quote | Read no tariff field. Treat this quote as a named B8/F8 exception. | Keep the old carrier and its observations. Repricing requires changing the entry or selecting a different one. |
+
+All options agree at the pinned values. The eight-byte word conversion,
+quadratic long complexity, 32-byte exponent-head read and tail breakpoint, and
+one-iteration clamp are parts of the fixed formula for A and B. These choices
+affect prices even though they are not configurable inputs. The short-width
+limit prices base and modulus widths and does not change the exponent-head
+read. The 1024-byte length ceiling is descriptor admission, not a tariff.
+The options retain the public fixed-source helpers and their minimum law.
+
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).
