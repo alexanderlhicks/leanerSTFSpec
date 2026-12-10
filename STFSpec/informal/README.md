@@ -1,6 +1,6 @@
 # STFspec informal specification: design overview
 
-*Status: draft informal specification, updated 2026-11-04. Pin: `tests-zkevm@v21.0.6` @59c1473d (`reference.toml`). Architecture: `STFSpec/informal/ARCHITECTURE.md`. Lean definitions exist for parts of most libraries: each module's §3 lists them, and REVIEW §6 assesses readiness.*
+*Status: draft informal specification, updated 2026-12-10. Pin: `tests-zkevm@v21.0.6` @59c1473d (`reference.toml`). Architecture: `STFSpec/informal/ARCHITECTURE.md`. Lean definitions exist for parts of most libraries: each module's §3 lists them, and REVIEW §6 assesses readiness.*
 
 This document composes the 25 spec guidance documents in [`modules/`](modules) into one end-to-end design. It records how the modules fit together, which seams are resolved, which are provisional, and what is still missing.
 

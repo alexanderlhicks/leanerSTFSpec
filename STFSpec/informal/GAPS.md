@@ -259,9 +259,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   remain open.
 
 - **MSM (R7, D18).** §§5–7 supply the internal bounded kernel and its
-  two transport laws. The standalone BLS12-381 entries in EthPrecompiles
-  use it. The public `Proj.msm`, `Proj.msmReference` and
-  `Proj.msmWindow` and the refinement obligation in §6 remain open.
+  two laws. The standalone BLS12-381 entries in EthPrecompiles use it.
+  The public `Proj.msm`, `Proj.msmReference` and `Proj.msmWindow` remain
+  open, and so does the refinement obligation in §6.
 
 - **Raw projective normalization (Q124).** The §5 operations, both §7
   laws and the controls in §4 are supplied. The actual provider

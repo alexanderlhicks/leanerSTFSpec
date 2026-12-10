@@ -459,13 +459,13 @@ def eqv : Proj F → Proj F → Bool                         -- projective equal
 end Proj
 
 -- Supplied internal MSM kernel (§§6–7), namespace STFSpec.Curve.Internal.MsmKernel.
-def evaluate {R : Type} [Add R] [Zero R] (bits : Nat) (positive : 0 < bits)
+def evaluate {R : Type} [Add R] [Zero R] (bits : Nat) (_positive : 0 < bits)
     (ps : List (U256 × R)) : R
 theorem evaluate_map {R G : Type} [Add R] [Zero R] [Add G] [Zero G] (f : R → G)
     (mapZero : f 0 = 0) (mapAdd : ∀ a b, f (a + b) = f a + f b)
     (bits : Nat) (positive : 0 < bits) (ps : List (U256 × R)) :
     f (evaluate bits positive ps) = evaluate bits positive (ps.map fun (w, p) => (w, f p))
-theorem evaluate_observed_eq {R G : Type} [Add R] [Zero R] [Add G] [Zero G] (f : R → G)
+theorem evaluate_observed_eq {G : Type} [Add G] [Zero G] {R : Type} [Add R] [Zero R] (f : R → G)
     (mapZero : f 0 = 0) (mapAdd : ∀ a b, f (a + b) = f a + f b)
     (assoc : ∀ a b c : G, (a + b) + c = a + (b + c)) (comm : ∀ a b : G, a + b = b + a)
     (zeroAdd : ∀ p : G, 0 + p = p) (multiply : Nat → G → G)
@@ -571,8 +571,9 @@ correspondence remains the separate mathematical law below.
 **Internal MSM kernel laws (supplied).** `MsmKernel.evaluate_map`
 transports one evaluation along any map that preserves zero and addition.
 The equation is exact on raw values and needs no law of the source carrier.
-`MsmKernel.evaluate_observed_eq` observes the evaluation in a model that is
-associative and commutative with a left zero. If the model scalar action
+`MsmKernel.evaluate_observed_eq` observes the evaluation through a map `f`
+that preserves zero and addition, in a model that is associative and
+commutative with a left zero. If the model scalar action
 satisfies `multiply 0 p = 0` and `multiply (n + 1) p = p + multiply n p`,
 the observed result is the right fold of `multiply mᵢ (f Pᵢ)` over the
 input list. The proof covers every positive width and every `U256` scalar.
@@ -876,9 +877,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   remain open.
 
 - **MSM (R7, D18).** §§5–7 supply the internal bounded kernel and its
-  two transport laws. The standalone BLS12-381 entries in EthPrecompiles
-  use it. The public `Proj.msm`, `Proj.msmReference` and
-  `Proj.msmWindow` and the refinement obligation in §6 remain open.
+  two laws. The standalone BLS12-381 entries in EthPrecompiles use it.
+  The public `Proj.msm`, `Proj.msmReference` and `Proj.msmWindow` remain
+  open, and so does the refinement obligation in §6.
 
 - **Raw projective normalization (Q124).** The §5 operations, both §7
   laws and the controls in §4 are supplied. The actual provider
