@@ -1300,6 +1300,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   comparisons and the standalone controls leave the host, security and resource
   gates open.
 
+- **Standalone BLS12-381 MSM (Q136):** The configured quote, ordered decoding
+  and exact action laws, standalone entries and controls remain open.
+  Algorithm and cutoff selection, compiled cost evidence, Q83
+  certification and table installation remain separate obligations.
+
 - **KZG tag owner:** The PointEvaluation tag aliases `Kzg.versionedHashVersionKzg`.
   Pinned EELS also defines the tag in `forks/amsterdam/transactions.py:64`.
   EthBlock §3 plans its own name without an EthPrecompiles dependency. A shared

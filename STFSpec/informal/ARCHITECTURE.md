@@ -1697,6 +1697,22 @@ limit prices base and modulus widths and does not change the exponent-head
 read. The 1024-byte length ceiling is descriptor admission, not a tariff.
 The options retain the public fixed-source helpers and their minimum law.
 
+**Standalone BLS12-381 MSM pricing options (Q136).** DECISIONS Q136 owns
+the selection. EthPrecompiles §§2.3, 5 and 7 own the callable boundary and
+price order. The raw record and the pinned values keep their existing owners.
+
+| Option | Standalone entry boundary | Composition consequence |
+|---|---|---|
+| A. Two local proofs | Take `VmConfig` and proofs of at least 128 entries in the selected curve's discount array and a positive common multiplier. Return the existing `PrecompileFn m`. | The caller supplies both proofs when it builds a closure. The other curve's array is irrelevant. No new runtime price failure or result type. |
+| B. Separate checked entry | Admit every raw config and report a reached missing discount slot or zero divisor in an outer result before the usual precompile result. | The existing table would need an adapter and a policy for those outer errors. |
+| C. Complete raw numeric pricing | Admit every raw config. Use the fallback for a missing slot and Lean's total natural division at zero. | Keeps the callable shape, but can turn a source configuration failure into cost-free point decoding. |
+
+With a positive divisor, a single 129-pair quote does not need a table slot.
+A closure for every admitted length must also price 128 pairs, which read
+slot 127. That is why A needs the size proof at construction. A does not
+require a positive price, cap the array length, strengthen Q83, or select a
+table installation or MSM algorithm.
+
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).
