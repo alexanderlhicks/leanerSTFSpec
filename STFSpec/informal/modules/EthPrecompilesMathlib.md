@@ -77,8 +77,8 @@ not follow from this local equality.
 
 - **Depends on:** `EthCurveMathlib`, `EthPrecompiles`.
 - The executable imports
-neither the proof target nor Mathlib. Q83 certification and the installed
-precompile table are not part of this proof.
+  neither the proof target nor Mathlib. Q83 certification and the installed
+  precompile table are not part of this proof.
 
 ## 9. Open decisions
 

@@ -1,6 +1,6 @@
 # `EthCurve`: elliptic-curve groups, ECDSA, hash-to-curve maps and point codecs
 
-*Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates, raw negation, doubling, addition, normalization, natural scalar multiplication, the raw subgroup test, the signature error carrier, secp256k1 recovery and P-256 verification are supplied. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates, raw negation, doubling, addition, normalization, natural scalar multiplication, the raw subgroup test, the internal bounded MSM kernel, the signature error carrier, secp256k1 recovery and P-256 verification are supplied. The public `Proj.msm` operations are planned. Date: 2026-12-10. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: Montgomery backend results in `EthField` §6 and D6 · interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D25, D26 · questions: B13/Q41, Q44, Q45, Q122, Q123, Q124, Q127, Q128.*
 
 Tags: **[V]** verified by reading pinned source or running the pinned dependency (`esvenv`,
@@ -449,6 +449,7 @@ def inSubgroup {F : Type} [OfNat F 0] [OfNat F 1] [OfNat F 2] [OfNat F 3]
     [OfNat F 4] [OfNat F 8] [DecidableEq F] [Add F] [Sub F] [Mul F]
     (curve : Weierstrass F) (order : Nat) (point : Proj F) : Bool
 -- R6, supplied.
+-- Planned public MSM. The supplied internal kernel below carries the executable algorithm.
 def msmReference (W) : List (Proj F × Nat) → Proj F      -- legible reference: Σ mᵢ • Pᵢ, any Nat scalars
 -- executable: EIP-2537 scalars are exactly 256 bits (32 bytes, unreduced); the bounded type makes
 -- dropping high bits impossible. Window width c ≥ 1; ⌈256 / c⌉ windows, the last one partial.
@@ -456,6 +457,21 @@ def msm (W) (c : Nat) (hc : 1 ≤ c) : List (Proj F × BitVec 256) → Proj F   
 def msmWindow (k : Nat) : {c : Nat // 1 ≤ c}              -- the chosen window width for k pairs (tuned)
 def eqv : Proj F → Proj F → Bool                         -- projective equality (internal)
 end Proj
+
+-- Supplied internal MSM kernel (§§6–7), namespace STFSpec.Curve.Internal.MsmKernel.
+def evaluate {R : Type} [Add R] [Zero R] (bits : Nat) (positive : 0 < bits)
+    (ps : List (U256 × R)) : R
+theorem evaluate_map {R G : Type} [Add R] [Zero R] [Add G] [Zero G] (f : R → G)
+    (mapZero : f 0 = 0) (mapAdd : ∀ a b, f (a + b) = f a + f b)
+    (bits : Nat) (positive : 0 < bits) (ps : List (U256 × R)) :
+    f (evaluate bits positive ps) = evaluate bits positive (ps.map fun (w, p) => (w, f p))
+theorem evaluate_observed_eq {R G : Type} [Add R] [Zero R] [Add G] [Zero G] (f : R → G)
+    (mapZero : f 0 = 0) (mapAdd : ∀ a b, f (a + b) = f a + f b)
+    (assoc : ∀ a b c : G, (a + b) + c = a + (b + c)) (comm : ∀ a b : G, a + b = b + a)
+    (zeroAdd : ∀ p : G, 0 + p = p) (multiply : Nat → G → G)
+    (mulZero : ∀ p : G, multiply 0 p = 0) (mulSucc : ∀ n p, multiply (n + 1) p = p + multiply n p)
+    (bits : Nat) (positive : 0 < bits) (ps : List (U256 × R)) :
+    f (evaluate bits positive ps) = ps.foldr (fun (w, p) sum => multiply w.toNat (f p) + sum) 0
 
 -- instances
 def Bn254.g1Curve : Weierstrass Bn254.Fq                 -- a = 0, b = 3
@@ -516,6 +532,17 @@ def P256.curve : Weierstrass P256.Fq
 | MSM | **executable:** dispatch on `k`. Below a small threshold (to be measured; the EIP-2537 discount table starts at no discount for `k = 1`), sum independent double-and-add scalar multiplications. Otherwise **Pippenger's bucket method**: split each 256-bit scalar (EIP-2537 scalars are *not* reduced mod `r`) into windows of `c` bits, `c ≈ ⌊log₂ k⌋` (tuned by measurement), accumulate points into `2^c − 1` buckets per window, combine each window by a running sum, then combine windows by `c` doublings. *Reference:* the list fold `Σ mᵢ • Pᵢ` | `Σ mᵢ • Pᵢ` | executable = reference (refinement obligation [F]: for **every admissible window width `c ≥ 1`** and every list of 256-bit scalars, `msm c hc xs = msmReference (xs.map (·.toNat))`; this covers the final partial window of `256 − c·(⌈256/c⌉ − 1)` bits and the small-input path) | `k ≥ 1` | — | Pippenger `O(k · 256 / c + 2^c · 256 / c)` group ops; naive `O(k · 256)`. EIP-2537's gas schedule states MSMs "must be performed by Pippenger's algorithm to have a speedup that results in a discount over naive implementation" ([EIP-2537](https://eips.ethereum.org/EIPS/eip-2537#gas-schedule)) |
 | compressed bytes | `ByteArray` (48/96) | curve point or error | `decompress` | size | immutable | one `sqrt` |
 
+**Supplied internal MSM kernel.** `STFSpec/Curve/Internal/MsmKernel.lean`
+supplies the bucket method of the MSM row as `MsmKernel.evaluate`. It is
+generic over any carrier with `Add` and `Zero`. For a positive width `c`,
+it reads each full `U256` scalar in `⌈256 / c⌉` windows. Each window
+scatters the points into an `Array` of buckets and combines them by a
+running sum. Then `c` doublings join the windows. The kernel has no
+small-input path and no window choice. The standalone BLS12-381 MSM
+entries select the width with a private helper and use the reference
+fold for one pair (EthPrecompiles §2.3). The public `Proj.msm`,
+`Proj.msmReference` and `Proj.msmWindow` of §5 remain planned.
+
 The initial choice follows `py_ecc` so that differential debugging can compare intermediate
 triples (D7 "projective internally"). cryptography-specs uses Jacobian coordinates
 (`Bls/G1.lean:23–25`) [V], and Mathlib has both `Projective` and `Jacobian` point types with
@@ -540,6 +567,17 @@ residue operations over p and n and the existing raw projective
 operations. Private equations check key rejection even when the scalars
 are invalid, and scalar rejection after an accepted key. The FIPS
 correspondence remains the separate mathematical law below.
+
+**Internal MSM kernel laws (supplied).** `MsmKernel.evaluate_map`
+transports one evaluation along any map that preserves zero and addition.
+The equation is exact on raw values and needs no law of the source carrier.
+`MsmKernel.evaluate_observed_eq` observes the evaluation in a model that is
+associative and commutative with a left zero. If the model scalar action
+satisfies `multiply 0 p = 0` and `multiply (n + 1) p = p + multiply n p`,
+the observed result is the right fold of `multiply mᵢ (f Pᵢ)` over the
+input list. The proof covers every positive width and every `U256` scalar.
+EthCurveMathlib applies these laws to the BLS12-381 coordinate models, and
+EthPrecompilesMathlib uses the result for the standalone MSM entries.
 
 **Raw carrier laws (supplied).** Constructing a coefficient record or
 projective triple stores each field independently. Reconstructing from
@@ -836,6 +874,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   controls in §4. EthCurveMathlib §7 proves the supplied-field equation.
   The concrete source field bridge, resource adequacy and measured cost
   remain open.
+
+- **MSM (R7, D18).** §§5–7 supply the internal bounded kernel and its
+  two transport laws. The standalone BLS12-381 entries in EthPrecompiles
+  use it. The public `Proj.msm`, `Proj.msmReference` and
+  `Proj.msmWindow` and the refinement obligation in §6 remain open.
 
 - **Raw projective normalization (Q124).** The §5 operations, both §7
   laws and the controls in §4 are supplied. The actual provider

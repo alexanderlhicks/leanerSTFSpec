@@ -18,8 +18,10 @@ open STFSpec.Base STFSpec.Curve.Proj
 
 variable {F : Type} [Field F] [DecidableEq F]
 
+/-- A raw projective point that passes the on-curve test of `curve`. -/
 abbrev Valid (curve : Weierstrass F) := {p : Proj F // isOnCurve curve p = true}
 
+/-- Interpret an on-curve raw point as a point of the Mathlib affine group. -/
 def interpret (curve : Weierstrass F) (disc : (toMathlib curve).Δ ≠ 0) (p : Valid curve) :
     (toMathlib curve).toAffine.Point := p.val.toPoint curve disc p.property
 
@@ -36,7 +38,8 @@ private theorem paidView {R G : Type} [Add R] [AddCommMonoid G]
     (obsScale : ∀ n p, observe (scale n p) = n • observe p)
     (words : List (U256 × R)) (acc : Option R) :
     (((words.map fun (word,p) => (p,word.toNat)).foldl (paidStep scale) acc).map observe).getD 0 =
-      (acc.map observe).getD 0 + words.foldr (fun (word,p) tail => word.toNat • observe p + tail) 0 := by
+      (acc.map observe).getD 0 +
+        words.foldr (fun (word,p) tail => word.toNat • observe p + tail) 0 := by
   induction words generalizing acc with
   | nil => simp
   | cons pair words ih =>
@@ -68,10 +71,12 @@ theorem normalizePaid_eq_of_transport {R A : Type} [Zero R] [Add R]
     (validZero : P 0) (validAdd : ∀ p q, P p → P q → P (p + q))
     (validScale : ∀ n p, P p → P (scale n p))
     (validImage : {p : R // P p} → Valid curve)
-    (normalize : R → A) (coordinates : A → Affine F) (coordinateInjective : Function.Injective coordinates)
+    (normalize : R → A) (coordinates : A → Affine F)
+    (coordinateInjective : Function.Injective coordinates)
     (imageZero : interpret curve disc (validImage ⟨0,validZero⟩) = 0)
     (imageAdd : ∀ p q : {p : R // P p},
-      interpret curve disc (validImage ⟨p.val + q.val,validAdd p.val q.val p.property q.property⟩) =
+      interpret curve disc
+          (validImage ⟨p.val + q.val,validAdd p.val q.val p.property q.property⟩) =
         interpret curve disc (validImage p) + interpret curve disc (validImage q))
     (imageScale : ∀ (n : Nat) (p : {p : R // P p}),
       interpret curve disc (validImage ⟨scale n p.val,validScale n p.val p.property⟩) =
@@ -79,7 +84,9 @@ theorem normalizePaid_eq_of_transport {R A : Type} [Zero R] [Add R]
     (coordinatesOf : ∀ p, coordinates (normalize p.val) = (validImage p).val.toAffine Inv.inv)
     (bits : Nat) (positive : 0 < bits) (pairs : List (U256 × {p : R // P p})) (result : R)
     (reached : (pairs.map fun (word,p) => (p.val,word.toNat)).foldl
-      (fun acc (p,word) => some (match acc with | none => scale word p | some total => total + scale word p))
+      (fun acc (p,word) => some (match acc with
+        | none => scale word p
+        | some total => total + scale word p))
       none = some result) :
     normalize (MsmKernel.evaluate bits positive (pairs.map fun (word,p) => (word,p.val))) =
       normalize result := by
@@ -92,18 +99,21 @@ theorem normalizePaid_eq_of_transport {R A : Type} [Zero R] [Add R]
   have fast : erase (MsmKernel.evaluate bits positive pairs) =
       MsmKernel.evaluate bits positive (pairs.map fun (word,p) => (word,erase p)) :=
     MsmKernel.evaluate_map erase rfl (fun _ _ => rfl) bits positive pairs
-  have exactOptional := (paidErase erase scale scaleS (fun _ _ => rfl) (fun _ _ => rfl) pairs none).trans reached
+  have exactOptional :=
+    (paidErase erase scale scaleS (fun _ _ => rfl) (fun _ _ => rfl) pairs none).trans reached
   have imageFast : image (MsmKernel.evaluate bits positive pairs) =
       pairs.foldr (fun (word,p) tail => word.toNat • image p + tail) 0 :=
     MsmKernel.evaluate_observed_eq image imageZero imageAdd add_assoc add_comm zero_add
-      (fun (k : Nat) p => k • p) zero_nsmul (fun n p => by rw [succ_nsmul,add_comm]) bits positive pairs
+      (fun (k : Nat) p => k • p) zero_nsmul (fun n p => by rw [succ_nsmul,add_comm])
+      bits positive pairs
   have imageSlow := paidView image scaleS imageAdd imageScale pairs none
   cases verified : (pairs.map fun (word,p) => (p,word.toNat)).foldl (paidStep scaleS) none with
   | none => rw [verified] at exactOptional; contradiction
   | some slow =>
     rw [verified] at exactOptional imageSlow
     have same : erase slow = result := Option.some.inj exactOptional
-    simp only [Option.map_none,Option.getD_none,Option.map_some,Option.getD_some,zero_add] at imageSlow
+    simp only [Option.map_none,Option.getD_none,Option.map_some,Option.getD_some,zero_add]
+      at imageSlow
     rw [← fast,← same]
     apply coordinateInjective
     simp only [erase,coordinatesOf]
@@ -190,7 +200,8 @@ private theorem g2Matches : Projective.mapCurve psi g2Curve = Quadratic.twist :=
   rw [zero,four]
   rfl
 
-private def paidStep {R : Type} [Add R] (scale : Nat → R → R) (acc : Option R) (pair : R × Nat) : Option R :=
+private def paidStep {R : Type} [Add R] (scale : Nat → R → R) (acc : Option R)
+    (pair : R × Nat) : Option R :=
   some (match acc with | none => scale pair.2 pair.1 | some total => total + scale pair.2 pair.1)
 
 private theorem paidMapped {R S : Type} [Add R] [Add S] (f : R → S) (scale : Nat → R → R)
@@ -210,11 +221,14 @@ private theorem normalizePaidVia {R A F : Type} [Zero R] [Add R] [Field F] [Deci
     (f : R → Proj F) (scale : Nat → R → R) (normalize : R → A)
     (mapZero : f 0 = Proj.infinity) (mapAdd : ∀ a b, f (a + b) = Proj.add curve (f a) (f b))
     (mapScale : ∀ n p, f (scale n p) = Proj.mulNat curve (f p) n)
-    (normalizeFrom : ∀ a b, (f a).toAffine Inv.inv = (f b).toAffine Inv.inv → normalize a = normalize b)
+    (normalizeFrom : ∀ a b, (f a).toAffine Inv.inv = (f b).toAffine Inv.inv →
+      normalize a = normalize b)
     (P : R → Prop) (preserves : ∀ p, P p → (f p).isOnCurve curve = true)
     (bits : Nat) (positive : 0 < bits) (pairs : List (U256 × {p : R // P p})) (result : R)
-    (reached : (pairs.map fun (word,p) => (p.val,word.toNat)).foldl (paidStep scale) none = some result) :
-    normalize (MsmKernel.evaluate bits positive (pairs.map fun (word,p) => (word,p.val))) = normalize result := by
+    (reached : (pairs.map fun (word,p) => (p.val,word.toNat)).foldl
+      (paidStep scale) none = some result) :
+    normalize (MsmKernel.evaluate bits positive (pairs.map fun (word,p) => (word,p.val))) =
+      normalize result := by
   let : Zero (Proj F) := ⟨Proj.infinity⟩
   let : Add (Proj F) := ⟨Proj.add curve⟩
   let checked : List (U256 × MsmMathlibObserver.Valid curve) := pairs.map fun (word,p) =>
@@ -242,14 +256,17 @@ private theorem normalizePaidVia {R A F : Type} [Zero R] [Add R] [Field F] [Deci
   have obs := Proj.Internal.msmObservation curve disc
   have validZero : Proj.isOnCurve curve (Proj.infinity : Proj F) = true := by
     simp only [Proj.isOnCurve_eq,Proj.infinity,ite_true]
-  refine MsmMathlibObserver.normalizePaid_eq_of_transport curve disc (fun (p : Proj F) => p.isOnCurve curve = true)
-    (fun n p => Proj.mulNat curve p n) validZero obs.1 (fun n p hp => obs.2.1 p hp n) id (fun p => p.toAffine Inv.inv) id
-    Function.injective_id (obs.2.2.1 validZero) ?_ ?_ (fun _ => rfl) bits positive checked (f result) reachedTarget
+  refine MsmMathlibObserver.normalizePaid_eq_of_transport curve disc
+    (fun (p : Proj F) => p.isOnCurve curve = true) (fun n p => Proj.mulNat curve p n) validZero
+    obs.1 (fun n p hp => obs.2.1 p hp n) id (fun p => p.toAffine Inv.inv) id
+    Function.injective_id (obs.2.2.1 validZero) ?_ ?_ (fun _ => rfl) bits positive checked
+    (f result) reachedTarget
   · intro l r
     exact Proj.toPoint_add curve disc l.val r.val l.property r.property
   · intro n p
     exact Proj.toPoint_mulNat curve disc p.val p.property n
 
+/-- For BLS12-381 G1, the kernel and a reached paid fold have the same affine point. -/
 theorem g1PaidNormalized (bits : Nat) (positive : 0 < bits)
     (pairs : List (U256 × {p : Proj Fq // p.isOnCurve g1Curve = true})) (result : Proj Fq)
     (reached : (pairs.map fun (word,p) => (p.val,word.toNat)).foldl
@@ -257,7 +274,8 @@ theorem g1PaidNormalized (bits : Nat) (positive : 0 < bits)
         | none => Proj.mulNat g1Curve p word
         | some total => Proj.add g1Curve total (Proj.mulNat g1Curve p word))) none = some result) :
     (@MsmKernel.evaluate (Proj Fq) ⟨Proj.add g1Curve⟩ ⟨Proj.infinity⟩ bits positive
-      (pairs.map fun (word,p) => (word,p.val))).toAffine PrimeFieldRef.inv0 = result.toAffine PrimeFieldRef.inv0 := by
+      (pairs.map fun (word,p) => (word,p.val))).toAffine PrimeFieldRef.inv0 =
+      result.toAffine PrimeFieldRef.inv0 := by
   refine @normalizePaidVia (Proj Fq) (Affine Fq) F ⟨Proj.infinity⟩ ⟨Proj.add g1Curve⟩ _ _
     g1Model g1Disc (Projective.mapPoint phi) (fun n p => Proj.mulNat g1Curve p n)
     (fun p => p.toAffine PrimeFieldRef.inv0) (Projective.map_infinity phi g1Compat) ?_ ?_ ?_
@@ -285,6 +303,7 @@ theorem g1PaidNormalized (bits : Nat) (positive : 0 < bits)
       cases acc <;> rfl
     rwa [stepEq]
 
+/-- For BLS12-381 G2, the kernel and a reached paid fold have the same affine point. -/
 theorem g2PaidNormalized (bits : Nat) (positive : 0 < bits)
     (pairs : List (U256 × {p : Proj Fq2 // p.isOnCurve g2Curve = true})) (result : Proj Fq2)
     (reached : (pairs.map fun (word,p) => (p.val,word.toNat)).foldl
@@ -294,7 +313,8 @@ theorem g2PaidNormalized (bits : Nat) (positive : 0 < bits)
     (@MsmKernel.evaluate (Proj Fq2) ⟨Proj.add g2Curve⟩ ⟨Proj.infinity⟩ bits positive
       (pairs.map fun (word,p) => (word,p.val))).toAffine invFq2 = result.toAffine invFq2 := by
   refine @normalizePaidVia (Proj Fq2) (Affine Fq2) T ⟨Proj.infinity⟩ ⟨Proj.add g2Curve⟩ _ _
-    Quadratic.twist Quadratic.twist_discriminant (Projective.mapPoint psi) (fun n p => Proj.mulNat g2Curve p n)
+    Quadratic.twist Quadratic.twist_discriminant (Projective.mapPoint psi)
+    (fun n p => Proj.mulNat g2Curve p n)
     (fun p => p.toAffine invFq2) (Projective.map_infinity psi g2Compat) ?_ ?_ ?_
     (fun p => p.isOnCurve g2Curve = true) ?_ bits positive pairs result ?_
   · intro l r

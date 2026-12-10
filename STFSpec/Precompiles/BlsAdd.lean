@@ -14,10 +14,11 @@ import STFSpec.Vm.Core.Config
 import STFSpec.Vm.Core.Precompile
 
 /-!
-# Standalone BLS12-381 addition and MSM
+# Standalone BLS12-381 G1 and G2 addition and MSM
 
-Library `EthPrecompiles`. Admit and charge each input before visiting its
-points in order. See EthPrecompiles §§2–7.
+Library `EthPrecompiles`. This module holds the G1ADD, G2ADD, G1MSM and
+G2MSM entries. Each entry admits and charges its input before visiting
+the points in order. See EthPrecompiles §§2–7.
 -/
 
 namespace STFSpec.Precompiles
@@ -249,14 +250,16 @@ private theorem gasQuote_fallback (table : Array Nat) (fallback mul multiplier c
 
 private def beforeDecode (width : Nat) (table : Array Nat) (fallback mul multiplier : Nat)
     (ready : 128 ≤ table.size) (divisor : 0 < multiplier)
-    (data : Bytes) (entry : GasMeter) : Except ExceptionalHalt (Pairs width data.size × GasMeter) :=
+    (data : Bytes) (entry : GasMeter) :
+    Except ExceptionalHalt (Pairs width data.size × GasMeter) :=
   match admitPairs width data.size with
   | none => .error .invalidParameter
   | some k =>
     (chargeGas entry (gasQuote table fallback mul multiplier k.count ready divisor k.positive)).map
       (fun paid => (k,paid))
 
-private theorem beforeDecode_rejected (width : Nat) (table : Array Nat) (fallback mul multiplier : Nat)
+private theorem beforeDecode_rejected (width : Nat) (table : Array Nat)
+    (fallback mul multiplier : Nat)
     (ready : 128 ≤ table.size) (divisor : 0 < multiplier) (data : Bytes) (entry : GasMeter)
     (wrong : data.size = 0 ∨ data.size % width ≠ 0) :
     beforeDecode width table fallback mul multiplier ready divisor data entry =
@@ -266,17 +269,22 @@ private theorem beforeDecode_rejected (width : Nat) (table : Array Nat) (fallbac
 private theorem beforeDecode_paid (width : Nat) (table : Array Nat) (fallback mul multiplier : Nat)
     (ready : 128 ≤ table.size) (divisor : 0 < multiplier) (data : Bytes) (entry : GasMeter)
     (k : Pairs width data.size) (admitted : admitPairs width data.size = some k)
-    (affordable : gasQuote table fallback mul multiplier k.count ready divisor k.positive ≤ entry.gasLeft) :
+    (affordable : gasQuote table fallback mul multiplier k.count ready divisor k.positive ≤
+      entry.gasLeft) :
     beforeDecode width table fallback mul multiplier ready divisor data entry =
       .ok (k,{ entry with
-        gasLeft := entry.gasLeft - gasQuote table fallback mul multiplier k.count ready divisor k.positive }) := by
+        gasLeft := entry.gasLeft -
+          gasQuote table fallback mul multiplier k.count ready divisor k.positive }) := by
   simp only [beforeDecode, admitted, chargeGas_of_le _ _ affordable, Except.map]
 
-private theorem beforeDecode_denied (width : Nat) (table : Array Nat) (fallback mul multiplier : Nat)
+private theorem beforeDecode_denied (width : Nat) (table : Array Nat)
+    (fallback mul multiplier : Nat)
     (ready : 128 ≤ table.size) (divisor : 0 < multiplier) (data : Bytes) (entry : GasMeter)
     (k : Pairs width data.size) (admitted : admitPairs width data.size = some k)
-    (short : entry.gasLeft < gasQuote table fallback mul multiplier k.count ready divisor k.positive) :
-    beforeDecode width table fallback mul multiplier ready divisor data entry = .error .outOfGas := by
+    (short : entry.gasLeft <
+      gasQuote table fallback mul multiplier k.count ready divisor k.positive) :
+    beforeDecode width table fallback mul multiplier ready divisor data entry =
+      .error .outOfGas := by
   simp only [beforeDecode, admitted, (chargeGas_eq_error_iff _ _ _).mpr ⟨short,rfl⟩, Except.map]
 
 private def g1Admission (cfg : VmConfig) (ready : 128 ≤ cfg.costs.blsG1KDiscount.size)
@@ -335,7 +343,8 @@ private theorem pairSubgroupRejected {F : Type} (pointWidth : Nat) (input : Byte
     (pointAccepted : pointDecode (input.extract 0 pointWidth) = .ok point)
     (badSubgroup : inSubgroup point = false) :
     decodePair pointWidth pointDecode inSubgroup input = .error .subgroup := by
-  simp only [decodePair, rightLength, ite_true, pointAccepted, badSubgroup, Bool.false_eq_true, ite_false]
+  simp only [decodePair, rightLength, ite_true, pointAccepted, badSubgroup, Bool.false_eq_true,
+    ite_false]
 
 private theorem pairSuccess {F : Type} (pointWidth : Nat) (input : Bytes)
     (pointDecode : Bytes → Except ExceptionalHalt (Proj F)) (inSubgroup : Proj F → Bool)
@@ -518,7 +527,8 @@ private def finishPaid {P : Type} {width : Nat} (data : Bytes) (pairs : Pairs wi
     .ok paid (encode (point.get (foldNonempty _ product add 0 (pairCount pairs) none point
       (.inl (pairPositive pairs)) ran)))
 
-private theorem finishPaid_rejected {P : Type} {width : Nat} (data : Bytes) (pairs : Pairs width data.size)
+private theorem finishPaid_rejected {P : Type} {width : Nat} (data : Bytes)
+    (pairs : Pairs width data.size)
     (paid : GasMeter) (decode : Bytes → Except PairFault (P × Nat))
     (product : P → Nat → P) (add : P → P → P) (encode : P → Bytes)
     (index : Nat) (problem : PairFault)
@@ -531,10 +541,12 @@ private theorem finishPaid_rejected {P : Type} {width : Nat} (data : Bytes) (pai
     have impossible := ran.symm.trans failed
     cases impossible
 
-private theorem finishPaid_success {P : Type} {width : Nat} (data : Bytes) (pairs : Pairs width data.size)
+private theorem finishPaid_success {P : Type} {width : Nat} (data : Bytes)
+    (pairs : Pairs width data.size)
     (paid : GasMeter) (decode : Bytes → Except PairFault (P × Nat))
     (product : P → Nat → P) (add : P → P → P) (encode : P → Bytes)
-    (point : P) (computed : foldPaid decode product add data width (pairCount pairs) = .ok (some point)) :
+    (point : P)
+    (computed : foldPaid decode product add data width (pairCount pairs) = .ok (some point)) :
     finishPaid data pairs paid decode product add encode = .ok paid (encode point) := by
   unfold finishPaid
   split
@@ -546,7 +558,8 @@ private theorem finishPaid_success {P : Type} {width : Nat} (data : Bytes) (pair
     subst result
     rfl
 
-private def entryResult {P : Type} {width : Nat} (data : Bytes) (before : Except ExceptionalHalt (Paid width data))
+private def entryResult {P : Type} {width : Nat} (data : Bytes)
+    (before : Except ExceptionalHalt (Paid width data))
     (decode : Bytes → Except PairFault (P × Nat))
     (product : P → Nat → P) (add : P → P → P) (encode : P → Bytes) : PrecompileResult :=
   match before with
@@ -554,19 +567,22 @@ private def entryResult {P : Type} {width : Nat} (data : Bytes) (before : Except
   | .ok (pairs,paid) => finishPaid data pairs paid decode product add encode
 
 private def g1Result (cfg : VmConfig) (discountReady : 128 ≤ cfg.costs.blsG1KDiscount.size)
-    (divisorReady : 0 < cfg.costs.blsMultiplier) (data : Bytes) (entry : GasMeter) : PrecompileResult :=
+    (divisorReady : 0 < cfg.costs.blsMultiplier) (data : Bytes) (entry : GasMeter) :
+    PrecompileResult :=
   entryResult data (g1Admission cfg discountReady divisorReady data entry)
     decodeG1Pair (Proj.mulNat g1Curve) (Proj.add g1Curve) g1ToBytes
 
 private def g2Result (cfg : VmConfig) (discountReady : 128 ≤ cfg.costs.blsG2KDiscount.size)
-    (divisorReady : 0 < cfg.costs.blsMultiplier) (data : Bytes) (entry : GasMeter) : PrecompileResult :=
+    (divisorReady : 0 < cfg.costs.blsMultiplier) (data : Bytes) (entry : GasMeter) :
+    PrecompileResult :=
   entryResult data (g2Admission cfg discountReady divisorReady data entry)
     decodeG2Pair (Proj.mulNat g2Curve) (Proj.add g2Curve) g2ToBytes
 
 private def ExecutionOnly (entry paid : GasMeter) : Prop :=
   paid.gasLeft ≤ entry.gasLeft ∧ {paid with gasLeft := entry.gasLeft} = entry
 
-private theorem beforeDecode_meter (width : Nat) (table : Array Nat) (fallback mul multiplier : Nat)
+private theorem beforeDecode_meter (width : Nat) (table : Array Nat)
+    (fallback mul multiplier : Nat)
     (ready : 128 ≤ table.size) (divisor : 0 < multiplier) (data : Bytes) (entry paid : GasMeter)
     (pairs : Pairs width data.size)
     (ran : beforeDecode width table fallback mul multiplier ready divisor data entry =
@@ -647,7 +663,8 @@ private theorem bytesToPointAccepted {F : Type}
         let x ← decode (input.extract 0 width)
         let y ← decode (input.extract width (2*width))
         let p : Proj F := ⟨x,y,if x = 0 ∧ y = 0 then 0 else 1⟩
-        if Proj.isOnCurve curve p then pure p else throw ExceptionalHalt.invalidParameter) = .ok point at accepted
+        if Proj.isOnCurve curve p then pure p else throw ExceptionalHalt.invalidParameter) =
+        .ok point at accepted
       simpa only [shape, ne_eq, not_true_eq_false, ite_false] using accepted
     cases hx : decode (input.extract 0 width) with
     | error err =>
@@ -659,7 +676,8 @@ private theorem bytesToPointAccepted {F : Type}
       change (do
         let y ← decode (input.extract width (2*width))
         let p : Proj F := ⟨x,y,if x = 0 ∧ y = 0 then 0 else 1⟩
-        if Proj.isOnCurve curve p then pure p else throw ExceptionalHalt.invalidParameter) = .ok point at step
+        if Proj.isOnCurve curve p then pure p else throw ExceptionalHalt.invalidParameter) =
+        .ok point at step
       cases hy : decode (input.extract width (2*width)) with
       | error err =>
         rw [hy] at step
@@ -668,7 +686,8 @@ private theorem bytesToPointAccepted {F : Type}
       | ok y =>
         rw [hy] at step
         let p : Proj F := ⟨x,y,if x = 0 ∧ y = 0 then 0 else 1⟩
-        change (if Proj.isOnCurve curve p then Except.ok p else Except.error ExceptionalHalt.invalidParameter) =
+        change (if Proj.isOnCurve curve p then Except.ok p
+          else Except.error ExceptionalHalt.invalidParameter) =
           .ok point at step
         split at step
         · rename_i h
@@ -680,7 +699,8 @@ private theorem bytesToPointAccepted {F : Type}
       let x ← decode (input.extract 0 width)
       let y ← decode (input.extract width (2*width))
       let p : Proj F := ⟨x,y,if x = 0 ∧ y = 0 then 0 else 1⟩
-      if Proj.isOnCurve curve p then pure p else throw ExceptionalHalt.invalidParameter) = .ok point at accepted
+      if Proj.isOnCurve curve p then pure p else throw ExceptionalHalt.invalidParameter) =
+      .ok point at accepted
     rw [ite_eq_left shape] at accepted
     have impossible : Except.error ExceptionalHalt.invalidParameter = Except.ok point := accepted
     cases impossible
@@ -769,8 +789,10 @@ private theorem wordG2_erases (data : Bytes) : (wordG2 data).map eraseWord = dec
 
 private theorem wordG1_exact (data : Bytes) (p : Proj Fq) (n : Nat)
     (accepted : decodeG1Pair data = .ok (p,n)) :
-    ∃ a : G1Admitted, a.val = p ∧ wordG1 data = .ok (U256.ofNat n,a) ∧ (U256.ofNat n).toNat = n := by
-  refine ⟨⟨p,(g1Facts data p n accepted).1⟩,rfl,?_,U256.toNat_ofNat_of_lt (g1Facts data p n accepted).2⟩
+    ∃ a : G1Admitted, a.val = p ∧ wordG1 data = .ok (U256.ofNat n,a) ∧
+      (U256.ofNat n).toNat = n := by
+  refine ⟨⟨p,(g1Facts data p n accepted).1⟩,rfl,?_,
+    U256.toNat_ofNat_of_lt (g1Facts data p n accepted).2⟩
   unfold wordG1 certify
   split
   · rename_i problem saw
@@ -784,8 +806,10 @@ private theorem wordG1_exact (data : Bytes) (p : Proj Fq) (n : Nat)
 
 private theorem wordG2_exact (data : Bytes) (p : Proj Fq2) (n : Nat)
     (accepted : decodeG2Pair data = .ok (p,n)) :
-    ∃ a : G2Admitted, a.val = p ∧ wordG2 data = .ok (U256.ofNat n,a) ∧ (U256.ofNat n).toNat = n := by
-  refine ⟨⟨p,(g2Facts data p n accepted).1⟩,rfl,?_,U256.toNat_ofNat_of_lt (g2Facts data p n accepted).2⟩
+    ∃ a : G2Admitted, a.val = p ∧ wordG2 data = .ok (U256.ofNat n,a) ∧
+      (U256.ofNat n).toNat = n := by
+  refine ⟨⟨p,(g2Facts data p n accepted).1⟩,rfl,?_,
+    U256.toNat_ofNat_of_lt (g2Facts data p n accepted).2⟩
   unfold wordG2 certify
   split
   · rename_i problem saw
@@ -834,7 +858,8 @@ private theorem paidWordsG2_erases (data : Bytes) (pairs : Pairs 288 data.size) 
         0 (pairCount pairs) :=
   readList_erasure _ _ _ (fun i => wordG2_erases (window data 288 i)) _ _
 
-private theorem foldPaid_erases {P : Type} {legal : P → Prop} (raw : Bytes → Except PairFault (P × Nat))
+private theorem foldPaid_erases {P : Type} {legal : P → Prop}
+    (raw : Bytes → Except PairFault (P × Nat))
     (certified : Bytes → Except PairFault (U256 × {p : P // legal p}))
     (exact : ∀ data, (certified data).map eraseWord = raw data)
     (data : Bytes) (width count : Nat) (product : P → Nat → P) (add : P → P → P) :
@@ -956,7 +981,8 @@ private theorem alwaysReference {P W : Type} (before : Except ExceptionalHalt (P
     (count : P → Nat)
     (reference : P → GasMeter → PrecompileResult) (read : P → Except (Nat × PairFault) W)
     (emit : WindowWidth → W → Bytes) :
-    runSelected before count (fun _ => none) reference read emit = runReference before reference := by
+    runSelected before count (fun _ => none) reference read emit =
+      runReference before reference := by
   cases before <;> rfl
 
 private theorem selected_eq_reference {P W : Type} (before : Except ExceptionalHalt (P × GasMeter))
@@ -982,19 +1008,22 @@ private theorem selected_eq_reference {P W : Type} (before : Except ExceptionalH
       | ok words => exact (supplied pairs paid width words seen).symm
 
 private def g1Selected (choose : Nat → Option WindowWidth) (cfg : VmConfig)
-    (discountReady : 128 ≤ cfg.costs.blsG1KDiscount.size) (divisorReady : 0 < cfg.costs.blsMultiplier)
+    (discountReady : 128 ≤ cfg.costs.blsG1KDiscount.size)
+    (divisorReady : 0 < cfg.costs.blsMultiplier)
     (data : Bytes) (entry : GasMeter) : PrecompileResult :=
   runSelected (g1Admission cfg discountReady divisorReady data entry) pairCount choose
     (g1FinishReference data) (paidWordsG1 data) g1FastBytes
 
 private def g2Selected (choose : Nat → Option WindowWidth) (cfg : VmConfig)
-    (discountReady : 128 ≤ cfg.costs.blsG2KDiscount.size) (divisorReady : 0 < cfg.costs.blsMultiplier)
+    (discountReady : 128 ≤ cfg.costs.blsG2KDiscount.size)
+    (divisorReady : 0 < cfg.costs.blsMultiplier)
     (data : Bytes) (entry : GasMeter) : PrecompileResult :=
   runSelected (g2Admission cfg discountReady divisorReady data entry) pairCount choose
     (g2FinishReference data) (paidWordsG2 data) g2FastBytes
 
 private theorem g1AdmittedReference (cfg : VmConfig)
-    (discountReady : 128 ≤ cfg.costs.blsG1KDiscount.size) (divisorReady : 0 < cfg.costs.blsMultiplier)
+    (discountReady : 128 ≤ cfg.costs.blsG1KDiscount.size)
+    (divisorReady : 0 < cfg.costs.blsMultiplier)
     (data : Bytes) (entry : GasMeter) :
     runReference (g1Admission cfg discountReady divisorReady data entry) (g1FinishReference data) =
       g1Result cfg discountReady divisorReady data entry := by
@@ -1004,7 +1033,8 @@ private theorem g1AdmittedReference (cfg : VmConfig)
   | ok pairPaid => cases pairPaid; rfl
 
 private theorem g2AdmittedReference (cfg : VmConfig)
-    (discountReady : 128 ≤ cfg.costs.blsG2KDiscount.size) (divisorReady : 0 < cfg.costs.blsMultiplier)
+    (discountReady : 128 ≤ cfg.costs.blsG2KDiscount.size)
+    (divisorReady : 0 < cfg.costs.blsMultiplier)
     (data : Bytes) (entry : GasMeter) :
     runReference (g2Admission cfg discountReady divisorReady data entry) (g2FinishReference data) =
       g2Result cfg discountReady divisorReady data entry := by
@@ -1014,7 +1044,8 @@ private theorem g2AdmittedReference (cfg : VmConfig)
   | ok pairPaid => cases pairPaid; rfl
 
 private theorem g1AlwaysReference (cfg : VmConfig)
-    (discountReady : 128 ≤ cfg.costs.blsG1KDiscount.size) (divisorReady : 0 < cfg.costs.blsMultiplier)
+    (discountReady : 128 ≤ cfg.costs.blsG1KDiscount.size)
+    (divisorReady : 0 < cfg.costs.blsMultiplier)
     (data : Bytes) (entry : GasMeter) :
     g1Selected (fun _ => none) cfg discountReady divisorReady data entry =
       g1Result cfg discountReady divisorReady data entry :=
@@ -1023,7 +1054,8 @@ private theorem g1AlwaysReference (cfg : VmConfig)
     (g1AdmittedReference cfg discountReady divisorReady data entry)
 
 private theorem g2AlwaysReference (cfg : VmConfig)
-    (discountReady : 128 ≤ cfg.costs.blsG2KDiscount.size) (divisorReady : 0 < cfg.costs.blsMultiplier)
+    (discountReady : 128 ≤ cfg.costs.blsG2KDiscount.size)
+    (divisorReady : 0 < cfg.costs.blsMultiplier)
     (data : Bytes) (entry : GasMeter) :
     g2Selected (fun _ => none) cfg discountReady divisorReady data entry =
       g2Result cfg discountReady divisorReady data entry :=
@@ -1032,32 +1064,37 @@ private theorem g2AlwaysReference (cfg : VmConfig)
     (g2AdmittedReference cfg discountReady divisorReady data entry)
 
 private theorem g1Selected_eq_reference (choose : Nat → Option WindowWidth) (cfg : VmConfig)
-    (discountReady : 128 ≤ cfg.costs.blsG1KDiscount.size) (divisorReady : 0 < cfg.costs.blsMultiplier)
+    (discountReady : 128 ≤ cfg.costs.blsG1KDiscount.size)
+    (divisorReady : 0 < cfg.costs.blsMultiplier)
     (data : Bytes) (entry : GasMeter)
     (supplied : ∀ pairs paid width words, paidWordsG1 data pairs = .ok words →
       g1FinishReference data pairs paid = .ok paid (g1FastBytes width words)) :
     g1Selected choose cfg discountReady divisorReady data entry =
       g1Result cfg discountReady divisorReady data entry :=
   (selected_eq_reference (g1Admission cfg discountReady divisorReady data entry) pairCount choose
-      (g1FinishReference data) (paidWordsG1 data) g1FastBytes (g1FinishFirstError data) supplied).trans
+      (g1FinishReference data) (paidWordsG1 data) g1FastBytes (g1FinishFirstError data)
+      supplied).trans
     (g1AdmittedReference cfg discountReady divisorReady data entry)
 
 private theorem g2Selected_eq_reference (choose : Nat → Option WindowWidth) (cfg : VmConfig)
-    (discountReady : 128 ≤ cfg.costs.blsG2KDiscount.size) (divisorReady : 0 < cfg.costs.blsMultiplier)
+    (discountReady : 128 ≤ cfg.costs.blsG2KDiscount.size)
+    (divisorReady : 0 < cfg.costs.blsMultiplier)
     (data : Bytes) (entry : GasMeter)
     (supplied : ∀ pairs paid width words, paidWordsG2 data pairs = .ok words →
       g2FinishReference data pairs paid = .ok paid (g2FastBytes width words)) :
     g2Selected choose cfg discountReady divisorReady data entry =
       g2Result cfg discountReady divisorReady data entry :=
   (selected_eq_reference (g2Admission cfg discountReady divisorReady data entry) pairCount choose
-      (g2FinishReference data) (paidWordsG2 data) g2FastBytes (g2FinishFirstError data) supplied).trans
+      (g2FinishReference data) (paidWordsG2 data) g2FastBytes (g2FinishFirstError data)
+      supplied).trans
     (g2AdmittedReference cfg discountReady divisorReady data entry)
 
 namespace Internal
 
 private theorem reachedSourceStep {P : Type} {legal : P → Prop}
     (product : P → Nat → P) (add : P → P → P) (words : List (U256 × {p : P // legal p}))
-    {result : P} (reached : (words.map eraseWord).foldl (sourceStep product add) none = some result)
+    {result : P}
+    (reached : (words.map eraseWord).foldl (sourceStep product add) none = some result)
     {erase : U256 × {p : P // legal p} → P × Nat} {step : Option P → P × Nat → Option P}
     (erasure : ∀ word p, erase (word,p) = eraseWord (word,p))
     (action : ∀ acc p word, step acc (p,word) = sourceStep product add acc (p,word)) :
@@ -1077,21 +1114,30 @@ def G1NormalizedAgreement : Prop :=
       (fun acc (p,word) => some (match acc with
         | none => Proj.mulNat g1Curve p word
         | some total => Proj.add g1Curve total (Proj.mulNat g1Curve p word))) none = some result →
-    Proj.toAffine PrimeFieldRef.inv0 (g1FastPoint bits positive words) = Proj.toAffine PrimeFieldRef.inv0 result
+    Proj.toAffine PrimeFieldRef.inv0 (g1FastPoint bits positive words) =
+      Proj.toAffine PrimeFieldRef.inv0 result
 
+/-- The complete G1 MSM result. A width from `choose` on the pair count selects the
+bucket kernel, and `none` keeps the reference fold. -/
 abbrev g1SelectedResult (choose : Nat → Option {bits : Nat // 0 < bits}) (cfg : VmConfig)
-    (discountReady : 128 ≤ cfg.costs.blsG1KDiscount.size) (divisorReady : 0 < cfg.costs.blsMultiplier)
+    (discountReady : 128 ≤ cfg.costs.blsG1KDiscount.size)
+    (divisorReady : 0 < cfg.costs.blsMultiplier)
     (data : Bytes) (entry : GasMeter) : PrecompileResult :=
   g1Selected choose cfg discountReady divisorReady data entry
 
+/-- The complete G1 MSM result of the source-shaped first-product fold. -/
 abbrev g1ReferenceResult (cfg : VmConfig)
-    (discountReady : 128 ≤ cfg.costs.blsG1KDiscount.size) (divisorReady : 0 < cfg.costs.blsMultiplier)
+    (discountReady : 128 ≤ cfg.costs.blsG1KDiscount.size)
+    (divisorReady : 0 < cfg.costs.blsMultiplier)
     (data : Bytes) (entry : GasMeter) : PrecompileResult :=
   g1Result cfg discountReady divisorReady data entry
 
+/-- If the kernel agrees with each reached paid fold after normalization, every width
+choice gives the reference G1 result. -/
 theorem g1SelectedResult_eq_reference (supplied : G1NormalizedAgreement)
     (choose : Nat → Option {bits : Nat // 0 < bits}) (cfg : VmConfig)
-    (discountReady : 128 ≤ cfg.costs.blsG1KDiscount.size) (divisorReady : 0 < cfg.costs.blsMultiplier)
+    (discountReady : 128 ≤ cfg.costs.blsG1KDiscount.size)
+    (divisorReady : 0 < cfg.costs.blsMultiplier)
     (data : Bytes) (entry : GasMeter) :
     g1SelectedResult choose cfg discountReady divisorReady data entry =
       g1ReferenceResult cfg discountReady divisorReady data entry := by
@@ -1099,13 +1145,16 @@ theorem g1SelectedResult_eq_reference (supplied : G1NormalizedAgreement)
   intro pairs paid width words read
   have folded : foldPaid decodeG1Pair (Proj.mulNat g1Curve) (Proj.add g1Curve)
       data 160 (pairCount pairs) =
-        .ok ((words.map eraseWord).foldl (sourceStep (Proj.mulNat g1Curve) (Proj.add g1Curve)) none) := by
+        .ok ((words.map eraseWord).foldl
+          (sourceStep (Proj.mulNat g1Curve) (Proj.add g1Curve)) none) := by
     rw [g1PaidFold, read]
     rfl
-  cases reached : (words.map eraseWord).foldl (sourceStep (Proj.mulNat g1Curve) (Proj.add g1Curve)) none with
+  cases reached : (words.map eraseWord).foldl
+      (sourceStep (Proj.mulNat g1Curve) (Proj.add g1Curve)) none with
   | none =>
     rw [reached] at folded
-    exact False.elim (Bool.noConfusion (foldNonempty _ _ _ 0 _ none none (.inl (pairPositive pairs)) folded))
+    exact False.elim (Bool.noConfusion
+      (foldNonempty _ _ _ 0 _ none none (.inl (pairPositive pairs)) folded))
   | some result =>
     rw [reached] at folded
     have normal := supplied width.val width.property words result
@@ -1124,19 +1173,27 @@ def G2NormalizedAgreement : Prop :=
         | some total => Proj.add g2Curve total (Proj.mulNat g2Curve p word))) none = some result →
     Proj.toAffine invFq2 (g2FastPoint bits positive words) = Proj.toAffine invFq2 result
 
+/-- The complete G2 MSM result. A width from `choose` on the pair count selects the
+bucket kernel, and `none` keeps the reference fold. -/
 abbrev g2SelectedResult (choose : Nat → Option {bits : Nat // 0 < bits}) (cfg : VmConfig)
-    (discountReady : 128 ≤ cfg.costs.blsG2KDiscount.size) (divisorReady : 0 < cfg.costs.blsMultiplier)
+    (discountReady : 128 ≤ cfg.costs.blsG2KDiscount.size)
+    (divisorReady : 0 < cfg.costs.blsMultiplier)
     (data : Bytes) (entry : GasMeter) : PrecompileResult :=
   g2Selected choose cfg discountReady divisorReady data entry
 
+/-- The complete G2 MSM result of the source-shaped first-product fold. -/
 abbrev g2ReferenceResult (cfg : VmConfig)
-    (discountReady : 128 ≤ cfg.costs.blsG2KDiscount.size) (divisorReady : 0 < cfg.costs.blsMultiplier)
+    (discountReady : 128 ≤ cfg.costs.blsG2KDiscount.size)
+    (divisorReady : 0 < cfg.costs.blsMultiplier)
     (data : Bytes) (entry : GasMeter) : PrecompileResult :=
   g2Result cfg discountReady divisorReady data entry
 
+/-- If the kernel agrees with each reached paid fold after normalization, every width
+choice gives the reference G2 result. -/
 theorem g2SelectedResult_eq_reference (supplied : G2NormalizedAgreement)
     (choose : Nat → Option {bits : Nat // 0 < bits}) (cfg : VmConfig)
-    (discountReady : 128 ≤ cfg.costs.blsG2KDiscount.size) (divisorReady : 0 < cfg.costs.blsMultiplier)
+    (discountReady : 128 ≤ cfg.costs.blsG2KDiscount.size)
+    (divisorReady : 0 < cfg.costs.blsMultiplier)
     (data : Bytes) (entry : GasMeter) :
     g2SelectedResult choose cfg discountReady divisorReady data entry =
       g2ReferenceResult cfg discountReady divisorReady data entry := by
@@ -1144,13 +1201,16 @@ theorem g2SelectedResult_eq_reference (supplied : G2NormalizedAgreement)
   intro pairs paid width words read
   have folded : foldPaid decodeG2Pair (Proj.mulNat g2Curve) (Proj.add g2Curve)
       data 288 (pairCount pairs) =
-        .ok ((words.map eraseWord).foldl (sourceStep (Proj.mulNat g2Curve) (Proj.add g2Curve)) none) := by
+        .ok ((words.map eraseWord).foldl
+          (sourceStep (Proj.mulNat g2Curve) (Proj.add g2Curve)) none) := by
     rw [g2PaidFold, read]
     rfl
-  cases reached : (words.map eraseWord).foldl (sourceStep (Proj.mulNat g2Curve) (Proj.add g2Curve)) none with
+  cases reached : (words.map eraseWord).foldl
+      (sourceStep (Proj.mulNat g2Curve) (Proj.add g2Curve)) none with
   | none =>
     rw [reached] at folded
-    exact False.elim (Bool.noConfusion (foldNonempty _ _ _ 0 _ none none (.inl (pairPositive pairs)) folded))
+    exact False.elim (Bool.noConfusion
+      (foldNonempty _ _ _ 0 _ none none (.inl (pairPositive pairs)) folded))
   | some result =>
     rw [reached] at folded
     have normal := supplied width.val width.property words result
@@ -1172,18 +1232,20 @@ private def msmWindow (count : Nat) : Option {bits : Nat // 0 < bits} :=
   else some ⟨6, by decide⟩
 
 /-- Admit and pay for a BLS12-381 G1 MSM before decoding its pairs.
-Pinned EELS `vm/precompiled_contracts/bls12_381/bls12_381_g1.py:89–118`. -/
+Pinned EELS `vm/precompiled_contracts/bls12_381/bls12_381_g1.py:70–118`. -/
 def bls12G1Msm {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig)
     (discountReady : 128 ≤ cfg.costs.blsG1KDiscount.size)
     (divisorReady : 0 < cfg.costs.blsMultiplier) : PrecompileFn m :=
-  fun input entry => pure (Msm.Internal.g1SelectedResult msmWindow cfg discountReady divisorReady input entry)
+  fun input entry =>
+    pure (Msm.Internal.g1SelectedResult msmWindow cfg discountReady divisorReady input entry)
 
 /-- Admit and pay for a BLS12-381 G2 MSM before decoding its pairs.
-Pinned EELS `vm/precompiled_contracts/bls12_381/bls12_381_g2.py:90–119`. -/
+Pinned EELS `vm/precompiled_contracts/bls12_381/bls12_381_g2.py:71–119`. -/
 def bls12G2Msm {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig)
     (discountReady : 128 ≤ cfg.costs.blsG2KDiscount.size)
     (divisorReady : 0 < cfg.costs.blsMultiplier) : PrecompileFn m :=
-  fun input entry => pure (Msm.Internal.g2SelectedResult msmWindow cfg discountReady divisorReady input entry)
+  fun input entry =>
+    pure (Msm.Internal.g2SelectedResult msmWindow cfg discountReady divisorReady input entry)
 
 namespace Msm.Internal
 
@@ -1217,7 +1279,8 @@ private theorem samePriceStage (width : Nat) (table otherTable : Array Nat)
     (sameMul : mul = otherMul) (sameDivisor : divisor = otherDivisor)
     (input : Bytes) (entry : GasMeter) :
     beforeDecode width table fallback mul divisor ready positive input entry =
-      beforeDecode width otherTable otherFallback otherMul otherDivisor otherReady otherPositive input entry := by
+      beforeDecode width otherTable otherFallback otherMul otherDivisor otherReady otherPositive
+        input entry := by
   subst otherTable
   subst otherFallback
   subst otherMul
@@ -1232,9 +1295,11 @@ private theorem g1Standalone_priceCongr {m : Type → Type} [Monad m] [KeccakQue
     (sameFallback : cfg.costs.blsG1MaxDiscount = other.costs.blsG1MaxDiscount)
     (sameMul : cfg.costs.precompileBlsG1Mul = other.costs.precompileBlsG1Mul)
     (sameDivisor : cfg.costs.blsMultiplier = other.costs.blsMultiplier) :
-    bls12G1Msm (m := m) cfg ready positive = bls12G1Msm (m := m) other otherReady otherPositive := by
+    bls12G1Msm (m := m) cfg ready positive =
+      bls12G1Msm (m := m) other otherReady otherPositive := by
   funext input entry
-  have stage : g1Admission cfg ready positive input entry = g1Admission other otherReady otherPositive input entry :=
+  have stage : g1Admission cfg ready positive input entry =
+      g1Admission other otherReady otherPositive input entry :=
     samePriceStage 160 _ _ _ _ _ _ _ _ ready otherReady positive otherPositive
       sameTable sameFallback sameMul sameDivisor input entry
   simp only [bls12G1Msm, g1SelectedResult, g1Selected, stage]
@@ -1247,9 +1312,11 @@ private theorem g2Standalone_priceCongr {m : Type → Type} [Monad m] [KeccakQue
     (sameFallback : cfg.costs.blsG2MaxDiscount = other.costs.blsG2MaxDiscount)
     (sameMul : cfg.costs.precompileBlsG2Mul = other.costs.precompileBlsG2Mul)
     (sameDivisor : cfg.costs.blsMultiplier = other.costs.blsMultiplier) :
-    bls12G2Msm (m := m) cfg ready positive = bls12G2Msm (m := m) other otherReady otherPositive := by
+    bls12G2Msm (m := m) cfg ready positive =
+      bls12G2Msm (m := m) other otherReady otherPositive := by
   funext input entry
-  have stage : g2Admission cfg ready positive input entry = g2Admission other otherReady otherPositive input entry :=
+  have stage : g2Admission cfg ready positive input entry =
+      g2Admission other otherReady otherPositive input entry :=
     samePriceStage 288 _ _ _ _ _ _ _ _ ready otherReady positive otherPositive
       sameTable sameFallback sameMul sameDivisor input entry
   simp only [bls12G2Msm, g2SelectedResult, g2Selected, stage]

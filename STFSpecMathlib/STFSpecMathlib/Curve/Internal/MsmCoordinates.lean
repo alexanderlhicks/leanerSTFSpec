@@ -6,10 +6,8 @@ import Mathlib.Algebra.Field.ZMod
 import Mathlib.Algebra.QuadraticAlgebra.Basic
 import Mathlib.NumberTheory.LegendreSymbol.Basic
 import STFSpec.Curve.Point
-import STFSpec.Field.ReferenceInverse
-import STFSpec.Field.Quadratic
 import STFSpecMathlib.Curve.Model
-import STFSpecMathlib.Field.Primality
+import STFSpecMathlib.Field
 
 /-!
 # Coordinate models for BLS12-381 MSM
@@ -28,6 +26,7 @@ variable {p : Nat} [FieldModulus p]
 
 private local instance : NeZero p := ⟨by have bound := FieldModulus.one_lt (p := p); omega⟩
 
+/-- Map a reference prime-field element to its residue in `ZMod p`. -/
 def transport (x : PrimeFieldRef p) : ZMod p := x.toNat
 
 private def reverseTransport (z : ZMod p) : PrimeFieldRef p := PrimeFieldRef.ofNat z.val
@@ -35,11 +34,13 @@ private def reverseTransport (z : ZMod p) : PrimeFieldRef p := PrimeFieldRef.ofN
 private theorem transport_val (x : PrimeFieldRef p) : (transport x).val = x.toNat := by
   rw [transport, ZMod.val_natCast, Nat.mod_eq_of_lt x.toNat_lt]
 
+/-- Distinct reference elements have distinct residues. -/
 theorem transport_injective : Function.Injective (transport (p := p)) := by
   intro x y same
   apply PrimeFieldRef.ext
   exact (transport_val x).symm.trans ((congrArg ZMod.val same).trans (transport_val y))
 
+/-- `transport` sends `PrimeFieldRef.ofNat n` to the cast of `n`. -/
 theorem transport_ofNat (n : Nat) :
     transport (PrimeFieldRef.ofNat (p := p) n) = (n : ZMod p) := by
   rw [transport, PrimeFieldRef.toNat_ofNat, ZMod.natCast_mod]
@@ -59,13 +60,16 @@ private def residueEquiv : PrimeFieldRef p ≃ ZMod p where
 
 private local instance (n : Nat) : OfNat (PrimeFieldRef p) n := ⟨PrimeFieldRef.ofNat n⟩
 
+/-- `transport` sends a numeric literal to the cast of the same natural. -/
 theorem transport_literal (n : Nat) :
     transport (OfNat.ofNat n : PrimeFieldRef p) = (n : ZMod p) :=
   transport_ofNat n
 
+/-- `transport` preserves zero. -/
 theorem transport_zero : transport (0 : PrimeFieldRef p) = 0 := by
   simpa only [Nat.cast_zero] using transport_literal (p := p) 0
 
+/-- `transport` preserves one. -/
 theorem transport_one : transport (1 : PrimeFieldRef p) = 1 := by
   simpa only [Nat.cast_one] using transport_literal (p := p) 1
 
@@ -73,16 +77,19 @@ private theorem transport_eq_zero (x : PrimeFieldRef p) : transport x = 0 ↔ x 
   rw [← transport_zero (p := p)]
   exact ⟨fun eq => transport_injective (p := p) eq, fun eq => congrArg transport eq⟩
 
+/-- `transport` preserves addition. -/
 theorem transport_add (a b : PrimeFieldRef p) :
     transport (a + b) = transport a + transport b := by
   change transport (PrimeFieldRef.add a b) = _
   simp only [transport, PrimeFieldRef.toNat_add, ZMod.natCast_mod, Nat.cast_add]
 
+/-- `transport` preserves multiplication. -/
 theorem transport_mul (a b : PrimeFieldRef p) :
     transport (a * b) = transport a * transport b := by
   change transport (PrimeFieldRef.mul a b) = _
   simp only [transport, PrimeFieldRef.toNat_mul, ZMod.natCast_mod, Nat.cast_mul]
 
+/-- `transport` preserves subtraction. -/
 theorem transport_sub (a b : PrimeFieldRef p) :
     transport (a - b) = transport a - transport b := by
   change transport (PrimeFieldRef.sub a b) = _
@@ -91,6 +98,7 @@ theorem transport_sub (a b : PrimeFieldRef p) :
   simp only [transport, PrimeFieldRef.toNat_sub, ZMod.natCast_mod, Nat.cast_sub subOk,
     Nat.cast_add, ZMod.natCast_self, add_zero]
 
+/-- For a prime modulus, `transport` sends `inv0` to the field inverse, with zero to zero. -/
 theorem transport_inv0 [hp : Fact p.Prime] (x : PrimeFieldRef p) :
     transport (PrimeFieldRef.inv0 x) = (transport x)⁻¹ := by
   by_cases zero : x = 0
@@ -102,7 +110,8 @@ theorem transport_inv0 [hp : Fact p.Prime] (x : PrimeFieldRef p) :
   · have natNonzero : x.toNat ≠ 0 := by
       intro eq
       exact zero (PrimeFieldRef.ext (eq.trans (PrimeFieldRef.toNat_zero (p := p)).symm))
-    have coprime : Nat.gcd x.toNat p = 1 := (Nat.coprime_of_lt_prime natNonzero x.toNat_lt hp.out).symm
+    have coprime : Nat.gcd x.toNat p = 1 :=
+      (Nat.coprime_of_lt_prime natNonzero x.toNat_lt hp.out).symm
     have mulEq := congrArg (transport (p := p)) (PrimeFieldRef.mul_inv0_of_gcd_one x coprime)
     change transport (x * PrimeFieldRef.inv0 x) = transport (1 : PrimeFieldRef p) at mulEq
     rw [transport_mul, transport_one] at mulEq
@@ -134,6 +143,7 @@ private theorem toAffine_transport [Fact p.Prime] (x : Proj (PrimeFieldRef p)) :
   · simp [mapProj, transport_eq_zero, zero, mapAffine]
   · simp [mapProj, transport_eq_zero, zero, mapAffine, transport_mul, transport_inv0]
 
+/-- Two raw points have equal normal forms exactly when their residue images do. -/
 theorem normalized_eq_iff [Fact p.Prime] (a b : Proj (PrimeFieldRef p)) :
     a.toAffine PrimeFieldRef.inv0 = b.toAffine PrimeFieldRef.inv0 ↔
       (mapProj a).toAffine (fun z => z⁻¹) = (mapProj b).toAffine (fun z => z⁻¹) := by
@@ -183,6 +193,7 @@ private theorem target_field : Nonempty (Field T) := ⟨inferInstance⟩
 private theorem norm_formula (z : T) : z.norm = z.re*z.re + z.im*z.im := by
   simp [QuadraticAlgebra.norm_def]
 
+/-- The inverse in the quadratic extension, written with the norm `re² + im²`. -/
 theorem inv_formula (z : T) :
     z⁻¹ = (⟨z.re*(z.re*z.re+z.im*z.im)⁻¹, -z.im*(z.re*z.re+z.im*z.im)⁻¹⟩ : T) := by
   ext <;> simp [QuadraticAlgebra.inv_def,norm_formula,mul_comm]
@@ -190,8 +201,10 @@ theorem inv_formula (z : T) :
 private theorem norm_zero_iff (z : T) : z.re*z.re + z.im*z.im = 0 ↔ z = 0 := by
   rw [← norm_formula,QuadraticAlgebra.norm_eq_zero_iff_eq_zero]
 
+/-- The BLS12-381 G2 twist `y² = x³ + 4(1 + i)` over the quadratic extension. -/
 def twist : Weierstrass T := ⟨0,⟨4,4⟩⟩
 
+/-- The twist is nonsingular. -/
 theorem twist_discriminant : (toMathlib twist).Δ ≠ 0 := by
   have coefficient : (⟨4,4⟩ : T) ≠ 0 := by decide
   have factor : (-432 : T) ≠ 0 := by decide
@@ -214,6 +227,8 @@ variable [OfNat R 0] [OfNat R 1] [OfNat R 2] [OfNat R 3] [OfNat R 4] [OfNat R 8]
 variable [OfNat S 0] [OfNat S 1] [OfNat S 2] [OfNat S 3] [OfNat S 4] [OfNat S 8]
 variable [Add R] [Sub R] [Mul R] [Add S] [Sub S] [Mul S]
 
+/-- An injective coordinate map that preserves the literals and operations of the point
+formulas. -/
 structure Compat (f : R → S) : Prop where
   injective : Function.Injective f
   zero : f 0 = 0
@@ -226,9 +241,12 @@ structure Compat (f : R → S) : Prop where
   sub : ∀ a b, f (a-b) = f a-f b
   mul : ∀ a b, f (a*b) = f a*f b
 
+/-- Apply a coordinate map to each projective coordinate. -/
 def mapPoint (f : R → S) (p : Proj R) : Proj S := ⟨f p.x,f p.y,f p.z⟩
+/-- Apply a coordinate map to both curve coefficients. -/
 def mapCurve (f : R → S) (curve : Weierstrass R) : Weierstrass S := ⟨f curve.a,f curve.b⟩
 
+/-- A compatible map sends canonical infinity to canonical infinity. -/
 theorem map_infinity (f : R → S) (h : Compat f) :
     mapPoint f Proj.infinity = Proj.infinity := by simp only [mapPoint,Proj.infinity,h.zero,h.one]
 
@@ -238,8 +256,10 @@ private theorem map_double (f : R → S) (h : Compat f) (curve : Weierstrass R) 
 
 variable [DecidableEq R] [DecidableEq S]
 
+/-- A compatible map commutes with raw projective addition. -/
 theorem map_add (f : R → S) (h : Compat f) (curve : Weierstrass R) (l r : Proj R) :
-    mapPoint f (Proj.add curve l r) = Proj.add (mapCurve f curve) (mapPoint f l) (mapPoint f r) := by
+    mapPoint f (Proj.add curve l r) =
+      Proj.add (mapCurve f curve) (mapPoint f l) (mapPoint f r) := by
   have rz : f r.z = 0 ↔ r.z = 0 := by rw [← h.zero,h.injective.eq_iff]
   have lz : f l.z = 0 ↔ l.z = 0 := by rw [← h.zero,h.injective.eq_iff]
   have xe : f r.x * f l.z = f l.x * f r.z ↔ r.x * l.z = l.x * r.z := by
@@ -255,20 +275,25 @@ theorem map_add (f : R → S) (h : Compat f) (curve : Weierstrass R) (l r : Proj
     · have hDouble := map_double f h curve l
       simp only [Proj.add_eq,mapPoint,rz,lz,xe,ye,r0,l0,ex,ey,ite_false,ite_true]
       exact hDouble
-    · simp only [Proj.add_eq,mapPoint,rz,lz,xe,ye,r0,l0,ex,ey,ite_false,ite_true,Proj.infinity,h.zero,h.one]
+    · simp only [Proj.add_eq,mapPoint,rz,lz,xe,ye,r0,l0,ex,ey,ite_false,ite_true,Proj.infinity,
+        h.zero,h.one]
   · simp only [Proj.add_eq,mapPoint,mapCurve,rz,lz,xe,r0,l0,ex,ite_false,h.sub,h.mul,h.two]
 
+/-- A compatible map keeps the on-curve test result. -/
 theorem map_onCurve (f : R → S) (h : Compat f) (curve : Weierstrass R) (p : Proj R) :
     Proj.isOnCurve (mapCurve f curve) (mapPoint f p) = Proj.isOnCurve curve p := by
   have ze : f p.z = 0 ↔ p.z = 0 := by rw [← h.zero,h.injective.eq_iff]
   have equation : f p.y * f p.y * f p.z =
-      f p.x * f p.x * f p.x + f curve.a * f p.x * (f p.z * f p.z) + f curve.b * (f p.z * f p.z * f p.z) ↔
-    p.y * p.y * p.z = p.x * p.x * p.x + curve.a * p.x * (p.z * p.z) + curve.b * (p.z * p.z * p.z) := by
+      f p.x * f p.x * f p.x + f curve.a * f p.x * (f p.z * f p.z) +
+        f curve.b * (f p.z * f p.z * f p.z) ↔
+    p.y * p.y * p.z = p.x * p.x * p.x + curve.a * p.x * (p.z * p.z) +
+      curve.b * (p.z * p.z * p.z) := by
     rw [← h.injective.eq_iff]
     simp only [h.add,h.mul]
   simp only [Proj.isOnCurve_eq,mapPoint,mapCurve,ze,equation]
 
 
+/-- A compatible map commutes with raw natural scalar multiplication. -/
 theorem map_scalar (f : R → S) (h : Compat f) (curve : Weierstrass R) (p : Proj R) (n : Nat) :
     mapPoint f (Proj.mulNat curve p n) = Proj.mulNat (mapCurve f curve) (mapPoint f p) n := by
   induction n using Nat.strongRecOn generalizing p with
@@ -287,6 +312,7 @@ theorem map_scalar (f : R → S) (h : Compat f) (curve : Weierstrass R) (p : Pro
       exact half
     · simp only [ite_eq_right even,map_add f h,half]
 
+/-- A compatible map keeps the raw subgroup test result. -/
 theorem map_subgroup (f : R → S) (h : Compat f) (curve : Weierstrass R) (p : Proj R) (n : Nat) :
     Proj.inSubgroup (mapCurve f curve) n (mapPoint f p) = Proj.inSubgroup curve n p := by
   unfold Proj.inSubgroup
@@ -334,6 +360,8 @@ private def invFq2 (value : Fq2) : Fq2 :=
   ⟨value.c0 * inverse, (-value.c1) * inverse⟩
 
 private def coef (a : Fq) : K := (Prime.transport) a
+/-- Map a reference `Fp2` element to the Mathlib quadratic extension, coefficient by
+coefficient. -/
 def map (a : Fq2) : T := ⟨coef a.c0,coef a.c1⟩
 
 private theorem coef_neg (a : Fq) : coef (-a) = -coef a := by
@@ -372,21 +400,25 @@ private theorem map_sub (a b : Fq2) : map (a-b) = map a - map b := by
 
 private theorem coef_add (a b : Fq) : coef (a+b) = coef a + coef b := (Prime.transport_add) a b
 private theorem coef_mul (a b : Fq) : coef (a*b) = coef a * coef b := (Prime.transport_mul) a b
-private theorem coef_inv (a : Fq) : coef (PrimeFieldRef.inv0 a) = (coef a)⁻¹ := (Prime.transport_inv0) a
+private theorem coef_inv (a : Fq) : coef (PrimeFieldRef.inv0 a) = (coef a)⁻¹ :=
+  (Prime.transport_inv0) a
 private theorem coef_one : coef (1 : Fq) = 1 := (Prime.transport_one)
 
 private theorem map_mul (a b : Fq2) : map (a*b) = map a * map b := by
   apply QuadraticAlgebra.ext
   · change coef (a.c0*b.c0+(-1)*(a.c1*b.c1)) = coef a.c0*coef b.c0 + (-1)*coef a.c1*coef b.c1
     simp only [coef_add,coef_mul,coef_neg,coef_one,mul_assoc]
-  · change coef (a.c0*b.c1+a.c1*b.c0) = coef a.c0*coef b.c1+coef a.c1*coef b.c0+0*coef a.c1*coef b.c1
+  · change coef (a.c0*b.c1+a.c1*b.c0) =
+      coef a.c0*coef b.c1+coef a.c1*coef b.c0+0*coef a.c1*coef b.c1
     simp only [coef_add,coef_mul,zero_mul,add_zero]
 
 private theorem map_zero : map (0:Fq2) = 0 := by simpa using map_lit 0
 
+/-- The `Fp2` coordinate map is compatible with the point formulas. -/
 theorem compat : (Projective.Compat) map :=
   (Projective.Compat.mk) map_inj map_zero (by simpa using map_lit 1) (by simpa using map_lit 2)
-    (by simpa using map_lit 3) (by simpa using map_lit 4) (by simpa using map_lit 8) map_add map_sub map_mul
+    (by simpa using map_lit 3) (by simpa using map_lit 4) (by simpa using map_lit 8)
+    map_add map_sub map_mul
 
 private theorem map_inv (a : Fq2) : map ((invFq2) a) = (map a)⁻¹ := by
   rw [Quadratic.inv_formula]
@@ -402,8 +434,10 @@ private def mapAff : Affine Fq2 → Affine T
   | .infinity => .infinity
   | .point x y => .point (map x) (map y)
 
+/-- The `Fp2` coordinate map commutes with affine normalization. -/
 theorem map_normalized (p : Proj Fq2) :
-    mapAff (Proj.toAffine (invFq2) p) = Proj.toAffine (fun z => z⁻¹) ((Projective.mapPoint) map p) := by
+    mapAff (Proj.toAffine (invFq2) p) =
+      Proj.toAffine (fun z => z⁻¹) ((Projective.mapPoint) map p) := by
   have zero : map p.z = 0 ↔ p.z = 0 := by rw [← map_zero,map_inj.eq_iff]
   rw [Proj.toAffine_eq,Proj.toAffine_eq]
   change mapAff (if p.z = 0 then .infinity else .point (p.x*(invFq2) p.z) (p.y*(invFq2) p.z)) =
@@ -412,6 +446,7 @@ theorem map_normalized (p : Proj Fq2) :
   · simp [atInf,mapAff,map_zero]
   · simp [zero,atInf,mapAff,map_mul,map_inv]
 
+/-- Distinct affine `Fp2` points have distinct images. -/
 theorem mapAff_inj : Function.Injective mapAff := by
   intro a b same
   cases a <;> cases b <;> simp [mapAff,map_inj.eq_iff] at same ⊢

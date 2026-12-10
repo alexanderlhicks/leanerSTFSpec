@@ -258,6 +258,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   The concrete source field bridge, resource adequacy and measured cost
   remain open.
 
+- **MSM (R7, D18).** §§5–7 supply the internal bounded kernel and its
+  two transport laws. The standalone BLS12-381 entries in EthPrecompiles
+  use it. The public `Proj.msm`, `Proj.msmReference` and
+  `Proj.msmWindow` and the refinement obligation in §6 remain open.
+
 - **Raw projective normalization (Q124).** The §5 operations, both §7
   laws and the controls in §4 are supplied. The actual provider
   bridges for concrete fields and measured cost remain open. EthCurveMathlib §7 records the point map.
@@ -1339,7 +1344,6 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Performance scope.** Pure-Lean MODEXP at 8192 bits and pairing costs
   remain unmeasured. The standalone MSM measurements in §6 are bounded
   host observations, not a production-client or resource comparison.
-
 - **Mathematical-correctness proofs (ii)** inherit every gap of `EthCurveMathlib` and
   `EthPairingMathlib` (group orders, pairing bilinearity).
 - **Discount-table monotonicity** and exact agreement with EIP-2537's published table are not

@@ -149,7 +149,8 @@ private theorem weighted_scatter (laws : AdditiveLaws G) (ps : List G) (pairs : 
   | cons pair pairs ih =>
     rcases pair with ⟨digit,p⟩
     simp only [scatter,linear]
-    rw [ih (place ps p digit) (by intro a member; rw [place_length]; exact fits a (List.mem_cons_of_mem _ member))]
+    rw [ih (place ps p digit)
+      (by intro a member; rw [place_length]; exact fits a (List.mem_cons_of_mem _ member))]
     rw [weighted_place laws ps p digit (fits (digit,p) (List.mem_cons_self))]
     exact laws.assoc _ _ _
 
@@ -164,12 +165,15 @@ private theorem weighted_zero (laws : AdditiveLaws G) (width start : Nat) :
   | zero => rfl
   | succ width ih => simp [List.replicate_succ,weighted,ih,scale_zero laws,laws.zeroAdd]
 
-private theorem bucket_window_correct (laws : AdditiveLaws G) (width : Nat) (pairs : List (Nat × G))
+private theorem bucket_window_correct (laws : AdditiveLaws G) (width : Nat)
+    (pairs : List (Nat × G))
     (fits : ∀ a ∈ pairs, a.1 ≤ width) :
     (run (scatter (List.replicate width (0:G)) pairs)).2 = linear pairs := by
-  rw [(run_correct laws _).2,weighted_scatter laws _ pairs (by simpa using fits),weighted_zero laws,laws.zeroAdd]
+  rw [(run_correct laws _).2,
+    weighted_scatter laws _ pairs (by simpa using fits),weighted_zero laws,laws.zeroAdd]
 
-#guard ((run (scatter (List.replicate 4 (0:Nat)) [(4,17),(0,99),(2,9),(2,7),(1,3)])).2 : Nat) == 103
+#guard ((run (scatter (List.replicate 4 (0:Nat))
+    [(4,17),(0,99),(2,9),(2,7),(1,3)])).2 : Nat) == 103
 #guard ((run (scatter [] [(0,13),(0,19)])).2 : Nat) == 0
 
 
@@ -241,7 +245,8 @@ private theorem windows_clip (laws : AdditiveLaws G) (base count : Nat) (ps : Li
   | succ count ih =>
     change windows base count ps +
       scale (base^count) (run (scatter (List.replicate (base-1) 0) (plane base count ps))).2 = _
-    rw [ih,bucket_window_correct laws (base-1) (plane base count ps) (plane_fits base count ps positive)]
+    rw [ih,bucket_window_correct laws (base-1) (plane base count ps)
+      (plane_fits base count ps positive)]
     exact join_plane laws base count ps
 
 omit [Add G] [Zero G] in
@@ -278,7 +283,8 @@ private theorem bump_set (p : G) (xs : List G) (idx : Nat) (fits : idx < xs.leng
     | zero => rfl
     | succ idx =>
       have small : idx < xs.length := by simpa using fits
-      simpa only [bump,List.set_cons_succ,List.getElem_cons_succ] using congrArg (List.cons q) (ih idx small)
+      simpa only [bump,List.set_cons_succ,List.getElem_cons_succ] using
+        congrArg (List.cons q) (ih idx small)
 
 omit [Zero G] in
 private theorem bump_over (p : G) (xs : List G) (idx : Nat) (outside : xs.length ≤ idx) :
@@ -297,7 +303,8 @@ private theorem bumpArray_eq (p : G) (xs : Array G) (idx : Nat) :
     (bumpArray p xs idx).toList = bump p xs.toList idx := by
   by_cases fits : idx < xs.size
   · have fitsList : idx < xs.toList.length := by simpa using fits
-    rw [bumpArray,dite_eq_left fits,Array.toList_set,bump_set p xs.toList idx fitsList,Array.getElem_toList]
+    rw [bumpArray,dite_eq_left fits,Array.toList_set,bump_set p xs.toList idx fitsList,
+      Array.getElem_toList]
   · have outside : xs.toList.length ≤ idx := by simpa using Nat.le_of_not_gt fits
     rw [bumpArray,dite_eq_right fits,bump_over p xs.toList idx outside]
 
@@ -493,7 +500,8 @@ private theorem horner_obs (f : R → G) (h : Hom f) (bits count : Nat) (ps : Li
     f (horner bits count ps) = horner bits count (obsPairs f ps) := by
   induction count generalizing ps with
   | zero => exact h.zero
-  | succ count ih => simp only [horner,h.add,doublePow_obs f h,ih,arrayWindow_obs f h,shift_obs,plane_obs]
+  | succ count ih =>
+    simp only [horner,h.add,doublePow_obs f h,ih,arrayWindow_obs f h,shift_obs,plane_obs]
 
 private theorem horner_model (f : R → G) (h : Hom f) (laws : AdditiveLaws G)
     (bits count : Nat) (ps : List (Nat × R)) (fits : ∀ a ∈ ps, a.1 < (2^bits)^count) :
@@ -533,7 +541,8 @@ def evaluate [Add R] [Zero R] (bits : Nat) (_positive : 0 < bits) (ps : List (U2
 theorem evaluate_map {R G : Type} [Add R] [Zero R] [Add G] [Zero G]
     (f : R → G) (mapZero : f 0 = 0) (mapAdd : ∀ a b, f (a + b) = f a + f b)
     (bits : Nat) (positive : 0 < bits) (ps : List (U256 × R)) :
-    f (evaluate bits positive ps) = evaluate bits positive (ps.map (fun (word,p) => (word,f p))) := by
+    f (evaluate bits positive ps) =
+      evaluate bits positive (ps.map (fun (word,p) => (word,f p))) := by
   change f (horner bits (fullWindows bits) (words ps)) =
     horner bits (fullWindows bits) (words (ps.map (fun (word,p) => (word,f p))))
   rw [horner_obs f ⟨mapZero,mapAdd⟩]
@@ -550,7 +559,8 @@ private theorem scale_model (multiply : Nat → G → G)
 private theorem linear_model (f : R → G) (multiply : Nat → G → G)
     (mulZero : ∀ p : G, multiply 0 p = 0)
     (mulSucc : ∀ n p, multiply (n+1) p = p + multiply n p) (ps : List (U256 × R)) :
-    linear (obsPairs f (words ps)) = (ps.foldr (fun (word,p) sum => multiply word.toNat (f p) + sum) 0) := by
+    linear (obsPairs f (words ps)) =
+      (ps.foldr (fun (word,p) sum => multiply word.toNat (f p) + sum) 0) := by
   induction ps with
   | nil => rfl
   | cons pair rest ih =>
@@ -568,7 +578,8 @@ theorem evaluate_observed_eq [Add R] [Zero R] (f : R → G) (mapZero : f 0 = 0)
     (multiply : Nat → G → G) (mulZero : ∀ p : G, multiply 0 p = 0)
     (mulSucc : ∀ n p, multiply (n+1) p = p + multiply n p)
     (bits : Nat) (positive : 0 < bits) (ps : List (U256 × R)) :
-    f (evaluate bits positive ps) = ps.foldr (fun (word,p) sum => multiply word.toNat (f p) + sum) 0 := by
+    f (evaluate bits positive ps) =
+      ps.foldr (fun (word,p) sum => multiply word.toNat (f p) + sum) 0 := by
   let laws : AdditiveLaws G := ⟨assoc,comm,zeroAdd,fun p => (comm p 0).trans (zeroAdd p)⟩
   have fits : ∀ pair ∈ words ps, pair.1 < (2 ^ bits) ^ fullWindows bits := by
     intro pair member

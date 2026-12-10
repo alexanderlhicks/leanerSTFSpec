@@ -439,6 +439,9 @@ private theorem affineCoordinates_toPoint (curve : Weierstrass F)
     rw [toPoint_eq_of_toAffine p curve disc valid normalized]
     rfl
 
+/-- The four point facts that the MSM proof needs. Addition and scalar multiplication keep
+on-curve points on the curve, infinity interprets as zero, and equal interpretations give equal
+affine coordinates. -/
 theorem msmObservation (curve : Weierstrass F) (disc : (toMathlib curve).Δ ≠ 0) :
     (∀ p q : Proj F, isOnCurve curve p = true → isOnCurve curve q = true →
       isOnCurve curve (Proj.add curve p q) = true) ∧

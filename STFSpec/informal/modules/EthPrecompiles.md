@@ -348,16 +348,16 @@ a shared lower owner for the tag remains open.
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::G2_MAX_DISCOUNT` | 300 | field `GasCosts.blsG2MaxDiscount` (524) | value in `EthFork` (B8) |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::MULTIPLIER` | 301 | field `GasCosts.blsMultiplier` (1000) | value in `EthFork` (B8) |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::_bytes_to_g1_cached` | 309 | folded into `Bls12.bytesToG1` | cache dropped (§7 of ARCHITECTURE) |
-| `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::bytes_to_g1` | 341 | `Bls12.bytesToG1 (subgroupCheck : Bool)` | |
+| `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::bytes_to_g1` | 341 | Private `bytesToG1` in `STFSpec/Precompiles/BlsAdd.lean` | The standalone G1ADD and G1MSM entries use the checked field decoder and the on-curve test. The subgroup test is in the MSM pair decoder. The public `Bls12.bytesToG1` adapter remains open. |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::g1_to_bytes` | 372 | `Bls12.g1ToBytes` | |
-| `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::decode_g1_scalar_pair` | 394 | `Bls12.decodeG1ScalarPair` | subgroup-checked |
+| `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::decode_g1_scalar_pair` | 394 | Private `Msm.decodeG1Pair` in `STFSpec/Precompiles/BlsAdd.lean` | Subgroup-checked. The standalone G1MSM entry uses it after payment. The public `Bls12.decodeG1ScalarPair` adapter remains open. |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::bytes_to_fq` | 426 | `Bls12.bytesToFq` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::bytes_to_fq2` | 457 | `Bls12.bytesToFq2` | `c0` first |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::_bytes_to_g2_cached` | 495 | folded into `Bls12.bytesToG2` | cache dropped |
-| `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::bytes_to_g2` | 523 | `Bls12.bytesToG2 (subgroupCheck : Bool)` | |
+| `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::bytes_to_g2` | 523 | Private `bytesToG2` in `STFSpec/Precompiles/BlsAdd.lean` | The standalone G2ADD and G2MSM entries use the checked field decoder and the on-curve test. The subgroup test is in the MSM pair decoder. The public `Bls12.bytesToG2` adapter remains open. |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::fq2_to_bytes` | 554 | `Bls12.fq2ToBytes` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::g2_to_bytes` | 573 | `Bls12.g2ToBytes` | |
-| `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::decode_g2_scalar_pair` | 594 | `Bls12.decodeG2ScalarPair` | |
+| `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::decode_g2_scalar_pair` | 594 | Private `Msm.decodeG2Pair` in `STFSpec/Precompiles/BlsAdd.lean` | Subgroup-checked. The standalone G2MSM entry uses it after payment. The public `Bls12.decodeG2ScalarPair` adapter remains open. |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py::LENGTH_PER_PAIR` | 36 | `Bls12.g1PairLength = 160` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py::bls12_g1_add` | 39–67 | `bls12G1Add (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/BlsAdd.lean` | Supplied. Require 256 bytes before payment, then decode the two canonical G1 points in order and return the complete normalized sum. |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py::bls12_g1_msm` | 70–118 | `bls12G1Msm` in `STFSpec/Precompiles/BlsAdd.lean` | Supplied under Q136. Use the selected G1 discount-array and divisor proofs. Admit 160-byte pairs, quote, pay and decode in that order. |
@@ -977,6 +977,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Depends on:** `EthVmCore`, `EthPairing`, `EthHash`
 - **Used by:** `EthFork` (installs `preCompiledContracts` into the runner's table and exports
   the warm-address set). The runner (`EthVmRunner`) and instructions never import it (D17).
+  `EthPrecompilesMathlib` proves the standalone BLS MSM equalities
+  (EthPrecompilesMathlib §7).
 - **Seams consumed:** from `EthVmCore`: `GasMeter` with `chargeGas` and its law,
   `ExceptionalHalt` constructors (`vm/exceptions.py`), `bufferRead` and its padding law, the gas
   parameter record (`vm/gas.py:103–128`, plus the B8 pricing fields). From `EthHash`: `sha256`, `ripemd160`, the `KeccakQuery` class (ECRECOVER),
@@ -1071,7 +1073,6 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Performance scope.** Pure-Lean MODEXP at 8192 bits and pairing costs
   remain unmeasured. The standalone MSM measurements in §6 are bounded
   host observations, not a production-client or resource comparison.
-
 - **Mathematical-correctness proofs (ii)** inherit every gap of `EthCurveMathlib` and
   `EthPairingMathlib` (group orders, pairing bilinearity).
 - **Discount-table monotonicity** and exact agreement with EIP-2537's published table are not
