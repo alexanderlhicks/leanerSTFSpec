@@ -1051,7 +1051,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **Raw GasCosts data is supplied:** §§3/5/7 own the 145 top-level fields, including the final Q135 group, and both ordinary ext/eta laws. The complete-construction and selected-cost charge clients establish the local data seam. No pinned values, defaults, instances, factory or supported-policy predicate are supplied here.
-- **B8 pricing and specialization remain partial:** the current EthFork literal values are supplied (EthFork §3). Module-derived maximum placement and checked-U64 range, BLS executable index/denominator support, alias/derived-field coherence and config/consumer coherence remain open. They block the corresponding claims, not the supplied raw record. No unsupported-config completion or Memory-pricing policy choice follows.
+- **B8 pricing and specialization remain partial:** the current EthFork literal values are supplied (EthFork §3). Module-derived maximum placement and checked-U64 range, BLS executable index/denominator support (Q136 specifies it as standalone MSM preconditions), alias/derived-field coherence and config/consumer coherence remain open. They block the corresponding claims, not the supplied raw record. No unsupported-config completion or Memory-pricing policy choice follows.
 - **Bounded Stack is partially supplied:** §3/§7 own the private bounded carrier, seven operations and ten ordinary laws (Q82). Actual handler/frame ownership and compiled allocation/C1–C4 checks remain open; no whole VM or guest gate follows.
 - **Scalar immediate decoders are supplied:** §3/§7 own the two existing UInt8 APIs and eight discharged ordinary laws. Complete 512-result guards, interpreted target/source frames and public-only clients establish the local slice. Actual handler/depth/gas/PC ordering, compiled costs, resource and guest gates remain open.
 - **Padded buffer read is supplied:** §3/§7 own the standalone existing Bytes/U256 adapter and exactly three discharged ordinary laws. Complete-byte guards, public-only clients and strict frame controls are local evidence. Successful Python correspondence retains its explicit runtime/dependency/width/allocation premises; compiled costs, actual caller reachability and all Memory/R1/C1–C4/guest gates remain open.
@@ -1299,6 +1299,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   The 917-source and 926 interpreted/native Kzg
   comparisons and the standalone controls leave the host, security and resource
   gates open.
+
+- **Standalone BLS12-381 MSM (Q136):** The configured quote, ordered decoding
+  and exact action laws, standalone entries and controls remain open.
+  Algorithm and cutoff selection, compiled cost evidence, Q83
+  certification and table installation remain separate obligations.
 
 - **KZG tag owner:** The PointEvaluation tag aliases `Kzg.versionedHashVersionKzg`.
   Pinned EELS also defines the tag in `forks/amsterdam/transactions.py:64`.

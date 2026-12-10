@@ -1,7 +1,7 @@
 # `EthPrecompiles`: the Amsterdam precompiled contracts
 
 *Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY, BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD, BLS12-381 G2ADD and MODEXP entries and the KZG versioned-hash helper are supplied. The address identifiers and three PointEvaluation constants are supplied. Date: 2026-12-10. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F3, F8, F9, F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D4, D5, D6, D7, D12, D14, D15, D17, D18, D21 · questions: B8/Q43, B13/Q40–Q42, Q19, Q46, Q73, Q83, Q135.*
+*Navigation: interface findings F1, F2, F3, F8, F9, F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D4, D5, D6, D7, D12, D14, D15, D17, D18, D21 · questions: B8/Q43, B13/Q40–Q42, Q19, Q46, Q73, Q83, Q135, Q136.*
 
 Tags: **[V]** verified by reading the pinned source (or running the pinned dependency);
 **[I]** inference, not yet checked. Paths are relative to
@@ -207,9 +207,9 @@ U256(BLS_MODULUS).to_be_bytes32()` (`:69–72`).
   An invalid length or point gives `.invalidParameter`. Denied payment
   gives `.outOfGas`. Success returns the normalized sum in 128 or 256 bytes
   (`g1.py:39–67`, `g2.py:40–68`).
-- G1MSM/G2MSM: `k = len / pairLength`; gas `⌊k · MUL · disc(k) / 1000⌋` (`g1.py:94–103`,
-  `g2.py:95–104`); decode each pair with subgroup check; output `Σ mᵢ·Pᵢ` (`g1.py:106–118`).
-  `k = 1` is the former G1MUL/G2MUL (EEST `bls12_g1mul`, `bls12_g2mul` target the MSM address).
+- G1MSM/G2MSM use the standalone boundary below (Q136). The one-pair
+  case is the former G1MUL/G2MUL. EEST `bls12_g1mul` and `bls12_g2mul`
+  target the MSM addresses.
 - PAIRING: gas `32600·k + 37700` (literals in EELS, `pairing.py:45–47`; here the `GasCosts`
   fields `blsPairingPerPair` and `blsPairingBase`, B8, F9); per
   384-byte chunk, G1 (128) and G2 (256) decoded without the flag, then explicit subgroup checks
@@ -218,6 +218,36 @@ U256(BLS_MODULUS).to_be_bytes32()` (`:69–72`).
   `EthCurve.Bls12381.clearCofactorG1 (mapToCurveG1 fp)` (`:148–149`).
 - MAP_FP2_TO_G2: `bytes_to_fq2(data)` (twice; the duplicate call and the `assert isinstance` at
   `g2.py:145–148` are no-ops); output `clearCofactorG2 (mapToCurveG2 u)`.
+
+**Standalone BLS12-381 MSM pricing (Q136, planned).** Each constructor
+takes the two local proofs in §5. It does not need the other curve's array.
+No proof bounds the selected array from above, requires monotonic discounts
+or requires a positive price. The raw `VmConfig` and its fields stay
+unrestricted by this boundary.
+
+Reject empty inputs and lengths not divisible by the selected pair width
+with `.invalidParameter` before quoting or decoding. For valid length,
+let `k = len / pairLength`, with widths 160 for G1 and 288 for G2.
+For `k ≤ 128` select slot `k - 1` in the selected array. For `k > 128`
+use the selected fallback without indexing the array. Use the selected
+`precompileBlsG1Mul` or `precompileBlsG2Mul` and compute
+`k * mulCost * discount / cfg.costs.blsMultiplier` with natural division.
+The source uses its pinned `MULTIPLIER`. The planned closure uses the
+configured counterpart. EthFork R-F4 owns the Amsterdam prices. In the
+source with overridden tariff constants, a missing reached slot fails
+before division, and a zero divisor fails before payment. The construction
+proofs exclude both cases without adding a nominal halt.
+
+Pay before decoding any pair, and return `.outOfGas` if payment is denied.
+After payment, visit the pairs in input order. Check point fields, curve
+membership and subgroup membership, then use the full unreduced scalar.
+Stop at the first invalid pair with `.invalidParameter`. On success return
+the encoded sum `Σ mᵢ·Pᵢ` and the complete paid meter. The source interleaves
+each pair's decode with its multiplication and accumulation. This guidance
+preserves the ordered failures and result without selecting an algorithm.
+See `bls12_381/bls12_381_g1.py:89–118`,
+`bls12_381/bls12_381_g2.py:90–119` and
+`bls12_381/__init__.py:394–423,594–622` [V at `59c1473d`].
 
 **P256VERIFY** (`p256verify.py:31–90`) [V], EIP-7951. Charge 6900 **first** (`:44`); then
 `len ≠ 160` → empty (`:46–47`). Read `h, r, s, qx, qy` (32 bytes each, `:50–59`). Empty unless
@@ -229,7 +259,9 @@ frame (`vm/interpreter.py:229–230`).
 
 **R-total.** Every function is total on all byte inputs and all gas values; no Python exception
 other than `ExceptionalHalt` is reachable from these files on EELS's own paths [I: checked by
-reading for each file; residual risk is host-level, §10]. The failure ledger (maintained outside this repository)
+reading for each file; residual risk is host-level, §10]. The MSM totality
+requirement concerns the planned closures constructed with Q136's proofs.
+It does not extend to modified source tables or divisors. The failure ledger (maintained outside this repository)
 holds the conservative superset of candidate sites: the
 frame-exit consumer set is fully witnessed on the fixture corpus, and some static
 sites remain unresolved.
@@ -325,11 +357,11 @@ a shared lower owner for the tag remains open.
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::decode_g2_scalar_pair` | 594 | `Bls12.decodeG2ScalarPair` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py::LENGTH_PER_PAIR` | 36 | `Bls12.g1PairLength = 160` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py::bls12_g1_add` | 39–67 | `bls12G1Add (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/BlsAdd.lean` | Supplied. Require 256 bytes before payment, then decode the two canonical G1 points in order and return the complete normalized sum. |
-| `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py::bls12_g1_msm` | 70 | `bls12G1Msm : Precompile` | |
+| `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py::bls12_g1_msm` | 70–118 | `bls12G1Msm` (§5) | Planned. Use the G1 discount-array and divisor proofs (Q136). Admit 160-byte pairs, quote, pay and decode in that order. |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py::bls12_map_fp_to_g1` | 121 | `bls12MapFpToG1 : Precompile` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::LENGTH_PER_PAIR` | 37 | `Bls12.g2PairLength = 288` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::bls12_g2_add` | 40–68 | `bls12G2Add (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/BlsAdd.lean` | Supplied. Require 512 bytes before payment, then decode the two canonical G2 points in order and return the complete normalized sum. |
-| `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::bls12_g2_msm` | 71 | `bls12G2Msm : Precompile` | |
+| `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::bls12_g2_msm` | 71–119 | `bls12G2Msm` (§5) | Planned. Use the G2 discount-array and divisor proofs (Q136). Admit 288-byte pairs, quote, pay and decode in that order. |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::bls12_map_fp2_to_g2` | 122 | `bls12MapFp2ToG2 : Precompile` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_pairing.py::bls12_pairing` | 25 | `bls12Pairing : Precompile` | |
 | `forks/amsterdam/vm/precompiled_contracts/p256verify.py::p256verify` | 31–90 | `p256verify (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/P256Verify.lean` | Supplied charge, exact-width input, ordered checks, Q128 verification and complete output. Amsterdam selects 6,900 through configuration. |
@@ -412,6 +444,16 @@ six success meter fields. The separate pinned archive comparison covers 188
 reached addition leaves from eight golden block members. It checks all
 16,512 successful output bytes, nominal halt tags and raw meter observations
 at the payment boundary in both reference modes.
+
+**Planned standalone MSM controls (Q136).** Check both curve signatures
+with an empty opposite array. Check that the selected array with 127
+entries and the zero divisor do not supply the respective construction
+proofs. These are construction cases, not runtime halts. Check exact
+quotes for `k = 1, 128, 129` with distinct slot and fallback values, an
+array longer than 128, a non-pinned positive divisor, and a legal zero
+price. Check invalid length before quote and denied payment before any
+decode. A paid multi-pair case must retain the first rejection in input
+order. Success checks cover every output byte and all six meter fields.
 
 - **EEST fixture areas** (`blockchain_tests`, from `STFSpec/informal/eest-fixture-index.txt`; the
   `blockchain_tests_engine` copies cover the same areas with their own guest records,
@@ -605,9 +647,17 @@ def bls12G2Add {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : 
 
 def modexp {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
 
+-- Planned standalone MSM entries (Q136).
+def bls12G1Msm {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig)
+    (discountReady : 128 ≤ cfg.costs.blsG1KDiscount.size)
+    (divisorReady : 0 < cfg.costs.blsMultiplier) : PrecompileFn m
+def bls12G2Msm {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig)
+    (discountReady : 128 ≤ cfg.costs.blsG2KDiscount.size)
+    (divisorReady : 0 < cfg.costs.blsMultiplier) : PrecompileFn m
+
 -- Remaining precompile entries.
-def altBn128PairingCheck pointEvaluation bls12G1Msm
-    bls12G2Msm bls12Pairing bls12MapFpToG1 bls12MapFp2ToG2 (cfg : VmConfig) : Precompile m
+def altBn128PairingCheck pointEvaluation
+    bls12Pairing bls12MapFpToG1 bls12MapFp2ToG2 (cfg : VmConfig) : Precompile m
 def ecrecoverSpec … p256verifySpec (cfg : VmConfig) : PrecompileSpec m   -- normal forms (public, for proofs)
 
 -- Q83 preserves these Monad-only sketches; no constructor strengthening is selected.
@@ -638,7 +688,6 @@ def fq2ToBytes : Bls12381.Fq2 → ByteArray
 def g2ToBytes : Bls12381.G2Proj → ByteArray
 def decodeG1ScalarPair : ByteArray → Except ExceptionalHalt (Bls12381.G1Proj × Nat)
 def decodeG2ScalarPair : ByteArray → Except ExceptionalHalt (Bls12381.G2Proj × Nat)
-def msmGas (k mulCost : Nat) (table : Array Nat) (maxDiscount multiplier : Nat) : Nat   -- internal; arguments from cfg.costs
 end Bls12
 
 namespace PointEvaluation
@@ -662,12 +711,17 @@ For Kzg these are the complete authored public declarations together with the §
 byte-result law. The helper is pure and does not use the precompile monad, configuration
 or error vocabulary above.
 
+The configured MSM quote is private. Q136 adds no pricing diagnostic to
+`PrecompileResult`, no invariant to raw `VmConfig`, and no new table
+contract. The table sketches above do not supply the proof inputs for
+installing these closures.
+
 ## 6. Data structures
 
 | Type | Representation | Model | Invariant | Persistence | Complexity |
 |---|---|---|---|---|---|
 | `preCompiledContracts` | constant `List (Address × Precompile)`; `lookup` by `match` on the address (18 cases) | finite map `Address ⇀ Precompile` | keys distinct; equals the EELS dict | immutable constant, shared | `lookup` O(1) with a `match` on the low bytes after an "upper 18 bytes zero" test [I] |
-| discount tables | `GasCosts` fields (`Array Nat`, 128 entries), read from `cfg` | `Fin 128 → Nat` | size 128, non-increasing [I: to check] | constant | O(1) index |
+| discount tables | raw `GasCosts` arrays read from `cfg` | ordered Nat arrays | the selected MSM closure requires at least 128 entries (Q136) | immutable inputs | O(1) index |
 | call data | `ByteArray` slice from the frame (read-only) | byte list | — | shared read-only; never updated | `extract` O(len) per field |
 | output | fresh `ByteArray` | byte list | size laws (§7) | linear, handed to the runner | O(size) |
 | points, scalars | `EthCurve`/`EthField` values | as there | on-curve after decoding | immutable | as there |
@@ -680,8 +734,9 @@ exception or host allocation bound is claimed.
 No precompile keeps state across calls. The EELS `lru_cache` (maxsize 128) is omitted; if a
 cache is ever added it must satisfy the memoisation-consistency invariant (ARCHITECTURE §7).
 
-**Cost envelope** [I: analytical, unmeasured]. Gas is charged before heavy work, so the work per
-call is bounded by forwarded gas, but the spec's per-gas cost is far from uniform: MODEXP up to
+**Cost envelope** [I: analytical, unmeasured]. Payment precedes heavy work,
+but a raw schedule can quote zero. The following estimates describe the work,
+not a bound from forwarded gas on every raw configuration. MODEXP uses up to
 three 8192-bit operands; BLS12-381 MSM of `k` pairs, about `O(k·256/c + 2^c·256/c)` G1/G2 operations with Pippenger (`EthCurve` §6; naive would be `O(k·256)`) plus `k`
 subgroup checks; pairings. These dominate guest runtime on precompile-heavy fixtures.
 
@@ -771,6 +826,16 @@ X and Y with each coordinate's real coefficient first. Infinity encodes to
 all zeros. The private quadratic arithmetic uses the nonresidue −1.
 Transport of the concrete arithmetic to the Mathlib group model remains open.
 
+**Planned standalone MSM laws (Q136).** Valid length gives a positive
+pair count. At `k ≤ 128`, the selected construction proof gives a valid
+slot `k - 1`. A private per-call quote needs that slot proof only on this
+branch. At `k > 128`, only the positive divisor is needed after selecting
+the fallback. The quote must agree with the source order on the selected
+domain. Replacing the other curve's pricing fields or unrelated fields
+must not change the result. Prove the rejection order, exact paid meter
+and complete output bytes of §2.3, and that the body issues no Keccak
+query. These local laws and Q83 certification remain open.
+
 **Supplied raw KZG law** (ordinary Lean theorem; discharged):
 `Kzg.commitmentToVersionedHash_toBytes (commitment : ByteArray)` states
 `(commitmentToVersionedHash commitment).toBytes.toList =
@@ -835,7 +900,7 @@ Per precompile operation (the raw helper is separate):
 - [C] **Normal form.** `p = (pSpec).toPrecompile` up to the halt constructor, for every `p`.
   Proved per precompile against an EELS-shaped definition (check order as in EELS).
 - [C] **Gas laws.** Closed forms of §2.2/§2.3, e.g. `sha256Gas n = 60 + 12 * ((n + 31) / 32)`;
-  MODEXP's fixed-source and configured minimum laws are supplied above. MSM: `msmGas k = k * mul * disc k / 1000`. Do not claim MODEXP monotonicity in each length independently: changing `baseLength` moves the exponent-head window. Any monotonicity theorem must hold that head fixed and check the formula's boundary cases.
+  MODEXP's fixed-source and configured minimum laws are supplied above. The configured MSM gas law is the ordered quote of §2.3 under Q136. Do not claim MODEXP monotonicity in each length independently: changing `baseLength` moves the exponent-head window. Any monotonicity theorem must hold that head fixed and check the formula's boundary cases.
 - [C] **Padding laws.** For ECRECOVER, ECADD, ECMUL, MODEXP: the result depends only on
   `data ++ zeros` (any number of zeros) truncated to the bytes read.
 - [C] **Output-size laws** (for consumers such as evm-asm): ECRECOVER `∈ {0, 32}`; SHA256,
@@ -916,6 +981,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - Host-dependent RIPEMD-160: tracked as DISC-005 (DECISIONS Q19).
 - NEW-CRYPTO-6 (precompile gas constants): resolved by DECISIONS B8 (Q43) and F9.
   Q135 owns the MODEXP tariff disposition. §§2.3 and 7 describe its supplied consumer.
+  Q136 owns the standalone MSM boundary in §5.
 - **B13:** consume the pairing checks and KZG result in EthPairing §5 (DECISIONS Q40).
   Q41 covers recovery and verification. Q42 covers setup representation. The cofactor working
   position is uncleared `mapToCurve*` and one clearing in `mapFp*` (EthCurve R8).
@@ -936,6 +1002,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   The 917-source and 926 interpreted/native Kzg
   comparisons and the standalone controls leave the host, security and resource
   gates open.
+
+- **Standalone BLS12-381 MSM (Q136):** The configured quote, ordered decoding
+  and exact action laws, standalone entries and controls remain open.
+  Algorithm and cutoff selection, compiled cost evidence, Q83
+  certification and table installation remain separate obligations.
 
 - **KZG tag owner:** The PointEvaluation tag aliases `Kzg.versionedHashVersionKzg`.
   Pinned EELS also defines the tag in `forks/amsterdam/transactions.py:64`.

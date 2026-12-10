@@ -1345,8 +1345,9 @@ same arbitrary meter when the selected `opcodeAdd` projection agrees. The raw
 record is not an opcode handler or a pricing operation. EthFork §§3 and 4 owns
 the supplied Amsterdam values and complete observations. EthPrecompiles §§2.3 and 7
 owns the private configured MODEXP quote and standalone consumer. Module-derived
-maximum placement, BLS index and denominator support, and actual EthFork factory
-and configuration coherence remain open. Q132 owns the selected state-gas observer
+maximum placement, BLS index and denominator support (Q136 specifies it as
+standalone MSM preconditions), and actual EthFork factory and configuration
+coherence remain open. Q132 owns the selected state-gas observer
 equations and Q63 owns memory pricing's policy disposition. Broad B8, termination,
 resource, C1–C4
 and guest readiness gates remain open.
