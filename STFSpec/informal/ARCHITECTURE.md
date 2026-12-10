@@ -1595,6 +1595,15 @@ changes when its binding is updated. EthVmCore §§5 and 7 own the
 consumer-facing contract. EELS `src/ethereum/forks/amsterdam/vm/gas.py:38–59` and
 `src/ethereum/forks/amsterdam/vm/interpreter.py:369–379` at the pin.
 
+**Witness code read options (Q133).** DECISIONS Q133 owns the selection.
+Both options retain EthStateWitness W5, the caller's F20 constants and the
+existing B2 error. Neither changes the code database or chooses a cache policy.
+
+| Option | Public interface | Scope |
+|---|---|---|
+| A. Named read | `CodeDB.getCode` (EthStateWitness §5) | Supply the pure read without waiting for the account and storage backend. |
+| B. Private read | The existing `PreState.getCode` field | Keep the helper private until the actual witness provider uses it. |
+
 **Raw P-256 key interpretation options (Q128).** DECISIONS Q128 owns
 the selection. Both options retain the public verification signature
 and the separate P256VERIFY admission checks.

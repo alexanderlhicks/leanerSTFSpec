@@ -1,7 +1,7 @@
 # `EthStateWitness`: the witness-state backend
 
-*Status: draft. The code database is implemented. Date: 2026-11-27. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F4, F6, F7, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D8, D18, D19 · questions: B1 (Q29/Q36), B4 (Q37), B15 (Q35), F6, F7, Q55, Q57, Q90; DISC-001, DISC-004.*
+*Status: draft. The code database and standalone code read are supplied. Date: 2026-12-09. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Navigation: interface findings F1, F4, F6, F7, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D8, D18, D19 · questions: B1 (Q29/Q36), B4 (Q37), B15 (Q35), F6, F7, Q55, Q57, Q90, Q133; DISC-001, DISC-004.*
 
 `ws:` = `forks/amsterdam/witness_state.py`. "[executed]" = run against the pinned EELS; "[inference]" = argued only. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -15,7 +15,7 @@
 - W2. **Decode trigger points** (O4 and `ws:83–94`). Account reads and storage reads with a nonempty storage root use one read cache, keyed by root hash. On a miss, EELS runs `decode_witness_to_mpt` with `secured=True` and `default=b""` and stores the trie after successful decoding. Thus account and storage reads reuse the same decoded trie if their roots coincide, as do storage reads for two accounts with equal storage roots. An empty account root still goes through this wrapper and cache. The decoder returns an empty trie without reading the node DB (`incremental_mpt.py:1046–1053`). Root computation uses fresh decodes for the changed storage tries and the account trie (W6 steps 1–2). Each reached decode eagerly processes all reachable nodes (EthCommit C13–C17, including Q90 for secured tries). Q55 runs the complete decoder query action at the decode trigger. The read key hashes go through `KeccakQuery` (D5). F6 and W10 govern the open Lean cache contract.
 - W3. **Account read** (`get_account_optional a`, `ws:96–110`). Obtain the account trie through W2 before hashing `a`. A decode failure ends the read before the key hash. `mpt_get` hashes `a` even for an empty account trie and then walks the path (`incremental_mpt.py:366–402`, `EthCommit.lookup`). A reached unresolved stub raises `AssertionError` with assertions enabled (`incremental_mpt.py:375`, O4(c)). If the path is absent, record `EMPTY_TRIE_ROOT` for `a` in the address cache and return `none`. If a leaf is present, run `EthStateCommit.decodeAccountLeaf` (SC5). Record its storage root for `a` and return the account only after the leaf decodes successfully.
 - W4. **Storage read** (`get_storage a k`, `ws:112–127`). If the address cache has no entry for `a`, finish W3 first. Its decode, lookup and leaf failures precede any storage-trie work. If the cached storage root is `EMPTY_TRIE_ROOT`, return `0` before invoking the decoder wrapper or hashing `k`. Otherwise obtain the storage trie through W2 before `mpt_get` hashes `k` and walks its path. A decode failure skips key hashing, and a reached stub fails before leaf decoding (O4(c)). An absent slot returns `0`. Decode a present value with `rlp.decode_to(U256, leaf)` (EthStateCommit SC6).
-- W5. **Code read** (`get_code h`, `ws:129–137`). If `h` equals `EMPTY_CODE_HASH` (`HashConsts.emptyCodeHash`), return `b""` before consulting the code DB. Otherwise index the code DB by `h`. A missing entry raises `KeyError` (O4(d), B2). This read hashes nothing and uses no trie or address-cache entry.
+- W5. **Code read** (`get_code h`, `ws:129–137`, Q133). If `h` equals the supplied `EMPTY_CODE_HASH` (`HashConsts.emptyCodeHash`), return empty bytes before consulting the code DB. Otherwise look up `h` once. A hit returns the complete stored bytes, even if they are empty. A miss returns `.error (.missing (.code h))` with the full key, corresponding to the source `KeyError` (O4(d), B2). The read does not acquire constants, hash, check authenticity, use a trie or alter the table.
 - W6. **Root replay at the current pin** (`compute_state_root d`, `ws:139–202`). EELS replays the complete block diff in this order. The historical tuple-return signatures in §5 leave the backend helper contract open (§10).
   1. Traverse `storage_changes.items()`. A cleared address uses `EMPTY_TRIE_ROOT`. For an uncleared address, run `get_account_optional` if the address cache lacks an entry, then take the cached root with `EMPTY_TRIE_ROOT` as the fallback. For every entry, including an empty slot map, freshly decode a secured storage trie with default `U256(0)`. Use `mpt_set_storage_slots` to apply nonzero writes before zero deletions, preserving slot order within each group. Record the resulting storage root (`ws:151–169`, `incremental_mpt.py:445–463`).
   2. Freshly decode the secured account trie with default `None` (`ws:171–178`).
@@ -37,7 +37,7 @@
 | `forks/amsterdam/witness_state.py::WitnessState._get_decoded_secure_trie` | 83–94 at `59c1473d` | `WitnessBackend.accountTrie` and storage read decoding | W2 secured root acquisition. Storage memo open (F6). |
 | `forks/amsterdam/witness_state.py::WitnessState.get_account_optional` | 96–110 at `59c1473d` | `….getAccount?` | W3 decode, key hash, lookup, then SC5 on a present leaf. Backend operation remains open. |
 | `forks/amsterdam/witness_state.py::WitnessState.get_storage` | 112–127 at `59c1473d` | `….getStorage` | W4 account prerequisite, empty-root return, then decode, key hash, lookup and SC6 on a present leaf. Backend operation remains open. |
-| `forks/amsterdam/witness_state.py::WitnessState.get_code` | 129–137 at `59c1473d` | `….getCode` | W5 sentinel and direct code DB access. Backend operation remains open. |
+| `forks/amsterdam/witness_state.py::WitnessState.get_code` | 129–137 at `59c1473d` | `CodeDB.getCode` in `STFSpec/StateWitness/CodeDB.lean`, exported by the StateWitness facade | Standalone W5 read supplied (Q133). The actual `PreState.getCode` binding to the backend remains open. |
 | `forks/amsterdam/witness_state.py::WitnessState.compute_state_root` | 139–202 at `59c1473d` | `….stateRoot` | W6 replays the complete diff and returns the state root. Backend operation remains open. |
 
 EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and the trie decoder and lookup used by W2–W4. EthStateCommit owns `_decode_account_from_leaf` and storage-leaf decoding (SC5–SC6).
@@ -50,6 +50,7 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
 - **EELS unit tests:** `tests/json_loader/test_witness_state.py` (`TestBuildNodeDb`, `TestBuildCodeDb`, `TestGetAccountOptional`, `TestGetStorage`, `TestGetCode`, `TestComputeStateRoot`, `TestCanonicalSecureTrieValidation`).
 - **Historical corpus observation (recorded 2026-09-29).** A full `tests-zkevm@v21.0.0` corpus run found 234 inputs that reached an unresolved stub in `_trie_lookup` (`ws:73`) [executed at `e1a316a0`].
 - **Code database.** `STFSpec/Conformance/StateWitness/CodeDBCallerProofs.lean` checks complete map construction, reconstruction and replacement, the separate predicate and the bare `Monad`/`KeccakQuery` builder through the library facade. `CodeDBGuards.lean` checks six complete tables from the pinned EELS builder [executed at `59c1473d`]. The inputs include empty input, empty code, duplicate code and byte lengths of 136 and 137. A stateful oracle checks the complete query trace and the final table when distinct byte strings receive equal keys.
+- **Standalone code read (W5).** `CodeDBGetCodeControls.lean` checks the exact facade type and 16 guards. The guards cover complete hit bytes, a shadowed nonempty value at the reserved key, both effects of changing the supplied sentinel, and an empty hit versus absence at the same nonreserved key. They check all 32 bytes of the typed miss and retain the prior query history through a private pure lift. Out-of-tree comparisons exercise the actual read on pinned EELS direct cases and the authenticated matched archive hit/miss under a standalone EXTCODECOPY handler. They do not execute the Lean guest or supply the real witness provider.
 - **`core` `#guard` cases:** a malformed storage trie never accessed (accepted); a malformed account-trie node off every path (rejected, even for a block that reads no account before root computation); a storage read of an account without storage (no decode); account-trie delete whose collapse needs a stub sibling, with the insertion ordered before and after it (W8 step 4); a pure storage clear of an untouched-account address (step 3); `getAccount?` failure surfacing first in `getStorage`; missing code; history condition: a root computation whose `accountChanges` address was never looked up (EELS uses `EMPTY_TRIE_ROOT`; documents why W7's precondition matters).
 - **Differential:** against `EthStateFull` on complete witnesses (identical roots); against EELS `WitnessState` on random pruned witnesses (bug-finding).
 
@@ -63,6 +64,7 @@ structure CodeDB where
 def CodeDB.Authentic (H : ByteArray → Hash32) (db : CodeDB) : Prop :=   -- F4: a predicate, not a field
   ∀ h c, db.map[h]? = some c → H c = h
 def CodeDB.build (codes : Array ByteArray) : m CodeDB       -- keys through the oracle; Authentic keccak256 at Id
+def CodeDB.getCode (consts : HashConsts) (db : CodeDB) (h : Hash32) : Except WitnessError ByteArray
 
 structure WitnessBackend where
   nodes : NodeDB
@@ -143,6 +145,7 @@ Per-query storage decoding repeats work that EELS caches by root (`ws:87–94`).
 ## 7. Contract and laws
 
 - [C] **Code database (W1).** `build_eq_reference` proves equality to the ordered list fold for every `Monad` and `KeccakQuery`. At `Id`, `authentic_build_id` proves `CodeDB.Authentic keccak256` for every input array. `lookup_build_id` proves that any raw table lookup returns the last input whose digest equals the key, or `none` when no digest matches. The proofs are private and reuse the pure `NodeDB` model and its map laws. The executable fold uses `CodeDB` and its own query and insertion step.
+- [C] **Code read (W5, Q133).** The pure read accepts any supplied constants and raw code table. It needs no coherence, authenticity or availability premise and supplies no public theorem. The eventual provider can lift the complete result with `pure`. Establishing provider agreement and availability needs the separate premises below.
 - [C] **Agreement up to collision:** `WitnessBackend.models` — from `EthCommit.decode_agreement` on the account trie and on each storage trie, plus `EthStateCommit`'s leaf round trips; `WitnessBackend.WF` supplies node/code authentication, coherent constants and the Id-run decoder/thunk agreement through the existing error adapter; `ModelsCode` follows from its code-DB clause. Q57's stored-record lookup conjunct follows by the §5 coherence rewrite on the Models branch. These premises apply to arbitrary backend records, not only to records returned by `build`.
 - [C] **Progress / data availability.** `LookupAvailable w a` requires
   successful eager account-root decoding (including off-path nodes) and a
@@ -188,6 +191,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - D5 (broad scope, monad-parametric): node and code DB builds, key hashing in lookups, and root updates go through `KeccakQuery`; complete decoding follows Q55; the displayed thunk/backend is Id only, while generic `PreState m` action/result ownership remains open; the theorems are stated at `m := Id`.
 - D8 (accepted): authenticated absence versus missing data.
 - D19 (accepted): eager decoding from the reference's trigger (W11).
+- Q133 (accepted): supply the named standalone W5 read before the backend (§5).
 - NEW-STATE-1 (from `EthState`): resolved: DECISIONS B1 (Q29).
 - NEW-WIT-1: resolved: DECISIONS B1 (Q36); only the clear order remains (F7).
 - NEW-WIT-2: resolved: DECISIONS B4 (Q37): no construction-time decoding (W11).
@@ -196,7 +200,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 ## 10. Gaps
 
-- **Backend construction and code access** (W1, W5). Compose the authenticated databases, parent state root and caller's constants into a backend. Implement the empty-code sentinel and missing-code error at the code access boundary.
+- **Backend construction and provider code access** (W1, W5). Compose the authenticated databases, parent state root and caller's constants into a backend. Connect the supplied W5 read to the actual provider using its stored constants and table. Agreement, provider availability and guest error classification remain open.
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **Order equivalences** (W8 step 3, which is F7, open; insert/delete groups) are unproved. A minimal example establishes step-4 order dependence [executed at `e1a316a0`]. No fixture in `tests-zkevm@v21.0.0` tests it on the account trie.
