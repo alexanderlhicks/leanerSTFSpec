@@ -798,9 +798,9 @@ and 7). The standalone CALL handler uses it for its charge and its denial
 credit (EthVmInstructions §7). The top-level value-transfer charge, the
 creation charge in `createEvm` and the new-account charge in
 `setDelegation` also use it (EthVmRunner §§2.2 and 2.3). `setDelegation`
-uses the authorization observer for its `AUTH_BASE` charge. The source
-also uses the new-account amount for the CALL resume credit and the
-SELFDESTRUCT creation charge, which have no Lean implementation.
+uses the authorization observer for its `AUTH_BASE` charge. Standalone
+SELFDESTRUCT uses the new-account observer for its creation charge
+(EthVmInstructions §2.7). The CALL resume credit is not implemented.
 The standalone SSTORE charge calculation uses the storage-set observer
 for its debit and optional credit (EthVmInstructions §§2.4 and 7).
 The system-transaction reservoir uses that amount with the existing
@@ -3733,11 +3733,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   operation and exactly two ordinary complete-Frame laws, private public-facade clients
   (including the exact padding bridge) and complete controls. The raw immutable
   `FrameCtx.systemAddress` field is supplied above. EthVmInstructions §7 supplies
-  local CALL and CREATE inheritance, and EthVmRunner §§2.2 and 7 supply the
-  standalone depth-0 context construction in `createEvm`. RunnerEnv assembly,
-  checked execution, nested child transport, both producer refinements,
-  transfer/static/gas ordering and composed Fork→Block→Runner transport remain
-  open. F20 acquisition/lifetime,
+  local CALL and CREATE inheritance and standalone SELFDESTRUCT emission.
+  EthVmRunner §§2.2 and 7 supply the standalone depth-0 context construction in
+  `createEvm`. RunnerEnv assembly, checked execution, composed address transport,
+  `processCall` emission and both producer refinements remain open. F20 acquisition/lifetime,
   generic D5 coupling, the runner settlement producer proof (F11), fuel, C1–C4
   and VM/guest/EEST/readiness remain open. No Core literal, global admission predicate or new runtime policy is introduced.
 
@@ -3822,11 +3821,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **State-gas amount callers (Q132).** Every supplied caller reads the
   §5 observers. The standalone SSTORE debit and credit use the storage-set
   observer. The standalone CALL and CREATE charges and credits, the
-  top-level value-transfer and creation charges and the authorization fold
+  standalone SELFDESTRUCT creation charge, the top-level value-transfer
+  and creation charges and the authorization fold
   use the new-account observer, and the fold also uses the authorization
-  observer (EthVmInstructions and EthVmRunner §7). The CALL resume credit,
-  the SELFDESTRUCT creation charge and the system-transaction reservoir have
-  no implementation yet, and they must use the same observers. Establish
+  observer (EthVmInstructions and EthVmRunner §7). The CALL resume credit
+  and the system-transaction reservoir are not implemented. They must use
+  the same observers. Establish
   the reached comparisons with the effective Python bindings.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.

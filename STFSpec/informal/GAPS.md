@@ -950,11 +950,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   operation and exactly two ordinary complete-Frame laws, private public-facade clients
   (including the exact padding bridge) and complete controls. The raw immutable
   `FrameCtx.systemAddress` field is supplied above. EthVmInstructions §7 supplies
-  local CALL and CREATE inheritance, and EthVmRunner §§2.2 and 7 supply the
-  standalone depth-0 context construction in `createEvm`. RunnerEnv assembly,
-  checked execution, nested child transport, both producer refinements,
-  transfer/static/gas ordering and composed Fork→Block→Runner transport remain
-  open. F20 acquisition/lifetime,
+  local CALL and CREATE inheritance and standalone SELFDESTRUCT emission.
+  EthVmRunner §§2.2 and 7 supply the standalone depth-0 context construction in
+  `createEvm`. RunnerEnv assembly, checked execution, composed address transport,
+  `processCall` emission and both producer refinements remain open. F20 acquisition/lifetime,
   generic D5 coupling, the runner settlement producer proof (F11), fuel, C1–C4
   and VM/guest/EEST/readiness remain open. No Core literal, global admission predicate or new runtime policy is introduced.
 
@@ -1039,11 +1038,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **State-gas amount callers (Q132).** Every supplied caller reads the
   §5 observers. The standalone SSTORE debit and credit use the storage-set
   observer. The standalone CALL and CREATE charges and credits, the
-  top-level value-transfer and creation charges and the authorization fold
+  standalone SELFDESTRUCT creation charge, the top-level value-transfer
+  and creation charges and the authorization fold
   use the new-account observer, and the fold also uses the authorization
-  observer (EthVmInstructions and EthVmRunner §7). The CALL resume credit,
-  the SELFDESTRUCT creation charge and the system-transaction reservoir have
-  no implementation yet, and they must use the same observers. Establish
+  observer (EthVmInstructions and EthVmRunner §7). The CALL resume credit
+  and the system-transaction reservoir are not implemented. They must use
+  the same observers. Establish
   the reached comparisons with the effective Python bindings.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
@@ -1148,11 +1148,18 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   EthVmRunner §7 owns the adopted proof-carrying route. The settled executor
   and generic Q83 effect bridge remain open.
 
-- **F8 address inheritance and SELFDESTRUCT:** The Q108 local CALL context is supplied. Composed inheritance through nested execution and actual SELFDESTRUCT emission remain unimplemented. Require complete logs under independently varied nonliteral address and topic, zero balance, unequal/equal beneficiary and existing gas/static/state-fault ordering. Preserve revert/halt log discard through the runner.
+- **F8 address inheritance and SELFDESTRUCT:** The Q108 local CALL context
+  and standalone SELFDESTRUCT emission are supplied. Connect dispatch,
+  composed inheritance through nested execution and State/provider
+  correspondence at the reached failure prefixes. Compare complete logs
+  under independently varied address and topic through the runner.
+  Preserve revert/halt log discard and post-transaction deletion.
 
-- **SELFDESTRUCT execution charge (Q131).** Implement the ordered handler and
-  its local charge and effect laws. Compare the raw seed cases in §4 and the
-  pinned source. Creation state-price ownership is specified separately.
+- **SELFDESTRUCT charge correspondence (Q131, Q132).** The standalone
+  handler, private paid-continuation and terminal funding laws, and §4
+  controls are supplied. Relate the complete ordered charge and effect
+  prefixes to the pinned source, including the reached Q132 source
+  binding and wider raw-price cases.
 
 - **SSTORE (Q102).** §§3–5 and 7 supply the charge calculation, its
   whole-result law, and the standalone handler with private ordered
