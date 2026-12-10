@@ -1050,9 +1050,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
-- **Raw GasCosts data is supplied:** §3/§5/§7 own the exact class-plus-seven-BLS 144-field boundary, source-shaped types and two discharged ordinary ext/eta laws. Universal constructor/public-law and selected-cost charge clients supply the local data seam; no pinned values, defaults, instances, factory or supported-policy predicate is supplied.
+- **Raw GasCosts data is supplied:** §§3/5/7 own the 145 top-level fields, including the final Q135 group, and both ordinary ext/eta laws. The complete-construction and selected-cost charge clients establish the local data seam. No pinned values, defaults, instances, factory or supported-policy predicate are supplied here.
 - **B8 pricing and specialization remain partial:** the current EthFork literal values are supplied (EthFork §3). Module-derived maximum placement and checked-U64 range, BLS executable index/denominator support, alias/derived-field coherence and config/consumer coherence remain open. They block the corresponding claims, not the supplied raw record. No unsupported-config completion or Memory-pricing policy choice follows.
-- **MODEXP tariff carrier (Q135):** the group and `GasCosts` extension in §§5 and 7 are unimplemented. Migrate all complete named and positional constructors, ext/eta laws and their clients, and complete raw schedule profiles and observers. Verify that every original field retains its value and that unrelated record updates preserve the appended group. EthFork §10 owns the pinned value and observation migration.
 - **Bounded Stack is partially supplied:** §3/§7 own the private bounded carrier, seven operations and ten ordinary laws (Q82). Actual handler/frame ownership and compiled allocation/C1–C4 checks remain open; no whole VM or guest gate follows.
 - **Scalar immediate decoders are supplied:** §3/§7 own the two existing UInt8 APIs and eight discharged ordinary laws. Complete 512-result guards, interpreted target/source frames and public-only clients establish the local slice. Actual handler/depth/gas/PC ordering, compiled costs, resource and guest gates remain open.
 - **Padded buffer read is supplied:** §3/§7 own the standalone existing Bytes/U256 adapter and exactly three discharged ordinary laws. Complete-byte guards, public-only clients and strict frame controls are local evidence. Successful Python correspondence retains its explicit runtime/dependency/width/allocation premises; compiled costs, actual caller reachability and all Memory/R1/C1–C4/guest gates remain open.
@@ -1291,8 +1290,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD and BLS12-381 G2ADD entries and
   their local laws. The public point adapters, concrete field interpretation,
   pairing entries and production cost measurements remain open. MODEXP's three Nat pricing helpers and
-  minimum-charge law are supplied. The Q135 configured quote and its equality at
-  the Amsterdam group remain open, as do the standalone descriptor checks,
+  minimum-charge law are supplied. EthVmCore and EthFork supply the Q135 data.
+  The configured quote and its equality at the Amsterdam values remain open,
+  as do the standalone descriptor checks,
   exponent-head read, payment, exponentiation and output. The 18 address
   identifiers and three PointEvaluation constants are supplied (§§3–5).
   The PointEvaluation action remains open, as do normal forms, active-set
@@ -1609,7 +1609,6 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **The deposit contract address is mainnet-only.** Test chains use the same constant. This is not a parameter by chain id.
 - **Transition fixtures** `for_bpo2toamsterdamattime15k`: pre-fork blocks are bpo2, which is not instantiated (D3). Their `blockchain_tests` form cannot be run in full by `EthConformance`, and the runnable subset is unlisted. The parent-header fallback decodes a bpo2 header as a bpo5 `PrevHeader`; the shapes are assumed identical [I, not checked for bpo2].
 - **Currently supplied R-F4 VM values:** §3 owns the exact bounded implementation, `rfl` depth law and complete literal/native/parser controls. Remaining BlockConfig values, precompile table, effective source binding of the Q132 state-amount observers (EthVmCore §3), module-derived blob maximum placement, actual FrameCtx/consumer coherence, behavioural termination and guest/EEST/resource/cost gates stay open.
-- **MODEXP tariff values (Q135):** the Amsterdam group in R-F4 and its complete literal, guard, native observation, catalogue and strict reader controls (§§3 and 4) remain to be supplied. Preserve the old values and their provenance.
 - **Runtime-patchable gas constants** in EELS (`gas.py:36, 61`): this module fixes the pinned values. A future pin or changed source schedule requires renewed independent acquisition and updated values/controls; the frozen reader does not select a repricing utility or a patched runtime schedule. The acquisition tooling is outside this repository and has no `--check` mode; promoting a catalogue-versus-pinned-EELS check to `scripts/` and CI is outstanding.
 - The **minimum transaction encoding size** needed for law 3 is not established.
 - **`TerminationReady`** is a placeholder: its exact statement depends on the unfinished fuel-adequacy investigation (ARCHITECTURE §5.5; [REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks) G2–G7).

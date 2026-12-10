@@ -36,12 +36,12 @@ It exports one configured entry point, `Amsterdam.executeBlock`, for `EthStatele
   - blob schedule: `PER_BLOB 2¹⁷`, `BLOB_SCHEDULE_TARGET 14`, `BLOB_SCHEDULE_MAX 21`, `BLOB_BASE_COST 2¹³`, `BLOB_MIN_GASPRICE 1`, `BLOB_BASE_FEE_UPDATE_FRACTION 11 684 671`, so `MAX_BLOB_GAS_PER_BLOCK = 2 752 512` and the target is 1 835 008;
   - state gas: `COST_PER_STATE_BYTE 1530`, `STORAGE_SET 97 920`, `NEW_ACCOUNT 183 600`, `AUTH_BASE 35 190`.
   
-  With the planned Q135 group, Amsterdam `gasCosts.modexp` must supply `minimum = 500`,
+  Amsterdam `gasCosts.modexp` supplies `minimum = 500` (Q135),
   `shortWidthLimit = 32`, `shortComplexity = 16`, `longComplexityFactor = 2`,
   and `exponentTailFactor = 16`. EELS `vm/precompiled_contracts/modexp.py:94–99,122–140,173–176`
   gives those values in the pinned formula. The configured entry will read the
   group, while the existing fixed-source pricing helpers keep their literal
-  formula (EthPrecompiles §2.3). The group is not yet supplied.
+  formula (EthPrecompiles §2.3). No configured entry is supplied by these data.
 
   EELS notes that these classes "may be patched at runtime by a future gas repricing utility" (`gas.py:36, 61`). The spec fixes them as constants; no runtime patching exists.
 - **R-F5 (precompile table)** (`vm/precompiled_contracts/mapping.py:59`, owned by G2). `amsterdam.precompiles` must map exactly 18 addresses:
@@ -237,28 +237,34 @@ record types and `STACK_DEPTH_LIMIT`; these rows record their Amsterdam instanti
 
 | Pinned EELS value/provider | Lean declaration | Value/law status | Complete controls |
 |---|---|---|---|
-| `vm/gas.py:69–250`; BLS `__init__.py:37–301`, `bls12_381_pairing.py:46` | `STFSpec.Fork.Amsterdam.gasCosts` | **supplied:** all 144 stored fields in provider order: 137 Nat, one Int refund, four Base.U64, two Array Nat. Original aliases/dependencies remain expressions; refund computes Nat arithmetic before Int injection. Both full 128-entry discount arrays are retained. | `AmsterdamVmGuards.lean` guards every field/full array; public U64 laws establish all four concrete ranges and the successful checked product. Native producer emits every actual projection. |
+| `vm/gas.py:69–250`; BLS `__init__.py:37–301`, `bls12_381_pairing.py:46` | `STFSpec.Fork.Amsterdam.gasCosts` | **supplied:** 145 top-level fields. The first 144 retain their original types, provider order and values. Original aliases and dependencies remain expressions. The refund uses Nat arithmetic before Int injection. Both full 128-entry discount arrays are retained. The final field is the Q135 group below. | `AmsterdamVmGuards.lean` guards every original field and both arrays. Public U64 laws establish all four concrete ranges and the successful checked product. The native producer emits every projection. |
+| `vm/precompiled_contracts/modexp.py:94–99,122–140,173–176` | `STFSpec.Fork.Amsterdam.gasCosts.modexp` | **supplied:** the five Nat values of R-F4 in Core's `ModexpGasCosts`. | `AmsterdamVmGuards.lean` checks each of the five fields. The native producer and strict reader observe the full group in both direct and grouped records. |
 | `vm/gas.py:47–50` | `STFSpec.Fork.Amsterdam.stateGasCosts` | **supplied:** exactly the four existing inputs 1530/120/64/23. Separate derived state amounts are outside this record and slice. | Four stored projection guards; complete native output. |
 | `vm/interpreter.py:79–81` | `STFSpec.Fork.Amsterdam.vmLimits` | **supplied:** Core literal depth, code size `0x10000`, init size `2 * maxCodeSize`. | Three stored projection guards and private dependency/literal clients; complete native output. |
 | B8/F8 grouping of the three complete records | `STFSpec.Fork.Amsterdam.vmConfig` | **supplied:** exactly `⟨gasCosts, stateGasCosts, vmLimits⟩`, with actual whole-record grouping equality. | Private whole equality and public-import typed reconstruction, depth, memory/init-pricing clients; native output also emits all grouped projections. |
 | F8 | `STFSpec.Fork.Amsterdam.vmLimits_depth` | **discharged:** `vmConfig.limits.stackDepthLimit = STFSpec.Vm.Core.STACK_DEPTH_LIMIT`, by `rfl`. | Public-import literal/indexed-depth clients. |
 
-All paths in the controls column are under `STFSpec/Conformance/Fork/`.
-`amsterdam_vm_catalogue.json` contains the complete ordered field/type/literal
-catalogue; 137 rows carry a pinned source file/line and the remaining 14 a source
-description. Its `provenance` block records SHA-256 digests of the out-of-tree
-acquisition material (an independent catalogue and a full provider catalogue taken
-from the unchanged pinned providers) for traceability only: that material is not in
-this repository, and no in-tree check compares the catalogue with pinned EELS.
+`AmsterdamVmGuards.lean`, `amsterdam_vm_catalogue.json` and the reader are
+under `STFSpec/Conformance/Fork/`. The catalogue retains the original 151
+rows and their actual provenance at EELS `e1a316a0`. Of those rows, 137
+carry a source file and line and 14 carry a source description. The top-level
+`provenance` block retains the SHA-256 digests of the earlier independent
+catalogue and full provider catalogue. Those acquisitions remain out of tree.
+The appended MODEXP row separately records the current pin, exact source blob
+and digest, and the line, column and expression for each of the five operands.
+No in-tree check reruns the source acquisition.
+
 The checked-in reader `amsterdam_vm_values.py` imports no EELS and recomputes no
-source oracle. It compares complete native output from
-`scripts/AmsterdamVmNativeTests.lean`, including direct records and the actual
-VmConfig projections, with recursively exact numeric types and full ordered arrays.
-Parser controls reject changed values, Bool/number confusion, duplicate/extra/missing
-fields, array edits/order/length changes and malformed JSON under normal Python
-and `-O`. CONTRIBUTING §6.3 and CI build/audit/run the producer and both reader modes.
-No benchmark or whole-config/behaviour/readiness conclusion follows.
-The supplied catalogue and controls do not yet include the Q135 group.
+source oracle. It compares the complete native output from
+`scripts/AmsterdamVmNativeTests.lean` with the frozen values. The direct
+`gasCosts`, `stateGasCosts` and `vmLimits` records have 152 top-level fields
+in total (145 + 4 + 3). Counting each ordered array element and each MODEXP
+member separately gives 410 numeric leaves. The producer emits a second view
+through the actual `vmConfig` projections, for 820 numeric leaves across both.
+The reader checks exact JSON types and complete field sets, including both
+MODEXP objects, and checks arrays in order. CONTRIBUTING §6.3 and CI build and
+audit the producer and run the reader and both parser regression modes. This
+is not a benchmark, configuration assembly or behaviour/readiness result.
 
 **External semantics.** `hex_to_address` (`utils/hexadecimal.py`, G1) must be case-insensitive and left-pad to 20 bytes. The addresses above are given checksummed, and `0x01`/`0x100` are short forms. `ForkCriteria`/`Unscheduled` (`ethereum/fork_criteria.py`) are outside the inventory. They are recorded as a comment and have no semantics here.
 
@@ -282,12 +288,16 @@ The supplied catalogue and controls do not yet include the Q135 group.
   - Each discharge lemma of §7 as a `decide`-free `#guard` on the concrete numbers.
 - **Adversarial.** A call to `0x12` or `0xff` (not a precompile, so it is not warm); a call to `0x100` (warm); a block whose deposit log comes from a non-mainnet deposit address (ignored).
 
-For Q135, retain every existing R-F4 value and test all five new values.
-The complete native observation must include the nested tariff object in both
-`gasCosts` and `vmConfig.costs`. Its strict reader must reject any wrong or
-missing tariff member and any extra member, without weakening the old checks.
-Bind the new literals to the current source pin without relabelling the older
-catalogue's provenance.
+**MODEXP tariff observations (Q135).** The five guards check the R-F4 values.
+A separate comparison of the native observation with its authenticated
+pre-extension capture retained all 810 old projected leaves when the two new
+objects were removed. The committed parser regressions retain the old array,
+value, shape and malformed JSON cases. They also mutate the MODEXP objects
+independently in `gasCosts` and `vmConfig.costs`. The reader rejects missing,
+extra and duplicate members, wrong field or group types and wrong numeric
+values. The suite passes 4,310 rejection cases in both ordinary and optimized
+Python. These are complete record observations, not an execution of MODEXP or
+a new EELS acquisition of the earlier catalogue.
 
 ## 5. Interface
 
@@ -316,7 +326,7 @@ def systemAddrs : Block.SystemAddrs              -- complete R-F2 supplied; valu
 def txParams : Block.TxParams :=
   { blobCountLimit := 6, accessListAddressFloorTokens := 80,
     accessListStorageKeyFloorTokens := 128 }       -- R-F3 supplied
-def gasCosts     : Vm.Core.GasCosts      where …     -- R-F4, supplied values plus the planned Q135 group
+def gasCosts     : Vm.Core.GasCosts      where …     -- R-F4, supplied values including the Q135 group
 def stateGasCosts: Vm.Core.StateGasCosts where …
 def vmLimits : Vm.Core.VmLimits :=
   let maxCodeSize := 0x10000
@@ -415,7 +425,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **D13/D17**: `TerminationReady` is the gas-schedule hypothesis of the recursive runner.
 - **D5** (provisional, broad): `executeBlock` is monad-parametric; the keccak-derived constants are `HashConsts`, forwarded from the caller under F20, not literals here.
 - **D21** (accepted): no `@[csimp]` here; constants are plain definitions.
-- Values in `EthFork`, types next to their semantics: resolved by DECISIONS B8 (Q1/Q26/Q43) and F8. Q135 specifies the planned MODEXP tariff group in R-F4.
+- Values in `EthFork`, types next to their semantics: resolved by DECISIONS B8 (Q1/Q26/Q43) and F8. R-F4 gives the supplied Q135 tariff values.
 
 ## 10. Gaps
 
@@ -438,7 +448,6 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **The deposit contract address is mainnet-only.** Test chains use the same constant. This is not a parameter by chain id.
 - **Transition fixtures** `for_bpo2toamsterdamattime15k`: pre-fork blocks are bpo2, which is not instantiated (D3). Their `blockchain_tests` form cannot be run in full by `EthConformance`, and the runnable subset is unlisted. The parent-header fallback decodes a bpo2 header as a bpo5 `PrevHeader`; the shapes are assumed identical [I, not checked for bpo2].
 - **Currently supplied R-F4 VM values:** §3 owns the exact bounded implementation, `rfl` depth law and complete literal/native/parser controls. Remaining BlockConfig values, precompile table, effective source binding of the Q132 state-amount observers (EthVmCore §3), module-derived blob maximum placement, actual FrameCtx/consumer coherence, behavioural termination and guest/EEST/resource/cost gates stay open.
-- **MODEXP tariff values (Q135):** the Amsterdam group in R-F4 and its complete literal, guard, native observation, catalogue and strict reader controls (§§3 and 4) remain to be supplied. Preserve the old values and their provenance.
 - **Runtime-patchable gas constants** in EELS (`gas.py:36, 61`): this module fixes the pinned values. A future pin or changed source schedule requires renewed independent acquisition and updated values/controls; the frozen reader does not select a repricing utility or a patched runtime schedule. The acquisition tooling is outside this repository and has no `--check` mode; promoting a catalogue-versus-pinned-EELS check to `scripts/` and CI is outstanding.
 - The **minimum transaction encoding size** needed for law 3 is not established.
 - **`TerminationReady`** is a placeholder: its exact statement depends on the unfinished fuel-adequacy investigation (ARCHITECTURE §5.5; [REVIEW §7](../REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks) G2–G7).

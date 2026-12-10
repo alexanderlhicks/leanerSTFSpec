@@ -15,6 +15,14 @@ Spec guidance: `STFSpec/informal/modules/EthFork.md` §§3–4.
 
 open STFSpec STFSpec.Vm.Core STFSpec.Fork.Amsterdam Lean
 
+private def modexpGasCostsJson (c : ModexpGasCosts) : Json := Json.mkObj [
+  ("minimum", toJson c.minimum),
+  ("shortWidthLimit", toJson c.shortWidthLimit),
+  ("shortComplexity", toJson c.shortComplexity),
+  ("longComplexityFactor", toJson c.longComplexityFactor),
+  ("exponentTailFactor", toJson c.exponentTailFactor)
+]
+
 private def gasCostsJson (c : GasCosts) : Json := Json.mkObj [
   ("base", toJson (c.base)),
   ("veryLow", toJson (c.veryLow)),
@@ -159,7 +167,8 @@ private def gasCostsJson (c : GasCosts) : Json := Json.mkObj [
   ("blsG2KDiscount", toJson (c.blsG2KDiscount.toList)),
   ("blsG1MaxDiscount", toJson (c.blsG1MaxDiscount)),
   ("blsG2MaxDiscount", toJson (c.blsG2MaxDiscount)),
-  ("blsMultiplier", toJson (c.blsMultiplier))
+  ("blsMultiplier", toJson (c.blsMultiplier)),
+  ("modexp", modexpGasCostsJson c.modexp)
 ]
 
 private def stateGasCostsJson (c : StateGasCosts) : Json := Json.mkObj [

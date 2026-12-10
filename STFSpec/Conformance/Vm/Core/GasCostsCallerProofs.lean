@@ -161,6 +161,7 @@ private theorem supplied_constructor_eta
     (blsG1MaxDiscount : Nat)
     (blsG2MaxDiscount : Nat)
     (blsMultiplier : Nat)
+    (modexp : ModexpGasCosts)
     : let c : GasCosts := {
         base := base
         veryLow := veryLow
@@ -306,6 +307,7 @@ private theorem supplied_constructor_eta
         blsG1MaxDiscount := blsG1MaxDiscount
         blsG2MaxDiscount := blsG2MaxDiscount
         blsMultiplier := blsMultiplier
+        modexp := modexp
       }
       GasCosts.mk
         c.base
@@ -452,6 +454,7 @@ private theorem supplied_constructor_eta
         c.blsG1MaxDiscount
         c.blsG2MaxDiscount
         c.blsMultiplier
+        c.modexp
         = c := by
   exact GasCosts.eta _
 
@@ -600,6 +603,7 @@ private theorem public_ext (a b : GasCosts)
     (h_blsG1MaxDiscount : a.blsG1MaxDiscount = b.blsG1MaxDiscount)
     (h_blsG2MaxDiscount : a.blsG2MaxDiscount = b.blsG2MaxDiscount)
     (h_blsMultiplier : a.blsMultiplier = b.blsMultiplier)
+    (h_modexp : a.modexp = b.modexp)
     : a = b := by
   exact GasCosts.ext a b
     h_base
@@ -746,6 +750,31 @@ private theorem public_ext (a b : GasCosts)
     h_blsG1MaxDiscount
     h_blsG2MaxDiscount
     h_blsMultiplier
+    h_modexp
+
+private theorem raw_tariff_fields (minimum shortWidthLimit shortComplexity
+    longComplexityFactor exponentTailFactor : Nat) :
+    let prices := ModexpGasCosts.mk minimum shortWidthLimit shortComplexity
+      longComplexityFactor exponentTailFactor
+    prices.minimum = minimum ∧ prices.shortWidthLimit = shortWidthLimit ∧
+      prices.shortComplexity = shortComplexity ∧
+      prices.longComplexityFactor = longComplexityFactor ∧
+      prices.exponentTailFactor = exponentTailFactor := ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+private theorem unrelated_update_keeps_tariffs (c : GasCosts) (price : Nat) :
+    ({ c with opcodeAdd := price } : GasCosts).modexp = c.modexp := rfl
+
+private theorem replacing_tariffs_keeps_old_fields (c : GasCosts) (prices : ModexpGasCosts) :
+    ({ ({ c with modexp := prices } : GasCosts) with modexp := c.modexp } : GasCosts) = c := by
+  cases c
+  rfl
+
+private theorem changed_minimum_changes_schedule (c : GasCosts) :
+    ({ c with modexp.minimum := c.modexp.minimum + 1 } : GasCosts) ≠ c := by
+  intro h
+  have hmin := congrArg (fun costs : GasCosts ↦ costs.modexp.minimum) h
+  change c.modexp.minimum + 1 = c.modexp.minimum at hmin
+  omega
 
 -- The existing numeric charge consumer observes only the selected opcodeAdd cost.
 -- Equality is of the whole Except result (including every success meter field).

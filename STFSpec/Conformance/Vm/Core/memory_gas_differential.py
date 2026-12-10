@@ -787,6 +787,13 @@ PROFILES = {
         "blsG1MaxDiscount": "Nat",
         "blsG2MaxDiscount": "Nat",
         "blsMultiplier": "Nat",
+        "modexp": {
+            "minimum": "Nat",
+            "shortWidthLimit": "Nat",
+            "shortComplexity": "Nat",
+            "longComplexityFactor": "Nat",
+            "exponentTailFactor": "Nat",
+        },
     },
     "profiles": {
         "rawA": {
@@ -935,6 +942,13 @@ PROFILES = {
                 "blsG1MaxDiscount": "0",
                 "blsG2MaxDiscount": "0",
                 "blsMultiplier": "0",
+                "modexp": {
+                    "minimum": "0",
+                    "shortWidthLimit": "0",
+                    "shortComplexity": "0",
+                    "longComplexityFactor": "0",
+                    "exponentTailFactor": "0",
+                },
             },
             "stateCosts": {
                 "costPerStateByte": "0",
@@ -1090,6 +1104,13 @@ PROFILES = {
                 "blsG1MaxDiscount": "1",
                 "blsG2MaxDiscount": "1",
                 "blsMultiplier": "1",
+                "modexp": {
+                    "minimum": "17",
+                    "shortWidthLimit": "5",
+                    "shortComplexity": "11",
+                    "longComplexityFactor": "7",
+                    "exponentTailFactor": "13",
+                },
             },
             "stateCosts": {
                 "costPerStateByte": "2",
@@ -1440,15 +1461,19 @@ def lean_cfg(name, profile):
     costs = []
     for field, value in profile["costs"].items():
         ty = PROFILES["fieldTypes"][field]
-        text = (
-            ("#[" + ", ".join(value) + "]")
-            if ty == "Array Nat"
-            else ("(" + value + ")")
-            if ty == "Int"
-            else "U64.ofNat " + value
-            if ty == "U64"
-            else value
-        )
+        if type(ty) is dict:
+            members = "\n".join(f"      {member} := {value[member]}" for member in ty)
+            text = "{\n" + members + "\n    }"
+        else:
+            text = (
+                ("#[" + ", ".join(value) + "]")
+                if ty == "Array Nat"
+                else ("(" + value + ")")
+                if ty == "Int"
+                else "U64.ofNat " + value
+                if ty == "U64"
+                else value
+            )
         costs.append(f"    {field} := {text}")
     return (
         f"private def {name} : VmConfig := {{\n  costs := {{\n"
@@ -1558,9 +1583,13 @@ open STFSpec.Vm.Core STFSpec.Base Lean
 """ + definitions()
     cost_fields = []
     for name, ty in PROFILES["fieldTypes"].items():
-        cost_fields.append(
-            '("' + name + '", toJson c.costs.' + name + (".toNat" if ty == "U64" else "") + ")"
-        )
+        if type(ty) is dict:
+            members = ", ".join(f'("{member}", toJson c.costs.{name}.{member})' for member in ty)
+            cost_fields.append(f'("{name}", Json.mkObj [{members}])')
+        else:
+            cost_fields.append(
+                '("' + name + '", toJson c.costs.' + name + (".toNat" if ty == "U64" else "") + ")"
+            )
     state_fields = [
         '("' + n + '", toJson c.stateCosts.' + n + ")"
         for n in PROFILES["profiles"]["rawA"]["stateCosts"]

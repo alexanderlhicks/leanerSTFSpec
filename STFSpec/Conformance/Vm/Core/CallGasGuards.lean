@@ -157,6 +157,7 @@ private def raw_pinned : VmConfig := {
     blsG1MaxDiscount := 0
     blsG2MaxDiscount := 0
     blsMultiplier := 0
+    modexp := ⟨0, 0, 0, 0, 0⟩
   }
   stateCosts := {
     costPerStateByte := 2,
@@ -313,6 +314,7 @@ private def raw_generic : VmConfig := {
     blsG1MaxDiscount := 1
     blsG2MaxDiscount := 1
     blsMultiplier := 1
+    modexp := ⟨17, 5, 11, 7, 13⟩
   }
   stateCosts := {
     costPerStateByte := 2,
@@ -469,6 +471,7 @@ private def raw_zeroWord : VmConfig := {
     blsG1MaxDiscount := 1
     blsG2MaxDiscount := 1
     blsMultiplier := 1
+    modexp := ⟨17, 5, 11, 7, 13⟩
   }
   stateCosts := {
     costPerStateByte := 2,

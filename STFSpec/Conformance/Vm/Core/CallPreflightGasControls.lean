@@ -163,6 +163,7 @@ private def rawConfig : VmConfig := {
     blsG1MaxDiscount := 0
     blsG2MaxDiscount := 0
     blsMultiplier := 0
+    modexp := ⟨0, 0, 0, 0, 0⟩
   }
   stateCosts := {
     costPerStateByte := 2,

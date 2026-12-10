@@ -26,8 +26,7 @@ def rejected(data, label):
 
 
 def main():
-    expected = READER.frozen_values()
-    READER.parse_target(encoded(expected))
+    expected = READER.parse_target(encoded(READER.frozen_values()))
     count = 0
     # Exercise every scalar and every array entry, through both direct and grouped
     # record paths. Each one must independently affect complete comparison.
@@ -61,7 +60,41 @@ def main():
             del mutated[group][key]
             rejected(encoded(mutated), "missing field")
             count += 1
+    # Change one tariff projection at a time, without sharing the two JSON objects.
     for path in (["gasCosts"], ["vmConfig", "costs"]):
+        def costs_at(value):
+            for key in path:
+                value = value[key]
+            return value
+
+        for key in costs_at(expected)["modexp"]:
+            mutated = copy.deepcopy(expected)
+            del costs_at(mutated)["modexp"][key]
+            rejected(encoded(mutated), "missing tariff member")
+            count += 1
+        mutated = copy.deepcopy(expected)
+        costs_at(mutated)["modexp"]["extra"] = 0
+        rejected(encoded(mutated), "extra tariff member")
+        count += 1
+        mutated = copy.deepcopy(expected)
+        del costs_at(mutated)["modexp"]
+        rejected(encoded(mutated), "missing tariff group")
+        count += 1
+        for bad_group in (500, [], None):
+            mutated = copy.deepcopy(expected)
+            costs_at(mutated)["modexp"] = bad_group
+            rejected(encoded(mutated), "wrong tariff group type")
+            count += 1
+        group = b'"modexp":' + encoded(costs_at(expected)["modexp"])
+        first, middle, last = encoded(expected).split(group)
+        duplicate = group[:-1] + b',"minimum":500}'
+        if path == ["gasCosts"]:
+            duplicate_json = first + duplicate + middle + group + last
+        else:
+            duplicate_json = first + group + middle + duplicate + last
+        rejected(duplicate_json, "duplicate tariff member")
+        count += 1
+
         for table in ("blsG1KDiscount", "blsG2KDiscount"):
             for operation in ("short", "extra", "reverse", "swap", "duplicate"):
                 mutated = copy.deepcopy(expected)
