@@ -84,6 +84,8 @@ and so there is no 2-torsion [I]; the check is kept literally anyway.)
 including `pow(0, 0, m) = 1 % m` (so `0` when `m = 1`) [V: Python semantics]. MODEXP never calls
 it with `m = 0` (`modexp.py:68–69` special-cases a zero modulus) [V]. Operand sizes are bounded
 by 1024 bytes each (EIP-7823, `modexp.py:32–42`) [V], so `b`, `m < 2^8192` and `e < 2^8192`.
+The standalone entry uses the existing reference field power through its
+private bridge (EthPrecompiles §7). The separate public `powMod` remains open.
 `powMod` must be total, structurally recursive on the exponent's bits, and must not materialise
 `b^e`.
 

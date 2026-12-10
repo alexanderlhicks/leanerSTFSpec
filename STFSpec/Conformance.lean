@@ -534,6 +534,7 @@ import STFSpec.Conformance.Precompiles.Blake2fControls
 import STFSpec.Conformance.Precompiles.Bn254G1Controls
 import STFSpec.Conformance.Precompiles.EcrecoverControls
 import STFSpec.Conformance.Precompiles.BlsAddControls
+import STFSpec.Conformance.Precompiles.ModexpControls
 import STFSpec.Conformance.Precompiles.ModexpPricingControls
 
 import STFSpec.Conformance.Vm.Core.TransferLogCallerProofs

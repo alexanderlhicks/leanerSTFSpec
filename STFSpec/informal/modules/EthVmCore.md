@@ -721,7 +721,7 @@ predicate or an initialized `VmConfig`.
 | `precompiled_contracts/bls12_381/bls12_381_pairing.py:46`; B8/F9 | `blsPairingBase`, `blsPairingPerPair : Nat`, appended after the class fields | Independent raw scalars; values belong to EthFork |
 | `precompiled_contracts/bls12_381/__init__.py:37,168`; B8/F9 | `blsG1KDiscount`, `blsG2KDiscount : Array Nat`, next in order | Arbitrary complete ordered arrays, including empty/short arrays; no index premise supplied |
 | `precompiled_contracts/bls12_381/__init__.py:299–301`; B8/F9 | `blsG1MaxDiscount`, `blsG2MaxDiscount`, `blsMultiplier : Nat`, before the MODEXP group | Independent raw scalars, including zero multiplier; no divisor premise supplied |
-| `precompiled_contracts/modexp.py:94–99,122–140,173–176`; Q135 | `ModexpGasCosts` and the last projection `GasCosts.modexp : ModexpGasCosts` | Five independent Nat fields (§5). The whole-record laws include the group. EthFork R-F4 owns the pinned values. No configured quote or action is supplied. |
+| `precompiled_contracts/modexp.py:94–99,122–140,173–176`; Q135 | `ModexpGasCosts` and the last projection `GasCosts.modexp : ModexpGasCosts` | Five independent Nat fields (§5). The whole-record laws include the group. EthFork R-F4 owns the pinned values. EthPrecompiles §§2.3 and 7 own the standalone consumer. |
 
 The top-level field types are 137 Nat, one Int, four Base.U64, two Array Nat
 and one `ModexpGasCosts`. The group itself holds five Nat fields. The records
@@ -3053,8 +3053,8 @@ consumer assumptions and fork initialization remain separate as recorded in §3.
 The five Nat fields add no default, coherence, positivity or admission
 premise. Updates of only other fields retain the group. The three stored
 fields and whole-field equations of `VmConfig` are unchanged. EthFork R-F4
-owns the Amsterdam values and EthPrecompiles §2.3 owns the unimplemented
-configured quote.
+owns the Amsterdam values. EthPrecompiles §§2.3 and 7 own the private
+configured quote and standalone consumer.
 
 **Stack** (model `List U256`, top first). The seven-operation bounded slice supplies
 exactly these ten **discharged** ordinary laws, for every Stack/word/Nat index
