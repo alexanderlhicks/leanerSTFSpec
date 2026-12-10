@@ -1358,13 +1358,14 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   partial-meter conditions needed by the R-TOP-2 rollback in the checked caller.
 
 - **Authorization fold in the runner:** `createEvm` composes `setDelegation`
-  with frame preparation. The checked caller, world restoration and reached
-  State and authority-set correspondence remain open.
+  with frame preparation. `Internal.prepareTopLevel` restores the saved writes
+  on a typed halt. The checked caller and general reached State and authority-set
+  correspondence remain open.
 
-- **Checked preparation-halt paid-write result (Q137):** implement the
-  checked pair in R-TOP-2 and the distinct successful preparation path
-  in R-TOP-3. Prove the pinned ordinary and system caller outcome projection
-  with the reached read observations and restored State. The proof does not
+- **Checked preparation-halt paid-write result (Q137):** the internal helper
+  supplies the checked pair in R-TOP-2 and returns the successful preparation
+  unchanged. Wire it into R-TOP-3 and prove the pinned ordinary and system
+  caller projection with the reached reads and restored State. This does not
   require equality with a retained mutable source set alias.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the

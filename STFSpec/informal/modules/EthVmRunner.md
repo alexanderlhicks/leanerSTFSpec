@@ -1,6 +1,6 @@
 # `EthVmRunner`: message-call and create execution, child frames, precompile dispatch, termination
 
-*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, local precompile adapter, top-level value-transfer charge, authorization fold and top-level frame preparation with the shared Q132 price supplied. Date: 2026-12-10. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, local precompile adapter, top-level value-transfer charge, authorization fold, top-level frame preparation with the shared Q132 price, and checked preparation rollback (Q137) supplied. Date: 2026-12-10. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F3, F8, F10, F11, F12, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D13, D14, D17, D22, D23, D24, D26 · questions: B11/Q28, B12/Q4, B14, F11, Q6/Q20, Q83, Q91, Q108, Q121, Q129, Q137.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference not yet checked by proof or execution. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -169,7 +169,7 @@ Preserve it through execution and use the internal settled result at resume
 | `forks/amsterdam/vm/interpreter.py::TransactionOutput` | 86 | `structure TransactionOutput` | Raw carrier supplied; Nat refund preserves the guided abstraction (Q66); producer conversion/range evidence remains open |
 | `forks/amsterdam/vm/interpreter.py::charge_value_transfer_to_non_alive_account` | 119 | `chargeValueTransferToNonAliveAccount` | Standalone charge using the Q132 new-account price, with complete private result checks (§§4–5 and 7). |
 | `forks/amsterdam/vm/interpreter.py::create_evm` | 133–232 | `createEvm` in `STFSpec/Vm/Runner/CreateEvm.lean` | Supplied preparation with typed halts inside `VmM`. Copies the supplied VM config and system address into immutable context (F8). The creation charge reads the Q132 new-account observer. |
-| `forks/amsterdam/vm/interpreter.py::process_top_level` | 235 | `processTopLevelChecked` | Planned O11 checked form. Q137 fixes the auxiliary result and its caller projection on a typed preparation halt (R-TOP-2, §7). |
+| `forks/amsterdam/vm/interpreter.py::process_top_level` | 235 | `processTopLevelChecked` | The internal `prepareTopLevel` in `STFSpec/Vm/Runner/TopPreparation.lean` supplies :261–288 and the Q137 halt pair. Dispatch and the full checked entry remain open (§7). |
 | `forks/amsterdam/vm/interpreter.py::process_create` | 324 | `processCreate` | |
 | `forks/amsterdam/vm/interpreter.py::process_call` | 395 | `processCall`, `prepareMessageTransfer`, `runFrame`, `runPrecompile` | The supplied preparation covers :414–431, before dispatch. The loop becomes `runFrame`. |
 | `forks/amsterdam/vm/eoa_delegation.py::SET_CODE_TX_MAGIC` | 35 | `SET_CODE_TX_MAGIC : Bytes := 0x05` | |
@@ -457,14 +457,18 @@ reached provider and Keccak calls. The tested provider rejection compares order
 and payload at the outer boundary, not Python exception types with Lean constructors.
 No fixture, opcode dispatch, rollback or emitted log is exercised here.
 
-**Open checked preparation-halt controls (Q137).** Give preparation a
-nonempty entry set and an authority not in that set. Cover account-write
-denial before insertion, a halt after insertion but before the authorization
-writes, and later preparation denial after authorization commit. Check the
-exact returned entry set, complete settled output, restored reversible State,
-surviving reads and absence of dispatch. A separate control must succeed at
-preparation and then reach a dispatched exceptional halt or revert. Its
-transaction-output pair keeps the successful preparation set.
+**Checked preparation-halt controls (Q137).**
+`TopPreparationControls.lean` uses a nonempty entry set and an authority
+outside it. It checks account-write denial before insertion, a halt after
+insertion but before the authorization writes, and later preparation
+denial after commit. Each halt compares all eight output fields, the
+entry set, the restored writes and the retained provider trace.
+Pinned EELS in ordinary and optimized modes agrees on the three halt
+outputs, the restored State and the reached provider observations.
+The source's retained set differs in the two paths that already inserted
+the authority, as Q137 specifies. Separate cases check a successful
+preparation and an outer creation fault. The prepared invalid byte is not dispatched. The successful
+preparation set through a later dispatch halt or revert remains open.
 
 **Open F8 producer controls.** Vary the supplied system address independently
 of the F20 topic and check complete logs through user and system entry, nested
@@ -507,7 +511,7 @@ suppression and discard after child success and outer revert or halt.
 
 ## 5. Interface
 
-Core §3/§4/§5/§7 supplies nominal OverflowSite/VmFault values, including `.u256Overflow .refundCounter`. Both original top-level unsigned casts and their order/bounds remain obligations of R-TOP-2/R-TOP-3; checked propagation, the F11 producer proof and G2–G7 remain open.
+Core §3/§4/§5/§7 supplies nominal OverflowSite/VmFault values, including `.u256Overflow .refundCounter`. The supplied R-TOP-2 result has zero refund. The reached R-TOP-3 unsigned cast, checked dispatch, the F11 producer proof and G2–G7 remain open.
 
 ```lean
 -- PrecompileResult, PrecompileFn, PrecompileTable and VmConfig are imported from EthVmCore.
@@ -799,12 +803,20 @@ call preparation after a successful authorization commit. The claim
 that `AUTH_BASE` is charged at most once per authority and never credited
 back still needs its production proof (`eoa_delegation.py:253–258`).
 
-**Checked preparation-halt projection (Q137, planned).** The paid-write
+**Checked preparation-halt projection (Q137).** The paid-write
 set can change before a later preparation halt
 (`eoa_delegation.py:298–319`). The source halt handler restores
 transaction State but not the separately retained environment set
 (`interpreter.py:267–288`). The checked Lean pair instead uses the entry
 set as specified in R-TOP-2.
+
+`Internal.prepareTopLevel` returns the complete prepared context, frame
+and reached set, or the complete settled halt and entry set. It uses
+the bounded entry meter and the State snapshot operation directly.
+`prepareTopLevel_run` gives the complete single-`createEvm` action
+for a lawful base monad, including the reached world and both result
+channels. The settled refund is exactly zero, so the source cast
+cannot fail at this boundary. This helper dispatches no frame.
 
 Compare the pinned ordinary and system halt routes through the returned
 transaction output, restored State and reached read observations. Only
@@ -891,13 +903,14 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   partial-meter conditions needed by the R-TOP-2 rollback in the checked caller.
 
 - **Authorization fold in the runner:** `createEvm` composes `setDelegation`
-  with frame preparation. The checked caller, world restoration and reached
-  State and authority-set correspondence remain open.
+  with frame preparation. `Internal.prepareTopLevel` restores the saved writes
+  on a typed halt. The checked caller and general reached State and authority-set
+  correspondence remain open.
 
-- **Checked preparation-halt paid-write result (Q137):** implement the
-  checked pair in R-TOP-2 and the distinct successful preparation path
-  in R-TOP-3. Prove the pinned ordinary and system caller outcome projection
-  with the reached read observations and restored State. The proof does not
+- **Checked preparation-halt paid-write result (Q137):** the internal helper
+  supplies the checked pair in R-TOP-2 and returns the successful preparation
+  unchanged. Wire it into R-TOP-3 and prove the pinned ordinary and system
+  caller projection with the reached reads and restored State. This does not
   require equality with a retained mutable source set alias.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
