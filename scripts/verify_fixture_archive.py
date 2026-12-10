@@ -20,6 +20,7 @@ these identities do not establish binary/source correspondence.
 import argparse
 from contextlib import contextmanager
 from collections import Counter
+from collections.abc import Callable, Mapping
 import hashlib
 import json
 import os
@@ -33,11 +34,12 @@ import tomllib
 
 from fixture_archive import (FixtureError, archive_json, archive_members, archive_name,
                              authenticated_source, hex_bytes, paired_bytes, strict_json)
-from typing import Any
+from typing import Any, TypeVar
 import sys
 
 # Defaults support direct projection probes; CLI/archive verification always supplies the pin.
 DEFAULT_FIELDS = {"input_field": "statelessInputBytes", "output_field": "statelessOutputBytes"}
+_Record = TypeVar("_Record")
 
 
 def same_json_value(actual: Any, expected: Any) -> bool:
@@ -105,8 +107,11 @@ def fixture_shape(file: str) -> tuple[str, str, str]:
     raise FixtureError(f"unsupported fixture file: {file}")
 
 
-def guest_records(file: str, value: Any, pin=DEFAULT_FIELDS):
-    """Project paired fields of blocks[] or engineNewPayloads[] entries, ignoring labels.
+def _project_guest_records(
+    file: str, value: Any, pin: Mapping[str, Any],
+    project: Callable[[dict[str, Any], bytes, bytes], _Record],
+) -> tuple[list[_Record], dict[tuple[str, str], tuple[str, str, str]]]:
+    """Validate both formats and project each decoded pair, ignoring validity labels.
 
     The file label selects the format, so blockIndex is the entry's position in that
     format's container. An entry with neither field is recordless.
@@ -137,10 +142,18 @@ def guest_records(file: str, value: Any, pin=DEFAULT_FIELDS):
             pair = paired_bytes(entry, pin, f"{location}:{container}[{index}]")
             if pair is None:
                 continue
-            input_bytes, _ = pair
-            records.append(({"file": file, "testId": test_id, "blockIndex": index,
-                             "infoHash": info_hash}, hashlib.sha256(input_bytes).digest()))
+            identity = {"file": file, "testId": test_id, "blockIndex": index,
+                        "infoHash": info_hash}
+            records.append(project(identity, *pair))
     return records, hashes
+
+
+def guest_records(file: str, value: Any, pin=DEFAULT_FIELDS):
+    """Return guest identities and input fingerprints, with the fixture metadata links."""
+    def fingerprint(identity, input_bytes, _output_bytes):
+        return identity, hashlib.sha256(input_bytes).digest()
+
+    return _project_guest_records(file, value, pin, fingerprint)
 
 
 def sorted_index(index: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -218,16 +231,12 @@ def lean_selection(counts: dict[str, int], limit: int | None, requested_content_
 
 def expected_content(name: str, raw: bytes, pin: dict[str, Any]) -> list[dict[str, Any]]:
     """Reconstruct canonical byte/identity replies from authenticated original JSON."""
-    original = strict_json(raw)
-    identities, _ = guest_records(name, original, pin)
-    _, container, _ = fixture_shape(name)
-    result = []
-    for identity, _ in identities:
-        entry = original[identity["testId"]][container][identity["blockIndex"]]
-        input_bytes, output_bytes = paired_bytes(entry, pin, name)
-        result.append({"id": identity, "input": "0x" + input_bytes.hex(),
-                       "expected": "0x" + output_bytes.hex()})
-    return result
+    def content(identity, input_bytes, output_bytes):
+        return {"id": identity, "input": "0x" + input_bytes.hex(),
+                "expected": "0x" + output_bytes.hex()}
+
+    records, _ = _project_guest_records(name, strict_json(raw), pin, content)
+    return records
 
 
 @contextmanager
