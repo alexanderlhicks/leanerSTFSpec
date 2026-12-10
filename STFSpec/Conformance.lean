@@ -82,6 +82,7 @@ import STFSpec.Conformance.Vm.Instructions.ChildFrameCallerProofs
 import STFSpec.Conformance.Vm.Instructions.ChildOutcomeCallerProofs
 import STFSpec.Conformance.Vm.Instructions.CreateRequestCallerProofs
 import STFSpec.Conformance.Vm.Instructions.OpsCallerProofs
+import STFSpec.Conformance.Vm.Instructions.DispatchControls
 import STFSpec.Conformance.Vm.Instructions.StepResultCallerProofs
 import STFSpec.Conformance.Vm.Instructions.StopCallerProofs
 import STFSpec.Conformance.Vm.Instructions.ReturnRevertControls
