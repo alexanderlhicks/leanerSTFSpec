@@ -12,7 +12,22 @@
 ## 2. Requirements
 
 - W1. **Construction** (`stateless.py:272–286`). The guest takes the last validated witness header as the parent. It builds the node DB from `witness.state` (`ws:28–30`), reads `parent_header.state_root`, and builds the code DB from `witness.codes` (`ws:33–35`), in that order. Both builders hash through `KeccakQuery` (D5/F4). `NodeDB.Authentic` and `CodeDB.Authentic` are separate predicates established for the builders at `m := Id`. EELS initializes an empty address-to-storage-root cache and an empty decoded-trie cache (`ws:75–81`). Construction decodes no trie (W11). The Lean backend carries the caller's `HashConsts` (`emptyTrieRoot`, `emptyCodeHash`) under EthStateless R5 (F20).
-- W2. **Decode trigger points** (O4 and `ws:83–94`). Account reads and storage reads with a nonempty storage root use one read cache, keyed by root hash. On a miss, EELS runs `decode_witness_to_mpt` with `secured=True` and `default=b""` and stores the trie after successful decoding. Thus account and storage reads reuse the same decoded trie if their roots coincide, as do storage reads for two accounts with equal storage roots. An empty account root still goes through this wrapper and cache. The decoder returns an empty trie without reading the node DB (`incremental_mpt.py:1046–1053`). Root computation uses fresh decodes for the changed storage tries and the account trie (W6 steps 1–2). Each reached decode eagerly processes all reachable nodes (EthCommit C13–C17, including Q90 for secured tries). Q55 runs the complete decoder query action at the decode trigger. The read key hashes go through `KeccakQuery` (D5). F6 and W10 govern the open Lean cache contract.
+- W2. **Read acquisition** (F6, O4 and `ws:75–94`). In stable concrete
+  `Id`, account reads and reached nonempty storage reads use one read-trie
+  memo, keyed by root. On a miss, run the complete Q55 decoder in secured
+  mode with byte default `b""`. It eagerly processes all reachable available preimages and
+  preserves unresolved children whose preimages are unavailable (EthCommit
+  C13–C17 and Q90). Insert the acquired trie after successful decoding and
+  before key hashing, path lookup or leaf decoding. A later path or leaf
+  failure leaves the entry in place. A failed acquisition inserts nothing, so
+  a later call may retry. A hit reuses the acquired trie, not an earlier lookup
+  result. Equal read roots can share an entry across account and storage reads
+  or across addresses. An empty account root still reaches acquisition. The
+  decoder returns an empty trie without consulting the node database, and W3
+  still hashes the address key (`incremental_mpt.py:366–371,1046–1053`). W4 gives
+  the distinct empty-storage rule. Read keys hash through `KeccakQuery` (D5).
+  W10 gives the
+  memo scope, and W6 keeps replay acquisitions separate.
 - W3. **Account read** (`get_account_optional a`, `ws:96–110`). Obtain the account trie through W2 before hashing `a`. A decode failure ends the read before the key hash. `mpt_get` hashes `a` even for an empty account trie and then walks the path (`incremental_mpt.py:366–402`, `EthCommit.lookup`). A reached unresolved stub raises `AssertionError` with assertions enabled (`incremental_mpt.py:375`, O4(c)). If the path is absent, record `EMPTY_TRIE_ROOT` for `a` in the address cache and return `none`. If a leaf is present, run `EthStateCommit.decodeAccountLeaf` (SC5). Record its storage root for `a` and return the account only after the leaf decodes successfully.
 - W4. **Storage read** (`get_storage a k`, `ws:112–127`). If the address cache has no entry for `a`, finish W3 first. Its decode, lookup and leaf failures precede any storage-trie work. If the cached storage root is `EMPTY_TRIE_ROOT`, return `0` before invoking the decoder wrapper or hashing `k`. Otherwise obtain the storage trie through W2 before `mpt_get` hashes `k` and walks its path. A decode failure skips key hashing, and a reached stub fails before leaf decoding (O4(c)). An absent slot returns `0`. Decode a present value with `rlp.decode_to(U256, leaf)` (EthStateCommit SC6).
 - W5. **Code read** (`get_code h`, `ws:129–137`, Q133). If `h` equals the supplied `EMPTY_CODE_HASH` (`HashConsts.emptyCodeHash`), return empty bytes before consulting the code DB. Otherwise look up `h` once. A hit returns the complete stored bytes, even if they are empty. A miss returns `.error (.missing (.code h))` with the full key, corresponding to the source `KeyError` (O4(d), B2). The read does not acquire constants, hash, check authenticity, use a trie or alter the table.
@@ -22,11 +37,32 @@
   3. Traverse the Python set union `set(storage_changes) | set(storage_clears)` in its iteration order. For each address without an explicit account change, read its original account through `get_account_optional`. If the account is present, rewrite its leaf with the root from step 1 or `EMPTY_TRIE_ROOT` for a pure clear (`ws:179–190`). F7 governs agreement with the source traversal (W8).
   4. Traverse `account_changes.items()` in first-write order (`EthState` R6). Select the root computed in step 1 if present, otherwise `EMPTY_TRIE_ROOT` for a clear, otherwise the address-cache entry with `EMPTY_TRIE_ROOT` as the fallback. This root selection makes no account read. Pass the value and selected root to `mpt_set`. A `None` value deletes the account (`ws:192–200`, `incremental_mpt.py:405–442`).
   5. Return the state root from `mpt_root(state_mpt)` (`ws:202`, `fork.py:325`).
+
+  The replay acquisitions in steps 1 and 2 do not consult or mutate a read
+  memo entry. Prerequisite or original-account reads in steps 1 and 3 use W3
+  and the ordinary read memo, with the read interpretation distinct from both
+  replay defaults.
 - W7. **History condition.** Step 4's default means EELS's root depends on which addresses were looked up earlier. `EthState` guarantees every address in `accountChanges` was looked up (`AccountWritesLookedUp`, `EthState` R32). Under that condition, at concrete Id with its stable hash interpretation, looking the account up again (deterministic, and certain to succeed because it succeeded before) gives the same storage root; the Id prototype does so and needs no mutable cache. This is a reachable-value argument, not a generic stateful/failing-query effect equivalence (Q55).
 - W8. **Order.** Preserve account first-write order and both storage-address and storage-slot first-write orders in BlockDiff. Step 1 partitions each ordered slot list into nonzero writes followed by zero writes, preserving order within each group. No map iteration substitutes for those lists. Step 3's storage-root-only rewrites of present accounts are conjectured to commute, but this needs proof for every accepted encoding, **including failures and observations**, before choosing a deterministic set order. Cross-address independence does not alone establish identical failure priority. This is F7 (open): `storageClears` has no clear order, so either prove the commutation or add a clear order to `BlockDiff` (`EthState` §7.5). A prototype's traversal (storage-address order, then the remaining clears in key order) is not adopted, and a first-clear order alone does not reproduce Python set iteration. The account, storage-address and slot orders are settled by B1.
 - W9. **Typed witness failures are O4** and become `false` (`stateless.py:294`): missing root preimage, malformed reachable node, stub on a lookup/update path or collapsing onto a stub, missing code, and leaf-decoding failures (`EthStateCommit` SC5–SC6). Underlying Q55 query-monad failures propagate in their original channel until the caller's owning adapter; no new O4/O11/O12 projection is supplied.
-- W10. **Cache refinement** (ARCHITECTURE §7). Removing `_decoded_secure_tries` changes only cost under the concrete Id comparison with stable interpreted values. W7 permits re-lookup in place of `_storage_root_cache` on reachable traces. Generic query effects, successful-result lifetime and first failure need separate Q55 refinement premises.
-- W11. **Decode timing** (B4, D19). At a W2 trigger, eagerly decode everything reachable from the root. If no access or replay triggers a storage root, a malformed node reachable only from that root gives no witness error. If root computation reaches W6 step 2, it decodes the account trie even without an earlier account read (`fork.py:325`). Precomputation is permitted only after proving that its errors surface at the reference's triggers with the reference's precedence and observations (B15), and after measuring the extra work. The concrete Id prototype uses a `Thunk (Except …)` for the account trie and decodes storage tries per query. The storage-trie memo is open (F6). F6 must specify its ownership, lifetime and triggers while keeping cache mechanics outside semantic state. Per-query decoding is a DEBT candidate (D18).
+- W10. **Read-memo ownership** (F6 and ARCHITECTURE §7). One witness backend
+  owns one initially empty memo. The root is sufficient as the key only with
+  the same immutable node database, caller constants and stable secured
+  byte-default interpretation. A different scope starts afresh. Keep the
+  memo outside semantic State, observed State and reversible transaction
+  scopes. A child rollback does not roll back the memo, and a memo hit does
+  not imply EVM warmth. W7 concerns the separate address-to-storage-root cache.
+  The representation and pure `PreState Id` realization remain open. Q55 owns
+  the separate generic effect, lifetime and first-failure refinement.
+- W11. **Decode timing** (B4, D19). Construction decodes no trie. At a W2
+  miss or a W6 replay acquisition, decode eagerly at the reached trigger.
+  A malformed available node reachable only from an untriggered storage root
+  gives no witness error. If root computation reaches W6 step 2, it acquires
+  the account trie even without an earlier account read (`fork.py:325`). Any
+  alternative precomputation must preserve the reached errors, precedence and
+  observations (B15) and measure its additional work. The historical account
+  thunk and fresh storage decoding in §5 are comparison baselines, not the F6
+  policy.
 
 ## 3. EELS source map
 
@@ -34,7 +70,7 @@
 |---|---|---|---|
 | `forks/amsterdam/witness_state.py::build_code_db` | 33–35 at `59c1473d` | `STFSpec.StateWitness.CodeDB`, `CodeDB.map`, `CodeDB.Authentic`, `CodeDB.build` | Implemented. The array fold queries each complete byte string in input order and inserts it under the returned key. A later equal answer replaces the earlier value. Empty input produces an empty table. |
 | `forks/amsterdam/witness_state.py::WitnessState` | 67–81 at `59c1473d` | `WitnessBackend` | W1 construction and W10/W11 cache refinement remain open. |
-| `forks/amsterdam/witness_state.py::WitnessState._get_decoded_secure_trie` | 83–94 at `59c1473d` | `WitnessBackend.accountTrie` and storage read decoding | W2 secured root acquisition. Storage memo open (F6). |
+| `forks/amsterdam/witness_state.py::WitnessState._get_decoded_secure_trie` | 83–94 at `59c1473d` | Backend read-trie acquisition (no public declaration selected) | F6 and W2/W10 specify the shared successful-read memo and trigger order. Implementation and refinement remain open. |
 | `forks/amsterdam/witness_state.py::WitnessState.get_account_optional` | 96–110 at `59c1473d` | `….getAccount?` | W3 decode, key hash, lookup, then SC5 on a present leaf. Backend operation remains open. |
 | `forks/amsterdam/witness_state.py::WitnessState.get_storage` | 112–127 at `59c1473d` | `….getStorage` | W4 account prerequisite, empty-root return, then decode, key hash, lookup and SC6 on a present leaf. Backend operation remains open. |
 | `forks/amsterdam/witness_state.py::WitnessState.get_code` | 129–137 at `59c1473d` | `CodeDB.getCode` in `STFSpec/StateWitness/CodeDB.lean`, exported by the StateWitness facade | Standalone W5 read supplied (Q133). The actual `PreState.getCode` binding to the backend remains open. |
@@ -54,7 +90,20 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
 - **`core` `#guard` cases:** a malformed storage trie never accessed (accepted); a malformed account-trie node off every path (rejected, even for a block that reads no account before root computation); a storage read of an account without storage (no decode); account-trie delete whose collapse needs a stub sibling, with the insertion ordered before and after it (W8 step 4); a pure storage clear of an untouched-account address (step 3); `getAccount?` failure surfacing first in `getStorage`; missing code; history condition: a root computation whose `accountChanges` address was never looked up (EELS uses `EMPTY_TRIE_ROOT`; documents why W7's precondition matters).
 - **Differential:** against `EthStateFull` on complete witnesses (identical roots); against EELS `WitnessState` on random pruned witnesses (bug-finding).
 
+- **F6 implementation controls to add.** Check fresh-backend isolation, reuse of
+  an equal read root across addresses and read kinds, and a failed acquisition
+  retried before any key hash. Check that a successful acquisition stays recorded
+  after a later lookup or leaf failure. Include an empty account acquisition and
+  address hash, the account prerequisite and empty-storage bypass, and eager checks
+  of available nodes with unresolved children retained. Keep W6's fresh replay
+  controls distinct from ordinary account reads during replay. Test that child
+  rollback preserves the read memo without supplying EVM warmth.
+
 ## 5. Interface
+
+The displayed `WitnessBackend` and thunk contracts are historical concrete Id
+comparison targets. They do not specify the representation or public API of
+the F6 memo. `CodeDB` and its W5 read are supplied separately.
 
 ```lean
 -- public
@@ -72,7 +121,7 @@ structure WitnessBackend where
   stateRoot : Hash32
   consts : HashConsts
   accountTrie : Thunk (Except WitnessError Ref)   -- Id prototype only; Id.run decoder via the existing TrieError/WitnessError adapter obligation
-  -- Id prototype storage tries: Id.run decoder per query; per-root memo open (F6)
+  -- Historical storage baseline: Id.run decoder per query, without read sharing.
 def WitnessBackend.build (nodes : NodeDB) (codes : CodeDB) (root : Hash32) (consts : HashConsts) : WitnessBackend
 def WitnessBackend.WF (w : WitnessBackend) : Prop   -- Id; complete obligations specified below
 -- WF requires both concrete DB authentication predicates, coherent consts and
@@ -102,18 +151,18 @@ Id-run decoder/thunk premise, arbitrary structurally WF/code-authentic model
 quantification, root agreement or the collision alternative.
 
 **Generic decoder action lifetime (Q55; unimplemented).** The displayed
-`WitnessBackend` record is only the Id prototype, not a representation of a
+`WitnessBackend` record is the historical Id prototype, not a representation of a
 generic `PreState m`. Its full WF contract requires `NodeDB.Authentic keccak256 w.nodes`,
 `CodeDB.Authentic keccak256 w.codes`, `w.consts = Id.run HashConsts.query`,
 and the thunk equality after the
 existing TrieError-to-WitnessError adaptation of
 `Id.run (decodeRoot w.consts.emptyTrieRoot w.nodes w.stateRoot)`; success premises
 use that explicit Id-run expression. Defining/proving the adapter remains open.
-A future generic backend runs the complete decoder action at W2, including all
-eligible pre-RLP occurrence queries. `Thunk (m (Except WitnessError Ref))` stores
+Whenever W2 reaches decoding, the generic backend must run the complete
+decoder action, including all eligible pre-RLP occurrence queries. `Thunk (m (Except WitnessError Ref))` stores
 an action value: forcing and running it again repeats effects, rather than caching
-an executed result. Successful-result ownership/lifetime, first-failure sequencing
-and F6 behavior must be specified/proved before choosing that representation.
+an executed result. Generic successful-result ownership, lifetime and first-failure
+sequencing remain open. The concrete F6 choice supplies no such effect law.
 Read caches are distinct from W6's fresh storage/account decodes. The caller's
 existing constants record is threaded unchanged; no decoder acquires it.
 
@@ -136,17 +185,26 @@ computeStateRootAndTrieChanges : … → BlockDiff →
 | Type | Representation | Invariant | Persistence | Complexity |
 |---|---|---|---|---|
 | `NodeDB`, `CodeDB` | `Std.HashMap`, built linearly | `NodeDB.Authentic`/`CodeDB.Authentic` (keys are hashes of values; separate predicates, F4) | read-only shared | build expected O(n) + one keccak per entry |
-| account trie | `Thunk (Except WitnessError Ref)` (prototype form) | Id-only value equals the existing error adaptation of `Id.run (decodeRoot emptyTrieRoot nodes stateRoot)` | forced once, then shared | one eager Id decode; B15 completed-node sharing unselected; lookup O(64) node steps |
-| storage tries | none yet: decoded per query | each Id decode equals the existing error adaptation of `Id.run (decodeRoot emptyTrieRoot nodes h)` | — | O(path-expanded reachable occurrences) **per Id query**; costs and F6 sharing remain open |
+| read-trie memo (F6) | Representation open | A hit agrees with fresh secured byte-default acquisition in its fixed backend context | One per witness backend (W10) | Relative costs and replacement checks open |
+| historical read baseline | Account thunk and fresh storage decoding | Compare stable Id results with fresh acquisition | Not the selected F6 representation | Repeats reached storage decoding |
 | root computation | `EthCommit.IncrementalMPT` per changed trie | as `EthCommit` | functional, linear use | O(u · d) node rebuilds for `u` updates |
 
-Per-query storage decoding repeats work that EELS caches by root (`ws:87–94`). The per-root memo that would remove it is F6 (open; a DEBT candidate, D18): it must preserve the B4 triggers and B15 precedence and keep cache mechanics outside semantic state.
+The historical storage baseline repeats work that the source shares by root
+(`ws:87–94`). It is a comparison point, not an adopted production cost exception.
 
 ## 7. Contract and laws
 
 - [C] **Code database (W1).** `build_eq_reference` proves equality to the ordered list fold for every `Monad` and `KeccakQuery`. At `Id`, `authentic_build_id` proves `CodeDB.Authentic keccak256` for every input array. `lookup_build_id` proves that any raw table lookup returns the last input whose digest equals the key, or `none` when no digest matches. The proofs are private and reuse the pure `NodeDB` model and its map laws. The executable fold uses `CodeDB` and its own query and insertion step.
 - [C] **Code read (W5, Q133).** The pure read accepts any supplied constants and raw code table. It needs no coherence, authenticity or availability premise and supplies no public theorem. The eventual provider can lift the complete result with `pure`. Establishing provider agreement and availability needs the separate premises below.
-- [C] **Agreement up to collision:** `WitnessBackend.models` — from `EthCommit.decode_agreement` on the account trie and on each storage trie, plus `EthStateCommit`'s leaf round trips; `WitnessBackend.WF` supplies node/code authentication, coherent constants and the Id-run decoder/thunk agreement through the existing error adapter; `ModelsCode` follows from its code-DB clause. Q57's stored-record lookup conjunct follows by the §5 coherence rewrite on the Models branch. These premises apply to arbitrary backend records, not only to records returned by `build`.
+- [C] **Agreement up to collision.** Use `EthCommit.decode_agreement` for the
+  account trie and each reached storage trie, and `EthStateCommit`'s leaf round
+  trips. In the historical `WitnessBackend.models` form, `WitnessBackend.WF`
+  supplies authentication, constants coherence and Id-run thunk agreement. The
+  actual F6 backend must establish the read-acquisition invariant below in
+  place of that thunk premise. `ModelsCode` follows from the separate code-DB
+  authenticity clause. Q57's stored-record lookup conjunct uses the §5 coherence
+  rewrite on the Models branch. The obligations apply to arbitrary backend
+  values satisfying the premises, not only to values returned by `build`.
 - [C] **Progress / data availability.** `LookupAvailable w a` requires
   successful eager account-root decoding (including off-path nodes) and a
   resolved lookup path. When the lookup returns a leaf, that leaf must decode
@@ -164,14 +222,26 @@ Per-query storage decoding repeats work that EELS caches by root (`ws:87–94`).
   A resolved path alone is insufficient when eager decoding finds a malformed
   off-path node. Authenticated absence is success (ARCHITECTURE §5.3).
 - [R] **Concrete Id refinement to EELS:** under concrete Id, coherent constants and pinned-host premises, for any sequence of provider calls made by `EthBlock` execution satisfying `AccountWritesLookedUp`, each call's result (value, or failure) equals EELS's; hence the guest's boolean is the same (W9, W11).
-- [C] **Id cache laws:** the account-trie thunk's value equals the adapted Id-run on-demand decoding; re-lookup equals the cached storage root under W7. Any storage-trie memo (F6, open) must equal per-query decoding under its stated interpretation, including error precedence (B15); generic action/result reuse additionally proves Q55 effects and ownership/lifetime.
+- [C] **F6 read-memo refinement.** Each entry must equal a fresh successful
+  acquisition in the same fixed concrete context through the separately owed
+  error adapter. Prove the invariant from an empty memo through each insertion,
+  including acquisition success followed by a lookup or leaf failure. A failed
+  acquisition keeps the memo unchanged and precedes any key hash. Compare the
+  resulting values and first reached failures at the W2–W4 boundaries, with
+  fresh W6 acquisitions separate. W7 justifies re-lookup for the address cache.
+  The historical account thunk is a value comparison only and can retain a
+  failure on retry. Q55 does not infer generic effect equality from Id agreement.
 - [C] **Order laws:** step-3 commutation (W8; F7, open) and step-1 independence still need proofs. Slot iteration uses the diff's stored order, filtered into the nonzero and zero groups, so no insert/delete group commutation premise is required by the working interface.
 
 ### Informal correctness argument
 
 **Claim.** On the reachable execution trace, successful witness answers and ordered root updates agree with the full-state model or yield an explicit collision, while unavailable data produces the reference failure.
 
-**Premises.** WitnessBackend.WF (authenticated node/code dictionaries, coherent HashConsts and account thunk), initial root agreement, code authenticity of σ, the full code/node preimage set, EthCommit lenient decoding laws, immutable pre-state queries, and read-before-write for changed accounts.
+**Premises.** Authenticated node/code dictionaries, coherent `HashConsts`, the
+F6 read-acquisition invariant, initial root agreement, code authenticity of σ,
+the full code/node preimage set, EthCommit lenient decoding laws, immutable
+pre-state queries and read-before-write for changed accounts. The historical
+`WitnessBackend.WF` form in §5 uses the thunk comparison instead.
 
 **Argument.** Build node and code dictionaries in input order with the reference's duplicate-key policy. Lookup authenticates the relevant path and updates the account storage-root cache. On a reachable trace, read-before-write records a storage root for every explicitly changed account. When replay uses that cache entry, the concrete Id provider can repeat the successful immutable read to obtain the same root (W7). Root computation processes storage addresses in the order retained in BlockDiff, with nonzero writes before zero deletions and slot order preserved within each group. It decodes the account trie afresh, applies the storage-root-only rewrites in source set order, then applies the explicit account changes in first-write order. Induct over these operations, applying the path/update agreement or extracting a collision. Preserve original raw encodings of unchanged nodes.
 
@@ -195,7 +265,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - NEW-STATE-1 (from `EthState`): resolved: DECISIONS B1 (Q29).
 - NEW-WIT-1: resolved: DECISIONS B1 (Q36); only the clear order remains (F7).
 - NEW-WIT-2: resolved: DECISIONS B4 (Q37): no construction-time decoding (W11).
-- F6 (open): storage-trie memo ownership, lifetime and triggers (W11, §6).
+- F6 (adopted): shared concrete read-memo policy (W2/W10). Representation and refinement remain open (see §10).
 - F7 (open): clear iteration order in W6 step 3 (W8).
 
 ## 10. Gaps
@@ -204,9 +274,16 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **Order equivalences** (W8 step 3, which is F7, open; insert/delete groups) are unproved. A minimal example establishes step-4 order dependence [executed at `e1a316a0`]. No fixture in `tests-zkevm@v21.0.0` tests it on the account trie.
-- **Generic action lifetime (Q55):** implement/prove decoder sequencing at W2, Id-run thunk agreement and its error adapter, read-cache versus fresh root-computation behavior, successful-result ownership/lifetime, first failure and F6 refinement. Stable Id value comparisons do not establish generic stateful/failing-query equivalence.
+- **Generic action lifetime (Q55).** Prove sequencing at reached W2 decoder calls, successful-result ownership and lifetime, first-failure behavior and
+  the adapter. Stable Id results do not prove generic stateful or failing-query
+  equivalence.
 - **History condition** (W7) depends on an `EthState` invariant whose formal statement for a pure provider is not settled.
-- **Storage-trie memo** (F6, open): ownership, lifetime and decode triggers are unspecified; until then storage tries are decoded per query (a DEBT candidate). Any precomputation must be shown not to reject anything EELS accepts, in particular storage tries reachable only from account leaves that EELS never reads (B4).
+- **Read-memo implementation and refinement (F6).** Implement the W2/W10
+  policy without changing semantic State or choosing a public memo type here.
+  Realize it through pure `PreState Id`, prove the fixed-context invariant and
+  error precedence, and keep W6's acquisitions fresh. Representation, the
+  TrieError adapter, relative costs, replacement checks and backend availability
+  remain open. No W1 or S2 gate is discharged.
 - **Leaf-failure fidelity.** CONTRACT O4(e) records the SC5/SC6 failures. Implement the error adapters and the order in W3–W4. X1 tracks the individual failure sites.
 - **Exponential decode on DAG witnesses** (`EthCommit` C17) remains a host-resource question (DISC-004, DISC-001, O12 unresolved). The single-node RLP-nesting probes exceed guest SSZ admission and establish no admitted-guest divergence (DISC-001). Deep chains of trie nodes no longer give the recorded recursion-output divergence once every decode here is secured (Q90, below; EthCommit C17); executable memory costs remain separate. Q55's total mathematical baseline and any unselected B15 memo remain unreconciled with the remaining host-resource behavior.
 - **Re-pin to `tests-zkevm@v21.0.6` (GAPS-CROSSCUTTING X16).** The two unimplemented `computeStateRootAndTrieChanges` signatures in §5 specify a tuple result. W6's `compute_state_root` returns only the state root, and `PreState.stateRoot` already returns `Hash32` on success. Resolve the public helper target separately (CONTRIBUTING §6.5). Apply Q90 in the backend by using `decodeWitnessToMpt … (secured := true)` or `decodeRoot` followed by the Q90 check. The TrieError-to-WitnessError adapter must map `.malformed .securedPathLength` to O4(b). Storage reads must use the strict SC6 decoder.

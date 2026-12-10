@@ -91,8 +91,8 @@ The spec guidance documents' Lean-like signatures are informal by design (`CONTR
 All 24 module documents and COMPOSITION contain conditional arguments. Implemented components prove only local ordinary laws (module §3 and §7). COMPOSITION §7 records which premises are partly discharged. REACHABLE caller invariants, code authenticity, rootability/encodability domains and backend progress must be established independently; document-structure checks cannot prove them. **Owners:** the producers/consumers in COMPOSITION §7 and REVIEW §3.
 
 ### X15. Open interface obligations from the interface prototype
-Three items from the interface-composition prototype are open (`STFSpec/informal/DECISIONS.md` §3):
-- **F6:** memo ownership, lifetime and decode triggers for storage tries (EthStateWitness). Cache mechanics stay outside semantic state; this is a DEBT candidate until settled.
+Implementation and proof obligations remain from the interface prototype (DECISIONS §3).
+- **F6:** the concrete read-memo policy is adopted. Its implementation and refinement remain open (EthStateWitness §10).
 - **F7:** the iteration order of storage clears in the witness root replay (EthState, EthStateWitness). It must agree on failures and observations, not only on roots.
 - **O2:** the proof that request-root computation cannot fail on decoded values (EthStateless).
 
@@ -575,7 +575,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   current-pin full-state refinement remains open.
   Caller initialization and coherence, the remaining tracker operations,
   observation lifetimes, other StateError semantics and freezing, S1/S2/W1,
-  generic D5, F6/F7, runner settlement proof production (F11) and C1–C4 remain
+  generic D5, F6 refinement, F7, runner settlement proof production (F11) and C1–C4 remain
   open.
 - **Raw TxRevertible boundary:** §3/§4/§5/§7 supplies storage and private complete
   clients for the carrier; the separate mathematical transaction view and private
@@ -586,7 +586,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   AccountWritesLookedUp, errors/adapters and provider progress remain open.
   TxObs/BlockState's specified HashSet fields use the Q84 canonical Address/Bytes32
   dictionaries (EthBase §3); no replacement dictionary is chosen.
-  S1/S2/W1, F6/F7, the runner settlement producer proof (F11), generic D5 and
+  S1/S2/W1, F6 refinement, F7, the runner settlement producer proof (F11), generic D5 and
   C1–C4 require evidence beyond the raw fields and finite retained-value
   controls. Whole-State readiness is unchanged.
 - **Order-index integration:** §7.5 supplies the internal `WriteOrder` laws
@@ -823,9 +823,16 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **Order equivalences** (W8 step 3, which is F7, open; insert/delete groups) are unproved. A minimal example establishes step-4 order dependence [executed at `e1a316a0`]. No fixture in `tests-zkevm@v21.0.0` tests it on the account trie.
-- **Generic action lifetime (Q55):** implement/prove decoder sequencing at W2, Id-run thunk agreement and its error adapter, read-cache versus fresh root-computation behavior, successful-result ownership/lifetime, first failure and F6 refinement. Stable Id value comparisons do not establish generic stateful/failing-query equivalence.
+- **Generic action lifetime (Q55).** Prove sequencing at reached W2 decoder calls, successful-result ownership and lifetime, first-failure behavior and
+  the adapter. Stable Id results do not prove generic stateful or failing-query
+  equivalence.
 - **History condition** (W7) depends on an `EthState` invariant whose formal statement for a pure provider is not settled.
-- **Storage-trie memo** (F6, open): ownership, lifetime and decode triggers are unspecified; until then storage tries are decoded per query (a DEBT candidate). Any precomputation must be shown not to reject anything EELS accepts, in particular storage tries reachable only from account leaves that EELS never reads (B4).
+- **Read-memo implementation and refinement (F6).** Implement the W2/W10
+  policy without changing semantic State or choosing a public memo type here.
+  Realize it through pure `PreState Id`, prove the fixed-context invariant and
+  error precedence, and keep W6's acquisitions fresh. Representation, the
+  TrieError adapter, relative costs, replacement checks and backend availability
+  remain open. No W1 or S2 gate is discharged.
 - **Leaf-failure fidelity.** CONTRACT O4(e) records the SC5/SC6 failures. Implement the error adapters and the order in W3–W4. X1 tracks the individual failure sites.
 - **Exponential decode on DAG witnesses** (`EthCommit` C17) remains a host-resource question (DISC-004, DISC-001, O12 unresolved). The single-node RLP-nesting probes exceed guest SSZ admission and establish no admitted-guest divergence (DISC-001). Deep chains of trie nodes no longer give the recorded recursion-output divergence once every decode here is secured (Q90, below; EthCommit C17); executable memory costs remain separate. Q55's total mathematical baseline and any unselected B15 memo remain unreconciled with the remaining host-resource behavior.
 - **Re-pin to `tests-zkevm@v21.0.6` (GAPS-CROSSCUTTING X16).** The two unimplemented `computeStateRootAndTrieChanges` signatures in §5 specify a tuple result. W6's `compute_state_root` returns only the state root, and `PreState.stateRoot` already returns `Hash32` on success. Resolve the public helper target separately (CONTRIBUTING §6.5). Apply Q90 in the backend by using `decodeWitnessToMpt … (secured := true)` or `decodeRoot` followed by the Q90 check. The TrieError-to-WitnessError adapter must map `.malformed .securedPathLength` to O4(b). Storage reads must use the strict SC6 decoder.
@@ -850,7 +857,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   observation lifetimes, provider/context acquisition/coherence, actual
   handlers/runner and full-current-source refinement remain open. EthState R24
   supplies the standalone snapshot and restore operations.
-  F6/F7, the runner settlement producer proof (F11), generic D5/S1/S2/W1, G1–G7,
+  F6 refinement, F7, the runner settlement producer proof (F11), generic D5/S1/S2/W1, G1–G7,
   C1–C4 and VM/guest/EEST/readiness remain open.
 
 - **Raw FrameError vocabulary is supplied:** §3/§4/§5 own the exact halt/revert carrier,
