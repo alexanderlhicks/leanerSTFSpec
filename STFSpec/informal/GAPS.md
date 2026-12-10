@@ -1360,15 +1360,16 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Core settlement assertion boundary:** EthVmCore §3/§5/§7 supplies the raw
   ChildSettled predicate and constructive Decidable instance. EthVmInstructions §7
-  supplies the committed-spill clause at child entry. Preservation through execution,
-  call/create settlement and snapshots, returned proof production and runner
-  integration remain open. EthVmInstructions §7 proves local CREATE progress
+  supplies the committed-spill clause at child entry. The local terminal
+  producer is supplied. Preservation through execution, selection of the
+  actual CALL and CREATE snapshots, and composing the returned proof with
+  their runners remain open. EthVmInstructions §7 proves local CREATE progress
   through resume under the separately required child-return Φ bound (G2).
-  F11 chooses the proof-carrying return. Implement the producer and the
-  generic Q83 effect bridge. For CALL, supply the distinct F10 copied-window
-  proof through the R-LOOP-2 handoff.
+  F11 chooses the proof-carrying return. Wire the producer into the child
+  paths and supply the generic Q83 effect bridge. For CALL, supply the
+  distinct F10 copied-window proof through the R-LOOP-2 handoff.
 
-- **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. The F11 producer and G2–G7 proofs remain open, including exhaustion unreachability.
+- **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. End-to-end F11 and G2–G7 proofs remain open, including exhaustion unreachability.
 
 - **Precompile interpretation (Q83).** Core supplies the shared carriers, MeterOk,
   the Q83 predicate and Id law. `runPrecompile` supplies the base-monad invocation
@@ -1379,7 +1380,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Output records and child outcome conversion are supplied.** §3/§4/§5/§7 own
   the records, proof-taking adapter and private facade clients. Actual
   runFrame/processCall/processCreate/processTopLevelChecked, source refund
-  casts/range evidence, settlement and production of the adapter argument (F11)
+  casts/range evidence, and handoff from the local settlement producer (F11)
   are open, along with the execution/fuel/resource/readiness gates.
 
 - **Raw RunnerEnv is supplied:** §3/§5/§7 own its exact three-field Monad-only storage and private complete facade clients. Top-frame copying is supplied. Actual config/table assembly, child transport, execution, the F11 producer proof, D5 coupling, fuel, resource and guest/readiness remain open.

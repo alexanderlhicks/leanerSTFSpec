@@ -195,6 +195,12 @@ proof (F11) and execution/fuel/resource/readiness obligations remain open.
 |---|---|---|---|
 | Project adapter for the incorporation assertions at `src/ethereum/forks/amsterdam/vm/__init__.py:221,226–228` and child error handling at `src/ethereum/forks/amsterdam/vm/interpreter.py:449–465` at `59c1473d` | `FrameResult.toChildOutcome (r : FrameResult) (h : ChildSettled r.frame r.error.isSome) : ChildOutcome` in `STFSpec/Vm/Runner/Output.lean`, exported by `STFSpec.Vm.Runner` | Any result with the stated proof. Pure record construction preserves the frame, output, error and supplied proof. | Supplied definition. Private `OutputCallerProofs` and `OutputControls` clients (§4). |
 
+### Supplied non-top terminal settlement
+
+| Source | Lean declaration | Domain, effects and ordered failures | Validation |
+|---|---|---|---|
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:448–469` and `vm/gas.py:493–517,650–663` at the pin | Internal `settleNonTop` in `STFSpec/Vm/Runner/Settlement.lean` | Consumes the caller's saved revertible state and a reached terminal frame with zero committed spill. Returns a proof of the F11 postcondition. Rules in §7. | Supplied, with `SettlementControls` (§4). Actual call and create wiring remains open. |
+
 ### Supplied local precompile adapter
 
 | Source / operation | Lean declaration and type | Domain, effects and ordered failures | Client / status |
@@ -331,6 +337,7 @@ belong to R-TOP-1 and R-TOP-2.
   agrees with the product or the charge is bypassed. A stale binding
   distinguishes inputs-only repricing from changing the reached amount.
 
+- **Supplied terminal settlement controls.** `SettlementControls` proves all three observations at `StateT σ Id`, including the entire frames and world, and retains the effect state. Executable guards use different saved and current writes, a retained read and block write, and distinct output and frame return data. They distinguish successful return, revert, out of gas and an invalid opcode.
 - **Supplied precompile adapter controls.** `RunPrecompileControls` uses the actual Runner facade. Private ordinary proofs check the complete literal action and Id branches, the conditional settlement equality after an execution-only debit, the Q83 successful installed Id bound and an underlying `Option` failure. Complete frame controls check one stateful invocation with the incoming bytes and all meter fields, the returned meter and output, and three nominal halt payloads. The output and frame return data have distinct inputs. A pinned `process_call` comparison checks identity success and gas denial and BLAKE2F invalid-flag halts with and without an initial execution debit, in both source modes.
 
 - **Supplied entry-kind clients:** `ExecKindCallerProofs` imports the public Runner
@@ -503,6 +510,10 @@ def processCall   (env : RunnerEnv m) (b : BudgetPolicy) (ctx : FrameCtx) (f : F
 def processCreate (env : RunnerEnv m) (b : BudgetPolicy) (ctx : FrameCtx) (f : Frame) : RunM m FrameResult
 -- The internal non-top CALL/CREATE return carries
 -- {r : FrameResult // ChildSettled r.frame r.error.isSome} (F11, §7).
+-- Supplied settlement producer in Runner.Internal. The caller takes the snapshot.
+def settleNonTop {m : Type → Type} [Monad m] (saved : TxRevertible) (raw : FrameResult)
+    (zero : raw.frame.gasMeter.stateGasCommittedSpill = 0) :
+    VmM m {r : FrameResult // ChildSettled r.frame r.error.isSome}
 -- Supplied internal adapter. The table action stays in base m (R-LOOP-3).
 def runPrecompile {m : Type → Type} [Monad m]
     (p : PrecompileFn m) (f : Frame) (input : Bytes) : m FrameResult
@@ -566,6 +577,17 @@ for the internal non-top CALL/CREATE return. The continuation
 passes that result's proof to `FrameResult.toChildOutcome` before resuming the
 parent. The public raw runner signatures and top-level carriers retain their
 specified types (F11).
+
+**Internal non-top terminal settlement (supplied).** `settleNonTop` leaves a
+successful frame, output and world unchanged. Revert restores state gas to
+the baseline, resets the refund and moves pending spill into the execution
+balance. It returns the supplied output. Exceptional halt then forfeits
+execution gas and returns empty output with the original error. Both failures
+install only the supplied `TxRevertible` snapshot, retaining observations and
+the current block. The operation performs no provider query and uses only the
+local zero-committed-spill premise. It preserves frame return data separately
+from output. The private control equations specify its complete action at
+`StateT σ Id`. The caller must pass the reached result and snapshot once.
 
 For the producer proof, take zero committed spill from `childFrame` at admitted
 non-top entry and maintain it through child execution to return. On failure,
@@ -800,15 +822,16 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Core settlement assertion boundary:** EthVmCore §3/§5/§7 supplies the raw
   ChildSettled predicate and constructive Decidable instance. EthVmInstructions §7
-  supplies the committed-spill clause at child entry. Preservation through execution,
-  call/create settlement and snapshots, returned proof production and runner
-  integration remain open. EthVmInstructions §7 proves local CREATE progress
+  supplies the committed-spill clause at child entry. The local terminal
+  producer is supplied. Preservation through execution, selection of the
+  actual CALL and CREATE snapshots, and composing the returned proof with
+  their runners remain open. EthVmInstructions §7 proves local CREATE progress
   through resume under the separately required child-return Φ bound (G2).
-  F11 chooses the proof-carrying return. Implement the producer and the
-  generic Q83 effect bridge. For CALL, supply the distinct F10 copied-window
-  proof through the R-LOOP-2 handoff.
+  F11 chooses the proof-carrying return. Wire the producer into the child
+  paths and supply the generic Q83 effect bridge. For CALL, supply the
+  distinct F10 copied-window proof through the R-LOOP-2 handoff.
 
-- **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. The F11 producer and G2–G7 proofs remain open, including exhaustion unreachability.
+- **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. End-to-end F11 and G2–G7 proofs remain open, including exhaustion unreachability.
 
 - **Precompile interpretation (Q83).** Core supplies the shared carriers, MeterOk,
   the Q83 predicate and Id law. `runPrecompile` supplies the base-monad invocation
@@ -819,7 +842,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Output records and child outcome conversion are supplied.** §3/§4/§5/§7 own
   the records, proof-taking adapter and private facade clients. Actual
   runFrame/processCall/processCreate/processTopLevelChecked, source refund
-  casts/range evidence, settlement and production of the adapter argument (F11)
+  casts/range evidence, and handoff from the local settlement producer (F11)
   are open, along with the execution/fuel/resource/readiness gates.
 
 - **Raw RunnerEnv is supplied:** §3/§5/§7 own its exact three-field Monad-only storage and private complete facade clients. Top-frame copying is supplied. Actual config/table assembly, child transport, execution, the F11 producer proof, D5 coupling, fuel, resource and guest/readiness remain open.
