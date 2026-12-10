@@ -160,7 +160,7 @@ Preserve it through execution and use the internal settled result at resume
 | `forks/amsterdam/vm/interpreter.py::create_evm` | 133–232 | `createEvm` in `STFSpec/Vm/Runner/CreateEvm.lean` | Supplied preparation with typed halts inside `VmM`. Copies the supplied VM config and system address into immutable context (F8). The creation charge reads the Q132 new-account observer. |
 | `forks/amsterdam/vm/interpreter.py::process_top_level` | 235 | `processTopLevelChecked` | O11 checked form |
 | `forks/amsterdam/vm/interpreter.py::process_create` | 324 | `processCreate` | |
-| `forks/amsterdam/vm/interpreter.py::process_call` | 395 | `processCall`, `runFrame`, `runPrecompile` | loop becomes runFrame; :418–431 transfers then emits with ctx.systemAddress and F20 topic |
+| `forks/amsterdam/vm/interpreter.py::process_call` | 395 | `processCall`, `prepareMessageTransfer`, `runFrame`, `runPrecompile` | The supplied preparation covers :414–431, before dispatch. The loop becomes `runFrame`. |
 | `forks/amsterdam/vm/eoa_delegation.py::SET_CODE_TX_MAGIC` | 35 | `SET_CODE_TX_MAGIC : Bytes := 0x05` | |
 | `forks/amsterdam/vm/eoa_delegation.py::NULL_ADDRESS` | 39 | `NULL_ADDRESS : Address := 0` | Supplied in `STFSpec/Vm/Runner/SetDelegation.lean`. |
 | `forks/amsterdam/vm/eoa_delegation.py::recover_authority` | 112 | `recoverAuthority` | Supplied in `STFSpec/Vm/Runner/RecoverAuthority.lean`. Direct `Secp256k1.recover` dependency (D26) and ordered diagnostics and query actions (Q129, R-AUTH-1). |
@@ -186,14 +186,21 @@ The source refund is U256 after the checked casts in R-TOP-2/R-TOP-3. This raw
 Nat storage performs no cast or range check; actual source correspondence needs
 the successful unsigned range and exact U256 reconstruction (Q66). Raw error
 presence implies neither empty logs/deletions nor ChildSettled. Frame output and
-frame.returnData are independent. Actual producers, the settlement producer
-proof (F11) and execution/fuel/resource/readiness obligations remain open.
+frame.returnData are independent. Actual producers, wiring the supplied local
+settlement producer into CALL and CREATE (F11) and
+execution/fuel/resource/readiness obligations remain open.
 
 ### Supplied child outcome conversion
 
 | Source / operation | Lean declaration and type | Domain, effects and ordered failures | Client / status |
 |---|---|---|---|
 | Project adapter for the incorporation assertions at `src/ethereum/forks/amsterdam/vm/__init__.py:221,226–228` and child error handling at `src/ethereum/forks/amsterdam/vm/interpreter.py:449–465` at `59c1473d` | `FrameResult.toChildOutcome (r : FrameResult) (h : ChildSettled r.frame r.error.isSome) : ChildOutcome` in `STFSpec/Vm/Runner/Output.lean`, exported by `STFSpec.Vm.Runner` | Any result with the stated proof. Pure record construction preserves the frame, output, error and supplied proof. | Supplied definition. Private `OutputCallerProofs` and `OutputControls` clients (§4). |
+
+### Supplied non-top terminal settlement
+
+| Source | Lean declaration | Domain, effects and ordered failures | Validation |
+|---|---|---|---|
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:450–469` and `vm/gas.py:493–517,650–663` at the pin | Internal `settleNonTop` in `STFSpec/Vm/Runner/Settlement.lean` | Consumes the caller's saved revertible state and a reached terminal frame with zero committed spill. Returns a proof of the F11 postcondition. Rules in §7. | Supplied, with `SettlementControls` (§4). Actual call and create wiring remains open. |
 
 ### Supplied local precompile adapter
 
@@ -308,7 +315,25 @@ rate. Source correspondence at that branch requires the reached Python
 `VmConfig` remains available to `createEvm`. The actual call and rollback
 belong to R-TOP-1 and R-TOP-2.
 
+### Supplied message-entry preparation
+
+`STFSpec/Vm/Runner/MessageEntry.lean`, exported by `STFSpec.Vm.Runner`,
+supplies the internal `prepareMessageTransfer` for R-CALL-2.
+
+| Pinned EELS source | Lean declaration | Domain, effects and ordered failures |
+|---|---|---|
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:414–431` | `prepareMessageTransfer` (§5) | Snapshot the entry transaction. Transfer only when selected and nonzero. After successful transfer between distinct addresses, append the supplied-address log with the reached world's F20 topic. An existing `VmFault.state` is returned unchanged. |
+
 ## 4. Tests
+
+- **Message entry preparation.** `MessageEntryControls.lean` checks the
+  complete literal run equation with only `Monad`, plus actual State transfers
+  and ordered provider calls. It checks false and zero bypasses, self-transfer
+  with no new log, distinct transfers with independently varied address and
+  topic, and the original snapshot, meter and other frame fields. Fault
+  controls cover sender and recipient witness failures, insufficient balance
+  and recipient overflow. They retain exactly the effects reached before the
+  failure. These are local preparation controls, not `processCall` execution.
 
 - **Signed STOP transaction.** `GoldenStopTransactionControls.lean` checks the
   Amsterdam EEST `test_existing_account_no_refund` transaction through sender
@@ -331,6 +356,7 @@ belong to R-TOP-1 and R-TOP-2.
   agrees with the product or the charge is bypassed. A stale binding
   distinguishes inputs-only repricing from changing the reached amount.
 
+- **Supplied terminal settlement controls.** `SettlementControls` proves all three observations at `StateT σ Id`, including the entire frames and world, and retains the effect state. Executable guards use different saved and current writes, a retained read and block write, and distinct output and frame return data. They distinguish successful return, revert, out of gas and an invalid opcode.
 - **Supplied precompile adapter controls.** `RunPrecompileControls` uses the actual Runner facade. Private ordinary proofs check the complete literal action and Id branches, the conditional settlement equality after an execution-only debit, the Q83 successful installed Id bound and an underlying `Option` failure. Complete frame controls check one stateful invocation with the incoming bytes and all meter fields, the returned meter and output, and three nominal halt payloads. The output and frame return data have distinct inputs. A pinned `process_call` comparison checks identity success and gas denial and BLAKE2F invalid-flag halts with and without an initial execution debit, in both source modes.
 
 - **Supplied entry-kind clients:** `ExecKindCallerProofs` imports the public Runner
@@ -503,6 +529,13 @@ def processCall   (env : RunnerEnv m) (b : BudgetPolicy) (ctx : FrameCtx) (f : F
 def processCreate (env : RunnerEnv m) (b : BudgetPolicy) (ctx : FrameCtx) (f : Frame) : RunM m FrameResult
 -- The internal non-top CALL/CREATE return carries
 -- {r : FrameResult // ChildSettled r.frame r.error.isSome} (F11, §7).
+-- Supplied settlement producer in Runner.Internal. The caller takes the snapshot.
+def settleNonTop {m : Type → Type} [Monad m] (saved : TxRevertible) (raw : FrameResult)
+    (zero : raw.frame.gasMeter.stateGasCommittedSpill = 0) :
+    VmM m {r : FrameResult // ChildSettled r.frame r.error.isSome}
+-- Supplied internal message-entry preparation (R-CALL-2).
+def prepareMessageTransfer {m : Type → Type} [Monad m] (ctx : FrameCtx) (f : Frame) :
+    VmM m (Frame × TxRevertible)
 -- Supplied internal adapter. The table action stays in base m (R-LOOP-3).
 def runPrecompile {m : Type → Type} [Monad m]
     (p : PrecompileFn m) (f : Frame) (input : Bytes) : m FrameResult
@@ -566,6 +599,17 @@ for the internal non-top CALL/CREATE return. The continuation
 passes that result's proof to `FrameResult.toChildOutcome` before resuming the
 parent. The public raw runner signatures and top-level carriers retain their
 specified types (F11).
+
+**Internal non-top terminal settlement (supplied).** `settleNonTop` leaves a
+successful frame, output and world unchanged. Revert restores state gas to
+the baseline, resets the refund and moves pending spill into the execution
+balance. It returns the supplied output. Exceptional halt then forfeits
+execution gas and returns empty output with the original error. Both failures
+install only the supplied `TxRevertible` snapshot, retaining observations and
+the current block. The operation performs no provider query and uses only the
+local zero-committed-spill premise. It preserves frame return data separately
+from output. The private control equations specify its complete action at
+`StateT σ Id`. The caller must pass the reached result and snapshot once.
 
 For the producer proof, take zero committed spill from `childFrame` at admitted
 non-top entry and maintain it through child execution to return. On failure,
@@ -667,6 +711,18 @@ These are separate results: 2 does not give a computable budget and 4 does not g
 
 **Resume and depth** [C]: `childCtxOf*` produces `depth + 1 ≤ 1024`; the EELS depth guard is provably dead (R-CALL-1).
 
+**Message-entry preparation (supplied).** A private literal run equation
+covers arbitrary supplied contexts, frames and worlds under `Monad`. Return the
+entry snapshot with the complete original frame and world when transfer is
+not selected or the value is zero. On the nonzero transfer route, use the
+existing `liftState (moveEther ...)` without a self-transfer shortcut.
+Its fault returns no frame or world and retains the underlying effects already
+reached. Its success returns the reached world and the original snapshot.
+For a distinct sender and recipient, use the supplied `ctx.systemAddress` and
+reached `world.tx.block.consts.transferTopic` to append a log with
+`emitTransferLog`. All other frame fields remain unchanged. The helper adds no
+hash query, execution or state charge, depth check, dispatch or rollback.
+
 **Top-level value-transfer charge (supplied).** The private complete
 run equations give the zero-value result under `Monad` and the nonzero
 liveness cases at `Id`. The generic action agrees for configurations
@@ -761,7 +817,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Supplied checked-carrier seam:** the Runner facade exports `InternalError`,
   `CheckedResult` and `CheckedT`; EthConformance imports their private clients. The
   F14 RunM/runVmChecked adapter and ordinary equation are supplied; actual caller
-  propagation, the F11 producer and O11 projection remain open.
+  propagation, wiring the supplied local settlement producer into CALL and
+  CREATE (F11) and O11 projection remain open.
 - **Depends on:** `EthVmInstructions`, `EthCurve` (secp256k1 recovery for EIP-7702 authorities, D26; the runner calls `secp256k1Recover` directly, as EELS does).
 - **Used by:** `EthBlock` (`processTopLevelChecked` for user and system transactions; `TransactionOutput`), transitively `EthFork` (supplies `RunnerEnv`: the precompile table from `EthPrecompiles`, one `VmConfig` and `systemAddress` through BlockConfig.runnerEnv; recovery is a direct `EthCurve` call).
 - **Seams:** consumes `step`, the request/resume operations and delegation resolution (EthVmInstructions), the meter and settlement laws (EthVmCore), EthState snapshot/restore and account operations; provides the transaction-level execution function and the four fuel guarantees. Cross-module invariants relied on: `EthBlock` validates the transaction before calling (intrinsic gas affordable, sender balance and nonce, `is_create → authorizations = ()`); `EthFork`'s table satisfies `lookup_iff`/`meter_law`. Guaranteed: settlement post-conditions above; `InternalError` is the only non-`VmFault` failure.
@@ -778,7 +835,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - NEW-VM-5: resolved by D26 (DECISIONS Q27).
 - **NEW-VM-6** (DECISIONS B11, Q28): Φ + 1 remains an unproved candidate, settled by the fuel-adequacy investigation; also open is whether the fuel-indexed family for guarantees 2–3 is `constBudget n` or "all policies pointwise ≥ some policy".
 - **F11** (adopted): carry the settlement proof at the internal non-top
-  CALL/CREATE return (§7). The actual producer and its proofs remain open.
+  CALL/CREATE return (§7). The local producer `settleNonTop` is supplied.
+  Snapshot selection, wiring it into CALL and CREATE and the end-to-end
+  proofs remain open.
 
 ## 10. Gaps
 
@@ -800,40 +859,41 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Core settlement assertion boundary:** EthVmCore §3/§5/§7 supplies the raw
   ChildSettled predicate and constructive Decidable instance. EthVmInstructions §7
-  supplies the committed-spill clause at child entry. Preservation through execution,
-  call/create settlement and snapshots, returned proof production and runner
-  integration remain open. EthVmInstructions §7 proves local CREATE progress
+  supplies the committed-spill clause at child entry. The local terminal
+  producer is supplied. Preservation through execution, selection of the
+  actual CALL and CREATE snapshots, and composing the returned proof with
+  their runners remain open. EthVmInstructions §7 proves local CREATE progress
   through resume under the separately required child-return Φ bound (G2).
-  F11 chooses the proof-carrying return. Implement the producer and the
-  generic Q83 effect bridge. For CALL, supply the distinct F10 copied-window
-  proof through the R-LOOP-2 handoff.
+  F11 chooses the proof-carrying return. Wire the producer into the child
+  paths and supply the generic Q83 effect bridge. For CALL, supply the
+  distinct F10 copied-window proof through the R-LOOP-2 handoff.
 
-- **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. The F11 producer and G2–G7 proofs remain open, including exhaustion unreachability.
+- **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. End-to-end F11 and G2–G7 proofs remain open, including exhaustion unreachability.
 
 - **Precompile interpretation (Q83).** Core supplies the shared carriers, MeterOk,
   the Q83 predicate and Id law. `runPrecompile` supplies the base-monad invocation
   and local frame-halt meter settlement (§3/§4/§7). The installed table, routing,
-  checked lift and its effect bridge, value transfer, world snapshot restoration
-  and composed settlement and potential proofs remain open.
+  checked lift and its effect bridge, composition with message-entry
+  preparation, world snapshot restoration and composed settlement and
+  potential proofs remain open.
 
 - **Output records and child outcome conversion are supplied.** §3/§4/§5/§7 own
   the records, proof-taking adapter and private facade clients. Actual
   runFrame/processCall/processCreate/processTopLevelChecked, source refund
-  casts/range evidence, settlement and production of the adapter argument (F11)
+  casts/range evidence, and handoff from the local settlement producer (F11)
   are open, along with the execution/fuel/resource/readiness gates.
 
 - **Raw RunnerEnv is supplied:** §3/§5/§7 own its exact three-field Monad-only storage and private complete facade clients. Top-frame copying is supplied. Actual config/table assembly, child transport, execution, the F11 producer proof, D5 coupling, fuel, resource and guest/readiness remain open.
 
 - **F8 immutable address transport.** EthVmCore §3/§7 supplies the transfer-log
   helper. EthVmInstructions §7 supplies local CALL and CREATE inheritance. The
-  supplied `createEvm` copies the raw `RunnerEnv.systemAddress` storage. Wiring
-  user and system entry, nested child transport and `processCall` emission remain
-  open.
-  Required controls vary a supplied address independently of the topic through
-  user and system entry, nested CALL/CREATE and `processCreate` to `processCall`.
-  Check whole emitted logs, zero/self-transfer suppression and log discard
-  after child success and outer revert or halt. G2–G7, S2, F20 lifetime and
-  resource obligations remain separate.
+  supplied `createEvm` copies the raw `RunnerEnv.systemAddress` storage.
+  Message-entry preparation supplies local emission, zero and self-transfer
+  suppression, and independent address and topic controls. Wiring through
+  user and system entry, nested CALL/CREATE and `processCreate` to
+  `processCall` remains open. Check complete emitted logs through those
+  callers and their discard after child success and outer revert or halt.
+  G2–G7, S2, F20 lifetime and resource obligations remain separate.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 

@@ -3,7 +3,9 @@
 
 No EELS import or source recomputation. Every expected stored value, including both
 full ordered tables, is literal data authenticated by CATALOGUE_SHA256. Provenance
-in that file binds its rows to the independent preimplementation packet.
+in that file binds the original rows to the independent preimplementation packet
+and the appended MODEXP row to the pinned source blob, digest and operand
+positions.
 """
 
 import argparse
@@ -13,7 +15,7 @@ from pathlib import Path
 import sys
 
 CATALOGUE = Path(__file__).with_name("amsterdam_vm_catalogue.json")
-CATALOGUE_SHA256 = "e814a7640f23a14a98d58282f6f649d459cdd5d874d37b498fdfc772dd51f426"
+CATALOGUE_SHA256 = "2beaa9f52ad4d18823f0e605b8ca1e2a63efd0b8d84a8927d174b75c53fe0b6a"
 MAX_BYTES = 65536
 
 
@@ -94,7 +96,7 @@ def main(argv=None):
     try:
         with args.check_target.open("rb") as stream:
             parse_target(stream.read(MAX_BYTES + 1))
-        print("PASS Amsterdam VM: all 151 stored values and complete VmConfig; source imports 0")
+        print("PASS Amsterdam VM: all 152 stored fields and complete VmConfig; source imports 0")
         return 0
     except (AdmissionError, OSError) as error:
         print("FAIL Amsterdam VM: " + str(error), file=sys.stderr)

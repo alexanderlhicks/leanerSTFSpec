@@ -176,6 +176,11 @@ open STFSpec STFSpec.Fork.Amsterdam
 #guard gasCosts.blsG1MaxDiscount == 519
 #guard gasCosts.blsG2MaxDiscount == 524
 #guard gasCosts.blsMultiplier == 1000
+#guard gasCosts.modexp.minimum == 500
+#guard gasCosts.modexp.shortWidthLimit == 32
+#guard gasCosts.modexp.shortComplexity == 16
+#guard gasCosts.modexp.longComplexityFactor == 2
+#guard gasCosts.modexp.exponentTailFactor == 16
 #guard stateGasCosts.costPerStateByte == 1530
 #guard stateGasCosts.bytesPerNewAccount == 120
 #guard stateGasCosts.bytesPerStorageSet == 64

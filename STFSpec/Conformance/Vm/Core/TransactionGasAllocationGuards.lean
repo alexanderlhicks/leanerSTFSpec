@@ -156,6 +156,7 @@ private def cfgA (cap : Nat) : VmConfig := {
     blsG1MaxDiscount := 0
     blsG2MaxDiscount := 0
     blsMultiplier := 0
+    modexp := ⟨0, 0, 0, 0, 0⟩
   }
   stateCosts := StateGasCosts.mk 0 0 0 0
   limits := VmLimits.mk 0 0 0

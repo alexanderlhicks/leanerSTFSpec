@@ -4771,7 +4771,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Q130** settles the raw MSIZE word (§§2 and 7).
 - **Q131** settles the raw SELFDESTRUCT execution-charge seed (§§2.7 and 7).
 - **F11** (adopted): the internal non-top runner return carries the
-  `ChildSettled` proof (EthVmRunner §7). The actual producer remains open.
+  `ChildSettled` proof (EthVmRunner §7). EthVmRunner supplies the local
+  producer; snapshot selection and wiring it into the runner remain open.
 
 ## 10. Gaps
 
@@ -4849,7 +4850,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Typed results/signature supplied; execution open:** §3/§5/§7 own the exact six-constructor indexed `StepResult`, class-free `Handler` alias and private complete facade clients. Only the two strict local child bounds are carried. Sections 3 and 7 give the standalone handlers and local fetch. The `Step` relation, per-opcode source refinement, whole source-Evm/control refinement, child execution and settlement, proof production (F11), runner resume integration and gas/staticness/admission remain open; these types close no fuel, resource, guest or readiness gate.
 
-- **Settled child outcome supplied, production open.** §3/§4/§5/§7 own exactly the four-field `ChildOutcome` and private full-payload, dependent-proof, clause/boundary and negative elaboration controls. EthVmRunner §3 supplies the proof-taking result adapter. Actual producer reachability, rollback, source-Evm refinement, runner settlement and proof production (F11) remain open.
+- **Settled child outcome supplied, production open.** §3/§4/§5/§7 own exactly the four-field `ChildOutcome` and private full-payload, dependent-proof, clause/boundary and negative elaboration controls. EthVmRunner §3 supplies the proof-taking result adapter. EthVmRunner §7 supplies the local settlement producer. Actual producer reachability, CALL and CREATE snapshot selection, source-Evm refinement and wiring that producer into the runner (F11) remain open.
 
 - **Core settlement assertion boundary:** EthVmCore §3/§5/§7 supplies the raw
   ChildSettled predicate and constructive Decidable instance. Non-top

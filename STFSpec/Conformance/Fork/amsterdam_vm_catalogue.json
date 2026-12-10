@@ -1812,6 +1812,51 @@
       "value": 1000,
       "lean_type": "Nat",
       "source": "MULTIPLIER"
+    },
+    {
+      "source": "MODEXP tariff operands",
+      "value": {
+        "minimum": 500,
+        "shortWidthLimit": 32,
+        "shortComplexity": 16,
+        "longComplexityFactor": 2,
+        "exponentTailFactor": 16
+      },
+      "lean_type": "ModexpGasCosts",
+      "lean_field": "modexp",
+      "provenance": {
+        "pin": "59c1473ddfba341babaeca1c97a50e996f639a0b",
+        "source_path": "src/ethereum/forks/amsterdam/vm/precompiled_contracts/modexp.py",
+        "source_blob": "f7fb039636963e9348c248bed3c887f273dafda0",
+        "source_sha256": "40cbb94cb2eeab3de3a0c7b063713279b3f2d190c4aea09dd6d2a5c473e593c2",
+        "members": {
+          "minimum": {
+            "source_line": 176,
+            "source_column": 29,
+            "exact_original_expression": "Uint(500)"
+          },
+          "shortWidthLimit": {
+            "source_line": 97,
+            "source_column": 21,
+            "exact_original_expression": "Uint(32)"
+          },
+          "shortComplexity": {
+            "source_line": 96,
+            "source_column": 18,
+            "exact_original_expression": "Uint(16)"
+          },
+          "longComplexityFactor": {
+            "source_line": 98,
+            "source_column": 22,
+            "exact_original_expression": "Uint(2)"
+          },
+          "exponentTailFactor": {
+            "source_line": 132,
+            "source_column": 23,
+            "exact_original_expression": "Uint(16)"
+          }
+        }
+      }
     }
   ],
   "stateGasCosts": [

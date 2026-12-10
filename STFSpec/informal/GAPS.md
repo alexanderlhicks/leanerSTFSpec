@@ -1050,8 +1050,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
-- **Raw GasCosts data is supplied:** §3/§5/§7 own the exact class-plus-seven-BLS 144-field boundary, source-shaped types and two discharged ordinary ext/eta laws. Universal constructor/public-law and selected-cost charge clients supply the local data seam; no pinned values, defaults, instances, factory or supported-policy predicate is supplied.
-- **B8 pricing and specialization remain partial:** EthFork's literal values are supplied (EthFork §3). MODEXP floor500/formula classification, module-derived maximum placement/checked-U64 range, BLS executable index/denominator support, alias/derived-field coherence and config/consumer coherence remain open. They block the corresponding claims, not the supplied raw record. No extra field, unsupported-config completion or Memory-pricing policy choice follows.
+- **Raw GasCosts data is supplied:** §§3/5/7 own the 145 top-level fields, including the final Q135 group, and both ordinary ext/eta laws. The complete-construction and selected-cost charge clients establish the local data seam. No pinned values, defaults, instances, factory or supported-policy predicate are supplied here.
+- **B8 pricing and specialization remain partial:** the current EthFork literal values are supplied (EthFork §3). Module-derived maximum placement and checked-U64 range, BLS executable index/denominator support, alias/derived-field coherence and config/consumer coherence remain open. They block the corresponding claims, not the supplied raw record. No unsupported-config completion or Memory-pricing policy choice follows.
 - **Bounded Stack is partially supplied:** §3/§7 own the private bounded carrier, seven operations and ten ordinary laws (Q82). Actual handler/frame ownership and compiled allocation/C1–C4 checks remain open; no whole VM or guest gate follows.
 - **Scalar immediate decoders are supplied:** §3/§7 own the two existing UInt8 APIs and eight discharged ordinary laws. Complete 512-result guards, interpreted target/source frames and public-only clients establish the local slice. Actual handler/depth/gas/PC ordering, compiled costs, resource and guest gates remain open.
 - **Padded buffer read is supplied:** §3/§7 own the standalone existing Bytes/U256 adapter and exactly three discharged ordinary laws. Complete-byte guards, public-only clients and strict frame controls are local evidence. Successful Python correspondence retains its explicit runtime/dependency/width/allocation premises; compiled costs, actual caller reachability and all Memory/R1/C1–C4/guest gates remain open.
@@ -1149,7 +1149,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Typed results/signature supplied; execution open:** §3/§5/§7 own the exact six-constructor indexed `StepResult`, class-free `Handler` alias and private complete facade clients. Only the two strict local child bounds are carried. Sections 3 and 7 give the standalone handlers and local fetch. The `Step` relation, per-opcode source refinement, whole source-Evm/control refinement, child execution and settlement, proof production (F11), runner resume integration and gas/staticness/admission remain open; these types close no fuel, resource, guest or readiness gate.
 
-- **Settled child outcome supplied, production open.** §3/§4/§5/§7 own exactly the four-field `ChildOutcome` and private full-payload, dependent-proof, clause/boundary and negative elaboration controls. EthVmRunner §3 supplies the proof-taking result adapter. Actual producer reachability, rollback, source-Evm refinement, runner settlement and proof production (F11) remain open.
+- **Settled child outcome supplied, production open.** §3/§4/§5/§7 own exactly the four-field `ChildOutcome` and private full-payload, dependent-proof, clause/boundary and negative elaboration controls. EthVmRunner §3 supplies the proof-taking result adapter. EthVmRunner §7 supplies the local settlement producer. Actual producer reachability, CALL and CREATE snapshot selection, source-Evm refinement and wiring that producer into the runner (F11) remain open.
 
 - **Core settlement assertion boundary:** EthVmCore §3/§5/§7 supplies the raw
   ChildSettled predicate and constructive Decidable instance. Non-top
@@ -1290,8 +1290,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD and BLS12-381 G2ADD entries and
   their local laws. The public point adapters, concrete field interpretation,
   pairing entries and production cost measurements remain open. MODEXP's three Nat pricing helpers and
-  minimum-charge law are supplied. Its descriptor checks, exponent-head
-  read, payment, exponentiation and output remain open. The 18 address
+  minimum-charge law are supplied. EthVmCore and EthFork supply the Q135 data.
+  The configured quote and its equality at the Amsterdam values remain open,
+  as do the standalone descriptor checks,
+  exponent-head read, payment, exponentiation and output. The 18 address
   identifiers and three PointEvaluation constants are supplied (§§3–5).
   The PointEvaluation action remains open, as do normal forms, active-set
   selection, table installation, runner settlement and guest integration.
@@ -1361,40 +1363,41 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Core settlement assertion boundary:** EthVmCore §3/§5/§7 supplies the raw
   ChildSettled predicate and constructive Decidable instance. EthVmInstructions §7
-  supplies the committed-spill clause at child entry. Preservation through execution,
-  call/create settlement and snapshots, returned proof production and runner
-  integration remain open. EthVmInstructions §7 proves local CREATE progress
+  supplies the committed-spill clause at child entry. The local terminal
+  producer is supplied. Preservation through execution, selection of the
+  actual CALL and CREATE snapshots, and composing the returned proof with
+  their runners remain open. EthVmInstructions §7 proves local CREATE progress
   through resume under the separately required child-return Φ bound (G2).
-  F11 chooses the proof-carrying return. Implement the producer and the
-  generic Q83 effect bridge. For CALL, supply the distinct F10 copied-window
-  proof through the R-LOOP-2 handoff.
+  F11 chooses the proof-carrying return. Wire the producer into the child
+  paths and supply the generic Q83 effect bridge. For CALL, supply the
+  distinct F10 copied-window proof through the R-LOOP-2 handoff.
 
-- **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. The F11 producer and G2–G7 proofs remain open, including exhaustion unreachability.
+- **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. End-to-end F11 and G2–G7 proofs remain open, including exhaustion unreachability.
 
 - **Precompile interpretation (Q83).** Core supplies the shared carriers, MeterOk,
   the Q83 predicate and Id law. `runPrecompile` supplies the base-monad invocation
   and local frame-halt meter settlement (§3/§4/§7). The installed table, routing,
-  checked lift and its effect bridge, value transfer, world snapshot restoration
-  and composed settlement and potential proofs remain open.
+  checked lift and its effect bridge, composition with message-entry
+  preparation, world snapshot restoration and composed settlement and
+  potential proofs remain open.
 
 - **Output records and child outcome conversion are supplied.** §3/§4/§5/§7 own
   the records, proof-taking adapter and private facade clients. Actual
   runFrame/processCall/processCreate/processTopLevelChecked, source refund
-  casts/range evidence, settlement and production of the adapter argument (F11)
+  casts/range evidence, and handoff from the local settlement producer (F11)
   are open, along with the execution/fuel/resource/readiness gates.
 
 - **Raw RunnerEnv is supplied:** §3/§5/§7 own its exact three-field Monad-only storage and private complete facade clients. Top-frame copying is supplied. Actual config/table assembly, child transport, execution, the F11 producer proof, D5 coupling, fuel, resource and guest/readiness remain open.
 
 - **F8 immutable address transport.** EthVmCore §3/§7 supplies the transfer-log
   helper. EthVmInstructions §7 supplies local CALL and CREATE inheritance. The
-  supplied `createEvm` copies the raw `RunnerEnv.systemAddress` storage. Wiring
-  user and system entry, nested child transport and `processCall` emission remain
-  open.
-  Required controls vary a supplied address independently of the topic through
-  user and system entry, nested CALL/CREATE and `processCreate` to `processCall`.
-  Check whole emitted logs, zero/self-transfer suppression and log discard
-  after child success and outer revert or halt. G2–G7, S2, F20 lifetime and
-  resource obligations remain separate.
+  supplied `createEvm` copies the raw `RunnerEnv.systemAddress` storage.
+  Message-entry preparation supplies local emission, zero and self-transfer
+  suppression, and independent address and topic controls. Wiring through
+  user and system entry, nested CALL/CREATE and `processCreate` to
+  `processCall` remains open. Check complete emitted logs through those
+  callers and their discard after child success and outer revert or halt.
+  G2–G7, S2, F20 lifetime and resource obligations remain separate.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
@@ -1605,7 +1608,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **EIP-7997 (deterministic factory)** is listed in `__init__.py:15` but has no code in the Amsterdam package [V, by grep]. There is no `apply_fork` irregularity and no predeploy insertion. The fixture area `eip7997_deterministic_factory_contract` (21) presumably relies on pre-state allocation [I, not checked].
 - **The deposit contract address is mainnet-only.** Test chains use the same constant. This is not a parameter by chain id.
 - **Transition fixtures** `for_bpo2toamsterdamattime15k`: pre-fork blocks are bpo2, which is not instantiated (D3). Their `blockchain_tests` form cannot be run in full by `EthConformance`, and the runnable subset is unlisted. The parent-header fallback decodes a bpo2 header as a bpo5 `PrevHeader`; the shapes are assumed identical [I, not checked for bpo2].
-- **R-F4 stored VM values are supplied:** §3 owns the exact bounded implementation, `rfl` depth law and complete literal/native/parser controls. Remaining BlockConfig values, precompile table, effective source binding of the Q132 state-amount observers (EthVmCore §3), module-derived blob maximum placement, actual FrameCtx/consumer coherence, behavioural termination and guest/EEST/resource/cost gates stay open.
+- **Currently supplied R-F4 VM values:** §3 owns the exact bounded implementation, `rfl` depth law and complete literal/native/parser controls. Remaining BlockConfig values, precompile table, effective source binding of the Q132 state-amount observers (EthVmCore §3), module-derived blob maximum placement, actual FrameCtx/consumer coherence, behavioural termination and guest/EEST/resource/cost gates stay open.
 - **Runtime-patchable gas constants** in EELS (`gas.py:36, 61`): this module fixes the pinned values. A future pin or changed source schedule requires renewed independent acquisition and updated values/controls; the frozen reader does not select a repricing utility or a patched runtime schedule. The acquisition tooling is outside this repository and has no `--check` mode; promoting a catalogue-versus-pinned-EELS check to `scripts/` and CI is outstanding.
 - The **minimum transaction encoding size** needed for law 3 is not established.
 - **`TerminationReady`** is a placeholder: its exact statement depends on the unfinished fuel-adequacy investigation (ARCHITECTURE §5.5; [REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks) G2–G7).

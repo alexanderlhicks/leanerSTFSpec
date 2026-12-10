@@ -1,7 +1,7 @@
 # `EthVmCore`: EVM frame, environments, stack, memory, 2-D gas meter, jumpdest analysis
 
 *Status: informal specification, draft; §3 lists the supplied declarations and §10 the remaining work. Date: 2026-12-10. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F3, F8, F9, F11, F12, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D11, D13, D14, D17, D22, D23, D24, D25, D27 · questions: B7/Q24, B8/Q1/Q26/Q43, B14/Q23, F11, Q61, Q62, Q63, Q64, Q65, Q66, Q82, Q83, Q93, Q95, Q109, Q110, Q121, Q132, Q134.*
+*Navigation: interface findings F1, F2, F3, F8, F9, F11, F12, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D11, D13, D14, D17, D22, D23, D24, D25, D27 · questions: B7/Q24, B8/Q1/Q26/Q43, B14/Q23, F11, Q61, Q62, Q63, Q64, Q65, Q66, Q82, Q83, Q93, Q95, Q109, Q110, Q121, Q132, Q134, Q135.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless they start with another directory. "[V]" marks a claim checked against the pinned source by reading; "[I]" marks an inference not yet checked by execution or proof. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -709,41 +709,44 @@ ownership, and guest obligations remain open (§10).
 ### Supplied raw GasCosts data
 
 `STFSpec/Vm/Core/GasCosts.lean`, exported through `STFSpec.Vm.Core`, supplies
-exactly the existing class-plus-seven-BLS data boundary: 144 public fields in
-the source/guidance order listed in §5. Type ownership is EthVmCore; Amsterdam
-values and alias/derived-value coherence belong to EthFork. This supplies data,
-not a complete supported pricing policy or an initialized VmConfig.
+145 public fields in the order listed in §5. The 144 original class and BLS
+fields keep their types and order. The Q135 MODEXP group is appended last.
+EthVmCore owns the record types. EthFork owns the Amsterdam values and
+alias and derived-value coherence. The raw record is not a supported-policy
+predicate or an initialized `VmConfig`.
 
 | Pinned source / guidance boundary | Declaration and domain | Effect / laws / evidence |
 |---|---|---|
 | `gas.py:63–250`, all 137 class fields in source order | `GasCosts` constructor/projections; 132 Nat, one signed Int refund and four existing Base.U64 fields | Raw data, no failure or state effect; ordinary `GasCosts.ext`/`GasCosts.eta`; full supplied-constructor/public-law clients |
 | `precompiled_contracts/bls12_381/bls12_381_pairing.py:46`; B8/F9 | `blsPairingBase`, `blsPairingPerPair : Nat`, appended after the class fields | Independent raw scalars; values belong to EthFork |
 | `precompiled_contracts/bls12_381/__init__.py:37,168`; B8/F9 | `blsG1KDiscount`, `blsG2KDiscount : Array Nat`, next in order | Arbitrary complete ordered arrays, including empty/short arrays; no index premise supplied |
-| `precompiled_contracts/bls12_381/__init__.py:299–301`; B8/F9 | `blsG1MaxDiscount`, `blsG2MaxDiscount`, `blsMultiplier : Nat`, last in order | Independent raw scalars, including zero multiplier; no divisor premise supplied |
+| `precompiled_contracts/bls12_381/__init__.py:299–301`; B8/F9 | `blsG1MaxDiscount`, `blsG2MaxDiscount`, `blsMultiplier : Nat`, before the MODEXP group | Independent raw scalars, including zero multiplier; no divisor premise supplied |
+| `precompiled_contracts/modexp.py:94–99,122–140,173–176`; Q135 | `ModexpGasCosts` and the last projection `GasCosts.modexp : ModexpGasCosts` | Five independent Nat fields (§5). The whole-record laws include the group. EthFork R-F4 owns the pinned values. No configured quote or action is supplied. |
 
-The exact total is 137 Nat, one Int, four Base.U64 and two Array Nat. The record
-has no defaults, deriving/instances, proof fields, predicate, factory, additional
-helper or pricing field. Nat fields are arbitrary and unbounded; refund may be
-negative. Existing U64 bounds are retained without granting product-range facts.
+The top-level field types are 137 Nat, one Int, four Base.U64, two Array Nat
+and one `ModexpGasCosts`. The group itself holds five Nat fields. The records
+have no defaults, derived instances, proof fields, admission predicate or
+factory. Nat fields are arbitrary and unbounded. The refund may be negative. Existing U64 bounds are retained without granting product-range facts.
 Copied source aliases remain independent raw fields: veryLow need not equal
 opcodeAdd, zero need not be 0, and callValue need not be accountWrite+callStipend.
 These relationships are future fork-initialization obligations.
 
 Exactly two ordinary laws are discharged (§7). Private public-import clients
-construct the full record on 144 independently supplied arguments, consume eta
+construct the full record on 145 independently supplied arguments, consume eta
 and all-field ext without unfolding provider implementations, and prove that
 the complete existing `chargeGas g c.opcodeAdd` result depends only on that selected
 projection and the same meter. Existing public charge laws yield exact success
 updates and exclusive out-of-gas failure on their actual affordability domains.
 This is a numeric charge client, not an ADD handler or an opcode-order theorem.
-No 144-row projector/substitution runtime suite, record-only wire/parser/native
-framework, benchmark or original imported-value acquisition is involved.
+The Q135 private clients check the five projections, unrelated updates, and
+the distinction between records with different minima (§4). EthFork §3 owns
+the complete Amsterdam observations, not a generic wire format for raw policy.
 
-The enumerated data seam is partial B8 coverage. MODEXP's floor500 and formula
-classification, module-derived MAX_BLOB_GAS_PER_BLOCK placement/checked-U64 range,
-BLS executable index/denominator support and the actual EthFork factory/config
-coherence remain open at their owners. Q132 specifies the separate state-gas
-amount interface. Those obligations block their corresponding claims, not
+The enumerated data seam is the currently supplied part of B8. Module-derived
+MAX_BLOB_GAS_PER_BLOCK placement and checked-U64 range, BLS executable
+index/denominator support and the actual EthFork factory/config coherence remain
+open at their owners. Q132 specifies the separate state-gas amount interface.
+Those obligations block their corresponding claims, not
 this raw record. Memory pricing's policy-threading disposition is owned separately
 by Q63; this raw-data seam supplies no pricing function, ZERO interpretation or
 32/512 choice.
@@ -1559,9 +1562,9 @@ constructed entry/execution/state charges. They preserve both allocation fields,
 actual eta reconstruction, exact Bool relations, every six-field meter coordinate,
 potential, signed usage and the exact outOfGas error without a successful meter.
 W cases cross U64/U256 boundaries without allocating a proportional buffer.
-Raw configurations supply all 144 GasCosts fields and complete state/limit data;
-equal-cap controls vary unrelated costs, signed refund, BLS array, state data and
-limits. No fixture is an Amsterdam factory or a default instance.
+Raw configurations supply all 145 `GasCosts` fields, including the MODEXP
+group, and complete state and limit data. Equal-cap controls vary unrelated
+costs, signed refund, BLS array, state data and limits. No fixture is an Amsterdam factory or a default instance.
 
 The allocation-specific reader
 `STFSpec/Conformance/Vm/Core/transaction_gas_allocation_differential.py` checks
@@ -1820,7 +1823,7 @@ separate orchestrator comparison.
 
 - **Supplied local Memory controls (Q62):** Thirty-three complete frames cover empty/zero/repeated aligned expansion, full high/interior-zero payloads, cross-word and exact-end writes, complete untouched prefixes/suffixes, both overlap directions/self-copy and retained immutable snapshots. Empty reads/writes at 2^64 and U256.max have typed source counterparts; 2^4096 is Lean-only. Public clients consume all ten laws, derive result-read witnesses and cover adjacent/either-empty disjointness. The committed producer/comparator checks all thirty-three target/literal frames under strict normal/`-O` comparison; optional external source frames are an explicit caller-supplied evidence premise (§3). Source agreement is conditional on aligned/admitted typed inputs and successful host premises; raw invalid-window behavior has no invalid proof-carrying Lean call. Caller ordering, compiled ownership/costs and guest gates remain open.
 
-- **Supplied raw GasCosts clients:** Ordinary private public-only proofs construct the full record on independently supplied fields, use both complete ext/eta laws and derive selected opcodeAdd `chargeGas` congruence on the same arbitrary meter, with exact public success/error consequences. Arbitrary aliases, signed refund and U64/array domains are not restricted to pinned values. This validates the data seam without mirroring all 144 generated projections in runtime substitution tests; source-value/factory and supported-consumer validation remain separate.
+- **Supplied raw GasCosts clients:** `GasCostsCallerProofs.lean` constructs the record on independently supplied fields and uses both complete ext/eta laws. It derives complete `chargeGas` congruence for the selected `opcodeAdd` price and the same arbitrary meter. The existing public success and error consequences still apply. The private Q135 clients check all five arbitrary tariff projections, retain the group under an `opcodeAdd` update, restore the complete original record after reinstating its tariff group, and distinguish records that differ only at the minimum. The raw aliases, signed refund and U64 and array domains are not restricted to pinned values. EthFork §§3 and 4 owns the Amsterdam value and observer checks.
 
 - **Supplied scalar decoder controls:** All 256 bytes per decoder have complete literal guards and actual interpreted target/source frames. These include the boundaries 81/82, 90/91, 127/128, equal-nibble branch cases, byte255, both ordered pair coordinates and exact errors. Public-only clients exercise all eight laws, successful progress, arbitrary-error exclusion and actual input equality. Strict normal/`-O` parsing passes 81 positive and 79 rejection controls per mode; complete images, partitions and valid-input injectivity are also checked. These are local semantic controls, not native allocation, handler or guest evidence.
 
@@ -2063,7 +2066,15 @@ def calculateGasExtendMemory (cfg : VmConfig) (m : Memory)
 def calculateMemoryGasCost (cfg : VmConfig) (n : Nat) : Nat
 
 -- Gas policy and meter (public)
-structure GasCosts where            -- supplied raw data; no defaults or policy values
+-- Q135 supplied raw tariff data.
+structure ModexpGasCosts where
+  minimum : Nat
+  shortWidthLimit : Nat
+  shortComplexity : Nat
+  longComplexityFactor : Nat
+  exponentTailFactor : Nat
+
+structure GasCosts where            -- supplied raw data without defaults or policy values
   base : Nat
   veryLow : Nat
   low : Nat
@@ -2208,6 +2219,7 @@ structure GasCosts where            -- supplied raw data; no defaults or policy 
   blsG1MaxDiscount : Nat
   blsG2MaxDiscount : Nat
   blsMultiplier : Nat
+  modexp : ModexpGasCosts
 structure StateGasCosts where costPerStateByte bytesPerNewAccount bytesPerStorageSet bytesPerAuthBase : Nat
 def StateGasCosts.newAccount (prices : StateGasCosts) : Nat
 def StateGasCosts.storageSet (prices : StateGasCosts) : Nat
@@ -2730,9 +2742,10 @@ EELS `src/ethereum/forks/amsterdam/vm/gas.py:38–59` and
 `src/ethereum/forks/amsterdam/vm/interpreter.py:369–379` at the pin.
 
 **Raw GasCosts data.** Exactly two ordinary laws are **discharged** for all
-raw records. Extensionality requires every one of the 144 field equalities, in
-the exact §5 order; eta reconstructs every projection in that same order. Actual
-Array Nat and Base.U64 equality is retained, without normalization or instances.
+raw records. Extensionality requires every one of the 145 top-level field
+equalities in §5 order, including equality of the complete MODEXP group.
+Eta reconstructs every projection in the same order. Array Nat and Base.U64
+equality remain exact, without normalization or instances.
 
 ```lean
 GasCosts.ext (a b : GasCosts)
@@ -2880,6 +2893,7 @@ GasCosts.ext (a b : GasCosts)
     (h_blsG1MaxDiscount : a.blsG1MaxDiscount = b.blsG1MaxDiscount)
     (h_blsG2MaxDiscount : a.blsG2MaxDiscount = b.blsG2MaxDiscount)
     (h_blsMultiplier : a.blsMultiplier = b.blsMultiplier)
+    (h_modexp : a.modexp = b.modexp)
     : a = b
 GasCosts.eta (c : GasCosts) :
   GasCosts.mk
@@ -3027,12 +3041,20 @@ GasCosts.eta (c : GasCosts) :
     c.blsG1MaxDiscount
     c.blsG2MaxDiscount
     c.blsMultiplier
+    c.modexp
     = c
 ```
 
 The constructor/projections are ordinary public data operations. There is no
 raw-record alias, positivity, table-size or denominator invariant. Supported
 consumer assumptions and fork initialization remain separate as recorded in §3.
+
+**MODEXP tariff data (Q135).** The last field is `modexp : ModexpGasCosts`.
+The five Nat fields add no default, coherence, positivity or admission
+premise. Updates of only other fields retain the group. The three stored
+fields and whole-field equations of `VmConfig` are unchanged. EthFork R-F4
+owns the Amsterdam values and EthPrecompiles §2.3 owns the unimplemented
+configured quote.
 
 **Stack** (model `List U256`, top first). The seven-operation bounded slice supplies
 exactly these ten **discharged** ordinary laws, for every Stack/word/Nat index
@@ -3607,6 +3629,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - NEW-VM-3: resolved by D27 (DECISIONS Q25).
 - NEW-VM-4: resolved by DECISIONS B8 (Q26).
 - **Q132** specifies the shared state-gas observers and equations in §§5 and 7.
+- **Q135** owns the disposition for the supplied MODEXP group and whole
+  `GasCosts` laws (§§5 and 7).
 - **Q110** settles the three local subtraction proofs and policy inputs
   of `checkBlockGasCapacity` (§§2.5/5/7).
 - **F11** (adopted): the internal non-top runner result carries `ChildSettled`
@@ -3845,8 +3869,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
-- **Raw GasCosts data is supplied:** §3/§5/§7 own the exact class-plus-seven-BLS 144-field boundary, source-shaped types and two discharged ordinary ext/eta laws. Universal constructor/public-law and selected-cost charge clients supply the local data seam; no pinned values, defaults, instances, factory or supported-policy predicate is supplied.
-- **B8 pricing and specialization remain partial:** EthFork's literal values are supplied (EthFork §3). MODEXP floor500/formula classification, module-derived maximum placement/checked-U64 range, BLS executable index/denominator support, alias/derived-field coherence and config/consumer coherence remain open. They block the corresponding claims, not the supplied raw record. No extra field, unsupported-config completion or Memory-pricing policy choice follows.
+- **Raw GasCosts data is supplied:** §§3/5/7 own the 145 top-level fields, including the final Q135 group, and both ordinary ext/eta laws. The complete-construction and selected-cost charge clients establish the local data seam. No pinned values, defaults, instances, factory or supported-policy predicate are supplied here.
+- **B8 pricing and specialization remain partial:** the current EthFork literal values are supplied (EthFork §3). Module-derived maximum placement and checked-U64 range, BLS executable index/denominator support, alias/derived-field coherence and config/consumer coherence remain open. They block the corresponding claims, not the supplied raw record. No unsupported-config completion or Memory-pricing policy choice follows.
 - **Bounded Stack is partially supplied:** §3/§7 own the private bounded carrier, seven operations and ten ordinary laws (Q82). Actual handler/frame ownership and compiled allocation/C1–C4 checks remain open; no whole VM or guest gate follows.
 - **Scalar immediate decoders are supplied:** §3/§7 own the two existing UInt8 APIs and eight discharged ordinary laws. Complete 512-result guards, interpreted target/source frames and public-only clients establish the local slice. Actual handler/depth/gas/PC ordering, compiled costs, resource and guest gates remain open.
 - **Padded buffer read is supplied:** §3/§7 own the standalone existing Bytes/U256 adapter and exactly three discharged ordinary laws. Complete-byte guards, public-only clients and strict frame controls are local evidence. Successful Python correspondence retains its explicit runtime/dependency/width/allocation premises; compiled costs, actual caller reachability and all Memory/R1/C1–C4/guest gates remain open.

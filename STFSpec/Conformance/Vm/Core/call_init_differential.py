@@ -578,6 +578,13 @@ PROFILES = {
         "blsG1MaxDiscount": "Nat",
         "blsG2MaxDiscount": "Nat",
         "blsMultiplier": "Nat",
+        "modexp": {
+            "minimum": "Nat",
+            "shortWidthLimit": "Nat",
+            "shortComplexity": "Nat",
+            "longComplexityFactor": "Nat",
+            "exponentTailFactor": "Nat",
+        },
     },
     "profiles": {
         "pinned": {
@@ -726,6 +733,13 @@ PROFILES = {
                 "blsG1MaxDiscount": 0,
                 "blsG2MaxDiscount": 0,
                 "blsMultiplier": 0,
+                "modexp": {
+                    "minimum": 0,
+                    "shortWidthLimit": 0,
+                    "shortComplexity": 0,
+                    "longComplexityFactor": 0,
+                    "exponentTailFactor": 0,
+                },
             },
             "stateCosts": {
                 "costPerStateByte": 2,
@@ -881,6 +895,13 @@ PROFILES = {
                 "blsG1MaxDiscount": 1,
                 "blsG2MaxDiscount": 1,
                 "blsMultiplier": 1,
+                "modexp": {
+                    "minimum": 17,
+                    "shortWidthLimit": 5,
+                    "shortComplexity": 11,
+                    "longComplexityFactor": 7,
+                    "exponentTailFactor": 13,
+                },
             },
             "stateCosts": {
                 "costPerStateByte": 2,
@@ -1036,6 +1057,13 @@ PROFILES = {
                 "blsG1MaxDiscount": 1,
                 "blsG2MaxDiscount": 1,
                 "blsMultiplier": 1,
+                "modexp": {
+                    "minimum": 17,
+                    "shortWidthLimit": 5,
+                    "shortComplexity": 11,
+                    "longComplexityFactor": 7,
+                    "exponentTailFactor": 13,
+                },
             },
             "stateCosts": {
                 "costPerStateByte": 2,
@@ -1382,6 +1410,19 @@ def self_test():
             obj = obj[key]
         obj[path[-1]] = value
         reject(encode(bad), rows)
+
+    for root in (["input"], ["output", "after"]):
+        path = root + ["config", "costs", "modexp"]
+        for field in PROFILES["costFieldTypes"]["modexp"]:
+            mutate(target, 0, path + [field], 999)
+        mutate(target, 0, path + ["extra"], 0)
+        mutate(target, 0, path, 0)
+        missing = copy.deepcopy(target)
+        parent = missing[0]
+        for key in path[:-1]:
+            parent = parent[key]
+        del parent[path[-1]]
+        reject(encode(missing), target)
 
     for bad in [True, 1.0, -1, "0"]:
         mutate(target, 0, ["input", "gas"], bad)
