@@ -744,13 +744,13 @@ the complete Amsterdam observations, not a generic wire format for raw policy.
 
 The enumerated data seam is the currently supplied part of B8. Module-derived
 MAX_BLOB_GAS_PER_BLOCK placement and checked-U64 range, BLS executable
-index/denominator support and the actual EthFork factory/config coherence remain
-open at their owners. Q132 specifies the separate state-gas amount interface.
-Those obligations block their corresponding claims, not
-this raw record. Memory pricing's policy-threading disposition is owned separately
-by Q63; this raw-data seam supplies no pricing function, ZERO interpretation or
-32/512 choice.
-Record equality proves no supported-policy, termination, resource or guest gate.
+index/denominator support (Q136 specifies it as standalone MSM preconditions)
+and the actual EthFork factory/config coherence remain open at their owners.
+Q132 specifies the separate state-gas amount interface. Those obligations block
+their corresponding claims, not this raw record. Memory pricing's
+policy-threading disposition is owned separately by Q63; this raw-data seam
+supplies no pricing function, ZERO interpretation or 32/512 choice. Record
+equality proves no supported-policy, termination, resource or guest gate.
 
 ### Supplied raw VM configuration data
 
@@ -3870,7 +3870,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **Raw GasCosts data is supplied:** §§3/5/7 own the 145 top-level fields, including the final Q135 group, and both ordinary ext/eta laws. The complete-construction and selected-cost charge clients establish the local data seam. No pinned values, defaults, instances, factory or supported-policy predicate are supplied here.
-- **B8 pricing and specialization remain partial:** the current EthFork literal values are supplied (EthFork §3). Module-derived maximum placement and checked-U64 range, BLS executable index/denominator support, alias/derived-field coherence and config/consumer coherence remain open. They block the corresponding claims, not the supplied raw record. No unsupported-config completion or Memory-pricing policy choice follows.
+- **B8 pricing and specialization remain partial:** the current EthFork literal values are supplied (EthFork §3). Module-derived maximum placement and checked-U64 range, BLS executable index/denominator support (Q136 specifies it as standalone MSM preconditions), alias/derived-field coherence and config/consumer coherence remain open. They block the corresponding claims, not the supplied raw record. No unsupported-config completion or Memory-pricing policy choice follows.
 - **Bounded Stack is partially supplied:** §3/§7 own the private bounded carrier, seven operations and ten ordinary laws (Q82). Actual handler/frame ownership and compiled allocation/C1–C4 checks remain open; no whole VM or guest gate follows.
 - **Scalar immediate decoders are supplied:** §3/§7 own the two existing UInt8 APIs and eight discharged ordinary laws. Complete 512-result guards, interpreted target/source frames and public-only clients establish the local slice. Actual handler/depth/gas/PC ordering, compiled costs, resource and guest gates remain open.
 - **Padded buffer read is supplied:** §3/§7 own the standalone existing Bytes/U256 adapter and exactly three discharged ordinary laws. Complete-byte guards, public-only clients and strict frame controls are local evidence. Successful Python correspondence retains its explicit runtime/dependency/width/allocation premises; compiled costs, actual caller reachability and all Memory/R1/C1–C4/guest gates remain open.
