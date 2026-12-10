@@ -445,6 +445,49 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual([(item[0]["testId"], item[0]["blockIndex"]) for item in records],
                          [("a", 1), ("a", 2), ("z", 0)])
 
+    def test_content_and_index_project_each_pair_once(self):
+        fields = {"input_field": "guestIn", "output_field": "guestOut"}
+        output = "0x" + "AB" * 43
+        for file, container in ((FILE, "blocks"), (ENGINE, "engineNewPayloads")):
+            engine = file == ENGINE
+            value = {"z": case([{"guestIn": "0x", "guestOut": output}], engine)["test"],
+                     "a": case([{}, {"guestIn": "0xAB01", "guestOut": output}], engine)["test"]}
+            first = {"file": file, "testId": "a", "blockIndex": 1, "infoHash": HASH}
+            second = {"file": file, "testId": "z", "blockIndex": 0, "infoHash": HASH}
+            expected_index = [(first, hashlib.sha256(b"\xab\x01").digest()),
+                              (second, hashlib.sha256(b"").digest())]
+            expected_links = {(file, key): (HASH, item["_info"]["fixture-format"], "Amsterdam")
+                              for key, item in value.items()}
+            expected_content = [{"id": first, "input": "0xab01", "expected": output.lower()},
+                                {"id": second, "input": "0x", "expected": output.lower()}]
+            locations = [f"{file}:a:{container}[0]", f"{file}:a:{container}[1]",
+                         f"{file}:z:{container}[0]"]
+            for mode, call, expected, fingerprints in (
+                ("index", lambda: fixtures.guest_records(file, value, fields),
+                 (expected_index, expected_links), 2),
+                ("content", lambda: fixtures.expected_content(file, json.dumps(value).encode(), fields),
+                 expected_content, 0),
+            ):
+                with self.subTest(file=file, mode=mode), \
+                        patch.object(fixtures, "paired_bytes", wraps=fixtures.paired_bytes) as decode, \
+                        patch.object(fixtures.hashlib, "sha256", wraps=hashlib.sha256) as fingerprint:
+                    self.assertEqual(call(), expected)
+                    self.assertEqual([args[2] for args, _ in decode.call_args_list], locations)
+                    self.assertEqual(fingerprint.call_count, fingerprints)
+
+    def test_content_and_index_report_first_sorted_pair_failure(self):
+        for file, container in ((FILE, "blocks"), (ENGINE, "engineNewPayloads")):
+            engine = file == ENGINE
+            value = {"z": case([block(output="0x00")], engine)["test"],
+                     "a": case([{}, {"statelessOutputBytes": OUTPUT}, block("0x0")], engine)["test"]}
+            calls = (lambda: fixtures.guest_records(file, value),
+                     lambda: fixtures.expected_content(file, json.dumps(value).encode(),
+                                                       fixtures.DEFAULT_FIELDS))
+            for call in calls:
+                with self.subTest(file=file), self.assertRaises(fixtures.FixtureError) as caught:
+                    call()
+                self.assertEqual(str(caught.exception), f"{file}:a:{container}[1]: unpaired guest fields")
+
     def parser(self, reply="ok 1"):
         path = pathlib.Path(self.temporary.name) / "parser"
         path.write_text("#!" + sys.executable + "\nimport sys\nfor line in sys.stdin:\n"

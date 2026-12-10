@@ -383,7 +383,7 @@ availability using public Stack laws and charges only the independent selected
 raw Nat price. Generic equations retain literal underlying pure; Id phi loss is
 exactly that price and strict progress requires only 1≤price. Complete native and
 interpreted observations, strict parsers and bounded original-source price-3 ADD/SUB and price-5 MUL/DIV/SDIV/MOD/SMOD/SIGNEXTEND
-controls retain these local boundaries. Source trace, dispatch/step, settlement,
+controls retain these local boundaries. Source trace, runner integration, settlement,
 whole source-world/reachability, fuel/resources and guest remain open.
 
 EthVmInstructions §3/§4/§5/§7 also owns ADDMOD/MULMOD and their fourteen
@@ -405,7 +405,7 @@ strict progress requires only positivity of that complete charge. The 414
 appended native/interpreted controls retain the old 843-case prefix; authenticated
 normal/-O source comparisons append 265 raw-pair-10/50 calls to the old 699.
 These local handler results leave whole source-world, trace/reachability,
-dispatch/step/settlement, G2–G7, replacement, C1–C4, EEST/guest and readiness
+runner integration, settlement, G2–G7, replacement, C1–C4, EEST/guest and readiness
 gates open. EthVmInstructions owns the exact statements and bounded controls.
 
 EthVmInstructions §§3/4/5/7 supplies LT/GT/SLT/SGT/EQ and thirty ordinary
