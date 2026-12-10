@@ -1361,6 +1361,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   with frame preparation. The checked caller, world restoration and reached
   State and authority-set correspondence remain open.
 
+- **Checked preparation-halt paid-write result (Q137):** implement the
+  checked pair in R-TOP-2 and the distinct successful preparation path
+  in R-TOP-3. Prove the pinned ordinary and system caller outcome projection
+  with the reached read observations and restored State. The proof does not
+  require equality with a retained mutable source set alias.
+
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
   exact reached outer fault at Id and the empty-list bypass. Checked forwarding
   through `processTopLevelChecked` and EthBlock's decoded caller remain open.
