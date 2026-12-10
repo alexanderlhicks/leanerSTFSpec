@@ -1,6 +1,6 @@
 # `EthPrecompiles`: the Amsterdam precompiled contracts
 
-*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY, BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD and BLS12-381 G2ADD entries and the KZG versioned-hash helper are supplied. The address identifiers and three PointEvaluation constants are supplied. Date: 2026-12-10. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY, BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD, BLS12-381 G2ADD and MODEXP entries and the KZG versioned-hash helper are supplied. The address identifiers and three PointEvaluation constants are supplied. Date: 2026-12-10. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F3, F8, F9, F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D4, D5, D6, D7, D12, D14, D15, D17, D18, D21 · questions: B8/Q43, B13/Q40–Q42, Q19, Q46, Q73, Q83, Q135.*
 
 Tags: **[V]** verified by reading the pinned source (or running the pinned dependency);
@@ -109,8 +109,10 @@ digest and pads it on the left to 32 bytes. The prefix preserves any zero
 bytes already in the digest. EELS `ripemd160.py:36–51`.
 
 **MODEXP** (`modexp.py:24–176`) [V], EIP-198 as amended by EIP-2565, EIP-7823 and EIP-7883.
-1. `bl, el, ml` = the 32-byte big-endian words at offsets 0, 32, 64 (padded); each `> 1024`
-   halts before charging (`:32–42`).
+1. Read the padded 32-byte big-endian words `bl, el, ml` at offsets 0, 32, 64, in that order.
+   Check each before reading the next. The first width greater than 1024 halts without charging.
+   The corresponding `.precompileHalt` reasons are `Mod-exp base length is too large`,
+   `Mod-exp exponent length is too large` and `Mod-exp modulus length is too large` (`:32–42`).
 2. `head` = the first `min(32, el)` bytes of the exponent at offset `96 + bl`, as an integer of
    that many bytes, zero-padded past the end of input (`:44–48`).
 3. Pinned gas (`:143–176`): `max(500, complexity(bl, ml) · iterations(el, head))` where, with
@@ -121,28 +123,27 @@ bytes already in the digest. EELS `ripemd160.py:36–51`.
    `:60–66`); if `mod = 0`, output `ml` zero bytes (so empty when `ml = 0`) (`:68–69`); else
    output `base^exp mod mod` as exactly `ml` big-endian bytes (`:71–73`).
 
-**Planned configured MODEXP quote (Q135).** EthVmCore supplies the raw tariff
-group and EthFork R-F4 supplies the Amsterdam values. The configured quote and
-standalone action remain unimplemented. Keep the three public pinned pricing
-helpers and their fixed formula above. The standalone action will read
-`p = cfg.costs.modexp` and use a private configured quote. For
+**Supplied configured MODEXP quote (Q135).** EthVmCore supplies the raw tariff
+group and EthFork R-F4 supplies the Amsterdam values. The three public pinned
+pricing helpers keep the fixed formula above. The standalone action reads
+only `p = cfg.costs.modexp` from its configuration and uses a private quote. For
 `L = max(bl, ml)` and `w = ⌈L/8⌉`, select `p.shortComplexity` if
 `L ≤ p.shortWidthLimit`, otherwise `p.longComplexityFactor · w²`. Let
 `excess = max(el − 32, 0)` and `bits = max(bitlen(head) − 1, 0)`. The
 iteration count is `max(1, p.exponentTailFactor · excess + bits)`.
 Charge the greater of `p.minimum` and the product of the selected
-complexity and iteration count. The configured quote must agree with the
-fixed helper at the Amsterdam values for all Nat widths and exponent heads.
+complexity and iteration count. The configured and fixed quotes agree at
+the Amsterdam values for all Nat widths and exponent heads (§7).
 
 The short-width limit affects only the base/modulus complexity branch. It does
 not change the 32-byte exponent-head read or the tail breakpoint. The eight-byte
 word conversion, long-branch square and one-iteration clamp stay fixed. The
 1024-byte limit and the three ordered descriptor failures come before the head
-read or payment. They do not read a price. On the admitted route, read the
-padded head before charging and perform the early empty-output test or read
-operands only after payment. Zero-modulus handling and the exact output width
-are unchanged. No new public zero-modulus power operation or supported-policy
-claim for arbitrary supplied tariffs follows.
+read or payment, independent of price. On the admitted route, the action reads
+the padded head before charging. A denial returns `.outOfGas`. Only after
+payment does the action test for empty output or read the full operands.
+Neither a public raw power operation nor a supported-policy claim for
+arbitrary supplied tariffs follows.
 
 **BN254 codec** (`alt_bn128.py:40–137`) [V]. G1: 64 bytes, `x = [0:32]`, `y = [32:64]`
 big-endian. Reject `x ≥ q` or `y ≥ q` with `InvalidParameter`. Import `(0, 0)` as the
@@ -289,7 +290,7 @@ a shared lower owner for the tag remains open.
 | `forks/amsterdam/vm/precompiled_contracts/sha256.py::sha256` | 25 | `sha256 (cfg : VmConfig) : PrecompileFn m` | Supplied. Charges through Core and returns the complete EthHash digest. Q46 supplies the source domain. |
 | `forks/amsterdam/vm/precompiled_contracts/ripemd160.py::ripemd160` | 26 | `ripemd160 (cfg : VmConfig) : PrecompileFn m` | Supplied. Charges through Core, then pads the complete EthHash digest with 12 leading zero bytes. Host correspondence uses Q19 and DISC-005. |
 | `forks/amsterdam/vm/precompiled_contracts/identity.py::identity` | 23 | `identity (cfg : VmConfig) : PrecompileFn m` | Supplied. Charges through Core and returns the original bytes. |
-| `forks/amsterdam/vm/precompiled_contracts/modexp.py::modexp` | 24 | `modexp : Precompile` | Unimplemented. The private configured quote reads Q135's group. Descriptor checks, payment and output follow §2.3. Exponentiation follows the `powMod` boundary in EthField R7. |
+| `forks/amsterdam/vm/precompiled_contracts/modexp.py::modexp` | 24–73 | `modexp (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/Modexp.lean` | Supplied, standalone. Ordered descriptor checks precede the head read and private Q135 quote. Core charges before the full operand reads or empty result. The private arithmetic uses `PrimeFieldRef.pow` above modulus one (§7), without the separate public `powMod` of EthField R7. |
 | `forks/amsterdam/vm/precompiled_contracts/modexp.py::complexity` | 76 | `Modexp.complexity : Nat → Nat → Nat` | Supplied. Use the larger width and the eight-byte word count. |
 | `forks/amsterdam/vm/precompiled_contracts/modexp.py::iterations` | 102 | `Modexp.iterations : Nat → Nat → Nat` | Supplied. Complete zero-safe bit count and the exact term for exponent widths above 32. |
 | `forks/amsterdam/vm/precompiled_contracts/modexp.py::gas_cost` | 143 | `Modexp.gasCost : Nat → Nat → Nat → Nat → Nat` | Supplied. Multiply complexity by iterations and take the maximum with 500. |
@@ -547,11 +548,21 @@ U256 domain of the source helpers. The 1024/1025 cases exercise
 unrestricted pricing helpers. Section 2.3 governs handler admission
 before its quote.
 
-For Q135, check complete equality of the configured and fixed quotes at the
-Amsterdam group. Vary each of the five tariff fields independently on inputs
-that select it, with all other fields unchanged. Check that the short-width
-limit changes neither descriptor admission nor which exponent bytes are read.
-These are planned controls, separate from the supplied fixed-helper tests.
+**Supplied standalone MODEXP controls.** `ModexpControls.lean` checks the
+exact first descriptor reason, denied payment, the 1024-byte limit, truncated
+exponent heads and exact-width output at zero, one and a composite modulus.
+The guards vary each of the five Q135 fields and compare all six success
+meter fields and every output byte. Changing an unrelated price leaves the
+complete result unchanged. A counting oracle records no queries on descriptor
+rejection, denial or success.
+
+Both pinned EELS modes agree on 23 direct cases and 46 fixture-bound raw calls
+from the Amsterdam `vectors_from_eip.json` member. The Lean facade matches
+their exact nominal failures or complete successful meters and outputs,
+including all 8,235 fixture output bytes. The archive comparison uses the
+wrapper's calldata, grant and post-state observations for success, returned
+length, debit and output digest. It does not replay the guest or validate
+table routing.
 
 ## 5. Interface
 
@@ -592,9 +603,10 @@ def altBn128Mul {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) :
 def bls12G1Add {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
 def bls12G2Add {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
 
--- Remaining precompile entries. The configured MODEXP quote is private (Q135).
-def modexp
-    altBn128PairingCheck pointEvaluation bls12G1Msm
+def modexp {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
+
+-- Remaining precompile entries.
+def altBn128PairingCheck pointEvaluation bls12G1Msm
     bls12G2Msm bls12Pairing bls12MapFpToG1 bls12MapFp2ToG2 (cfg : VmConfig) : Precompile m
 def ecrecoverSpec … p256verifySpec (cfg : VmConfig) : PrecompileSpec m   -- normal forms (public, for proofs)
 
@@ -776,13 +788,29 @@ three fixed-source Nat formulas in §2.3 and the ordinary `Modexp.gasCost_ge_500
 law. The iteration formula uses saturating subtraction for the
 width beyond 32. The private equality identifies `Nat.log2 head`
 with the predecessor of the exact bit length, including zero.
-Pinned helper agreement concerns arguments that fit U256. An actual
-handler must apply its length checks and select the padded exponent
-head before taking its quote. The supplied minimum law concerns the fixed
-helper only. For the planned Q135 quote, the bound is the supplied `minimum`,
-not 500 for every raw group. The planned quote depends only on that group and
-its explicit widths and head. At EthFork's Amsterdam group it must agree with
-the complete fixed quote on the same inputs.
+Pinned source-helper comparisons concern arguments that fit U256. The
+ordinary 500 floor law concerns only the fixed helper.
+
+**Supplied standalone MODEXP entry.** `Modexp.lean` privately proves
+`configuredGasCost_eq_pinned` for every Nat width and exponent head at
+EthFork's Amsterdam tuple. For an arbitrary raw group,
+`configuredGasCost_minimum` proves that its own `minimum` bounds the quote
+from below. `modexp_tariff_congr` gives equality of the whole action when
+the tariff groups agree. The entry makes no query.
+
+The private descriptor law gives the three width bounds on admission. The
+admitted window bound and padded-read equation keep the reached byte windows
+within Core's fixed-width read domain. Private rejection, denial and payment
+equations retain the exact raw halt or the complete paid meter. The
+positive-modulus model gives the left-padded bytes of the mathematical
+residue. It uses zero residue at modulus one and `PrimeFieldRef.pow` above
+one, including even composite moduli. The zero-modulus route does not use
+power. The paid output has exactly the declared modulus width, including
+the empty shortcut at width zero.
+
+The private Q83 certificate factors the `pure` action for `MeterOk` with
+`LawfulMonad`. This premise is not on `modexp`. The normal-form adapter,
+generic table construction, installation and Runner settlement remain open.
 
 **Supplied P256VERIFY entry.** `P256Verify.lean` uses only
 `cfg.costs.precompileP256Verify` for the gas charge. A private action
@@ -807,11 +835,11 @@ Per precompile operation (the raw helper is separate):
 - [C] **Normal form.** `p = (pSpec).toPrecompile` up to the halt constructor, for every `p`.
   Proved per precompile against an EELS-shaped definition (check order as in EELS).
 - [C] **Gas laws.** Closed forms of §2.2/§2.3, e.g. `sha256Gas n = 60 + 12 * ((n + 31) / 32)`;
-  MODEXP's fixed-source minimum quote is supplied above. MSM: `msmGas k = k * mul * disc k / 1000`. Do not claim MODEXP monotonicity in each length independently: changing `baseLength` moves the exponent-head window. Any monotonicity theorem must hold that head fixed and check the formula's boundary cases.
+  MODEXP's fixed-source and configured minimum laws are supplied above. MSM: `msmGas k = k * mul * disc k / 1000`. Do not claim MODEXP monotonicity in each length independently: changing `baseLength` moves the exponent-head window. Any monotonicity theorem must hold that head fixed and check the formula's boundary cases.
 - [C] **Padding laws.** For ECRECOVER, ECADD, ECMUL, MODEXP: the result depends only on
   `data ++ zeros` (any number of zeros) truncated to the bytes read.
 - [C] **Output-size laws** (for consumers such as evm-asm): ECRECOVER `∈ {0, 32}`; SHA256,
-  RIPEMD160, ECPAIRING, BLS12_PAIRING `= 32`; IDENTITY `= len`; MODEXP `∈ {0, ml}`; ECADD, ECMUL,
+  RIPEMD160, ECPAIRING, BLS12_PAIRING `= 32`; IDENTITY `= len`; MODEXP `= ml`; ECADD, ECMUL,
   BLAKE2F, POINT_EVALUATION `= 64`; G1ADD, G1MSM, MAP_FP_TO_G1 `= 128`; G2ADD, G2MSM,
   MAP_FP2_TO_G2 `= 256`; P256VERIFY `∈ {0, 32}`.
 - [C] **Codec laws.** `bytesToG1 (g1ToBytes P) = .ok P'` with `toAffine P' = toAffine P` for
@@ -819,8 +847,8 @@ Per precompile operation (the raw helper is separate):
   only encoding of infinity.
 - [C] **Mathematical correctness (D12 (ii)),** stated on the Mathlib models: ECADD/G1ADD/G2ADD
   return the encoded group sum; ECMUL and MSMs return `Σ mᵢ • Pᵢ`; ECPAIRING/BLS12_PAIRING return 1
-  iff `∏ e(Pᵢ, Qᵢ) = 1`; MAP_* return `h_eff • iso(sswu(u))`; MODEXP returns `b^e mod m` in `ml`
-  bytes. On successful recovery at `m := Id`, ECRECOVER returns all 32 bytes
+  iff `∏ e(Pᵢ, Qᵢ) = 1`; MAP_* return `h_eff • iso(sswu(u))`. The MODEXP residue law
+  above concerns positive modulus. The zero-modulus branch returns `ml` zero bytes. On successful recovery at `m := Id`, ECRECOVER returns all 32 bytes
   `0¹² ‖ keccak(X‖Y)[12:32]`, where `X‖Y` encodes the recovered key `Q`.
   EthCurve R10 selects `R.x = r` and `R.y` parity `v − 27` to determine `Q`.
   P256VERIFY returns 1 iff FIPS 186-5 verification holds on an admitted input;
@@ -887,7 +915,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **D21** (accepted, 2026-09-28): no `@[csimp]` and no axiom-adding tactics (`native_decide`, `bv_decide`). A fast path is either a representation replacement proved against this module's contract (D25), or an executable definition with a legible reference beside it and an ordinary equality proof (`CONTRIBUTING.md` §4).
 - Host-dependent RIPEMD-160: tracked as DISC-005 (DECISIONS Q19).
 - NEW-CRYPTO-6 (precompile gas constants): resolved by DECISIONS B8 (Q43) and F9.
-  Q135 owns the MODEXP tariff disposition and §2.3 the planned quote.
+  Q135 owns the MODEXP tariff disposition. §§2.3 and 7 describe its supplied consumer.
 - **B13:** consume the pairing checks and KZG result in EthPairing §5 (DECISIONS Q40).
   Q41 covers recovery and verification. Q42 covers setup representation. The cofactor working
   position is uncleared `mapToCurve*` and one clearing in `mapFp*` (EthCurve R8).
@@ -898,11 +926,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   complete byte-result law, and the standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY,
   BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD and BLS12-381 G2ADD entries and
   their local laws. The public point adapters, concrete field interpretation,
-  pairing entries and production cost measurements remain open. MODEXP's three Nat pricing helpers and
-  minimum-charge law are supplied. EthVmCore and EthFork supply the Q135 data.
-  The configured quote and its equality at the Amsterdam values remain open,
-  as do the standalone descriptor checks,
-  exponent-head read, payment, exponentiation and output. The 18 address
+  pairing entries and production cost measurements remain open. The standalone MODEXP
+  action, private configured quote and local laws are supplied (§§2.3 and 7),
+  alongside the three fixed pricing helpers and their minimum law. The separate
+  public `powMod` of EthField R7 remains open. The 18 address
   identifiers and three PointEvaluation constants are supplied (§§3–5).
   The PointEvaluation action remains open, as do normal forms, active-set
   selection, table installation, runner settlement and guest integration.
