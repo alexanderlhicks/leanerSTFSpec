@@ -18,15 +18,15 @@ Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm
 
   **Checked paid-write result (Q137).** On this typed preparation halt,
   return `.ok (output, paidWrites)` in the checked result, with the settled
-  transaction output and the exact input set. Use the supplied set and
-  all reached updates during preparation. The pair choice applies only
-  after the halt. It does not change restoration, read retention, gas
+  transaction output and the exact input set. Preparation still reads the
+  supplied set and applies each reached insertion. The pair choice applies
+  only after the halt. It does not change restoration, read retention, gas
   settlement or either error channel.
 - **R-TOP-3** Otherwise run `processCreate` if `tx_env.is_create`, else `processCall` (`:290–293`). A failed execution contributes no logs and no deletions (`:296–301`). After TransactionEnd tracing (`:303–308`), `refund_counter` is converted with `U256(...)` (`:312`), before state usage (`:318–320`). This unsigned conversion requires both `0 ≤ refundCounter` and `refundCounter < 2^256`; either violation raises `OverflowError` in EELS. The Lean version must prove both bounds or produce the existing `VmFault.u256Overflow .refundCounter` at this point (EthVmCore R-EXC-2; unresolved, an O13 candidate). Successful projection to the unchanged Nat output retains the unsigned range for reconstruction through existing Base laws (Q66). Actual normal-return range and fault reachability remain open.
 
-  When preparation succeeds and dispatch returns a transaction output,
-  keep the set returned by preparation in the checked pair, including after
-  a dispatched exceptional halt or revert (Q137).
+  When preparation succeeds, keep its returned set in the checked pair
+  with the dispatched transaction output, including after a dispatched
+  exceptional halt or revert (Q137).
 - **R-TOP-4** `TransactionOutput` (`:86–116`) carries `gas_left`, `refund_counter`, `logs`, `accounts_to_delete`, `error`, `return_data` (= the frame's output), `state_gas_left`, `state_gas_used : Int`. System transactions (`fork.py:728–780`) use the same entry point with `execution_gas_grant = 30_000_000` and a reservoir of `16 · STORAGE_SET` [V].
 
 ### 2.2 Frame preparation (`create_evm`, `interpreter.py:133–232`)
@@ -463,8 +463,8 @@ denial before insertion, a halt after insertion but before the authorization
 writes, and later preparation denial after authorization commit. Check the
 exact returned entry set, complete settled output, restored reversible State,
 surviving reads and absence of dispatch. A separate control must succeed at
-preparation and then reach a dispatched fault. Its transaction-output pair
-keeps the successful preparation set.
+preparation and then reach a dispatched exceptional halt or revert. Its
+transaction-output pair keeps the successful preparation set.
 
 **Open F8 producer controls.** Vary the supplied system address independently
 of the F20 topic and check complete logs through user and system entry, nested
@@ -799,18 +799,18 @@ call preparation after a successful authorization commit. The claim
 that `AUTH_BASE` is charged at most once per authority and never credited
 back still needs its production proof (`eoa_delegation.py:253–258`).
 
-**Checked preparation-halt projection (Q137, planned).** The paid
-membership can change before a later preparation halt
-(`eoa_delegation.py:293–319`). The source halt handler restores
+**Checked preparation-halt projection (Q137, planned).** The paid-write
+set can change before a later preparation halt
+(`eoa_delegation.py:298–319`). The source halt handler restores
 transaction State but not the separately retained environment set
 (`interpreter.py:267–288`). The checked Lean pair instead uses the entry
 set as specified in R-TOP-2.
 
 Compare the pinned ordinary and system halt routes through the returned
 transaction output, restored State and reached read observations. Neither
-caller observes the set after that halt. The system constructor also
-supplies no authorizations
-(`src/ethereum/forks/amsterdam/fork.py:751–780,965–1001,1051–1093`). This
+caller observes the set after that halt
+(`src/ethereum/forks/amsterdam/fork.py:965–1001,1051–1093`). The system
+constructor also supplies no authorizations (`fork.py:750–780`). This
 projection does not assert equality with an arbitrary caller's retained
 mutable source alias. It does not change set use during preparation or
 the set propagated by successful preparation (R-TOP-3). An outer `VmFault`
