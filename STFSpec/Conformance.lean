@@ -12,6 +12,7 @@ import STFSpec.Conformance.Vm.Runner.OutputCallerProofs
 import STFSpec.Conformance.Vm.Runner.OutputControls
 import STFSpec.Conformance.Vm.Runner.RunPrecompileControls
 import STFSpec.Conformance.Vm.Runner.SettlementControls
+import STFSpec.Conformance.Vm.Runner.MessageEntryControls
 import STFSpec.Conformance.Vm.Runner.ChargeValueTransferControls
 import STFSpec.Conformance.Vm.Runner.RecoverAuthorityControls
 import STFSpec.Conformance.Vm.Runner.ValidateAuthorizationControls

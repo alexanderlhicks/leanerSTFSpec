@@ -1375,8 +1375,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Precompile interpretation (Q83).** Core supplies the shared carriers, MeterOk,
   the Q83 predicate and Id law. `runPrecompile` supplies the base-monad invocation
   and local frame-halt meter settlement (§3/§4/§7). The installed table, routing,
-  checked lift and its effect bridge, value transfer, world snapshot restoration
-  and composed settlement and potential proofs remain open.
+  checked lift and its effect bridge, composition with message-entry
+  preparation, world snapshot restoration and composed settlement and
+  potential proofs remain open.
 
 - **Output records and child outcome conversion are supplied.** §3/§4/§5/§7 own
   the records, proof-taking adapter and private facade clients. Actual
@@ -1388,14 +1389,13 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **F8 immutable address transport.** EthVmCore §3/§7 supplies the transfer-log
   helper. EthVmInstructions §7 supplies local CALL and CREATE inheritance. The
-  supplied `createEvm` copies the raw `RunnerEnv.systemAddress` storage. Wiring
-  user and system entry, nested child transport and `processCall` emission remain
-  open.
-  Required controls vary a supplied address independently of the topic through
-  user and system entry, nested CALL/CREATE and `processCreate` to `processCall`.
-  Check whole emitted logs, zero/self-transfer suppression and log discard
-  after child success and outer revert or halt. G2–G7, S2, F20 lifetime and
-  resource obligations remain separate.
+  supplied `createEvm` copies the raw `RunnerEnv.systemAddress` storage.
+  Message-entry preparation supplies local emission, zero and self-transfer
+  suppression, and independent address and topic controls. Wiring through
+  user and system entry, nested CALL/CREATE and `processCreate` to
+  `processCall` remains open. Check complete emitted logs through those
+  callers and their discard after child success and outer revert or halt.
+  G2–G7, S2, F20 lifetime and resource obligations remain separate.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
