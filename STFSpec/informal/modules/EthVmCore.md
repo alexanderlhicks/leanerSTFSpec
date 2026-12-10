@@ -1,7 +1,7 @@
 # `EthVmCore`: EVM frame, environments, stack, memory, 2-D gas meter, jumpdest analysis
 
 *Status: informal specification, draft; §3 lists the supplied declarations and §10 the remaining work. Date: 2026-12-08. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F3, F8, F9, F11, F12, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D11, D13, D14, D17, D22, D23, D24, D25, D27 · questions: B7/Q24, B8/Q1/Q26/Q43, B14/Q23, F11, Q61, Q62, Q63, Q64, Q65, Q66, Q82, Q83, Q93, Q95, Q109, Q110, Q121, Q132.*
+*Navigation: interface findings F1, F2, F3, F8, F9, F11, F12, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D11, D13, D14, D17, D22, D23, D24, D25, D27 · questions: B7/Q24, B8/Q1/Q26/Q43, B14/Q23, F11, Q61, Q62, Q63, Q64, Q65, Q66, Q82, Q83, Q93, Q95, Q109, Q110, Q121, Q132, Q134.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless they start with another directory. "[V]" marks a claim checked against the pinned source by reading; "[I]" marks an inference not yet checked by execution or proof. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -119,6 +119,15 @@ EELS `src/ethereum/forks/amsterdam/vm/gas.py:131–137,253–255,1073–1088`.
   (`eoa_delegation.py:281`). EthVmRunner §§2.3 and 7 own the action order
   and source-mode boundary. Guest classification remains open under O13.
 
+  Q134 supplies the payload-free `VmFault.blobBaseFeeDenominatorZero` for
+  a paid raw BLOBBASEFEE call at a zero update fraction. EELS reaches its
+  final division in this case (`src/ethereum/utils/numeric.py:199–208`).
+  This is not the paid `u256Overflow .blobBaseFee` at the later cast and
+  is not an O13 addition. EthVmInstructions owns the ordered producer.
+  EthFork supplies the positive Amsterdam value. Prove that the actual
+  admitted caller selects that value before excluding the raw fault on
+  the guest path. The raw handler needs no global configuration invariant.
+
   Q93 supplies `OverflowSite.gasPrice` and `OverflowSite.baseFee`
   for the corresponding paid raw fee conversions
   (`instructions/environment.py:307–327,539–559` at the pin).
@@ -200,12 +209,13 @@ in its Except result; no rollback of underlying effects is implied.
 
 | Source/contract | Lean declaration and complete domain | Effect | Client evidence | Status |
 |---|---|---|---|---|
-| R-EXC-2/§5; `instructions/environment.py:606–607`, `interpreter.py:279,312` identify future conversion sites | `OverflowSite.blobBaseFee`, `OverflowSite.refundCounter : OverflowSite` | Pure nominal construction/elimination only | Private `Conformance/Vm/Core/VmFaultCallerProofs.lean` exact types, exhaustive dependent eliminator and distinct-site proof | Carrier supplied; actual checked casts unimplemented |
+| R-EXC-2/§5; `instructions/environment.py:606–607`, `interpreter.py:279,312` | `OverflowSite.blobBaseFee`, `OverflowSite.refundCounter : OverflowSite` | Pure nominal construction/elimination only | Private `Conformance/Vm/Core/VmFaultCallerProofs.lean` exact types, exhaustive dependent eliminator and distinct-site proof | Both sites supplied. EthVmInstructions §3 supplies the standalone BLOBBASEFEE checked cast. The refund caller remains separate. |
 | Q93; `instructions/environment.py:307–327,539–559` at the pin | `OverflowSite.gasPrice`, `OverflowSite.baseFee : OverflowSite` | Nominal sites for paid raw fee conversion faults | Private `VmFaultCallerProofs.lean` exact types, exhaustive elimination, distinct-site proof and complete observations | Sites supplied. EthVmInstructions owns both raw producers and §10 retains the caller obligations. |
 | Q95; `instructions/control_flow.py:101–122,125–146` at the pin | `OverflowSite.pc`, `OverflowSite.gasLeft : OverflowSite` | Separate sites for paid entry PC and paid execution balance | Private `VmFaultCallerProofs.lean` exact types, exhaustive elimination, distinct-site proof and complete observations | Sites and standalone producers are supplied. Actual caller bounds remain open. |
 | Q109; `instructions/block.py:139–169,205–235` at the pin | `OverflowSite.blockNumber`, `OverflowSite.blockGasLimit : OverflowSite` | Distinct nominal sites for paid raw block-field conversions | Private exact types, exhaustive elimination, distinct-site proof and complete observations in `VmFaultCallerProofs.lean` | Sites and standalone producers supplied. Actual caller bounds remain open. |
 | R-EXC-2/§5; State R29, `instructions/block.py:58–62` and the above conversion sites | `VmFault.state : STFSpec.State.StateError → VmFault`; `ancestorHashUnavailable : Nat → VmFault`; `u256Overflow : OverflowSite → VmFault` | Retains the complete supplied state error, raw unbounded offset or conversion site; no action or output projection | Private public-Core-facade exact constructors, exhaustive dependent eliminator, whole-value reconstruction, three injectivity proofs, all pairwise outer-tag disjointness and complete controls (§4) | Carrier supplied; producers, propagation, classification proofs and B14 freezing remain open |
 | Q121 and R-EXC-2, `eoa_delegation.py:281` | `VmFault.authorizationInCreation : VmFault` | Payload-free nominal constructor | `VmFaultCallerProofs.lean` checks exact type, exhaustive elimination, reconstruction, disjointness and the complete tag. EthBlock §4 checks the existing adapters. | Constructor supplied. EthVmRunner §§3 and 7 supply the direct creation-entry guard in `setDelegation` and the empty-list bypass in `createEvm` (Q121), and EthVmRunner §4 checks both list shapes. The decoded-caller proof, checked preparation and O13 classification remain open. |
+| Q134 and R-EXC-2, `src/ethereum/utils/numeric.py:199–208` | `VmFault.blobBaseFeeDenominatorZero : VmFault` | Payload-free raw configuration fault distinct from a paid unsigned conversion fault | `VmFaultCallerProofs.lean` checks the exact type, exhaustive elimination, reconstruction, disjointness and complete tag. EthBlock §4 checks nominal forwarding. | Constructor supplied. EthVmInstructions §3 supplies the standalone producer. Admitted caller and dispatch proofs remain open. |
 
 `Core/VmFault.lean` imports the actual State-owned `StateError`, which already wraps
 `WitnessError`; there is no separate `VmFault.witness`. Core exports the leaf through
@@ -1698,11 +1708,11 @@ revert and halt outcomes. The PR description's six frames refer to a
 separate orchestrator comparison.
 
 - **Supplied nominal fault controls.** Private facade clients in
-  `VmFaultCallerProofs.lean` compare 357 complete values. These include
+  `VmFaultCallerProofs.lean` compare 358 complete values. These include
   340 StateError cases with every nested tag and asymmetric 32-byte
   payloads, all eight overflow sites, eight raw Nat offsets
-  `0, 1, 255, 256, 257, 2^64, 2^256, 2^4096` and the payload-free Q121
-  constructor. Expectations retain each nested tag, every hash byte and
+  `0, 1, 255, 256, 257, 2^64, 2^256, 2^4096` and both payload-free
+  constructors (Q121 and Q134). Expectations retain each nested tag, every hash byte and
   the entire Nat. Generic elimination, reconstruction, injectivity and
   disjointness supplement the finite controls. These nominal checks
   leave actual source producers and offset reachability open.
@@ -2003,6 +2013,7 @@ inductive OverflowSite | blobBaseFee | refundCounter | gasPrice | baseFee | pc |
 inductive VmFault | state (e : STFSpec.State.StateError) | ancestorHashUnavailable (offset : Nat)
                   | u256Overflow (site : OverflowSite)   -- supplied nominal carrier (R-EXC-2)
                   | authorizationInCreation             -- supplied (Q121)
+                  | blobBaseFeeDenominatorZero          -- supplied (Q134)
 abbrev VmM (m : Type → Type) := StateT (VmWorld m) (ExceptT VmFault m) -- supplied raw alias
 def liftState [Monad m] : StateM m α → VmM m α  -- supplied; complete routing equation in §7
 
@@ -2430,6 +2441,8 @@ existing `VmFault.u256Overflow` constructor retains either exact site.
 EthVmInstructions §7 owns both raw producers. The payload-free Q121
 constructor is disjoint from all three payload-bearing constructors.
 EthVmRunner §7 owns the reached action.
+The Q134 constructor is disjoint from those three constructors and the
+other payload-free constructor. EthVmInstructions §7 owns its reached action.
 The raw offset domain carries no admissibility claim. D14/O4/O11/O13 and B14 retain
 their existing owners; failure-ledger closure and freezing remain open.
 
@@ -3670,9 +3683,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Nominal non-frame fault vocabulary is supplied:** §3/§4/§5/§7 own exactly
   OverflowSite and VmFault with private complete facade clients/controls. Actual
-  tracker error production, BLOCKHASH availability/ancestor tracking, BLOBBASEFEE and both
+  tracker error production, BLOCKHASH availability/ancestor tracking and both
   original refund checked casts, error propagation/outcome adapters, reachability
   and B14 failure-ledger classification/freezing remain unimplemented or unproved.
+  EthVmInstructions §§3 and 7 supply the standalone BLOBBASEFEE producer.
   Raw VmWorld/VmM wiring is supplied separately above. The runner settlement
   producer proof (F11), G1–G7, resource and VM/guest/EEST/readiness gates remain
   open.

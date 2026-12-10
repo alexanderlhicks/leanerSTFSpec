@@ -9,7 +9,7 @@ import STFSpec.Fork.Amsterdam
 # Checked context word controls
 
 Library `EthConformance`. The guards observe complete frames, nominal faults and
-sampled world values through four public handlers. See
+sampled world values through the public checked context-word handlers. See
 `STFSpec/informal/modules/EthVmInstructions.md` §4.
 -/
 
@@ -199,5 +199,61 @@ private def gasLimitType {m : Type → Type} [Monad m] : Handler m := gasLimit
 
 private def gaspriceType {m : Type → Type} [Monad m] : Handler m := gasprice
 private def baseFeeType {m : Type → Type} [Monad m] : Handler m := baseFee
+
+private def blobContext (price factor excess denominator : Nat) : FrameCtx :=
+  let base := context .baseFee 313 (2 ^ 280 + 61)
+  { base with
+    blockEnv.excessBlobGas := U64.ofNat excess
+    config.costs.opcodeBlobBaseFee := price
+    config.costs.blobMinGasPrice := factor
+    config.costs.blobBaseFeeUpdateFraction := denominator }
+
+private inductive BlobOutcome where
+  | success (value : Nat)
+  | denied
+  | full
+  | zeroDenominator
+  | conversionFault
+
+private def runBlobCase (price gas factor excess denominator : Nat) (input : List Nat)
+    (expected : BlobOutcome) : Bool := Id.run do
+  let some inputStack := stackOf input | return false
+  let pc := 2 ^ 272 + 41
+  let incoming := frame pc gas inputStack
+  let ctx := blobContext price factor excess denominator
+  let result := ((blobBaseFee ctx incoming).run world).run
+  let sameFrameAndWorld (actual desired : Frame) (retained : VmWorld Id) : Bool :=
+    frameModel actual == frameModel desired && worldModel retained == worldModel world
+  match result, expected with
+  | .ok (.halt after .outOfGas, retained), .denied => return sameFrameAndWorld after incoming retained
+  | .ok (.halt after .stackOverflow, retained), .full =>
+    return sameFrameAndWorld after (frame pc (gas - price) inputStack) retained
+  | .ok (.continue after, retained), .success value =>
+    let some desiredStack := stackOf (value :: input) | return false
+    return sameFrameAndWorld after (frame (pc + 1) (gas - price) desiredStack) retained
+  | .error .blobBaseFeeDenominatorZero, .zeroDenominator => return true
+  | .error (.u256Overflow .blobBaseFee), .conversionFault => return true
+  | _, _ => return false
+
+private def forkFraction := 11684671
+private def fittingExcess := 2073394370
+private def overflowingExcess := 2073394371
+private def fittingPrice :=
+  115792085157819435616670057335491363320393331960321608070891430301789171348051
+
+#guard runBlobCase 2 1 1 overflowingExcess 0 fullWords .denied
+#guard runBlobCase 2 1 1 (2 ^ 64 - 1) 1 fullWords .denied
+#guard runBlobCase 2 2 1 overflowingExcess 0 fullWords .zeroDenominator
+#guard runBlobCase 2 2 0 0 0 [19] .zeroDenominator
+#guard runBlobCase 0 0 0 0 0 fullWords .zeroDenominator
+#guard runBlobCase 2 2 1 0 forkFraction fullWords .full
+#guard runBlobCase 2 2 1 fittingExcess forkFraction [19] (.success fittingPrice)
+#guard runBlobCase 2 2 1 overflowingExcess forkFraction fullWords .conversionFault
+#guard runBlobCase 0 0 5 0 forkFraction [19] (.success 5)
+#guard runBlobCase 17 42 13 0 149 (fullWords.take 1023) (.success 13)
+#guard runBlobCase 3 19 1 fittingExcess forkFraction fullWords .full
+#guard runBlobCase 11 19 0 (2 ^ 64 - 1) 1 [] (.success 0)
+
+private def blobBaseFeeType {m : Type → Type} [Monad m] : Handler m := blobBaseFee
 
 end STFSpec.Conformance.Vm.Instructions.FeeWordControls

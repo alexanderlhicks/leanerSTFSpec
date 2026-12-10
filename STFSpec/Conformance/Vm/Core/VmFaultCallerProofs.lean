@@ -31,6 +31,7 @@ private def stateConstructor : StateError → VmFault := VmFault.state
 private def ancestorConstructor : Nat → VmFault := VmFault.ancestorHashUnavailable
 private def overflowConstructor : OverflowSite → VmFault := VmFault.u256Overflow
 private def authorizationInCreationConstructor : VmFault := VmFault.authorizationInCreation
+private def blobBaseFeeDenominatorZeroConstructor : VmFault := VmFault.blobBaseFeeDenominatorZero
 
 private def eliminateSite {P : OverflowSite → Sort u}
     (blob : P .blobBaseFee) (refund : P .refundCounter) (gasPrice : P .gasPrice) (baseFee : P .baseFee)
@@ -49,18 +50,21 @@ private def eliminateSite {P : OverflowSite → Sort u}
 private def eliminateFault {P : VmFault → Sort u}
     (state : ∀ e, P (.state e)) (ancestor : ∀ offset, P (.ancestorHashUnavailable offset))
     (overflow : ∀ site, P (.u256Overflow site))
-    (authorization : P .authorizationInCreation) (fault : VmFault) : P fault :=
+    (authorization : P .authorizationInCreation) (zeroDenominator : P .blobBaseFeeDenominatorZero)
+    (fault : VmFault) : P fault :=
   match fault with
   | .state e => state e
   | .ancestorHashUnavailable offset => ancestor offset
   | .u256Overflow site => overflow site
   | .authorizationInCreation => authorization
+  | .blobBaseFeeDenominatorZero => zeroDenominator
 
 private def reconstruct : VmFault → VmFault
   | .state e => .state e
   | .ancestorHashUnavailable offset => .ancestorHashUnavailable offset
   | .u256Overflow site => .u256Overflow site
   | .authorizationInCreation => .authorizationInCreation
+  | .blobBaseFeeDenominatorZero => .blobBaseFeeDenominatorZero
 
 private theorem reconstruct_eq (fault : VmFault) : reconstruct fault = fault := by
   cases fault <;> rfl
@@ -108,6 +112,13 @@ private theorem authorization_tag_distinct (e : StateError) (offset : Nat) (site
     VmFault.authorizationInCreation ≠ .u256Overflow site := by
   exact ⟨VmFault.noConfusion, VmFault.noConfusion, VmFault.noConfusion⟩
 
+private theorem zero_denominator_tag_distinct (e : StateError) (offset : Nat) (site : OverflowSite) :
+    VmFault.blobBaseFeeDenominatorZero ≠ .state e ∧
+    VmFault.blobBaseFeeDenominatorZero ≠ .ancestorHashUnavailable offset ∧
+    VmFault.blobBaseFeeDenominatorZero ≠ .u256Overflow site ∧
+    VmFault.blobBaseFeeDenominatorZero ≠ .authorizationInCreation := by
+  exact ⟨VmFault.noConfusion, VmFault.noConfusion, VmFault.noConfusion, VmFault.noConfusion⟩
+
 -- Complete observations retain every outer/nested tag and every hash byte.
 private def witnessValue : WitnessError → Nat × Nat × List Nat
   | .missing (.node h) => (0, 0, h.toBytes.toList.map UInt8.toNat)
@@ -135,11 +146,12 @@ private def siteValue : OverflowSite → Nat
   | .blockGasLimit => 7
 
 private def observe : VmFault →
-    Sum (Nat × Option (Nat × Nat × List Nat)) (Sum Nat (Option Nat))
+    Sum (Nat × Option (Nat × Nat × List Nat)) (Sum Nat (Sum Nat Bool))
   | .state e => .inl (stateValue e)
   | .ancestorHashUnavailable offset => .inr (.inl offset)
-  | .u256Overflow site => .inr (.inr (some (siteValue site)))
-  | .authorizationInCreation => .inr (.inr none)
+  | .u256Overflow site => .inr (.inr (.inl (siteValue site)))
+  | .authorizationInCreation => .inr (.inr (.inr false))
+  | .blobBaseFeeDenominatorZero => .inr (.inr (.inr true))
 
 private def payloadHash (bytes : List Nat) : Hash32 :=
   Hash32.ofBytes32 (FixedBytes.ofNat (bytes.foldl (fun acc byte ↦ 256 * acc + byte) 0))
@@ -168,15 +180,16 @@ private def payloadControls (bytes : List Nat) : Bool :=
 #guard observe (stateConstructor .storageOnMissingAccount) == .inl (3, none)
 #guard observe (stateConstructor (.witness (.missing .leaf))) == .inl (0, some (0, 2, []))
 #guard observe (stateConstructor (.witness (.malformed .leaf))) == .inl (0, some (1, 2, []))
-#guard observe (overflowConstructor blobSite) == .inr (.inr (some 0))
-#guard observe (overflowConstructor refundSite) == .inr (.inr (some 1))
-#guard observe (overflowConstructor gasPriceSite) == .inr (.inr (some 2))
-#guard observe (overflowConstructor baseFeeSite) == .inr (.inr (some 3))
-#guard observe (overflowConstructor pcSite) == .inr (.inr (some 4))
-#guard observe (overflowConstructor gasLeftSite) == .inr (.inr (some 5))
-#guard observe (overflowConstructor blockNumberSite) == .inr (.inr (some 6))
-#guard observe (overflowConstructor blockGasLimitSite) == .inr (.inr (some 7))
-#guard observe authorizationInCreationConstructor == .inr (.inr none)
+#guard observe (overflowConstructor blobSite) == .inr (.inr (.inl 0))
+#guard observe (overflowConstructor refundSite) == .inr (.inr (.inl 1))
+#guard observe (overflowConstructor gasPriceSite) == .inr (.inr (.inl 2))
+#guard observe (overflowConstructor baseFeeSite) == .inr (.inr (.inl 3))
+#guard observe (overflowConstructor pcSite) == .inr (.inr (.inl 4))
+#guard observe (overflowConstructor gasLeftSite) == .inr (.inr (.inl 5))
+#guard observe (overflowConstructor blockNumberSite) == .inr (.inr (.inl 6))
+#guard observe (overflowConstructor blockGasLimitSite) == .inr (.inr (.inl 7))
+#guard observe authorizationInCreationConstructor == .inr (.inr (.inr false))
+#guard observe blobBaseFeeDenominatorZeroConstructor == .inr (.inr (.inr true))
 #guard ([0, 1, 255, 256, 257, 2^64, 2^256, 2^4096] : List Nat).all
   (fun offset ↦ observe (ancestorConstructor offset) == .inr (.inl offset))
 
