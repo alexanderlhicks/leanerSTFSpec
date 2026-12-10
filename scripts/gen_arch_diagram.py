@@ -61,7 +61,8 @@ def diagram():
     L += [f'  EthConformance["<b>EthConformance</b><br/>{LABELS["EthConformance"]}"]',
           '  subgraph mathlibpkg["STFSpecMathlib: Mathlib bridge package"]', "    direction LR",
           '    FieldM["EthFieldMathlib<br/>PrimeField ≃+* ZMod p"]', '    CurveM["EthCurveMathlib<br/>group law"]',
-          '    PairingM["EthPairingMathlib<br/>bilinearity · KZG"]', "  end",
+          '    PairingM["EthPairingMathlib<br/>bilinearity · KZG"]',
+          '    PrecompilesM["EthPrecompilesMathlib<br/>wire agreement"]', "  end",
           '  subgraph secpkg["STFSpecSecurity: security package"]',
           '    Security["<b>EthSecurity</b><br/>witness binding · stateless ⇒ stateful<br/>random-oracle bounds"]', "  end",
           '  Mathlib["Mathlib"]', '  VCV["VCV-io (planned)"]', '  CompPoly["CompPoly<br/>Montgomery Defs (D6 source candidate)"]',
@@ -72,7 +73,8 @@ def diagram():
         for d in ds:
             L.append(f"  {n} --> {d}")
     nodes = {"EthFieldMathlib": "FieldM", "EthCurveMathlib": "CurveM",
-             "EthPairingMathlib": "PairingM", "EthSecurity": "Security"}
+             "EthPairingMathlib": "PairingM", "EthPrecompilesMathlib": "PrecompilesM",
+             "EthSecurity": "Security"}
     for name, deps in proofs.items():
         for dep in deps:
             L.append(f"  {nodes.get(name, name)} --> {nodes.get(dep, dep)}")
@@ -85,7 +87,7 @@ def diagram():
           "  classDef extC fill:#fafafa,stroke:#757575,color:#1b1b1b",
           "  classDef oracleC fill:#fff3e0,stroke:#e65100,color:#1b1b1b",
           "  class " + ",".join(n for n in libs if n != "EthConformance") + " coreC",
-          "  class FieldM,CurveM,PairingM bridgeC", "  class Security secC",
+          "  class FieldM,CurveM,PairingM,PrecompilesM bridgeC", "  class Security secC",
           "  class Mathlib,VCV,CompPoly,CryptoSpecs,evmasm,pancake,EthConformance extC", "  class Oracle oracleC", "```"]
     return "\n".join(L)
 

@@ -6,6 +6,7 @@ schema = 1
 EthFieldMathlib = ["EthField"]
 EthCurveMathlib = ["EthCurve", "EthFieldMathlib"]
 EthPairingMathlib = ["EthPairing", "EthCurveMathlib"]
+EthPrecompilesMathlib = ["EthCurveMathlib", "EthPrecompiles"]
 EthSecurity = ["EthStateless", "EthStateFull", "EthPairingMathlib"]
 ToVCVio = ["EthBase", "EthCodec", "EthCommit"]
 

@@ -74,7 +74,7 @@ All core libraries live in one Mathlib-free **core Lake package** (the repositor
 | `EthConformance` | EEST runners, `core` `#guard` suites | `EthStateless`, `EthStateFull` | — |
 
 **Outside the core package:**
-- **`STFSpecMathlib/`**, the Mathlib bridge package: `EthFieldMathlib`, `EthCurveMathlib`, `EthPairingMathlib`.
+- **`STFSpecMathlib/`**, the Mathlib bridge package: `EthFieldMathlib`, `EthCurveMathlib`, `EthPairingMathlib` and `EthPrecompilesMathlib`. The precompile proof target connects the curve model to executable wire laws without changing the core dependency direction.
 - **`STFSpecSecurity/`**, the security package: `EthSecurity` (requires the core and the bridge package) and the separate `ToVCVio` local RLP and Patricia reference support library (existing core/standard dependencies; see its owning guidance). VCV-io may enter here only, subject to Q14/D26; it is not installed.
 
 **Reduced dependency overview** (the README diagram is generated from `boundaries.toml`; edges implied by longer paths are omitted). The table above includes additional permitted imports, such as hashes used directly by instructions and precompiles:
