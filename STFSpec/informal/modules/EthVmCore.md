@@ -3640,7 +3640,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   observation lifetimes, provider/context acquisition/coherence, actual
   handlers/runner and full-current-source refinement remain open. EthState R24
   supplies the standalone snapshot and restore operations.
-  F6/F7, the runner settlement producer proof (F11), generic D5/S1/S2/W1, G1–G7,
+  F6 refinement, F7, the runner settlement producer proof (F11), generic D5/S1/S2/W1, G1–G7,
   C1–C4 and VM/guest/EEST/readiness remain open.
 
 - **Raw FrameError vocabulary is supplied:** §3/§4/§5 own the exact halt/revert carrier,

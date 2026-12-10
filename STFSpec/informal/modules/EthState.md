@@ -410,8 +410,8 @@ Only ordinary generated structure infrastructure is public; no authored public
 law, default, instance, factory or operation is added by the carrier. The separate
 mathematical transaction view below owns a Lean-private `asDiff`. The separate
 R24 operations use the whole carrier. Persistence cost, tracker/source refinement
-and S1/S2/W1 remain open. Observation hash support (Q84, EthBase §3), provider/cache
-lifetime (F6), clear replay order (F7), runner settlement proof production
+and S1/S2/W1 remain open. Observation hash support (Q84, EthBase §3), the provider’s read-memo
+refinement (F6), clear replay order (F7), runner settlement proof production
 (F11) and the remaining §10 obligations stay separate.
 
 ### Implemented raw transaction observation carrier
@@ -2365,7 +2365,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   current-pin full-state refinement remains open.
   Caller initialization and coherence, the remaining tracker operations,
   observation lifetimes, other StateError semantics and freezing, S1/S2/W1,
-  generic D5, F6/F7, runner settlement proof production (F11) and C1–C4 remain
+  generic D5, F6 refinement, F7, runner settlement proof production (F11) and C1–C4 remain
   open.
 - **Raw TxRevertible boundary:** §3/§4/§5/§7 supplies storage and private complete
   clients for the carrier; the separate mathematical transaction view and private
@@ -2376,7 +2376,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   AccountWritesLookedUp, errors/adapters and provider progress remain open.
   TxObs/BlockState's specified HashSet fields use the Q84 canonical Address/Bytes32
   dictionaries (EthBase §3); no replacement dictionary is chosen.
-  S1/S2/W1, F6/F7, the runner settlement producer proof (F11), generic D5 and
+  S1/S2/W1, F6 refinement, F7, the runner settlement producer proof (F11), generic D5 and
   C1–C4 require evidence beyond the raw fields and finite retained-value
   controls. Whole-State readiness is unchanged.
 - **Order-index integration:** §7.5 supplies the internal `WriteOrder` laws
