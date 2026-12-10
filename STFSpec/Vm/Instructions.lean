@@ -46,6 +46,7 @@ import STFSpec.Vm.Instructions.Tload
 import STFSpec.Vm.Instructions.Tstore
 import STFSpec.Vm.Instructions.LogOpcode
 import STFSpec.Vm.Instructions.Ops
+import STFSpec.Vm.Instructions.Dispatch
 
 /-!
 # STFSpec.Vm.Instructions
@@ -88,6 +89,6 @@ PC and GAS have complete local checked conversion, push and accounting laws.
 CREATE and CREATE2 handlers return the parent exit or an indexed child request.
 CREATE and CREATE2 resume incorporates a supplied settled child into the parent.
 The standalone CALL handler returns the local exit or an indexed child request.
-Other handlers, dispatch, step and CALL resume remain open.
+The Amsterdam opcode table and one-step fetch are supplied. Runner integration and CALL resume remain open.
 Spec guidance: `STFSpec/informal/modules/EthVmInstructions.md`.
 -/
