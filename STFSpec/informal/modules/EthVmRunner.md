@@ -160,7 +160,7 @@ Preserve it through execution and use the internal settled result at resume
 | `forks/amsterdam/vm/interpreter.py::create_evm` | 133–232 | `createEvm` in `STFSpec/Vm/Runner/CreateEvm.lean` | Supplied preparation with typed halts inside `VmM`. Copies the supplied VM config and system address into immutable context (F8). The creation charge reads the Q132 new-account observer. |
 | `forks/amsterdam/vm/interpreter.py::process_top_level` | 235 | `processTopLevelChecked` | O11 checked form |
 | `forks/amsterdam/vm/interpreter.py::process_create` | 324 | `processCreate` | |
-| `forks/amsterdam/vm/interpreter.py::process_call` | 395 | `processCall`, `runFrame`, `runPrecompile` | loop becomes runFrame; :418–431 transfers then emits with ctx.systemAddress and F20 topic |
+| `forks/amsterdam/vm/interpreter.py::process_call` | 395 | `processCall`, `prepareMessageTransfer`, `runFrame`, `runPrecompile` | The supplied preparation covers :414–431, before dispatch. The loop becomes `runFrame`. |
 | `forks/amsterdam/vm/eoa_delegation.py::SET_CODE_TX_MAGIC` | 35 | `SET_CODE_TX_MAGIC : Bytes := 0x05` | |
 | `forks/amsterdam/vm/eoa_delegation.py::NULL_ADDRESS` | 39 | `NULL_ADDRESS : Address := 0` | Supplied in `STFSpec/Vm/Runner/SetDelegation.lean`. |
 | `forks/amsterdam/vm/eoa_delegation.py::recover_authority` | 112 | `recoverAuthority` | Supplied in `STFSpec/Vm/Runner/RecoverAuthority.lean`. Direct `Secp256k1.recover` dependency (D26) and ordered diagnostics and query actions (Q129, R-AUTH-1). |
@@ -314,7 +314,25 @@ rate. Source correspondence at that branch requires the reached Python
 `VmConfig` remains available to `createEvm`. The actual call and rollback
 belong to R-TOP-1 and R-TOP-2.
 
+### Supplied message-entry preparation
+
+`STFSpec/Vm/Runner/MessageEntry.lean`, exported by `STFSpec.Vm.Runner`,
+supplies the internal `prepareMessageTransfer` for R-CALL-2.
+
+| Pinned EELS source | Lean declaration | Domain, effects and ordered failures |
+|---|---|---|
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:414–431` | `prepareMessageTransfer` (§5) | Snapshot the entry transaction. Transfer only when selected and nonzero. After successful transfer between distinct addresses, append the supplied-address log with the reached world's F20 topic. An existing `VmFault.state` is returned unchanged. |
+
 ## 4. Tests
+
+- **Message entry preparation.** `MessageEntryControls.lean` checks the
+  complete literal run equation with only `Monad`, plus actual State transfers
+  and ordered provider calls. It checks false and zero bypasses, self-transfer
+  with no new log, distinct transfers with independently varied address and
+  topic, and the original snapshot, meter and other frame fields. Fault
+  controls cover sender and recipient witness failures, insufficient balance
+  and recipient overflow. They retain exactly the effects reached before the
+  failure. These are local preparation controls, not `processCall` execution.
 
 - **Signed STOP transaction.** `GoldenStopTransactionControls.lean` checks the
   Amsterdam EEST `test_existing_account_no_refund` transaction through sender
@@ -514,6 +532,9 @@ def processCreate (env : RunnerEnv m) (b : BudgetPolicy) (ctx : FrameCtx) (f : F
 def settleNonTop {m : Type → Type} [Monad m] (saved : TxRevertible) (raw : FrameResult)
     (zero : raw.frame.gasMeter.stateGasCommittedSpill = 0) :
     VmM m {r : FrameResult // ChildSettled r.frame r.error.isSome}
+-- Supplied internal message-entry preparation (R-CALL-2).
+def prepareMessageTransfer {m : Type → Type} [Monad m] (ctx : FrameCtx) (f : Frame) :
+    VmM m (Frame × TxRevertible)
 -- Supplied internal adapter. The table action stays in base m (R-LOOP-3).
 def runPrecompile {m : Type → Type} [Monad m]
     (p : PrecompileFn m) (f : Frame) (input : Bytes) : m FrameResult
@@ -689,6 +710,18 @@ These are separate results: 2 does not give a computable budget and 4 does not g
 
 **Resume and depth** [C]: `childCtxOf*` produces `depth + 1 ≤ 1024`; the EELS depth guard is provably dead (R-CALL-1).
 
+**Message-entry preparation (supplied).** A private literal run equation
+covers arbitrary supplied contexts, frames and worlds under `Monad`. Return the
+entry snapshot with the complete original frame and world when transfer is
+not selected or the value is zero. On the nonzero transfer route, use the
+existing `liftState (moveEther ...)` without a self-transfer shortcut.
+Its fault returns no frame or world and retains the underlying effects already
+reached. Its success returns the reached world and the original snapshot.
+For a distinct sender and recipient, use the supplied `ctx.systemAddress` and
+reached `world.tx.block.consts.transferTopic` to append a log with
+`emitTransferLog`. All other frame fields remain unchanged. The helper adds no
+hash query, execution or state charge, depth check, dispatch or rollback.
+
 **Top-level value-transfer charge (supplied).** The private complete
 run equations give the zero-value result under `Monad` and the nonzero
 liveness cases at `Id`. The generic action agrees for configurations
@@ -836,8 +869,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Precompile interpretation (Q83).** Core supplies the shared carriers, MeterOk,
   the Q83 predicate and Id law. `runPrecompile` supplies the base-monad invocation
   and local frame-halt meter settlement (§3/§4/§7). The installed table, routing,
-  checked lift and its effect bridge, value transfer, world snapshot restoration
-  and composed settlement and potential proofs remain open.
+  checked lift and its effect bridge, composition with message-entry
+  preparation, world snapshot restoration and composed settlement and
+  potential proofs remain open.
 
 - **Output records and child outcome conversion are supplied.** §3/§4/§5/§7 own
   the records, proof-taking adapter and private facade clients. Actual
@@ -849,14 +883,13 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **F8 immutable address transport.** EthVmCore §3/§7 supplies the transfer-log
   helper. EthVmInstructions §7 supplies local CALL and CREATE inheritance. The
-  supplied `createEvm` copies the raw `RunnerEnv.systemAddress` storage. Wiring
-  user and system entry, nested child transport and `processCall` emission remain
-  open.
-  Required controls vary a supplied address independently of the topic through
-  user and system entry, nested CALL/CREATE and `processCreate` to `processCall`.
-  Check whole emitted logs, zero/self-transfer suppression and log discard
-  after child success and outer revert or halt. G2–G7, S2, F20 lifetime and
-  resource obligations remain separate.
+  supplied `createEvm` copies the raw `RunnerEnv.systemAddress` storage.
+  Message-entry preparation supplies local emission, zero and self-transfer
+  suppression, and independent address and topic controls. Wiring through
+  user and system entry, nested CALL/CREATE and `processCreate` to
+  `processCall` remains open. Check complete emitted logs through those
+  callers and their discard after child success and outer revert or halt.
+  G2–G7, S2, F20 lifetime and resource obligations remain separate.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
