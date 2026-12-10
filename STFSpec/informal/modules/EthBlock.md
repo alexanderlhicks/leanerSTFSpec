@@ -1230,6 +1230,32 @@ separate obligations.
   | `amsterdam/eip7981_increase_access_list_cost/fork_transition/access_list_intrinsic_across_amsterdam_transition.json` | `287d85045c0156eeee8b038297965b6852c4b5711e0d37770cffdce5b9adba29` |
   | `amsterdam/eip8038_state_access_gas_cost_increase/fork_transition/auth_intrinsic_at_transition.json` | `380d5da83d8b8067fa1c7ba1a893665ff64d906187f1c3f385a720d8de8bdb75` |
 
+- **Logged Amsterdam transfer receipt (R-PT, F8, F20).**
+  `TransferReceiptControls.lean` checks the signed transaction bytes and hash.
+  It passes the source-recovered sender and the decoded recipient and value to
+  `emitTransferLog`, using the Amsterdam system address and the queried F20
+  topic. It checks the complete log, all 256 bloom bytes and the same four
+  ordered query inputs separately for `logsBloom` and `makeReceipt`. Those
+  traces exclude F20 acquisition, transaction hashing and trie hashing. The
+  guard checks all 426 receipt bytes and both singleton trie roots at `rlp(0)`.
+  The supplied frame observations give cumulative receipt gas of 204,600 and
+  state-dominant header gas of 183,600. The Lean control neither recovers the
+  sender nor executes the transfer, state updates, frame or guest.
+
+  The accepted `blocks[0]` record is
+  `test_simple_transfer_emits_log[fork_Amsterdam-blockchain_test_from_state_test]`
+  in `fixtures/blockchain_tests/for_amsterdam/amsterdam/eip7708_eth_transfer_logs/transfer_logs/simple_transfer_emits_log.json`.
+  Its `statelessInputBytes` SHA-256 is
+  `3fc6c201f248322f3914ea2f70065c31b46b03316a102b71137adc44075431e7`.
+  Both pinned Python modes supplied the same sender and frame observations and
+  agreed with the archived log, receipt and header commitments. The expected
+  query order follows the source traversal of the archived log. EELS
+  `tests/amsterdam/eip7708_eth_transfer_logs/test_transfer_logs.py:48–67`,
+  `src/ethereum/forks/amsterdam/vm/__init__.py:35–38,247–283`,
+  `src/ethereum/forks/amsterdam/vm/gas.py:1163–1228`, `src/ethereum/forks/amsterdam/fork.py:628–662,1038–1084`,
+  `src/ethereum/forks/amsterdam/blocks.py:394–414` and `src/ethereum/forks/amsterdam/bloom.py:29–87`
+  at `59c1473d`.
+
 - **Raw chain context.** `ChainContextControls.lean` checks the three
   fields through the Block facade and proves arbitrary independent
   replacements. The interpreted cases cover both parent variants with
