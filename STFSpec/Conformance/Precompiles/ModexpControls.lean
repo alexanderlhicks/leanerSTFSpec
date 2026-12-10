@@ -31,8 +31,10 @@ private def checkResult (result : PrecompileResult) (initial : GasMeter)
   | .halt .outOfGas, .error .outOfGas => true
   | .ok paid output, .ok (remaining, bytes) =>
     paid.gasLeft == remaining && paid.stateGasLeft == initial.stateGasLeft &&
-      paid.stateGasBaseline == initial.stateGasBaseline && paid.refundCounter == initial.refundCounter &&
-      paid.stateGasSpilled == initial.stateGasSpilled && paid.stateGasCommittedSpill == initial.stateGasCommittedSpill &&
+      paid.stateGasBaseline == initial.stateGasBaseline &&
+      paid.refundCounter == initial.refundCounter &&
+      paid.stateGasSpilled == initial.stateGasSpilled &&
+      paid.stateGasCommittedSpill == initial.stateGasCommittedSpill &&
       output.toList == bytes.toList
   | _, _ => false
 
@@ -48,10 +50,14 @@ private def noFloor : ModexpGasCosts := { amsterdam.costs.modexp with minimum :=
 private def sample : Bytes := input 1 1 1 (Bytes.ofList [2, 3, 5])
 private def sampleResult : Bytes := Bytes.ofList [3]
 
-#guard check amsterdam (input 1025 1026 1027) 0 (.error (.precompileHalt "Mod-exp base length is too large"))
-#guard check amsterdam (input 1024 1025 1026) 0 (.error (.precompileHalt "Mod-exp exponent length is too large"))
-#guard check amsterdam (input 1024 1024 1025) 0 (.error (.precompileHalt "Mod-exp modulus length is too large"))
-#guard check amsterdam (Bytes.ofList [1]) (2^257) (.error (.precompileHalt "Mod-exp base length is too large"))
+#guard check amsterdam (input 1025 1026 1027) 0
+  (.error (.precompileHalt "Mod-exp base length is too large"))
+#guard check amsterdam (input 1024 1025 1026) 0
+  (.error (.precompileHalt "Mod-exp exponent length is too large"))
+#guard check amsterdam (input 1024 1024 1025) 0
+  (.error (.precompileHalt "Mod-exp modulus length is too large"))
+#guard check amsterdam (Bytes.ofList [1]) (2^257)
+  (.error (.precompileHalt "Mod-exp base length is too large"))
 #guard check (reprice ⟨0, 0, 0, 0, 0⟩) (input 1025 0 0) 0
   (.error (.precompileHalt "Mod-exp base length is too large"))
 
@@ -69,15 +75,22 @@ private def shortHead : Bytes := input 33 2 1 (zeros 33 ++ Bytes.ofList [0x80])
 #guard check amsterdam (input 1 1 3 (Bytes.ofList [2, 3])) 500 (.ok (0, zeros 3))
 #guard check amsterdam (input 0 0 3 (Bytes.ofList [0, 0, 1])) 500 (.ok (0, zeros 3))
 #guard check amsterdam (input 0 0 3 (Bytes.ofList [0, 0, 5])) 500 (.ok (0, Bytes.ofList [0, 0, 1]))
-#guard check amsterdam (input 1 1 2 (Bytes.ofList [5, 3, 0, 12])) 500 (.ok (0, Bytes.ofList [0, 5]))
+#guard check amsterdam (input 1 1 2 (Bytes.ofList [5, 3, 0, 12])) 500
+  (.ok (0, Bytes.ofList [0, 5]))
 
 #guard check (reprice { amsterdam.costs.modexp with minimum := 600 }) sample 599 (.error .outOfGas)
-#guard check (reprice { amsterdam.costs.modexp with minimum := 600 }) sample 600 (.ok (0, sampleResult))
+#guard check (reprice { amsterdam.costs.modexp with minimum := 600 }) sample 600
+  (.ok (0, sampleResult))
 #guard check (reprice { amsterdam.costs.modexp with minimum := 2^257 }) sample (2^257 + 1)
   (.ok (1, sampleResult))
 #guard check (reprice { noFloor with shortComplexity := 19 }) sample 18 (.error .outOfGas)
 #guard check (reprice { noFloor with shortComplexity := 19 }) sample 19 (.ok (0, sampleResult))
 #guard check (reprice { noFloor with shortWidthLimit := 0 }) sample 2 (.ok (0, sampleResult))
+
+private def limitWidth : Bytes := input 32 1 1 (zeros 31 ++ Bytes.ofList [2, 3, 5])
+#guard check (reprice { noFloor with shortComplexity := 19 }) limitWidth 18 (.error .outOfGas)
+#guard check (reprice { noFloor with shortComplexity := 19 }) limitWidth 19
+  (.ok (0, sampleResult))
 #guard check (reprice { noFloor with shortWidthLimit := 0, longComplexityFactor := 3 }) sample 3
   (.ok (0, sampleResult))
 
@@ -86,8 +99,10 @@ private def wideExponent : Bytes := input 1 33 1
 
 #guard check (reprice noFloor) wideExponent 256 (.ok (0, sampleResult))
 #guard check (reprice { noFloor with exponentTailFactor := 3 }) wideExponent 47 (.error .outOfGas)
-#guard check (reprice { noFloor with exponentTailFactor := 3 }) wideExponent 48 (.ok (0, sampleResult))
-#guard check (reprice { noFloor with shortWidthLimit := 0 }) wideExponent 32 (.ok (0, sampleResult))
+#guard check (reprice { noFloor with exponentTailFactor := 3 }) wideExponent 48
+  (.ok (0, sampleResult))
+#guard check (reprice { noFloor with shortWidthLimit := 0 }) wideExponent 32
+  (.ok (0, sampleResult))
 #guard check (reprice ⟨0, 0, 0, 0, 0⟩) wideExponent 0 (.ok (0, sampleResult))
 
 private def differentIdentity : VmConfig :=
@@ -107,6 +122,7 @@ private def checkNoQuery (data : Bytes) (grant : Nat)
 
 #guard checkNoQuery sample 500 (.ok (0, sampleResult))
 #guard checkNoQuery sample 499 (.error .outOfGas)
-#guard checkNoQuery (input 1 1025 1026) 0 (.error (.precompileHalt "Mod-exp exponent length is too large"))
+#guard checkNoQuery (input 1 1025 1026) 0
+  (.error (.precompileHalt "Mod-exp exponent length is too large"))
 
 end STFSpec.Conformance.Precompiles.ModexpControls

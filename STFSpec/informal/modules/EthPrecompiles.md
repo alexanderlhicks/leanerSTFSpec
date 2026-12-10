@@ -551,10 +551,10 @@ before its quote.
 **Supplied standalone MODEXP controls.** `ModexpControls.lean` checks the
 exact first descriptor reason, denied payment, the 1024-byte limit, truncated
 exponent heads and exact-width output at zero, one and a composite modulus.
-The guards vary each of the five Q135 fields and compare all six success
-meter fields and every output byte. Changing an unrelated price leaves the
-complete result unchanged. A counting oracle records no queries on descriptor
-rejection, denial or success.
+The guards vary each of the five Q135 fields, check a width equal to
+`shortWidthLimit`, and compare all six success meter fields and every output
+byte. Changing an unrelated price leaves the complete result unchanged. A
+counting oracle records no queries on descriptor rejection, denial or success.
 
 Both pinned EELS modes agree on 23 direct cases and 46 fixture-bound raw calls
 from the Amsterdam `vectors_from_eip.json` member. The Lean facade matches

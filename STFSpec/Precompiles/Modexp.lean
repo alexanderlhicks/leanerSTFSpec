@@ -14,7 +14,8 @@ import STFSpec.Vm.Core.Precompile
 # MODEXP
 
 Library `EthPrecompiles`. Admit the three declared widths, charge the configured
-quote, then compute the exact-width residue. See `STFSpec/informal/modules/EthPrecompiles.md` §2.3.
+quote, then compute the exact-width residue. See
+`STFSpec/informal/modules/EthPrecompiles.md` §2.3.
 -/
 
 namespace STFSpec.Precompiles
@@ -53,7 +54,8 @@ private theorem readNat_eq_bufferRead (data : Bytes) (start width : Nat)
     (startFits : start < 2 ^ 256) (widthFits : width < 2 ^ 256) :
     readNat data start width =
       Uint.ofBeBytes (bufferRead data (U256.ofNat start) (U256.ofNat width)) := by
-  rw [bufferRead_eq_extractPadded, U256.toNat_ofNat_of_lt startFits, U256.toNat_ofNat_of_lt widthFits]
+  rw [bufferRead_eq_extractPadded, U256.toNat_ofNat_of_lt startFits,
+    U256.toNat_ofNat_of_lt widthFits]
   rfl
 
 private structure Lengths where
@@ -81,7 +83,8 @@ private theorem descriptor_lengths (data : Bytes) (lengths : Lengths)
   · simp [descriptor, baseTooLarge, exponentTooLarge] at admitted
   by_cases modulusTooLarge : 1024 < readNat data 64 32
   · simp [descriptor, baseTooLarge, exponentTooLarge, modulusTooLarge] at admitted
-  have named : (⟨readNat data 0 32, readNat data 32 32, readNat data 64 32⟩ : Lengths) = lengths := by
+  have named :
+      (⟨readNat data 0 32, readNat data 32 32, readNat data 64 32⟩ : Lengths) = lengths := by
     simpa [descriptor, baseTooLarge, exponentTooLarge, modulusTooLarge] using admitted
   cases named
   exact ⟨Nat.le_of_not_gt baseTooLarge, Nat.le_of_not_gt exponentTooLarge,
@@ -109,7 +112,8 @@ private theorem configuredGasCost_eq_pinned
 
 private theorem configuredGasCost_minimum (tariffs : ModexpGasCosts)
     (baseWidth modulusWidth exponentWidth exponentHead : Nat) :
-    tariffs.minimum ≤ configuredGasCost tariffs baseWidth modulusWidth exponentWidth exponentHead :=
+    tariffs.minimum ≤
+      configuredGasCost tariffs baseWidth modulusWidth exponentWidth exponentHead :=
   Nat.le_max_left _ _
 
 private def quote (tariffs : ModexpGasCosts) (data : Bytes) (lengths : Lengths) : Nat :=
@@ -175,7 +179,8 @@ private theorem raw_denied (tariffs : ModexpGasCosts) (data : Bytes) (meter : Ga
     (unaffordable : meter.gasLeft < quote tariffs data lengths) :
     raw tariffs data meter = .halt .outOfGas := by
   simp only [raw, admitted,
-    (chargeGas_eq_error_iff meter (quote tariffs data lengths) .outOfGas).mpr ⟨unaffordable, rfl⟩]
+    (chargeGas_eq_error_iff meter (quote tariffs data lengths) .outOfGas).mpr
+      ⟨unaffordable, rfl⟩]
 
 private theorem raw_paid (tariffs : ModexpGasCosts) (data : Bytes) (meter : GasMeter)
     (lengths : Lengths) (admitted : descriptor data = .ok lengths)
@@ -219,7 +224,8 @@ private theorem modexp_tariff_congr {m : Type → Type} [Monad m] [KeccakQuery m
 private theorem modexp_meter {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
     (cfg : VmConfig) (data : Bytes) (meter : GasMeter) :
     SatisfiesM (MeterOk meter) (modexp (m := m) cfg data meter) := by
-  refine ⟨pure ⟨raw cfg.costs.modexp data meter, raw_meter cfg.costs.modexp data meter⟩, ?_⟩
+  refine
+    ⟨pure ⟨raw cfg.costs.modexp data meter, raw_meter cfg.costs.modexp data meter⟩, ?_⟩
   rw [map_pure]
   rfl
 
