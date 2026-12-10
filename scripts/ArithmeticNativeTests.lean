@@ -162,6 +162,7 @@ private def costs : GasCosts :=
     blsG1MaxDiscount := 142
     blsG2MaxDiscount := 143
     blsMultiplier := 144
+    modexp := ⟨0, 0, 0, 0, 0⟩
   }
 
 private def addr (n : Nat) := Address.ofNat n

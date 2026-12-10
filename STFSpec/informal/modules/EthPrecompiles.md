@@ -121,17 +121,18 @@ bytes already in the digest. EELS `ripemd160.py:36–51`.
    `:60–66`); if `mod = 0`, output `ml` zero bytes (so empty when `ml = 0`) (`:68–69`); else
    output `base^exp mod mod` as exactly `ml` big-endian bytes (`:71–73`).
 
-**Planned configured MODEXP quote (Q135).** Keep the three public pinned
-pricing helpers and their fixed formula above. The standalone action will
-read `p = cfg.costs.modexp` and use a private configured quote. For
+**Planned configured MODEXP quote (Q135).** EthVmCore supplies the raw tariff
+group and EthFork R-F4 supplies the Amsterdam values. The configured quote and
+standalone action remain unimplemented. Keep the three public pinned pricing
+helpers and their fixed formula above. The standalone action will read
+`p = cfg.costs.modexp` and use a private configured quote. For
 `L = max(bl, ml)` and `w = ⌈L/8⌉`, select `p.shortComplexity` if
 `L ≤ p.shortWidthLimit`, otherwise `p.longComplexityFactor · w²`. Let
 `excess = max(el − 32, 0)` and `bits = max(bitlen(head) − 1, 0)`. The
 iteration count is `max(1, p.exponentTailFactor · excess + bits)`.
 Charge the greater of `p.minimum` and the product of the selected
-complexity and iteration count. EthFork R-F4 specifies the Amsterdam values.
-The configured quote must agree with the fixed helper at those values for
-all Nat widths and exponent heads.
+complexity and iteration count. The configured quote must agree with the
+fixed helper at the Amsterdam values for all Nat widths and exponent heads.
 
 The short-width limit affects only the base/modulus complexity branch. It does
 not change the 32-byte exponent-head read or the tail breakpoint. The eight-byte
@@ -771,7 +772,7 @@ deliberately discarded; no injectivity, full-SHA binding, collision-resistance o
 KZG-security result follows.
 
 **Supplied MODEXP pricing laws.** `ModexpPricing.lean` provides the
-three Nat formulas in §2.3 and the ordinary `Modexp.gasCost_ge_500`
+three fixed-source Nat formulas in §2.3 and the ordinary `Modexp.gasCost_ge_500`
 law. The iteration formula uses saturating subtraction for the
 width beyond 32. The private equality identifies `Nat.log2 head`
 with the predecessor of the exact bit length, including zero.
@@ -780,8 +781,8 @@ handler must apply its length checks and select the padded exponent
 head before taking its quote. The supplied minimum law concerns the fixed
 helper only. For the planned Q135 quote, the bound is the supplied `minimum`,
 not 500 for every raw group. The planned quote depends only on that group and
-its explicit widths and head. At EthFork's Amsterdam group it agrees with the
-complete fixed quote on the same inputs.
+its explicit widths and head. At EthFork's Amsterdam group it must agree with
+the complete fixed quote on the same inputs.
 
 **Supplied P256VERIFY entry.** `P256Verify.lean` uses only
 `cfg.costs.precompileP256Verify` for the gas charge. A private action
@@ -806,7 +807,7 @@ Per precompile operation (the raw helper is separate):
 - [C] **Normal form.** `p = (pSpec).toPrecompile` up to the halt constructor, for every `p`.
   Proved per precompile against an EELS-shaped definition (check order as in EELS).
 - [C] **Gas laws.** Closed forms of §2.2/§2.3, e.g. `sha256Gas n = 60 + 12 * ((n + 31) / 32)`;
-  MODEXP's minimum quote is supplied above. MSM: `msmGas k = k * mul * disc k / 1000`. Do not claim MODEXP monotonicity in each length independently: changing `baseLength` moves the exponent-head window. Any monotonicity theorem must hold that head fixed and check the formula's boundary cases.
+  MODEXP's fixed-source minimum quote is supplied above. MSM: `msmGas k = k * mul * disc k / 1000`. Do not claim MODEXP monotonicity in each length independently: changing `baseLength` moves the exponent-head window. Any monotonicity theorem must hold that head fixed and check the formula's boundary cases.
 - [C] **Padding laws.** For ECRECOVER, ECADD, ECMUL, MODEXP: the result depends only on
   `data ++ zeros` (any number of zeros) truncated to the bytes read.
 - [C] **Output-size laws** (for consumers such as evm-asm): ECRECOVER `∈ {0, 32}`; SHA256,
@@ -898,8 +899,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD and BLS12-381 G2ADD entries and
   their local laws. The public point adapters, concrete field interpretation,
   pairing entries and production cost measurements remain open. MODEXP's three Nat pricing helpers and
-  minimum-charge law are supplied. The Q135 configured quote and its equality at
-  the Amsterdam group remain open, as do the standalone descriptor checks,
+  minimum-charge law are supplied. EthVmCore and EthFork supply the Q135 data.
+  The configured quote and its equality at the Amsterdam values remain open,
+  as do the standalone descriptor checks,
   exponent-head read, payment, exponentiation and output. The 18 address
   identifiers and three PointEvaluation constants are supplied (§§3–5).
   The PointEvaluation action remains open, as do normal forms, active-set

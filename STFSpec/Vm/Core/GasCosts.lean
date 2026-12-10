@@ -7,15 +7,25 @@ import STFSpec.Base.U64
 /-!
 # Raw gas policy data
 
-Library `EthVmCore`. The exact class-plus-BLS data boundary from pinned EELS
+Library `EthVmCore`. Raw execution prices from pinned EELS
 `src/ethereum/forks/amsterdam/vm/gas.py:63–250` and
-`src/ethereum/forks/amsterdam/vm/precompiled_contracts/bls12_381/`.
+`src/ethereum/forks/amsterdam/vm/precompiled_contracts/bls12_381/` and
+`src/ethereum/forks/amsterdam/vm/precompiled_contracts/modexp.py:94–99,122–140,173–176`.
 Fields retain independent raw values; EthFork owns the Amsterdam instantiation.
 Short source anchors on projections are relative to these source locations.
 Spec guidance: `STFSpec/informal/modules/EthVmCore.md` §§3/5/7.
 -/
 
 namespace STFSpec.Vm.Core
+
+/-- The five independently supplied MODEXP tariff inputs (Q135).
+The short-width limit controls base and modulus complexity, not exponent reads. -/
+structure ModexpGasCosts where
+  minimum : Nat
+  shortWidthLimit : Nat
+  shortComplexity : Nat
+  longComplexityFactor : Nat
+  exponentTailFactor : Nat
 
 /-- Raw gas-policy data; no defaults, values, supported-config predicate or instances. -/
 structure GasCosts where
@@ -309,8 +319,10 @@ structure GasCosts where
   blsG2MaxDiscount : Nat
   /-- `MULTIPLIER`; pinned EELS `bls12_381/__init__.py:301`. -/
   blsMultiplier : Nat
+  /-- Grouped MODEXP tariffs. The formula and action are owned by EthPrecompiles. -/
+  modexp : ModexpGasCosts
 
-/-- Equality of all 144 public projections determines actual record equality. -/
+/-- Equality of all 145 public projections determines actual record equality. -/
 theorem GasCosts.ext (a b : GasCosts)
     (h_base : a.base = b.base)
     (h_veryLow : a.veryLow = b.veryLow)
@@ -456,12 +468,13 @@ theorem GasCosts.ext (a b : GasCosts)
     (h_blsG1MaxDiscount : a.blsG1MaxDiscount = b.blsG1MaxDiscount)
     (h_blsG2MaxDiscount : a.blsG2MaxDiscount = b.blsG2MaxDiscount)
     (h_blsMultiplier : a.blsMultiplier = b.blsMultiplier)
+    (h_modexp : a.modexp = b.modexp)
     : a = b := by
   cases a
   cases b
   congr 1 <;> assumption
 
-/-- Reconstructing all 144 projections returns the actual record. -/
+/-- Reconstructing all 145 projections returns the actual record. -/
 theorem GasCosts.eta (c : GasCosts) :
     GasCosts.mk
       c.base
@@ -608,6 +621,7 @@ theorem GasCosts.eta (c : GasCosts) :
       c.blsG1MaxDiscount
       c.blsG2MaxDiscount
       c.blsMultiplier
+      c.modexp
       = c := by
   cases c
   rfl

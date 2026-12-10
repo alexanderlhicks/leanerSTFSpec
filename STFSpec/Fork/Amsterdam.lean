@@ -358,6 +358,14 @@ def gasCosts : Vm.Core.GasCosts :=
     blsG1MaxDiscount := blsG1MaxDiscount
     blsG2MaxDiscount := blsG2MaxDiscount
     blsMultiplier := blsMultiplier
+    -- EELS `vm/precompiled_contracts/modexp.py:94–99,122–140,173–176` at the pin.
+    modexp := {
+      minimum := 500
+      shortWidthLimit := 32
+      shortComplexity := 16
+      longComplexityFactor := 2
+      exponentTailFactor := 16
+    }
   }
 
 /-- Four stored Amsterdam state-pricing inputs; EELS
