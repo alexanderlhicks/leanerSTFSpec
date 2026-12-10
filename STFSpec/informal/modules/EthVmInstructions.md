@@ -4771,7 +4771,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Q130** settles the raw MSIZE word (§§2 and 7).
 - **Q131** settles the raw SELFDESTRUCT execution-charge seed (§§2.7 and 7).
 - **F11** (adopted): the internal non-top runner return carries the
-  `ChildSettled` proof (EthVmRunner §7). The actual producer remains open.
+  `ChildSettled` proof (EthVmRunner §7). EthVmRunner supplies the local
+  producer; wiring it into the runner remains open.
 
 ## 10. Gaps
 

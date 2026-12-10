@@ -835,7 +835,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - NEW-VM-5: resolved by D26 (DECISIONS Q27).
 - **NEW-VM-6** (DECISIONS B11, Q28): Φ + 1 remains an unproved candidate, settled by the fuel-adequacy investigation; also open is whether the fuel-indexed family for guarantees 2–3 is `constBudget n` or "all policies pointwise ≥ some policy".
 - **F11** (adopted): carry the settlement proof at the internal non-top
-  CALL/CREATE return (§7). The actual producer and its proofs remain open.
+  CALL/CREATE return (§7). The local producer `settleNonTop` is supplied.
+  Wiring it into CALL and CREATE and the end-to-end proofs remain open.
 
 ## 10. Gaps
 

@@ -637,8 +637,9 @@ complete frame/output/optional frame error and the supplied local Core settlemen
 proof. Private facade clients cover dependent reconstruction and proof-aware
 updates, both predicate branches, complete retained payloads and missing/mismatched
 proof diagnostics. The raw carrier adds only generated structure support.
-Reachability, rollback, source-Evm refinement, runner settlement and proof
-production (F11) remain open.
+EthVmRunner §7 supplies the local settlement producer. Reachability, CALL and
+CREATE snapshot selection, source-Evm refinement and wiring that producer into
+the runner (F11) remain open.
 
 EthVmInstructions §§3–5 and 7 supply the immutable CALL constructor and sole
 complete law over raw requests with the existing strict depth proof (Q108).
