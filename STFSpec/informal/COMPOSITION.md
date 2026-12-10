@@ -1202,8 +1202,10 @@ witness agreement, host-resource or C1–C4/R4 completion follows from this slic
 W1 `CodeDB`, its separate authenticity predicate and ordered query builder.
 The owner proves concrete Id authenticity and complete raw lookup privately.
 Backend construction will need to establish that authenticity premise for its
-stored code table. The code access adapter owns the empty-code sentinel and the
-missing-code error (W5).
+stored code table. The supplied W5 read (`CodeDB.getCode`, Q133) takes the
+caller's constants and that table. The actual provider must bind the read to
+its stored values and lift the complete result without changing its channel.
+This handoff does not establish availability or guest error classification.
 
 ### Hash constants and oracle premises
 

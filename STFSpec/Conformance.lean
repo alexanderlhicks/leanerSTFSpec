@@ -316,6 +316,7 @@ import STFSpec.Conformance.Commit.TypedRootGuards
 import STFSpec.Conformance.Commit.TypedRootCallerProofs
 import STFSpec.Conformance.Commit.PreparationCallerProofs
 import STFSpec.Conformance.StateWitness.CodeDBCallerProofs
+import STFSpec.Conformance.StateWitness.CodeDBGetCodeControls
 import STFSpec.Conformance.StateWitness.CodeDBGuards
 import STFSpec.Conformance.State.AccountCallerProofs
 import STFSpec.Conformance.State.AccountGuards

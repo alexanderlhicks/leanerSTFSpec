@@ -2,18 +2,20 @@
 Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 -/
 
+import STFSpec.Base.ValueRecords
 import STFSpec.Commit.NodeDB
+import STFSpec.State.WitnessError
 
 /-!
 # Witness code database
 
 Library `EthStateWitness`. The database indexes raw witness bytecode by the oracle's
-answers. Spec guidance: `STFSpec/informal/modules/EthStateWitness.md` W1, §§5–7.
+answers. Spec guidance: `STFSpec/informal/modules/EthStateWitness.md` W1, W5 and §§5–7.
 -/
 
 namespace STFSpec.StateWitness
 
-open STFSpec.Base STFSpec.Hash
+open STFSpec.Base STFSpec.Hash STFSpec.State
 
 /-- Witness bytecode indexed by hash. -/
 structure CodeDB where
@@ -25,6 +27,23 @@ namespace CodeDB
 /-- Every stored byte string hashes to its key under the supplied interpretation (F4). -/
 def Authentic (H : ByteArray → Hash32) (db : CodeDB) : Prop :=
   ∀ h code, db.map[h]? = some code → H code = h
+
+section
+
+variable (consts : HashConsts)
+local notation "EMPTY_CODE_HASH" => consts.emptyCodeHash
+
+/-- Return empty bytes at the supplied reserved hash. Otherwise return the complete
+stored bytes or the existing missing-code error with the requested hash.
+Implements `src/ethereum/forks/amsterdam/witness_state.py:129–137` at the pin. -/
+def getCode (db : CodeDB) (h : Hash32) : Except WitnessError ByteArray :=
+  if h = EMPTY_CODE_HASH then .ok ByteArray.empty
+  else
+    match db.map[h]? with
+    | some code => .ok code
+    | none => .error (.missing (.code h))
+
+end
 
 private def insertCode {m : Type → Type} [Monad m] [KeccakQuery m]
     (db : CodeDB) (code : ByteArray) : m CodeDB := do
