@@ -1289,11 +1289,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   complete byte-result law, and the standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY,
   BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD and BLS12-381 G2ADD entries and
   their local laws. The public point adapters, concrete field interpretation,
-  pairing entries and production cost measurements remain open. MODEXP's three Nat pricing helpers and
-  minimum-charge law are supplied. EthVmCore and EthFork supply the Q135 data.
-  The configured quote and its equality at the Amsterdam values remain open,
-  as do the standalone descriptor checks,
-  exponent-head read, payment, exponentiation and output. The 18 address
+  pairing entries and production cost measurements remain open. The standalone MODEXP
+  action, private configured quote and local laws are supplied (§§2.3 and 7),
+  alongside the three fixed pricing helpers and their minimum law. The separate
+  public `powMod` of EthField R7 remains open. The 18 address
   identifiers and three PointEvaluation constants are supplied (§§3–5).
   The PointEvaluation action remains open, as do normal forms, active-set
   selection, table installation, runner settlement and guest integration.
