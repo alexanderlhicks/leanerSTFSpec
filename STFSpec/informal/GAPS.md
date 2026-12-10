@@ -1038,14 +1038,14 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **State-gas amount callers (Q132).** Every supplied caller reads the
   §5 observers. The standalone SSTORE debit and credit use the storage-set
-  observer. The standalone CALL and CREATE charges and credits, the
-  standalone SELFDESTRUCT creation charge, the top-level value-transfer
-  and creation charges and the authorization fold
-  use the new-account observer, and the fold also uses the authorization
-  observer (EthVmInstructions and EthVmRunner §7). The CALL resume credit
-  and the system-transaction reservoir are not implemented. They must use
-  the same observers. Establish
-  the reached comparisons with the effective Python bindings.
+  observer. The standalone CALL and CREATE charges and credits, including
+  both resume credits, the standalone SELFDESTRUCT creation charge, the
+  top-level value-transfer and creation charges and the authorization fold
+  use the new-account observer. The fold also uses the authorization
+  observer (EthVmInstructions and EthVmRunner §7). The system-transaction
+  reservoir still needs an implementation using the same observers.
+  Establish the remaining reached comparisons with the effective Python
+  bindings.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
@@ -1113,12 +1113,16 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   remain open.
 
 - **Raw request carriers supplied.** Section 3 owns the exact `CreateRequest`
-  and `CallRequest` types and their facade controls. CALL resume
-  and child-outcome producers remain open.
+  and `CallRequest` types and their facade controls. Child-outcome producers
+  remain open.
 - **Standalone CALL-family handlers supplied.** Sections 3, 4 and 7 own
   the local actions, private early-exit equations and bounded source controls. Runner integration,
   whole source and trace refinement, nested execution, settlement, the
   composed gas and resource proofs, and the guest gates remain open.
+- **CALL-family resume supplied.** Sections 3, 4 and 7 own the operation,
+  local laws and controls. The runner must still transport the reached
+  memory bound and settled child, restore reversible state on failure, and
+  prove composed source agreement and G2.
 - **Supplied CALL child context (Q108).** The constructor, sole complete law
   and private controls are in §§3–5 and 7. Source producer agreement, runner
   integration and nested execution remain open.
@@ -1361,7 +1365,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   integration remain open. EthVmInstructions §7 proves local CREATE progress
   through resume under the separately required child-return Φ bound (G2).
   F11 chooses the proof-carrying return. Implement the producer and the
-  generic Q83 effect bridge.
+  generic Q83 effect bridge. For CALL, supply the distinct F10 copied-window
+  proof through the R-LOOP-2 handoff.
 
 - **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. The F11 producer and G2–G7 proofs remain open, including exhaustion unreachability.
 

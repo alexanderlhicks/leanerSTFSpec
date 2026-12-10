@@ -4,6 +4,7 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 
 import STFSpec.Vm.Instructions.Call
 import STFSpec.Vm.Instructions.CallRequest
+import STFSpec.Vm.Instructions.CallResume
 import STFSpec.Vm.Instructions.ChildFrame
 import STFSpec.Vm.Instructions.ChildOutcome
 import STFSpec.Vm.Instructions.Create
@@ -89,6 +90,8 @@ PC and GAS have complete local checked conversion, push and accounting laws.
 CREATE and CREATE2 handlers return the parent exit or an indexed child request.
 CREATE and CREATE2 resume incorporates a supplied settled child into the parent.
 The standalone CALL handler returns the local exit or an indexed child request.
-The Amsterdam opcode table and one-step fetch are supplied. Runner integration and CALL resume remain open.
+The Amsterdam opcode table and one-step fetch are supplied.
+CALL-family resume incorporates a supplied settled child and copies the admitted output prefix.
+Runner integration remains open.
 Spec guidance: `STFSpec/informal/modules/EthVmInstructions.md`.
 -/
