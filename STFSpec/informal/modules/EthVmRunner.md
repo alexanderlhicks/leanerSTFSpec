@@ -25,8 +25,8 @@ Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm
 - **R-TOP-3** Otherwise run `processCreate` if `tx_env.is_create`, else `processCall` (`:290–293`). A failed execution contributes no logs and no deletions (`:296–301`). After TransactionEnd tracing (`:303–308`), `refund_counter` is converted with `U256(...)` (`:312`), before state usage (`:318–320`). This unsigned conversion requires both `0 ≤ refundCounter` and `refundCounter < 2^256`; either violation raises `OverflowError` in EELS. The Lean version must prove both bounds or produce the existing `VmFault.u256Overflow .refundCounter` at this point (EthVmCore R-EXC-2; unresolved, an O13 candidate). Successful projection to the unchanged Nat output retains the unsigned range for reconstruction through existing Base laws (Q66). Actual normal-return range and fault reachability remain open.
 
   When preparation succeeds, keep its returned set in the checked pair
-  with the dispatched transaction output, including after a dispatched
-  exceptional halt or revert (Q137).
+  with the transaction output built after dispatch, including after a
+  dispatched exceptional halt or revert (Q137).
 - **R-TOP-4** `TransactionOutput` (`:86–116`) carries `gas_left`, `refund_counter`, `logs`, `accounts_to_delete`, `error`, `return_data` (= the frame's output), `state_gas_left`, `state_gas_used : Int`. System transactions (`fork.py:728–780`) use the same entry point with `execution_gas_grant = 30_000_000` and a reservoir of `16 · STORAGE_SET` [V].
 
 ### 2.2 Frame preparation (`create_evm`, `interpreter.py:133–232`)
@@ -807,12 +807,13 @@ transaction State but not the separately retained environment set
 set as specified in R-TOP-2.
 
 Compare the pinned ordinary and system halt routes through the returned
-transaction output, restored State and reached read observations. Neither
-caller observes the set after that halt
-(`src/ethereum/forks/amsterdam/fork.py:965–1001,1051–1093`). The system
-constructor also supplies no authorizations (`fork.py:750–780`). This
-projection does not assert equality with an arbitrary caller's retained
-mutable source alias. It does not change set use during preparation or
+transaction output, restored State and reached read observations. Only
+`set_delegation` reads the set (`eoa_delegation.py:298`), and neither
+caller observes it after that halt
+(`src/ethereum/forks/amsterdam/fork.py:709–721,774–780,965–1001,1051–1093`).
+The system constructor also supplies no authorizations (`fork.py:750–772`).
+This projection does not assert equality with an arbitrary caller's
+retained mutable source alias. It does not change set use during preparation or
 the set propagated by successful preparation (R-TOP-3). An outer `VmFault`
 or checked `InternalError` does not return the preparation-halt pair.
 

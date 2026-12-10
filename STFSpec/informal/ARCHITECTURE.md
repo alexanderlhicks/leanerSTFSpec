@@ -1495,7 +1495,8 @@ The options concern only the extra pair component on a typed preparation halt.
 
 A later preparation charge can fail after a successful account-write
 charge inserts an authority. Restoring State leaves that separate set
-unchanged. The set's only reader is `set_delegation`, so no pinned
+unchanged. The set's only reader is `set_delegation`
+(`eoa_delegation.py:298`), so no pinned
 caller inspects it after `process_top_level` on any route. Option A
 therefore preserves the intended outcome projection without
 requiring raw alias equality. None of the options moves projection ahead
