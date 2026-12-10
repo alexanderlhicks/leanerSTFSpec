@@ -77,13 +77,23 @@ private theorem routeVm (fault : VmFault) :
       | .state error => BlockError.ofStateError error
       | .ancestorHashUnavailable offset => .vmFault (.ancestorHashUnavailable offset)
       | .u256Overflow site => .vmFault (.u256Overflow site)
-      | .authorizationInCreation => .vmFault .authorizationInCreation := by
+      | .authorizationInCreation => .vmFault .authorizationInCreation
+      | .blobBaseFeeDenominatorZero => .vmFault .blobBaseFeeDenominatorZero := by
   cases fault <;> rfl
 
 private theorem retainsAuthorizationInCreation (world : VmWorld Id) :
     runVmChecked (throw .authorizationInCreation : VmM Id (Except InternalError Unit)) world =
       .ok (.error .authorizationInCreation) ∧
     BlockError.ofVmFault .authorizationInCreation = .vmFault .authorizationInCreation := by
+  constructor
+  · simp only [runVmChecked_eq]
+    rfl
+  · rfl
+
+private theorem retainsBlobBaseFeeDenominatorZero (world : VmWorld Id) :
+    runVmChecked (throw .blobBaseFeeDenominatorZero : VmM Id (Except InternalError Unit)) world =
+      .ok (.error .blobBaseFeeDenominatorZero) ∧
+    BlockError.ofVmFault .blobBaseFeeDenominatorZero = .vmFault .blobBaseFeeDenominatorZero := by
   constructor
   · simp only [runVmChecked_eq]
     rfl

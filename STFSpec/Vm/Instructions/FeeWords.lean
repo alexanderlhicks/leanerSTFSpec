@@ -3,13 +3,15 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 -/
 
 import STFSpec.Vm.Instructions.Handler
+import STFSpec.Base.TaylorExponential
 
 /-!
 # Checked context words
 
-Library `EthVmInstructions`. GASPRICE, BASEFEE, NUMBER and GASLIMIT charge
-before converting their selected raw context value. They push the checked
-word before advancing the PC.
+Library `EthVmInstructions`. GASPRICE, BASEFEE, NUMBER, GASLIMIT and BLOBBASEFEE
+charge before converting their selected context value. BLOBBASEFEE also
+checks the selected denominator and computes the price after payment. Each
+handler pushes the checked word before advancing the PC.
 Spec guidance: `STFSpec/informal/modules/EthVmInstructions.md` §§2/3/5/7.
 -/
 
@@ -47,14 +49,17 @@ private theorem pushPaid_eq_reference (ctx : FrameCtx) (frame : Frame) (word : U
     · rename_i stack pushed
       simp only [pushed]
 
+private def runPaidContextWord {m : Type → Type} [Monad m] (site : OverflowSite) (value : Nat)
+    (ctx : FrameCtx) (frame : Frame) : VmM m (StepResult ctx) :=
+  match U256.ofNat? value with
+  | none => fun _ ↦ ExceptT.mk (pure (.error (.u256Overflow site)))
+  | some word => pure (pushPaid ctx frame word)
+
 private def runContextWord {m : Type → Type} [Monad m] (site : OverflowSite) (price value : Nat)
     (ctx : FrameCtx) (frame : Frame) : VmM m (StepResult ctx) :=
   match chargeGas frame.gasMeter price with
   | .error error => pure (.halt frame error)
-  | .ok paid =>
-    match U256.ofNat? value with
-    | none => fun _ ↦ ExceptT.mk (pure (.error (.u256Overflow site)))
-    | some word => pure (pushPaid ctx { frame with gasMeter := paid } word)
+  | .ok paid => runPaidContextWord site value ctx { frame with gasMeter := paid }
 
 /-- Charge and push the checked effective transaction gas price.
 EELS `src/ethereum/forks/amsterdam/vm/instructions/environment.py:307–327`. -/
@@ -80,6 +85,21 @@ def gasLimit {m : Type → Type} [Monad m] : Handler m :=
   fun ctx frame ↦
     runContextWord .blockGasLimit ctx.config.costs.opcodeGasLimit ctx.blockEnv.blockGasLimit ctx frame
 
+private def blobBaseFeeQuote (ctx : FrameCtx) (positive : 0 < ctx.config.costs.blobBaseFeeUpdateFraction) : Nat :=
+  taylorExponential ctx.config.costs.blobMinGasPrice ctx.blockEnv.excessBlobGas.toNat
+    ctx.config.costs.blobBaseFeeUpdateFraction positive
+
+/-- Charge, check the selected denominator and push the checked blob base fee.
+EELS `src/ethereum/forks/amsterdam/vm/instructions/environment.py:589–610`. -/
+def blobBaseFee {m : Type → Type} [Monad m] : Handler m := fun ctx frame ↦
+  match chargeGas frame.gasMeter ctx.config.costs.opcodeBlobBaseFee with
+  | .error error => pure (.halt frame error)
+  | .ok paid =>
+    if positive : 0 < ctx.config.costs.blobBaseFeeUpdateFraction then
+      runPaidContextWord .blobBaseFee (blobBaseFeeQuote ctx positive) ctx { frame with gasMeter := paid }
+    else
+      fun _ ↦ ExceptT.mk (pure (.error .blobBaseFeeDenominatorZero))
+
 private theorem runContextWord_denied {m : Type → Type} [Monad m] (site : OverflowSite) (price value : Nat)
     (ctx : FrameCtx) (frame : Frame) (world : VmWorld m) (short : frame.gasMeter.gasLeft < price) :
     ((runContextWord site price value ctx frame).run world).run = pure (.ok (.halt frame .outOfGas, world)) := by
@@ -91,7 +111,8 @@ private theorem runContextWord_conversion_fault {m : Type → Type} [Monad m]
     (site : OverflowSite) (price value : Nat) (ctx : FrameCtx) (frame : Frame) (world : VmWorld m)
     (enough : price ≤ frame.gasMeter.gasLeft) (oversized : 2 ^ 256 ≤ value) :
     ((runContextWord site price value ctx frame).run world).run = pure (.error (.u256Overflow site)) := by
-  simp only [runContextWord, chargeGas_of_le _ _ enough, (U256.ofNat?_eq_none_iff _).mpr oversized]
+  simp only [runContextWord, chargeGas_of_le _ _ enough, runPaidContextWord,
+    (U256.ofNat?_eq_none_iff _).mpr oversized]
   rfl
 
 private theorem word_of_fitting_value (value : Nat) (fits : value < 2 ^ 256) :
@@ -105,8 +126,8 @@ private theorem runContextWord_full {m : Type → Type} [Monad m] (site : Overfl
       pure (.ok (.halt { frame with gasMeter.gasLeft := frame.gasMeter.gasLeft - price }
         .stackOverflow, world)) := by
   have rejected := (Stack.push_eq_error_iff frame.stack (U256.ofNat value) .stackOverflow).mpr ⟨full, rfl⟩
-  simp only [runContextWord, chargeGas_of_le _ _ enough, word_of_fitting_value _ fits, pushPaid_eq_reference,
-    pushPaidReference, rejected]
+  simp only [runContextWord, chargeGas_of_le _ _ enough, runPaidContextWord,
+    word_of_fitting_value _ fits, pushPaid_eq_reference, pushPaidReference, rejected]
   rfl
 
 private theorem runContextWord_success {m : Type → Type} [Monad m] (site : OverflowSite) (price value : Nat)
@@ -123,8 +144,8 @@ private theorem runContextWord_success {m : Type → Type} [Monad m] (site : Ove
     exact False.elim (push_error_contradicts_space _ _ error (Nat.ne_of_lt space) pushed)
   | ok stack =>
     refine ⟨stack, ((Stack.push_eq_ok_iff _ _ _).mp pushed).2, ?_⟩
-    simp only [runContextWord, chargeGas_of_le _ _ enough, word_of_fitting_value _ fits, pushPaid_eq_reference,
-      pushPaidReference, pushed]
+    simp only [runContextWord, chargeGas_of_le _ _ enough, runPaidContextWord,
+      word_of_fitting_value _ fits, pushPaid_eq_reference, pushPaidReference, pushed]
     rfl
 
 private theorem runContextWord_continue_phi (site : OverflowSite) (price value : Nat)
@@ -140,10 +161,11 @@ private theorem runContextWord_continue_phi (site : OverflowSite) (price value :
   | ok meter =>
     cases converted : U256.ofNat? value with
     | none =>
-      simp only [runContextWord, charged, converted] at result
+      simp only [runContextWord, charged, runPaidContextWord, converted] at result
       contradiction
     | some word =>
-      simp only [runContextWord, charged, converted, pushPaid_eq_reference, pushPaidReference] at result
+      simp only [runContextWord, charged, runPaidContextWord, converted, pushPaid_eq_reference,
+        pushPaidReference] at result
       cases pushed : frame.stack.push word with
       | error error =>
         rw [pushed] at result
@@ -161,6 +183,77 @@ private theorem runContextWord_continue_progress (site : OverflowSite) (price va
     (result : ((runContextWord site price value ctx frame).run world).run = .ok (.continue next, nextWorld))
     (positive : 1 ≤ price) : next.gasMeter.phi + 1 ≤ frame.gasMeter.phi := by
   have accounting := runContextWord_continue_phi site price value ctx frame next world nextWorld result
+  omega
+
+private theorem blobBaseFee_denied {m : Type → Type} [Monad m] (ctx : FrameCtx) (frame : Frame)
+    (world : VmWorld m) (short : frame.gasMeter.gasLeft < ctx.config.costs.opcodeBlobBaseFee) :
+    ((blobBaseFee ctx frame).run world).run = pure (.ok (.halt frame .outOfGas, world)) := by
+  simp only [blobBaseFee, (chargeGas_eq_error_iff _ _ _).mpr ⟨short, rfl⟩]
+  rfl
+
+private theorem blobBaseFee_zero {m : Type → Type} [Monad m] (ctx : FrameCtx) (frame : Frame)
+    (world : VmWorld m) (enough : ctx.config.costs.opcodeBlobBaseFee ≤ frame.gasMeter.gasLeft)
+    (zero : ctx.config.costs.blobBaseFeeUpdateFraction = 0) :
+    ((blobBaseFee ctx frame).run world).run = pure (.error .blobBaseFeeDenominatorZero) := by
+  simp only [blobBaseFee, chargeGas_of_le _ _ enough, dite_eq_right (Nat.not_lt.mpr (Nat.le_of_eq zero))]
+  rfl
+
+private theorem blobBaseFee_of_denominator_pos {m : Type → Type} [Monad m] (ctx : FrameCtx)
+    (frame : Frame) (positive : 0 < ctx.config.costs.blobBaseFeeUpdateFraction) :
+    blobBaseFee (m := m) ctx frame =
+      runContextWord .blobBaseFee ctx.config.costs.opcodeBlobBaseFee (blobBaseFeeQuote ctx positive) ctx frame := by
+  simp only [blobBaseFee, runContextWord]
+  split
+  · rfl
+  · simp only [dite_eq_left positive]
+
+private theorem blobBaseFee_conversion_fault {m : Type → Type} [Monad m] (ctx : FrameCtx)
+    (frame : Frame) (world : VmWorld m) (enough : ctx.config.costs.opcodeBlobBaseFee ≤ frame.gasMeter.gasLeft)
+    (positive : 0 < ctx.config.costs.blobBaseFeeUpdateFraction) (oversized : 2 ^ 256 ≤ blobBaseFeeQuote ctx positive) :
+    ((blobBaseFee ctx frame).run world).run = pure (.error (.u256Overflow .blobBaseFee)) := by
+  rw [blobBaseFee_of_denominator_pos ctx frame positive]
+  exact runContextWord_conversion_fault _ _ _ ctx frame world enough oversized
+
+private theorem blobBaseFee_full {m : Type → Type} [Monad m] (ctx : FrameCtx) (frame : Frame)
+    (world : VmWorld m) (enough : ctx.config.costs.opcodeBlobBaseFee ≤ frame.gasMeter.gasLeft)
+    (positive : 0 < ctx.config.costs.blobBaseFeeUpdateFraction) (fits : blobBaseFeeQuote ctx positive < 2 ^ 256)
+    (full : frame.stack.size = 1024) :
+    ((blobBaseFee ctx frame).run world).run =
+      pure (.ok (.halt { frame with gasMeter.gasLeft := frame.gasMeter.gasLeft - ctx.config.costs.opcodeBlobBaseFee }
+        .stackOverflow, world)) := by
+  rw [blobBaseFee_of_denominator_pos ctx frame positive]
+  exact runContextWord_full _ _ _ ctx frame world enough fits full
+
+private theorem blobBaseFee_success {m : Type → Type} [Monad m] (ctx : FrameCtx) (frame : Frame)
+    (world : VmWorld m) (enough : ctx.config.costs.opcodeBlobBaseFee ≤ frame.gasMeter.gasLeft)
+    (positive : 0 < ctx.config.costs.blobBaseFeeUpdateFraction) (fits : blobBaseFeeQuote ctx positive < 2 ^ 256)
+    (space : frame.stack.size < 1024) :
+    ∃ stack, stack.toList = U256.ofNat (blobBaseFeeQuote ctx positive) :: frame.stack.toList ∧
+      ((blobBaseFee ctx frame).run world).run =
+        pure (.ok (.continue { frame with
+          stack := stack
+          pc := frame.pc + 1
+          gasMeter.gasLeft := frame.gasMeter.gasLeft - ctx.config.costs.opcodeBlobBaseFee }, world)) := by
+  rw [blobBaseFee_of_denominator_pos ctx frame positive]
+  exact runContextWord_success _ _ _ ctx frame world enough fits space
+
+private theorem blobBaseFee_continue_phi (ctx : FrameCtx) (frame next : Frame) (world nextWorld : VmWorld Id)
+    (result : ((blobBaseFee ctx frame).run world).run = .ok (.continue next, nextWorld)) :
+    next.gasMeter.phi + ctx.config.costs.opcodeBlobBaseFee = frame.gasMeter.phi := by
+  by_cases positive : 0 < ctx.config.costs.blobBaseFeeUpdateFraction
+  · rw [blobBaseFee_of_denominator_pos ctx frame positive] at result
+    exact runContextWord_continue_phi _ _ _ ctx frame next world nextWorld result
+  · by_cases enough : ctx.config.costs.opcodeBlobBaseFee ≤ frame.gasMeter.gasLeft
+    · rw [blobBaseFee_zero ctx frame world enough (Nat.eq_zero_of_not_pos positive)] at result
+      contradiction
+    · rw [blobBaseFee_denied ctx frame world (Nat.lt_of_not_ge enough)] at result
+      have impossible := (Prod.mk.inj (Except.ok.inj result)).1
+      cases impossible
+
+private theorem blobBaseFee_continue_progress (ctx : FrameCtx) (frame next : Frame) (world nextWorld : VmWorld Id)
+    (result : ((blobBaseFee ctx frame).run world).run = .ok (.continue next, nextWorld))
+    (positive : 1 ≤ ctx.config.costs.opcodeBlobBaseFee) : next.gasMeter.phi + 1 ≤ frame.gasMeter.phi := by
+  have accounting := blobBaseFee_continue_phi ctx frame next world nextWorld result
   omega
 
 end STFSpec.Vm.Instructions

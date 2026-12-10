@@ -1620,6 +1620,21 @@ existing B2 error. Neither changes the code database or chooses a cache policy.
 | A. Named read | `CodeDB.getCode` (EthStateWitness §5) | Supply the pure read without waiting for the account and storage backend. |
 | B. Private read | The existing `PreState.getCode` field | Keep the helper private until the actual witness provider uses it. |
 
+**Raw BLOBBASEFEE denominator options (Q134).** DECISIONS Q134 owns the
+selection. Each option charges first on its stated domain, and uses the same
+Taylor quote, checked conversion and stack rules for positive denominators.
+
+| Option | Raw zero denominator | Effect on callers |
+|---|---|---|
+| A. Require a positive proof | Outside the raw entry domain, even if payment would be denied. | Dispatch needs a proof at entry or a separate raw rule. |
+| B. Distinct paid fault | Return `VmFault.blobBaseFeeDenominatorZero` only after successful payment. | Keep the ordinary `Handler`. A paid invalid schedule stops before quotation, conversion or stack access. |
+| C. Complete the quote with zero | Attempt to push zero after payment. | Keep the ordinary `Handler`, but reach a push where the pinned raw calculation raises. |
+
+The source calculates only after payment and divides the completed sum even
+when the factor is zero. EELS `vm/instructions/environment.py:589–610`,
+`vm/gas.py:957–976` and `src/ethereum/utils/numeric.py:177–208` at the pin.
+EthVmCore R-EXC-2 owns the nominal fault and the caller boundary.
+
 **Raw P-256 key interpretation options (Q128).** DECISIONS Q128 owns
 the selection. Both options retain the public verification signature
 and the separate P256VERIFY admission checks.

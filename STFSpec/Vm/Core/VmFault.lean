@@ -17,7 +17,7 @@ namespace STFSpec.Vm.Core
 
 /-- The named VM-local unsigned conversion sites (R-EXC-2). -/
 inductive OverflowSite where
-  /-- The BLOBBASEFEE price conversion; the actual check remains unimplemented. -/
+  /-- The checked BLOBBASEFEE price conversion after payment. -/
   | blobBaseFee
   /-- A top-level refund-counter conversion; the actual checks remain unimplemented. -/
   | refundCounter
@@ -44,5 +44,7 @@ inductive VmFault where
   | u256Overflow (site : OverflowSite)
   /-- A reached authorization entry with the creation flag set (Q121). -/
   | authorizationInCreation
+  /-- A zero selected BLOBBASEFEE update fraction after payment (Q134). -/
+  | blobBaseFeeDenominatorZero
 
 end STFSpec.Vm.Core
