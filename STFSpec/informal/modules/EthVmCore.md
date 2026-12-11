@@ -2498,12 +2498,14 @@ witness; the existing Id law yields the successful reset-record relation at Id.
 A generic empty table is vacuous; an Id singleton proves its exact finite domain
 and supplies the actual witness through the existing Id law.
 **Open obligations.** These inhabitants do not construct the installed table.
-Actual entry/source/normal-form proofs, generic construction assumptions and
-adapter equations, arbitrary-monad observation, effect/transformer/dispatch and
-halt-settlement bridges remain open. CountMap's Q83 limitation still applies;
-True on halt asserts no gas, progress, error or settlement policy. The F11
-producer proof, D5 coupling and all resource/fuel/VM/guest readiness gates
-remain separate.
+Proofs for actual installed entries, including source correspondence and normal
+forms, remain open. Generic producer construction assumptions and adapter
+equations also remain open. Arbitrary-monad observations are not supplied.
+CountMap's Q83 limitation still applies. `True` on halt asserts no gas,
+progress, error or settlement policy. The effect, transformer, dispatch and
+halt-settlement bridges for actual callers remain separate from the local Q138
+law in EthVmRunner §7. The F11 producer proof, D5 coupling and all
+resource/fuel/VM/guest readiness gates remain open.
 
 **Raw Frame carrier controls are supplied.** §3/§5 own the two persistent-set
 aliases and exact nine-field mutable record. Private generic clients verify all
@@ -3654,8 +3656,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   validation are separate caller obligations, not global meter invariants.
 
 - **Q83:** DECISIONS owns the bounded predicate disposition; §5/§7 supply exactly
-  action factorization and its Id law. Generic construction assumptions, adapter
-  equations, effect/transformer bridges and nominal-halt equivalence remain open.
+  action factorization and its Id law. Generic producer construction assumptions
+  and adapter equations remain open. Effect and transformer bridges for actual
+  callers and nominal-halt equivalence for installed entries remain open.
 
 - **Q109** owns the two raw block-field conversion sites (§§2.6/5).
   EthVmInstructions §§2 and 7 specify the handlers.

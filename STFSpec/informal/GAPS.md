@@ -1392,12 +1392,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. End-to-end F11 and G2–G7 proofs remain open, including exhaustion unreachability.
 
-- **Certified precompile adapter (Q138).** Implement R-LOOP-3 and prove its
-  lawful erasure (§7). The raw `runPrecompile` and Q83 Core carriers and
-  laws are supplied. The installed table and provider proofs, actual routing,
-  checked lift, message-entry and snapshot handoffs, and composed settlement
-  and returned-potential proofs remain open. F10, F11 and F14 caller proofs,
-  D5 coupling and G2–G7 remain separate.
+- **Checked precompile hit (Q138).** The local R-LOOP-3 action, lawful erasure
+  and local F11 and returned-potential facts are supplied (§7). The installed
+  table and provider proofs, actual routing, message-entry and snapshot
+  handoffs, and composed settlement and returned-potential proofs remain
+  open. F10, F11 and F14 caller proofs, D5 coupling and G2–G7 remain separate.
 
 - **Output records and child outcome conversion are supplied.** §3/§4/§5/§7 own
   the records, proof-taking adapter and private facade clients. Actual

@@ -264,6 +264,13 @@ execution/fuel/resource/readiness obligations remain open.
 |---|---|---|---|
 | `interpreter.py:432–436,450–459` and `gas.py:493–517,650–663` at `59c1473d` | `runPrecompile {m} [Monad m] : PrecompileFn m → Frame → Bytes → m FrameResult` in `STFSpec/Vm/Runner/RunPrecompile.lean`, supplied through `STFSpec.Vm.Runner` for internal runner use | All supplied actions, complete frames and inputs. One literal base bind passes the input and incoming meter. Successful results install the returned meter and output. A halt settles the entry meter by restoring state gas and then forfeiting execution gas, and returns empty output with the supplied halt error. | Private `RunPrecompileControls` equations and complete frame controls (§4/§7). `processCall` owns table routing and snapshot restoration. |
 
+### Supplied checked precompile hit
+
+| Source / operation | Lean declaration and type | Domain, effects and ordered failures | Client / status |
+|---|---|---|---|
+| `vm/interpreter.py:432–436,450–459,467–468` at `59c1473d` and Q138 | `Internal.runCertifiedPrecompile` in `STFSpec/Vm/Runner/RunCertifiedPrecompile.lean` (§5) | A supplied table hit, reached frame, input and saved snapshot with `Monad`. Invoke the selected base action once. Reconstruct the success meter as in R-LOOP-3. On halt preserve the cause, settle gas and restore the supplied snapshot through `liftState`. The restore is in the continuation after the selected base action. | Supplied local action and whole-action erasure under `LawfulMonad`. `RunCertifiedPrecompileControls` checks the complete result and effects (§§4 and 7). `processCall` still owns selection and the snapshot handoff. |
+| Incorporation assertions at `vm/__init__.py:221,226–228` at `59c1473d`, with F11 and Q138 | `Internal.CertifiedPrecompileResult.toNonTop` and `.returned_le_grant` | The reached local return carries the unchanged baseline and committed spill, nonincreasing potential and the failure-reset fields. Zero entry committed spill supplies the existing F11 carrier. The opening bound separately gives the returned potential bound. | Supplied local proof transport. Actual CALL return and continuation wiring remain open. |
+
 ### Supplied mathematical budget vocabulary
 
 | Source/model | Lean declaration | Domain, effects and failures | Validation |
@@ -414,6 +421,19 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 
 - **Supplied terminal settlement controls.** `SettlementControls` proves all three observations at `StateT σ Id`, including the entire frames and world, and retains the effect state. Executable guards use different saved and current writes, a retained read and block write, and distinct output and frame return data. They distinguish successful return, revert, out of gas and an invalid opcode.
 - **Supplied precompile adapter controls.** `RunPrecompileControls` uses the actual Runner facade. Private ordinary proofs check the complete literal action and Id branches, the conditional settlement equality after an execution-only debit, the Q83 successful installed Id bound and an underlying `Option` failure. Complete frame controls check one stateful invocation with the incoming bytes and all meter fields, the returned meter and output, and three nominal halt payloads. The output and frame return data have distinct inputs. A pinned `process_call` comparison checks identity success and gas denial and BLAKE2F invalid-flag halts with and without an initial execution debit, in both source modes.
+
+- **Checked precompile hit.** `RunCertifiedPrecompileControls` checks the
+  complete raw-route and F14 action equations and the separate local F11 and
+  grant handoffs. A selected ECRECOVER entry returns all 32 output bytes with
+  one exact 64-byte key query. Paid signature rejection gives empty output
+  and no query. Gas denial keeps `outOfGas`, settles gas and restores the
+  distinct saved writes. The cases check all six meter fields, frame return
+  data, the reached observations, block fields and the effect trace. A lawful
+  `Option` provider with no result supplies no frame or world. A nonlawful
+  bind counter distinguishes the checked and raw action sequences. A separate
+  pinned `process_call` probe checks the same three ECRECOVER outcomes in
+  both source modes, including the reached value transfer and its rollback
+  on halt. This is not a composed Lean caller test.
 
 - **Supplied entry-kind clients:** `ExecKindCallerProofs` imports the public Runner
   facade and privately checks all three nullary constructor types, exhaustive
@@ -623,6 +643,10 @@ def prepareMessageTransfer {m : Type → Type} [Monad m] (ctx : FrameCtx) (f : F
 -- Supplied raw adapter. The action stays in base m (R-LOOP-3).
 def runPrecompile {m : Type → Type} [Monad m]
     (p : PrecompileFn m) (f : Frame) (input : Bytes) : m FrameResult
+-- Supplied local checked hit in Runner.Internal (Q138).
+def runCertifiedPrecompile {m} [Monad m] (table : PrecompileTable m) (address : Address)
+    (p : PrecompileFn m) (hit : table.lookup address = some p) (f : Frame) (input : Bytes)
+    (saved : TxRevertible) : VmM m (CertifiedPrecompileResult f)
 
 -- Top level (public, preparation supplied)
 def chargeValueTransferToNonAliveAccount (cfg : VmConfig) (g : GasMeter) (recipient : Address) (value : U256) : VmM m (Except ExceptionalHalt GasMeter)
@@ -711,8 +735,8 @@ restores the reservoir to its baseline. The producer must preserve zero
 committed spill through rollback as well. The CALL and CREATE snapshot,
 revert, halt and code deposit contracts still apply. Share the operation
 bodies wherever the top-level and child routes have the same semantics. The
-exact private recursion, producer proof and Q138 adapter integration remain
-implementation work. The CALL copied-window proof uses the separate suspension
+exact private recursion, wiring the local producers into CALL and CREATE,
+and the checked hit handoff remain implementation work. The CALL copied-window proof uses the separate suspension
 handoff in R-LOOP-2, not the F11 settlement evidence.
 The returned-child potential bound and strict parent-iteration progress are
 separate G2 obligations.
@@ -827,20 +851,24 @@ preparation-meter conditions for the actual call.
 
 **Local precompile adapter (supplied).** `runPrecompile` binds `p input f.gasMeter` and returns the branch via `pure`. Success replaces the complete meter and sets the output with an empty error. Halt replaces the meter with `forfeitRemainingGas (restoreStateGas f.gasMeter)`, using the zero-pending-spill postcondition of the restore. The reservoir returns to its baseline, execution gas, pending spill and refund become zero, and the baseline and committed spill are retained. Output is empty and the error is `.halt e`. Both branches preserve every other frame field, including `returnData`. The halted result is equal for two entry meters related by changing only execution gas. At Id, Q83 bounds successful installed actions and shows that their returned meters differ only in execution gas. The arbitrary-monad equation retains underlying effects and failure. These checks are private Conformance clients.
 
-**Certified precompile dispatch (Q138)** [C]. Prove whole-action erasure
-at the actual lift and settlement boundary in R-LOOP-3. The table's
-`meter_law` identifies the selected action with erasure of a
-`MeterOk`-carrying action. On those certified values,
+**Checked precompile hit (Q138, supplied).** `runCertifiedPrecompile_erases`
+proves erasure to `runPrecompile` followed by the same lifted restore on
+halt, with the same supplied world and snapshot. The table's `meter_law`
+factors the selected action through `MeterOk` results. For those results,
 `MeterOk` makes the minimum equal to the reported execution gas and
-identifies every other meter field with the entry. Reconstruction is thus
-the identity after erasure on those values. Use the `LawfulMonad`
-map and bind laws to conclude equality of the complete actions, including
-the frame, bytes, original halt or outer failure, provider effects and
-world. On halt both actions use the same supplied snapshot and preserve
-the reached observations. This proof neither extracts an executable
-witness from the logical existential nor shows that an action returns.
-The lift, selected dispatch, snapshot handoff and caller composition are
-implementation obligations. See `interpreter.py:432–436,467–468`.
+identifies the other meter fields with the entry. Lawful map and bind
+then give equality of the complete actions. The law preserves the frame,
+output, original halt, underlying effects or absence, and returned world.
+A private client lifts the equality through `runVmChecked`. The executable
+action does not extract a witness from the logical existential. The law
+neither assumes nor proves that the underlying action returns.
+
+The local return retains the entry baseline for a top caller. For a non-top
+caller, zero entry committed spill gives `ChildSettled` for the exact
+returned frame and error. The opening bound gives the separate potential
+bound for that frame. These facts do not choose a route or prove the
+reached premises. The selected dispatcher, entry and snapshot handoffs,
+and composed caller proofs remain open. See `interpreter.py:432–436,467–468`.
 
 **Authorization recovery (Q129, supplied).** The operation follows the
 R-AUTH-1 branches in `eoa_delegation.py:132–152` at `59c1473d`. The two
@@ -1026,12 +1054,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. End-to-end F11 and G2–G7 proofs remain open, including exhaustion unreachability.
 
-- **Certified precompile adapter (Q138).** Implement R-LOOP-3 and prove its
-  lawful erasure (§7). The raw `runPrecompile` and Q83 Core carriers and
-  laws are supplied. The installed table and provider proofs, actual routing,
-  checked lift, message-entry and snapshot handoffs, and composed settlement
-  and returned-potential proofs remain open. F10, F11 and F14 caller proofs,
-  D5 coupling and G2–G7 remain separate.
+- **Checked precompile hit (Q138).** The local R-LOOP-3 action, lawful erasure
+  and local F11 and returned-potential facts are supplied (§7). The installed
+  table and provider proofs, actual routing, message-entry and snapshot
+  handoffs, and composed settlement and returned-potential proofs remain
+  open. F10, F11 and F14 caller proofs, D5 coupling and G2–G7 remain separate.
 
 - **Output records and child outcome conversion are supplied.** §3/§4/§5/§7 own
   the records, proof-taking adapter and private facade clients. Actual

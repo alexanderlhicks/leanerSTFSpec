@@ -10,6 +10,7 @@ import STFSpec.Vm.Runner.ExecKind
 import STFSpec.Vm.Runner.Output
 import STFSpec.Vm.Runner.TopOutput
 import STFSpec.Vm.Runner.RunPrecompile
+import STFSpec.Vm.Runner.RunCertifiedPrecompile
 import STFSpec.Vm.Runner.Settlement
 import STFSpec.Vm.Runner.MessageEntry
 import STFSpec.Vm.Runner.ChargeValueTransfer
