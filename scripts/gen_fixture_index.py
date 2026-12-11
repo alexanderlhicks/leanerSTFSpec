@@ -8,7 +8,7 @@ import sys
 import tarfile
 import tomllib
 
-from check_reference import digest
+import fixture_archive
 
 
 def main():
@@ -20,10 +20,11 @@ def main():
     try:
         release = tomllib.loads((args.root / "reference.toml").read_text())["release"]
         fixtures = release["fixtures"]
-        if args.archive.stat().st_size != fixtures["size_bytes"] or digest(args.archive) != fixtures["sha256"]:
-            raise ValueError("archive fails reference.toml size/sha256 authentication")
         counts = Counter()
-        with tarfile.open(args.archive, "r:gz") as archive:
+        with (
+            fixture_archive.authenticated_source(args.archive, fixtures) as (source, _),
+            tarfile.open(fileobj=source, mode="r:gz") as archive,
+        ):
             for member in archive:
                 if member.isfile() and member.name.endswith(".json"):
                     name = member.name.removeprefix("./").removeprefix("fixtures/")
