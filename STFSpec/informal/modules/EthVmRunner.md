@@ -1,6 +1,6 @@
 # `EthVmRunner`: message-call and create execution, child frames, precompile dispatch, termination
 
-*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, local precompile adapter, top-level value-transfer charge, authorization fold and top-level frame preparation with the shared Q132 price supplied. Date: 2026-12-10. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, local precompile adapter, top-level value-transfer charge, authorization fold, top-level frame preparation with the shared Q132 price, local checked preparation rollback (Q137), and checked post-dispatch output projection (R-TOP-3) supplied. Date: 2026-12-10. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F3, F8, F10, F11, F12, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D13, D14, D17, D22, D23, D24, D26 · questions: B11/Q28, B12/Q4, B14, F11, Q6/Q20, Q83, Q91, Q108, Q121, Q129, Q137.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference not yet checked by proof or execution. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -22,11 +22,28 @@ Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm
   supplied set and applies each reached insertion. The pair choice applies
   only after the halt. It does not change restoration, read retention, gas
   settlement or either error channel.
-- **R-TOP-3** Otherwise run `processCreate` if `tx_env.is_create`, else `processCall` (`:290–293`). A failed execution contributes no logs and no deletions (`:296–301`). After TransactionEnd tracing (`:303–308`), `refund_counter` is converted with `U256(...)` (`:312`), before state usage (`:318–320`). This unsigned conversion requires both `0 ≤ refundCounter` and `refundCounter < 2^256`; either violation raises `OverflowError` in EELS. The Lean version must prove both bounds or produce the existing `VmFault.u256Overflow .refundCounter` at this point (EthVmCore R-EXC-2; unresolved, an O13 candidate). Successful projection to the unchanged Nat output retains the unsigned range for reconstruction through existing Base laws (Q66). Actual normal-return range and fault reachability remain open.
+- **R-TOP-3** Otherwise run `processCreate` if `tx_env.is_create`, else `processCall` (`:290–293`). A failed execution contributes no logs and no deletions (`:296–301`). After TransactionEnd tracing (`:303–308`), `refund_counter` is converted with `U256(...)` (`:312`), before state usage (`:318–320`). This unsigned conversion requires both `0 ≤ refundCounter` and `refundCounter < 2^256`; either violation raises `OverflowError` in EELS. The local Lean projection checks both bounds and returns the existing `VmFault.u256Overflow .refundCounter` if either check fails (EthVmCore R-EXC-2). Successful projection to the unchanged Nat output retains the unsigned range for reconstruction through existing Base laws (Q66).
+
+  A failed top frame always reaches the projection with refund 0. On a
+  revert or an exceptional halt, `process_call` calls `restore_state_gas`
+  (`:456`, `:464`), which sets `refund_counter` to 0 (`gas.py:517`). The
+  code-deposit halt in `process_create` also calls it (`:384`). No step
+  between dispatch and the cast changes the meter (`:295–312`). Thus the
+  conversion fault can occur only after a successful return. The refund
+  range after a successful return and the reachability of the fault there
+  remain open.
 
   When preparation succeeds, keep its returned set in the checked pair
   with the transaction output built after dispatch, including after a
   dispatched exceptional halt or revert (Q137).
+
+  `Internal.projectTopLevelOutput` supplies the pure projection once
+  dispatch returns. Its only proof argument states that the returned
+  baseline fits the transaction's reservoir. The actual dispatcher must
+  supply that bound. The projection preserves the signed state usage and
+  the frame output, distinct from its last child return data. On a
+  non-fitting refund it returns the existing conversion diagnostic.
+  O13 classification remains open.
 - **R-TOP-4** `TransactionOutput` (`:86–116`) carries `gas_left`, `refund_counter`, `logs`, `accounts_to_delete`, `error`, `return_data` (= the frame's output), `state_gas_left`, `state_gas_used : Int`. System transactions (`fork.py:724–780`) use the same entry point with `execution_gas_grant = 30_000_000` and a reservoir of `16 · STORAGE_SET` [V].
 
 ### 2.2 Frame preparation (`create_evm`, `interpreter.py:133–232`)
@@ -166,10 +183,10 @@ Preserve it through execution and use the internal settled result at resume
 
 | EELS item | Line | Spec declaration | Notes |
 |---|---|---|---|
-| `forks/amsterdam/vm/interpreter.py::TransactionOutput` | 86 | `structure TransactionOutput` | Raw carrier supplied; Nat refund preserves the guided abstraction (Q66); producer conversion/range evidence remains open |
+| `forks/amsterdam/vm/interpreter.py::TransactionOutput` | 86 | `structure TransactionOutput` | Raw carrier supplied. The local top-level paths retain the Nat refund abstraction (Q66). The actual returned refund range remains open. |
 | `forks/amsterdam/vm/interpreter.py::charge_value_transfer_to_non_alive_account` | 119 | `chargeValueTransferToNonAliveAccount` | Standalone charge using the Q132 new-account price, with complete private result checks (§§4–5 and 7). |
 | `forks/amsterdam/vm/interpreter.py::create_evm` | 133–232 | `createEvm` in `STFSpec/Vm/Runner/CreateEvm.lean` | Supplied preparation with typed halts inside `VmM`. Copies the supplied VM config and system address into immutable context (F8). The creation charge reads the Q132 new-account observer. |
-| `forks/amsterdam/vm/interpreter.py::process_top_level` | 235 | `processTopLevelChecked` | Planned O11 checked form. Q137 fixes the auxiliary result and its caller projection on a typed preparation halt (R-TOP-2, §7). |
+| `forks/amsterdam/vm/interpreter.py::process_top_level` | 235 | `processTopLevelChecked` | The internal `prepareTopLevel` in `STFSpec/Vm/Runner/TopPreparation.lean` supplies :261–288 and the Q137 halt pair. `Internal.projectTopLevelOutput` in `STFSpec/Vm/Runner/TopOutput.lean` supplies the projection of :295–321 with a returned baseline bound and the existing refund diagnostic. Dispatch, tracing and the full checked entry remain open (§7). |
 | `forks/amsterdam/vm/interpreter.py::process_create` | 324 | `processCreate` | |
 | `forks/amsterdam/vm/interpreter.py::process_call` | 395 | `processCall`, `prepareMessageTransfer`, `runFrame`, `runPrecompile` | The supplied preparation covers :414–431, before dispatch. The loop becomes `runFrame`. |
 | `forks/amsterdam/vm/eoa_delegation.py::SET_CODE_TX_MAGIC` | 35 | `SET_CODE_TX_MAGIC : Bytes := 0x05` | |
@@ -457,14 +474,33 @@ reached provider and Keccak calls. The tested provider rejection compares order
 and payload at the outer boundary, not Python exception types with Lean constructors.
 No fixture, opcode dispatch, rollback or emitted log is exercised here.
 
-**Open checked preparation-halt controls (Q137).** Give preparation a
-nonempty entry set and an authority not in that set. Cover account-write
-denial before insertion, a halt after insertion but before the authorization
-writes, and later preparation denial after authorization commit. Check the
-exact returned entry set, complete settled output, restored reversible State,
-surviving reads and absence of dispatch. A separate control must succeed at
-preparation and then reach a dispatched exceptional halt or revert. Its
-transaction-output pair keeps the successful preparation set.
+**Checked preparation-halt controls (Q137).**
+`TopPreparationControls.lean` uses a nonempty entry set and an authority
+outside it. It checks account-write denial before insertion, a halt after
+insertion but before the authorization writes, and later preparation
+denial after commit. Each halt compares all eight output fields, the entry
+set, the restored writes and the retained provider trace. Pinned EELS in
+ordinary and optimized modes agrees on the three halt outputs, the
+restored State and the reached provider observations. The source's
+retained set differs in the two paths that already inserted the authority,
+as Q137 specifies. Separate cases check a successful preparation and an
+outer creation fault. The prepared invalid byte is not dispatched. The
+successful preparation set through a later dispatch halt or revert remains
+open.
+
+**Dispatched output projection controls (R-TOP-3).**
+`TopOutputControls.lean` checks all eight output fields on success, revert
+and halt. It covers the fitting maximum and both non-fitting refund
+boundaries. The four fitting cases have a spill of 1 and no committed
+spill, and they check the negative signed state usage −2. A separate case
+checks distinct nonzero spill pools (5 and 11) and the positive usage 13.
+The revert with refund 19 and the revert with refund `2^256` are
+perturbations of a supplied frame. EELS cannot reach them, because a
+reverted top frame has refund 0 (R-TOP-3). A separate bounded comparison
+checks every output field on frames observed after actual pinned RETURN,
+REVERT and invalid-opcode dispatch. Four labelled raw perturbations check
+the refund bounds and negative usage. The Lean helper consumes those
+frames. It does not execute their bytecode.
 
 **Open F8 producer controls.** Vary the supplied system address independently
 of the F20 topic and check complete logs through user and system entry, nested
@@ -507,7 +543,7 @@ suppression and discard after child success and outer revert or halt.
 
 ## 5. Interface
 
-Core §3/§4/§5/§7 supplies nominal OverflowSite/VmFault values, including `.u256Overflow .refundCounter`. Both original top-level unsigned casts and their order/bounds remain obligations of R-TOP-2/R-TOP-3; checked propagation, the F11 producer proof and G2–G7 remain open.
+Core §3/§4/§5/§7 supplies nominal OverflowSite and VmFault values, including `.u256Overflow .refundCounter`. The supplied R-TOP-2 result has zero refund. The R-TOP-3 local projection checks the signed refund bounds before computing signed usage. Actual dispatched refund reachability after a successful return, checked propagation, the F11 producer proof and G2–G7 remain open.
 
 ```lean
 -- PrecompileResult, PrecompileFn, PrecompileTable and VmConfig are imported from EthVmCore.
@@ -567,6 +603,15 @@ def createEvm {m : Type → Type} [Monad m] [KeccakQuery m]
     (paidWrites : AddrSet) (g : GasMeter)
     (entryBound : te.authorizations.isEmpty = false → g.stateGasLeft ≤ g.stateGasBaseline) :
     VmM m (Except ExceptionalHalt (FrameCtx × Frame × AddrSet))
+-- Supplied internal preparation in Runner.Internal. A typed halt restores the
+-- saved writes and returns the entry set (R-TOP-2, Q137).
+def prepareTopLevel {m : Type → Type} [Monad m] [KeccakQuery m]
+    (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment) (paid : AddrSet) :
+    VmM m (Except (TransactionOutput × AddrSet) (FrameCtx × Frame × AddrSet))
+-- Supplied internal projection in Runner.Internal, after dispatch (R-TOP-3).
+def projectTopLevelOutput (result : FrameResult) (reservoir : Nat)
+    (bounded : result.frame.gasMeter.stateGasBaseline ≤ reservoir) :
+    Except VmFault TransactionOutput
 def processTopLevelChecked (env : RunnerEnv m) (b : BudgetPolicy := phiBudget)
     (be : BlockEnvironment) (te : TransactionEnvironment) (paidWrites : AddrSet) :
     VmM m (Except InternalError (TransactionOutput × AddrSet))   -- typed preparation halt: R-TOP-2 (F12, Q137)
@@ -799,12 +844,20 @@ call preparation after a successful authorization commit. The claim
 that `AUTH_BASE` is charged at most once per authority and never credited
 back still needs its production proof (`eoa_delegation.py:253–258`).
 
-**Checked preparation-halt projection (Q137, planned).** The paid-write
+**Checked preparation-halt projection (Q137).** The paid-write
 set can change before a later preparation halt
 (`eoa_delegation.py:298–319`). The source halt handler restores
 transaction State but not the separately retained environment set
 (`interpreter.py:267–288`). The checked Lean pair instead uses the entry
 set as specified in R-TOP-2.
+
+`Internal.prepareTopLevel` returns the complete prepared context, frame
+and reached set, or the complete settled halt and entry set. It uses
+the bounded entry meter and the State snapshot operation directly.
+`prepareTopLevel_run` gives the complete single-`createEvm` action
+for a lawful base monad, including the reached world and both result
+channels. The settled refund is exactly zero, so the source cast
+cannot fail at this boundary. This helper dispatches no frame.
 
 Compare the pinned ordinary and system halt routes through the returned
 transaction output, restored State and reached read observations. Only
@@ -816,6 +869,17 @@ This projection does not assert equality with an arbitrary caller's
 retained mutable source alias. It does not change set use during preparation or
 the set propagated by successful preparation (R-TOP-3). An outer `VmFault`
 or checked `InternalError` does not return the preparation-halt pair.
+
+**Dispatched output projection (R-TOP-3).**
+`projectTopLevelOutput_error_iff` states that a negative refund or a
+refund whose Nat view is at least `2^256` gives the existing conversion
+fault. Only the fitting branch computes signed state usage.
+`projectTopLevelOutput_ok` gives all eight fields with both refund bounds
+and the returned baseline bound. Success keeps logs and deletions.
+Revert and halt clear both and still use the frame result's output,
+not the frame's last child return data. Dispatch, tracing, production
+of the baseline proof and the refund range after a successful return
+remain open (R-TOP-3).
 
 **Authorization creation fault (Q121).** A reached creation entry to
 `setDelegation` fails through `VmM` on any raw meter. The supplied
@@ -882,22 +946,24 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 ## 10. Gaps
 
-- **Top-level value-transfer charge:** the helper uses the shared Q132
-  price, and the supplied `createEvm` calls it in call preparation. Supply
-  the R-TOP-2 rollback proof under the entry-meter conditions.
+- **Top-level value-transfer charge.** The helper uses the shared Q132
+  price, and `createEvm` calls it in call preparation. The local R-TOP-2
+  rollback is supplied. Prove its reached source premises in the checked
+  caller.
 
 - **Authorization meter transport (F12):** the standalone `createEvm` uses
   the supplied conditional certificate at commit. Prove the reached State and
   partial-meter conditions needed by the R-TOP-2 rollback in the checked caller.
 
 - **Authorization fold in the runner:** `createEvm` composes `setDelegation`
-  with frame preparation. The checked caller, world restoration and reached
-  State and authority-set correspondence remain open.
+  with frame preparation. `Internal.prepareTopLevel` restores the saved writes
+  on a typed halt. The checked caller and general reached State and authority-set
+  correspondence remain open.
 
-- **Checked preparation-halt paid-write result (Q137):** implement the
-  checked pair in R-TOP-2 and the distinct successful preparation path
-  in R-TOP-3. Prove the pinned ordinary and system caller outcome projection
-  with the reached read observations and restored State. The proof does not
+- **Checked preparation-halt paid-write result (Q137):** the internal helper
+  supplies the checked pair in R-TOP-2 and returns the successful preparation
+  unchanged. Compose it with dispatch and the R-TOP-3 projection. Prove
+  the pinned ordinary and system caller projection with the reached reads and restored State. This does not
   require equality with a retained mutable source set alias.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
@@ -926,9 +992,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Output records and child outcome conversion are supplied.** §3/§4/§5/§7 own
   the records, proof-taking adapter and private facade clients. Actual
-  runFrame/processCall/processCreate/processTopLevelChecked, source refund
-  casts/range evidence, and handoff from the local settlement producer (F11)
-  are open, along with the execution/fuel/resource/readiness gates.
+  runFrame/processCall/processCreate/processTopLevelChecked and handoff
+  from the local settlement producer (F11) are open, along with the
+  execution/fuel/resource/readiness gates.
 
 - **Raw RunnerEnv is supplied:** §3/§5/§7 own its exact three-field Monad-only storage and private complete facade clients. Top-frame copying is supplied. Actual config/table assembly, child transport, execution, the F11 producer proof, D5 coupling, fuel, resource and guest/readiness remain open.
 
@@ -946,7 +1012,13 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Termination is unproved.** The measure is a design; no recursive runner definition exists. §3 lists the supplied declarations. G2 (whole-iteration progress), G3 (structural termination), G4–G6 (soundness, completeness/monotonicity, sufficiency) and G7 (internal-error freedom) are all "planned". The Φ argument in §7 is an inference from reading `gas.py` and the handlers.
 - **Φ + 1 per frame is only a candidate.** It relies on "every continuing opcode costs ≥ 1 execution gas" and "a child returns ≤ the potential it was granted", neither proved; the stipend accounting (2300 returned through `restore_child_gas` on preflight failure, or inside `sub_call` to the child) is covered only by the inequality `transfer cost − stipend = 9000`.
-- **Top-level refund range.** `U256(gas_meter.refund_counter)` at `interpreter.py:312` requires `0 ≤ refund_counter ∧ refund_counter < 2^256`; the range proof/fault obligation remains unresolved (EthVmCore §10). The preparation cast at `:279` still executes, but its failure is unreachable by R-TOP-2's zero-refund argument.
+- **Top-level refund range.** The R-TOP-3 helper supplies the local
+  check and existing conversion fault. Prove the returned baseline at
+  the dispatcher. R-TOP-3 shows that a failed top frame reaches the
+  projection with refund 0. Establish whether the fault is reachable
+  after an actual successful return (EthVmCore §10). The preparation cast at
+  `interpreter.py:279` still executes, but its failure is unreachable by
+  R-TOP-2's zero-refund argument.
 - **Host resources.** Gas and fuel do not bound Lean stack depth, allocation or zkVM cycles (ARCHITECTURE §4). 1025 nested runner activations in compiled Lean have not been measured. In the guest process the Python recursion limit is 100,000 (py_ecc raises it; `import ethereum` alone gives 12,288, `src/ethereum/__init__.py:28–30`); deeper host limits are DISC-001 territory (O12).
 - **`move_ether` preconditions**: the sender-balance assertion in EthState's `move_ether` is unreachable only because of preflight checks (CALL/CREATE) and transaction validation (top level). EthVmRunner owns the CALL/CREATE caller proof; EthBlock owns the top-level admission proof; both consume EthState's checked `moveEther` contract. Record both proofs before treating the assertion as unreachable.
 - **System transactions** (`fork.py:724–780`) run with 30 M execution gas and a 16-SSTORE reservoir; `phiBudget` gives ≈ 3·10⁷ fuel, which is fine as a bound but the error path (`fork.py:715–719` raises on a failed system call) belongs to EthBlock.

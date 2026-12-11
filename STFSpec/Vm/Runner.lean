@@ -8,6 +8,7 @@ import STFSpec.Vm.Runner.RunChecked
 import STFSpec.Vm.Runner.Environment
 import STFSpec.Vm.Runner.ExecKind
 import STFSpec.Vm.Runner.Output
+import STFSpec.Vm.Runner.TopOutput
 import STFSpec.Vm.Runner.RunPrecompile
 import STFSpec.Vm.Runner.Settlement
 import STFSpec.Vm.Runner.MessageEntry
@@ -16,6 +17,7 @@ import STFSpec.Vm.Runner.RecoverAuthority
 import STFSpec.Vm.Runner.ValidateAuthorization
 import STFSpec.Vm.Runner.SetDelegation
 import STFSpec.Vm.Runner.CreateEvm
+import STFSpec.Vm.Runner.TopPreparation
 
 /-!
 # STFSpec.Vm.Runner
@@ -27,7 +29,8 @@ Library `EthVmRunner`. Its allowed dependencies are listed in `scripts/boundarie
 vocabulary, raw `RunnerEnv`, output records, child outcome conversion, checked control
 carriers, the F14 VM adapter, internal precompile, non-top settlement and
 message-entry helpers, the top-level value-transfer charge, authorization
-recovery, validation, delegation and top-level frame preparation.
+recovery, validation, delegation and top-level frame preparation. It also
+exports the internal checked top-level preparation and post-dispatch output projection.
 Recursive execution and fuel guarantees remain open.
 Spec guidance: `STFSpec/informal/modules/EthVmRunner.md`.
 -/
