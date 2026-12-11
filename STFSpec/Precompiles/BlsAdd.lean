@@ -1447,7 +1447,7 @@ private theorem mapEntryResult_unaffordable {P : Type} (width price : Nat)
     (input : Bytes) (entry : GasMeter) (lengthOk : input.size = width)
     (short : entry.gasLeft < price) :
     mapEntryResult width price decode finish input entry = .halt .outOfGas := by
-  rw [mapEntryResult, ite_eq_right (fun wrong => wrong lengthOk),
+  rw [mapEntryResult, ite_eq_right (fun wrong ↦ wrong lengthOk),
     (chargeGas_eq_error_iff _ _ _).2 ⟨short, rfl⟩]
 
 private theorem mapEntryResult_rejected {P : Type} (width price : Nat)
@@ -1456,7 +1456,8 @@ private theorem mapEntryResult_rejected {P : Type} (width price : Nat)
     (affordable : price ≤ entry.gasLeft) (fault : ExceptionalHalt)
     (decoded : decode input = .error fault) :
     mapEntryResult width price decode finish input entry = .halt fault := by
-  rw [mapEntryResult, ite_eq_right (fun wrong => wrong lengthOk), chargeGas_of_le _ _ affordable, decoded]
+  rw [mapEntryResult, ite_eq_right (fun wrong ↦ wrong lengthOk),
+    chargeGas_of_le _ _ affordable, decoded]
 
 private theorem mapEntryResult_success {P : Type} (width price : Nat)
     (decode : Bytes → Except ExceptionalHalt P) (finish : P → Bytes)
@@ -1464,7 +1465,8 @@ private theorem mapEntryResult_success {P : Type} (width price : Nat)
     (affordable : price ≤ entry.gasLeft) (value : P) (decoded : decode input = .ok value) :
     mapEntryResult width price decode finish input entry =
       .ok { entry with gasLeft := entry.gasLeft - price } (finish value) := by
-  rw [mapEntryResult, ite_eq_right (fun wrong => wrong lengthOk), chargeGas_of_le _ _ affordable, decoded]
+  rw [mapEntryResult, ite_eq_right (fun wrong ↦ wrong lengthOk),
+    chargeGas_of_le _ _ affordable, decoded]
 
 private theorem mapEntryResult_meter {P : Type} (width price : Nat)
     (decode : Bytes → Except ExceptionalHalt P) (finish : P → Bytes)
@@ -1477,20 +1479,20 @@ private theorem mapEntryResult_meter {P : Type} (width price : Nat)
     · cases decode input with
       | error fault => simp [chargeGas_of_le _ _ affordable, MeterOk]
       | ok v => simp [chargeGas_of_le _ _ affordable, MeterOk]
-    · simp [(chargeGas_eq_error_iff entry price .outOfGas).2 ⟨Nat.lt_of_not_ge affordable, rfl⟩,
-        MeterOk]
+    · simp [MeterOk,
+        (chargeGas_eq_error_iff entry price .outOfGas).2 ⟨Nat.lt_of_not_ge affordable, rfl⟩]
 
 /-- Stage the G1 field decode, payment and normalized output around a supplied
 cleared map. EELS `vm/precompiled_contracts/bls12_381/bls12_381_g1.py:136–149`. -/
-private def mapG1Result (cfg : VmConfig) (mapCleared : Fq → Proj Fq) (input : Bytes) (entry : GasMeter) :
-    PrecompileResult :=
+private def mapG1Result (cfg : VmConfig) (mapCleared : Fq → Proj Fq) (input : Bytes)
+    (entry : GasMeter) : PrecompileResult :=
   mapEntryResult 64 cfg.costs.precompileBlsG1Map bytesToFq (fun x ↦ g1ToBytes (mapCleared x))
     input entry
 
 /-- Stage the G2 field-pair decode, payment and normalized output around a supplied
 cleared map. EELS `vm/precompiled_contracts/bls12_381/bls12_381_g2.py:137–151`. -/
-private def mapG2Result (cfg : VmConfig) (mapCleared : Fq2 → Proj Fq2) (input : Bytes) (entry : GasMeter) :
-    PrecompileResult :=
+private def mapG2Result (cfg : VmConfig) (mapCleared : Fq2 → Proj Fq2) (input : Bytes)
+    (entry : GasMeter) : PrecompileResult :=
   mapEntryResult 128 cfg.costs.precompileBlsG2Map bytesToFq2 (fun x ↦ g2ToBytes (mapCleared x))
     input entry
 
@@ -1507,10 +1509,12 @@ private theorem mapG2Result_eq (cfg : VmConfig) (mapCleared : Fq2 → Proj Fq2)
         (fun value ↦ g2ToBytes (mapCleared value)) input entry := rfl
 
 private theorem mapEntryResult_satisfies {m : Type → Type} [Monad m] [LawfulMonad m]
-    {P : Type} (width price : Nat) (decode : Bytes → Except ExceptionalHalt P) (finish : P → Bytes)
-    (input : Bytes) (entry : GasMeter) :
-    SatisfiesM (m := m) (MeterOk entry) (pure (mapEntryResult width price decode finish input entry)) := by
-  exact ⟨pure ⟨_, mapEntryResult_meter width price decode finish input entry⟩, map_pure _ _⟩
+    {P : Type} (width price : Nat) (decode : Bytes → Except ExceptionalHalt P)
+    (finish : P → Bytes) (input : Bytes) (entry : GasMeter) :
+    SatisfiesM (m := m) (MeterOk entry)
+      (pure (mapEntryResult width price decode finish input entry)) := by
+  exact ⟨pure ⟨_, mapEntryResult_meter width price decode finish input entry⟩,
+    map_pure _ _⟩
 
 section MapControls
 
@@ -1537,7 +1541,8 @@ private def matchesMapSuccess (gas : Nat) (bytes : Bytes) : PrecompileResult →
 -- and encodes the supplied complete result. They are not actual BLS maps.
 private def mapG1Marker (f : Fq) : Proj Fq := ⟨2 * f, 6, 2⟩
 
-private def mapG2Marker (f : Fq2) : Proj Fq2 := ⟨⟨2 * f.c0, 2 * f.c1⟩, ⟨6, 8⟩, ⟨2, 0⟩⟩
+private def mapG2Marker (f : Fq2) : Proj Fq2 :=
+  ⟨⟨2 * f.c0, 2 * f.c1⟩, ⟨6, 8⟩, ⟨2, 0⟩⟩
 
 private def mapG1Control (price : Nat) :=
   mapEntryResult 64 price bytesToFq (fun x ↦ g1ToBytes (mapG1Marker x))

@@ -311,6 +311,9 @@ py-ecc 8.0.0 `py_ecc/optimized_bls12_381/constants.py`, locked by EELS
 
 The row names give the source order. Each row starts at the constant
 coefficient. Pairs list the constant and imaginary components in that order.
+A literal too wide for one line is written as `join192 high low`, which is
+`high * 2 ^ 192 + low`. The G1 and G2 map references also use it for their
+control data.
 
 ### Supplied private G1 map reference
 
