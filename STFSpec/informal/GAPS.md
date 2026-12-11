@@ -1390,11 +1390,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   paths and prove the Q138 adapter handoff. For CALL, supply the
   distinct F10 copied-window proof through the R-LOOP-2 handoff.
 
-- **Non-top creation code deposit (R-CRE-2).** The private stage in §7
-  consumes an already settled init result and an outer snapshot.
-  Compose the actual init execution, select the reached outer snapshot, and
-  carry the separate withheld-grant bound through deposit and parent resume.
-  Top-level creation and composed source, oracle and resource proofs remain open.
+- **Nested creation wiring (R-CRE-1/2).** The private stages in §7
+  prepare a supplied suspension and consume a settled init result separately.
+  Compose actual init execution, use the inner snapshot for init settlement
+  and pass the reached outer snapshot to deposit. Carry the separate
+  withheld-grant bound through deposit and parent resume. Top-level creation
+  and composed source, oracle and resource proofs remain open.
 
 - **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. End-to-end F11 and G2–G7 proofs remain open, including exhaustion unreachability.
 

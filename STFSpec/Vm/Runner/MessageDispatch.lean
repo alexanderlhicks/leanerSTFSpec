@@ -3,10 +3,16 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 -/
 
 import STFSpec.Hash.KeccakQuery
+import STFSpec.State.AccountScalars
 import STFSpec.State.BlockInitialization
+import STFSpec.State.DestroyStorage
+import STFSpec.State.MarkAccountCreated
 import STFSpec.State.SetCode
 import STFSpec.State.TransactionInitialization
+import STFSpec.State.TransactionSnapshot
 import STFSpec.Vm.Core.Jumpdest
+import STFSpec.Vm.Instructions.ChildFrame
+import STFSpec.Vm.Instructions.CreateChildContext
 import STFSpec.Vm.Runner.Environment
 import STFSpec.Vm.Runner.MessageEntry
 import STFSpec.Vm.Runner.RunCertifiedPrecompile
@@ -17,14 +23,15 @@ import STFSpec.Vm.Runner.TopOutput
 # Private message dispatch
 
 Library `EthVmRunner`. Select a local precompile handoff after message entry.
-Supply a separate non-top code-deposit stage for a settled init result.
+Prepare the nested creation child before init execution. Supply a separate
+code-deposit stage for a settled non-top init result.
 Ordinary execution and the composed callers are not supplied here.
-Spec guidance: `STFSpec/informal/modules/EthVmRunner.md` R-CALL-3, R-CRE-2, R-TOP-3 and §7.
+Spec guidance: `STFSpec/informal/modules/EthVmRunner.md` R-CALL-3, R-CRE-1/2, R-TOP-3 and §7.
 -/
 
 namespace STFSpec.Vm.Runner.Internal
 open STFSpec.Base STFSpec.Hash STFSpec.State STFSpec.Vm.Core STFSpec.Vm.Runner
-open STFSpec.Vm.Instructions (ChildOutcome)
+open STFSpec.Vm.Instructions (ChildOutcome CreateRequest childCtxOfCreate childFrame)
 
 /-- The local handoff for a reached message frame. Ordinary execution keeps the
 pre-transfer snapshot. A disabled hit has no result payload. -/
@@ -415,6 +422,221 @@ private theorem enabled_projects_exactly_top {opening : Frame} (d : MeteredDispa
   unfold MeteredDispatch.projectSelectedTop? MeteredDispatch.selectedResult?
   rw [ran]
   rfl
+
+private structure PreparedCreation (opening : Frame) where
+  outer : TxRevertible
+  message : PreparedMessage opening
+
+private def resetCreationDestination {m : Type → Type} [Monad m] (target : Address) :
+    VmM m Unit := do
+  liftState (destroyStorage target)
+  liftState (markAccountCreated target)
+  liftState (incrementNonce target)
+
+/-- Save the outer creation snapshot, reset the destination, then prepare the
+actual child call. The transfer helper supplies the inner snapshot. -/
+private def prepareCreationChild {m : Type → Type} [Monad m]
+    (ctx : FrameCtx) (parent : Frame) (request : CreateRequest)
+    (depth : ctx.depth < STACK_DEPTH_LIMIT) :
+    VmM m (PreparedCreation (childFrame parent request.gas request.stateGasReservoir)) :=
+  fun world ↦
+    let outer := copyTxState world.tx
+    let action := resetCreationDestination request.contractAddress >>= fun _ =>
+      prepareCertified (childCtxOfCreate ctx request depth)
+        (childFrame parent request.gas request.stateGasReservoir) >>= fun message =>
+      pure (PreparedCreation.mk outer message)
+    action.run world
+
+private def runCreationAction {m : Type → Type} {α : Type} (action : VmM m α) (world : VmWorld m) :
+    m (Except VmFault (α × VmWorld m)) := (action.run world).run
+
+private theorem runCreationBind {m : Type → Type} [Monad m] [LawfulMonad m] {α β : Type}
+    (first : VmM m α) (next : α → VmM m β) (world : VmWorld m) :
+    runCreationAction (first >>= next) world =
+      (runCreationAction first world >>= fun
+        | .error fault => pure (.error fault)
+        | .ok (value, reached) => runCreationAction (next value) reached) := by
+  simp only [runCreationAction, StateT.run_bind, ExceptT.run_bind]
+  congr 1
+  funext result
+  cases result <;> rfl
+
+private abbrev RawCreation := TxRevertible × (Frame × TxRevertible)
+
+private def eraseCreationResult {m : Type → Type} {opening : Frame}
+    (result : Except VmFault (PreparedCreation opening × VmWorld m)) :
+    Except VmFault (RawCreation × VmWorld m) :=
+  result.map fun (p, reached) => ((p.outer, p.message.erase), reached)
+
+private def rawCreationChild {m : Type → Type} [Monad m]
+    (ctx : FrameCtx) (parent : Frame) (request : CreateRequest)
+    (depth : ctx.depth < STACK_DEPTH_LIMIT) : VmM m RawCreation := fun world ↦
+  let outer := copyTxState world.tx
+  let action := resetCreationDestination request.contractAddress >>= fun _ =>
+    prepareMessageTransfer (childCtxOfCreate ctx request depth)
+      (childFrame parent request.gas request.stateGasReservoir) >>= fun message =>
+    pure (outer, message)
+  action.run world
+
+private theorem prepareCreationChild_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (parent : Frame) (request : CreateRequest)
+    (depth : ctx.depth < STACK_DEPTH_LIMIT) (world : VmWorld m) :
+    eraseCreationResult <$> runCreationAction (prepareCreationChild ctx parent request depth) world =
+      runCreationAction (rawCreationChild ctx parent request depth) world := by
+  let childCtx := childCtxOfCreate ctx request depth
+  let entry := childFrame parent request.gas request.stateGasReservoir
+  let outer := copyTxState world.tx
+  change eraseCreationResult <$> runCreationAction
+      (resetCreationDestination request.contractAddress >>= fun _ =>
+        prepareCertified childCtx entry >>= fun msg => pure (PreparedCreation.mk outer msg)) world =
+    runCreationAction (resetCreationDestination request.contractAddress >>= fun _ =>
+      prepareMessageTransfer childCtx entry >>= fun msg => pure (outer, msg)) world
+  rw [runCreationBind, runCreationBind]
+  simp only [map_eq_pure_bind, bind_assoc]
+  congr 1
+  funext resetResult
+  rcases resetResult with failure | ⟨⟨⟩, reset⟩
+  · simp only [pure_bind, eraseCreationResult, Except.map]
+  · dsimp only
+    rw [runCreationBind, runCreationBind]
+    let eraseMessage := fun r : Except VmFault (PreparedMessage entry × VmWorld m) =>
+      r.map fun v => (v.1.erase, v.2)
+    have erased : eraseMessage <$> runCreationAction (prepareCertified childCtx entry) reset =
+        runCreationAction (prepareMessageTransfer childCtx entry) reset :=
+      prepareCertified_erases childCtx entry reset
+    rw [← erased]
+    simp only [map_eq_pure_bind, bind_assoc]
+    congr 1
+    funext transferResult
+    rcases transferResult with failure | ⟨prepared, reached⟩ <;>
+      simp only [eraseMessage, runCreationAction, StateT.run_pure, ExceptT.run_pure,
+        pure_bind, eraseCreationResult, Except.map]
+
+private theorem resetCreationDestination_receipts (target : Address) (before reset : VmWorld Id)
+    (ran : runCreationAction (resetCreationDestination target) before = .ok ((), reset)) :
+    ∃ cleared marked : VmWorld Id,
+      runCreationAction (liftState (destroyStorage target)) before = .ok ((), cleared) ∧
+      runCreationAction (liftState (markAccountCreated target)) cleared = .ok ((), marked) ∧
+      runCreationAction (liftState (incrementNonce target)) marked = .ok ((), reset) := by
+  unfold resetCreationDestination at ran
+  rw [runCreationBind] at ran
+  cases h₁ : runCreationAction (liftState (destroyStorage target)) before with
+  | error fault => rw [h₁] at ran; cases ran
+  | ok pair =>
+    obtain ⟨⟨⟩, cleared⟩ := pair
+    rw [h₁] at ran
+    change runCreationAction (liftState (markAccountCreated target) >>= fun _ =>
+      liftState (incrementNonce target)) cleared = .ok ((), reset) at ran
+    rw [runCreationBind] at ran
+    cases h₂ : runCreationAction (liftState (markAccountCreated target)) cleared with
+    | error fault => rw [h₂] at ran; cases ran
+    | ok pair =>
+      obtain ⟨⟨⟩, marked⟩ := pair
+      rw [h₂] at ran
+      exact ⟨cleared, marked, rfl, h₂, ran⟩
+
+private theorem creationTransfer_snapshot (ctx : FrameCtx) (entry prepared : Frame)
+    (before reached : VmWorld Id) (saved : TxRevertible)
+    (ran : runCreationAction (prepareMessageTransfer ctx entry) before =
+      .ok ((prepared, saved), reached)) : saved = copyTxState before.tx := by
+  unfold runCreationAction prepareMessageTransfer at ran
+  simp only [StateT.run, ExceptT.run, ExceptT.mk] at ran
+  split at ran
+  · have idBind {α β : Type} (value : Id α) (next : α → Id β) : (value >>= next) = next value := rfl
+    simp only [idBind] at ran
+    split at ran
+    · contradiction
+    · exact (Prod.mk.inj (Prod.mk.inj (Except.ok.inj ran)).1).2.symm
+  · have h := Prod.mk.inj (Except.ok.inj ran)
+    exact (Prod.mk.inj h.1).2.symm
+
+private theorem prepareCreationChild_observed (ctx : FrameCtx) (parent : Frame)
+    (request : CreateRequest) (depth : ctx.depth < STACK_DEPTH_LIMIT)
+    (before reached : VmWorld Id)
+    (p : PreparedCreation (childFrame parent request.gas request.stateGasReservoir))
+    (ran : runCreationAction (prepareCreationChild ctx parent request depth) before = .ok (p, reached)) :
+    ∃ cleared marked reset : VmWorld Id,
+      p.outer = copyTxState before.tx ∧ p.message.snapshot = copyTxState reset.tx ∧
+      runCreationAction (liftState (destroyStorage request.contractAddress)) before = .ok ((), cleared) ∧
+      runCreationAction (liftState (markAccountCreated request.contractAddress)) cleared = .ok ((), marked) ∧
+      runCreationAction (liftState (incrementNonce request.contractAddress)) marked = .ok ((), reset) ∧
+      runCreationAction (prepareMessageTransfer (childCtxOfCreate ctx request depth)
+        (childFrame parent request.gas request.stateGasReservoir)) reset =
+        .ok ((p.message.frame, p.message.snapshot), reached) := by
+  have erased := prepareCreationChild_erases (m := Id) ctx parent request depth before
+  rw [ran] at erased
+  change Except.ok ((p.outer, (p.message.frame, p.message.snapshot)), reached) = _ at erased
+  let childCtx := childCtxOfCreate ctx request depth
+  let entry := childFrame parent request.gas request.stateGasReservoir
+  change _ = runCreationAction (resetCreationDestination request.contractAddress >>= fun _ =>
+    prepareMessageTransfer childCtx entry >>= fun msg => pure (copyTxState before.tx, msg)) before at erased
+  rw [runCreationBind] at erased
+  cases hReset : runCreationAction (resetCreationDestination request.contractAddress) before with
+  | error fault => rw [hReset] at erased; cases erased
+  | ok pair =>
+    obtain ⟨⟨⟩, reset⟩ := pair
+    rw [hReset] at erased
+    change _ = runCreationAction (prepareMessageTransfer childCtx entry >>= fun msg =>
+      pure (copyTxState before.tx, msg)) reset at erased
+    rw [runCreationBind] at erased
+    cases hTransfer : runCreationAction (prepareMessageTransfer childCtx entry) reset with
+    | error fault => rw [hTransfer] at erased; cases erased
+    | ok pair =>
+      obtain ⟨⟨frame, inner⟩, after⟩ := pair
+      rw [hTransfer] at erased
+      change Except.ok ((p.outer, (p.message.frame, p.message.snapshot)), reached) =
+        Except.ok ((copyTxState before.tx, (frame, inner)), after) at erased
+      obtain ⟨same, rfl⟩ := Prod.mk.inj (Except.ok.inj erased)
+      obtain ⟨saved, same⟩ := Prod.mk.inj same
+      obtain ⟨sameFrame, sameInner⟩ := Prod.mk.inj same
+      obtain ⟨cleared, marked, first, second, third⟩ :=
+        resetCreationDestination_receipts _ _ _ hReset
+      exact ⟨cleared, marked, reset, saved,
+        sameInner.trans (creationTransfer_snapshot _ _ _ _ _ _ hTransfer), first, second, third,
+        by rw [sameFrame, sameInner]; exact hTransfer⟩
+
+private theorem creationMark_exact (target : Address) (before reached : VmWorld Id)
+    (marked : runCreationAction (liftState (markAccountCreated target)) before = .ok ((), reached)) :
+    reached.tx.obs.createdAccounts = before.tx.obs.createdAccounts.insert target ∧
+      copyTxState reached.tx = copyTxState before.tx := by
+  cases marked
+  exact ⟨rfl, rfl⟩
+
+private theorem prepareCreationChild_fault (ctx : FrameCtx) (parent : Frame)
+    (request : CreateRequest) (depth : ctx.depth < STACK_DEPTH_LIMIT) (before : VmWorld Id)
+    (fault : VmFault)
+    (reported : runCreationAction (prepareCreationChild ctx parent request depth) before = .error fault) :
+    runCreationAction (resetCreationDestination request.contractAddress) before = .error fault ∨
+    ∃ reset : VmWorld Id,
+      runCreationAction (resetCreationDestination request.contractAddress) before = .ok ((), reset) ∧
+      runCreationAction (prepareMessageTransfer (childCtxOfCreate ctx request depth)
+        (childFrame parent request.gas request.stateGasReservoir)) reset = .error fault := by
+  have erased := prepareCreationChild_erases (m := Id) ctx parent request depth before
+  rw [reported] at erased
+  let childCtx := childCtxOfCreate ctx request depth
+  let entry := childFrame parent request.gas request.stateGasReservoir
+  change Except.error fault = runCreationAction (resetCreationDestination request.contractAddress >>= fun _ =>
+    prepareMessageTransfer childCtx entry >>= fun msg => pure (copyTxState before.tx, msg)) before at erased
+  rw [runCreationBind] at erased
+  cases hReset : runCreationAction (resetCreationDestination request.contractAddress) before with
+  | error actual =>
+    rw [hReset] at erased
+    exact .inl (Except.error.inj erased.symm ▸ rfl)
+  | ok pair =>
+    obtain ⟨⟨⟩, reset⟩ := pair
+    rw [hReset] at erased
+    change _ = runCreationAction (prepareMessageTransfer childCtx entry >>= fun msg =>
+      pure (copyTxState before.tx, msg)) reset at erased
+    rw [runCreationBind] at erased
+    cases hTransfer : runCreationAction (prepareMessageTransfer childCtx entry) reset with
+    | error actual =>
+      rw [hTransfer] at erased
+      exact .inr ⟨reset, rfl, (Except.error.inj erased.symm) ▸ hTransfer⟩
+    | ok pair =>
+      obtain ⟨msg, after⟩ := pair
+      rw [hTransfer] at erased
+      cases erased
+
 
 private structure CodeDepositPrices where
   maxCodeSize : Nat
@@ -992,5 +1214,118 @@ private def depositHashDebitControl (prices : CodeDepositPrices) : Bool :=
 #guard depositHashDebitControl depositTestPrices
 
 end DepositControls
+
+section CreationPreparationControls
+
+private abbrev PreparationProbe := _root_.StateM (List Nat)
+private def preparationSender := Address.ofNat 19
+private def preparationTarget (salted : Bool) : Address := Address.ofNat
+  (if salted then 41
+    else 37)
+private def preparationKey : Bytes32 := FixedBytes.ofNat 23
+private def preparationHash : Hash32 := Hash32.ofBytes32 (FixedBytes.ofNat 83)
+private def preparationWitness := WitnessError.missing (.node preparationHash)
+
+private def preparationWorld (salted targetFault senderFault : Bool) : VmWorld PreparationProbe :=
+  let target := preparationTarget salted
+  let preState : PreState PreparationProbe :=
+    ⟨fun a trace =>
+      (if a = target then
+        if targetFault then .error preparationWitness else .ok (some ⟨0, U256.ofNat 5,
+          HashConsts.literals.emptyCodeHash⟩)
+      else if a = preparationSender then
+        if senderFault then .error preparationWitness else .ok (some ⟨6, U256.ofNat 71,
+          HashConsts.literals.emptyCodeHash⟩)
+      else .ok none,
+      trace ++ [a.toNat]),
+      fun _ _ trace => (.error preparationWitness, trace ++ [1001]),
+      fun _ trace => (.error preparationWitness, trace ++ [1002]),
+      fun _ trace => (.error preparationWitness, trace ++ [1003])⟩
+  let tx := TxState.new (BlockState.new preState HashConsts.literals)
+  let patch := (∅ : Std.ExtTreeMap Bytes32 U256).insert preparationKey (U256.ofNat 91)
+  let patch := patch.insert (FixedBytes.ofNat 29 : Bytes32) U256.zero
+  let storageWrites := tx.rev.storageWrites.insert target patch
+  ⟨{tx with rev := {tx.rev with storageWrites}}⟩
+
+private def preparationCtx (cfg : VmConfig) : FrameCtx :=
+  { testContext cfg none false with depth := 7, depth_le := by decide }
+
+private def preparationReq (salted : Bool) (value : Nat) : CreateRequest :=
+  ⟨if salted then 97 else 101, 31, U256.ofNat value, preparationSender,
+    preparationTarget salted, Bytes.ofList [0x60, 0x2a, 0x5f, 0x53, 0x60, 0x01, 0x5f, 0xf3], true⟩
+
+private def preparationParent (salted : Bool) : Frame :=
+  { testFrame 101 with accessedAddresses := (∅ : AddrSet).insert (preparationTarget salted) }
+
+private def preparationRun (cfg : VmConfig) (salted targetFault senderFault : Bool) (value : Nat) :=
+  (runCreationAction (prepareCreationChild (preparationCtx cfg) (preparationParent salted)
+    (preparationReq salted value) (by change 7 < STACK_DEPTH_LIMIT; decide)) (preparationWorld salted targetFault senderFault)).run []
+
+private def preparationAccount (r : TxRevertible) (a : Address) : Option Account :=
+  (r.accountWrites[a]?).join
+
+private def preparationFields (cfg : VmConfig) (salted : Bool) : Option (List Nat) :=
+  match preparationRun cfg salted false false 2 with
+  | (.ok (prepared, reached), trace) => do
+    let target := preparationTarget salted
+    let inner := prepared.message.snapshot
+    let frame := prepared.message.frame
+    let innerAccount ← preparationAccount inner target
+    let finalAccount ← preparationAccount reached.tx.rev target
+    let sender ← preparationAccount reached.tx.rev preparationSender
+    let beforeSlot ← (prepared.outer.storageWrites[target]?).bind (·[preparationKey]?)
+    let beforeZero ← (prepared.outer.storageWrites[target]?).bind (·[(FixedBytes.ofNat 29 : Bytes32)]?)
+    let (gas, reserve, baseline, refund, spill, committed) := meterFields frame.gasMeter
+    if trace == [target.toNat, 19] && prepared.outer.accountWrites[target]?.isNone &&
+      !prepared.outer.storageClears.contains target &&
+      inner.storageWrites[target]?.isNone && reached.tx.rev.storageWrites[target]?.isNone &&
+      inner.storageClears.contains target && reached.tx.rev.storageClears.contains target &&
+      reached.tx.obs.createdAccounts.contains target &&
+      reached.tx.obs.storageReads.contains (target, preparationKey) &&
+      reached.tx.obs.storageReads.contains (target, (FixedBytes.ofNat 29 : Bytes32)) &&
+      beforeZero == U256.zero &&
+      frame.pc == 0 && frame.stack.size == 0 && frame.returnData.toList.isEmpty &&
+      frame.accessedAddresses.contains target && refund == 0 &&
+      frame.logs.toList.length == 1 then
+      pure [target.toNat, beforeSlot.toNat, innerAccount.nonce, innerAccount.balance.toNat,
+        finalAccount.nonce, finalAccount.balance.toNat, sender.nonce, sender.balance.toNat,
+        gas, reserve, baseline, refund.toNat, spill, committed, frame.logs.toList.length]
+    else none
+  | _ => none
+
+-- Preparation does not inspect the tariff. This raw fixture supplies a closed
+-- configuration for executable controls without importing a fork.
+private def preparationTestConfig : VmConfig where
+  costs := by
+    constructor <;> first | exact 0 | exact U64.zero | exact #[] | exact ⟨0, 0, 0, 0, 0⟩
+  stateCosts := ⟨0, 0, 0, 0⟩
+  limits := ⟨0, 0, 0⟩
+
+#guard preparationFields preparationTestConfig false ==
+  some [37, 91, 1, 5, 1, 7, 6, 69, 101, 31, 31, 0, 0, 0, 1]
+#guard preparationFields preparationTestConfig true ==
+  some [41, 91, 1, 5, 1, 7, 6, 69, 97, 31, 31, 0, 0, 0, 1]
+
+private theorem preparation_reset_fault_control (cfg : VmConfig) :
+    (preparationRun cfg false true true 2).1 = .error (.state (.witness preparationWitness)) ∧
+      (preparationRun cfg false true true 2).2 = [(preparationTarget false).toNat] := ⟨rfl, rfl⟩
+
+private theorem preparation_transfer_fault_control (cfg : VmConfig) :
+    (preparationRun cfg true false true 2).1 = .error (.state (.witness preparationWitness)) ∧
+      (preparationRun cfg true false true 2).2 = [(preparationTarget true).toNat, 19] := ⟨rfl, rfl⟩
+
+private theorem preparation_balance_fault_control (cfg : VmConfig) :
+    (preparationRun cfg false false false 72).1 = .error (.state .balanceUnderflow) ∧
+      (preparationRun cfg false false false 72).2 = [(preparationTarget false).toNat, 19] := ⟨rfl, rfl⟩
+
+#guard match preparationRun preparationTestConfig false false true 0 with
+  | (.ok (prepared, reached), [a]) =>
+    a == (preparationTarget false).toNat && prepared.message.frame.logs.toList.isEmpty &&
+    reached.tx.obs.createdAccounts.contains (preparationTarget false) &&
+    (preparationAccount prepared.message.snapshot (preparationTarget false)).any
+      (fun account => account.nonce == 1 && account.balance.toNat == 5)
+  | _ => false
+
+end CreationPreparationControls
 
 end STFSpec.Vm.Runner.Internal

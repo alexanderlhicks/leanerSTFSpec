@@ -139,9 +139,10 @@ In this order:
 - **R-CRE-1** Snapshot; `destroy_storage(target)`; `mark_account_created(target)` (not reverted by later rollbacks within the transaction, D23); `increment_nonce(target)`; run `processCall`.
 - **R-CRE-2** On success, with `c = output`, in this order: `c[0] = 0xEF` → `InvalidContractPrefix` (EIP-3541); `|c| > MAX_CODE_SIZE (0x10000, EIP-7954)` → `OutOfGasError`; charge `6 · ceil32(|c|)/32` execution gas; charge `1530 · |c|` state gas. Any failure: restore the **outer** snapshot, `restore_state_gas`, `forfeit_remaining_gas`, output := ∅, record the error. Otherwise `set_code(target, c)`. On an unsuccessful `processCall`, restore the outer snapshot (`:390–391`).
 
-The private deposit stage in §7 supplies R-CRE-2 for a settled non-top
-init result and a supplied outer snapshot. The composed create caller
-still has to supply that result and snapshot.
+The private stages in §7 supply nested creation preparation in R-CRE-1
+and code deposit in R-CRE-2. Preparation stops before running init.
+The composed caller still has to execute init and pass its settled result
+with the reached outer snapshot to deposit.
 
 ### 2.6 Frame loop and children
 
@@ -266,6 +267,12 @@ execution/fuel/resource/readiness obligations remain open.
 | Source | Lean declaration | Domain, effects and ordered failures | Validation |
 |---|---|---|---|
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:450–469` and `vm/gas.py:493–517,650–663` at the pin | Internal `settleNonTop` in `STFSpec/Vm/Runner/Settlement.lean` | Consumes the caller's saved revertible state and a reached terminal frame with zero committed spill. Returns a proof of the F11 postcondition. Rules in §7. | Supplied, with `SettlementControls` (§4). Actual call and create wiring remains open. |
+
+### Supplied private nested creation preparation
+
+| Pinned EELS source | Lean declaration | Domain, effects and ordered failures |
+|---|---|---|
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:339–360,414–431` and `src/ethereum/forks/amsterdam/state_tracker.py:528–571,696–712,744–798` at `59c1473d` | Private `prepareCreationChild` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Use the supplied suspension and existing depth bound. Save the outer snapshot, clear storage, mark the target created and increment its nonce. Prepare the actual child frame with the existing inner snapshot and transfer action. Keep the same typed fault if a reached action fails (§7). |
 
 ### Supplied private non-top code deposit
 
@@ -421,6 +428,15 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   controls cover sender and recipient witness failures, insufficient balance
   and recipient overflow. They retain exactly the effects reached before the
   failure. These are local preparation controls, not `processCall` execution.
+
+- **Private nested creation preparation.** Same-file controls check both
+  request shapes at nonzero endowment. The outer snapshot retains the pending
+  writes, including an explicit zero, and the inner snapshot records the
+  cleared storage and incremented nonce before transfer. The reached state
+  keeps the created mark and both slot reads. The controls compare the
+  provider order, all six child meter fields and the log count. Separate
+  cases check the zero-endowment bypass, a reset witness fault, an endowment
+  witness fault and insufficient balance. They stop before init execution.
 
 - **Private non-top code deposit.** Same-file guards cover prior revert,
   prefix rejection before the size check, size and execution rejection, and
@@ -809,6 +825,23 @@ handoff in R-LOOP-2, not the F11 settlement evidence.
 The returned-child potential bound and strict parent-iteration progress are
 separate G2 obligations.
 
+**Private nested creation preparation (supplied).** The stage takes the held
+parent frame, the creation request and its existing depth proof. It saves the
+outer snapshot from the supplied world, which is the reached world of the
+suspension when used by a caller. The ordered reset uses the State operations
+for storage clear, the created-account observation and nonce increment. The
+ordinary entry action then saves the inner snapshot from the reset world and
+handles endowment. Its successful result keeps the complete reached frame and
+world, with an ordinary proof that the child meter is unchanged.
+
+A lawful-monad law erases the certificate to the complete action with the
+same resets and entry transfer. An `Id` success law identifies the worlds at
+each reset and both snapshot boundaries. Marking creation leaves the reversible
+record unchanged. An `Id` failure law identifies the same typed fault at the
+reset or the reached entry transfer. It does not return a world or synthesize a
+snapshot. Init execution, failure rollback, the caller's selection of the
+snapshots and the withheld-grant proof remain separate.
+
 **Private non-top code deposit (supplied).** The stage reads the code size
 limit, Keccak word price and state byte rate from the supplied config.
 A denied state charge returns the meter after the execution charge.
@@ -1180,11 +1213,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   paths and prove the Q138 adapter handoff. For CALL, supply the
   distinct F10 copied-window proof through the R-LOOP-2 handoff.
 
-- **Non-top creation code deposit (R-CRE-2).** The private stage in §7
-  consumes an already settled init result and an outer snapshot.
-  Compose the actual init execution, select the reached outer snapshot, and
-  carry the separate withheld-grant bound through deposit and parent resume.
-  Top-level creation and composed source, oracle and resource proofs remain open.
+- **Nested creation wiring (R-CRE-1/2).** The private stages in §7
+  prepare a supplied suspension and consume a settled init result separately.
+  Compose actual init execution, use the inner snapshot for init settlement
+  and pass the reached outer snapshot to deposit. Carry the separate
+  withheld-grant bound through deposit and parent resume. Top-level creation
+  and composed source, oracle and resource proofs remain open.
 
 - **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. End-to-end F11 and G2–G7 proofs remain open, including exhaustion unreachability.
 
