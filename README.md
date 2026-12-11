@@ -61,6 +61,7 @@ flowchart TB
     FieldM["EthFieldMathlib<br/>PrimeField ≃+* ZMod p"]
     CurveM["EthCurveMathlib<br/>group law"]
     PairingM["EthPairingMathlib<br/>bilinearity · KZG"]
+    PrecompilesM["EthPrecompilesMathlib<br/>wire agreement"]
   end
   subgraph secpkg["STFSpecSecurity: security package"]
     Security["<b>EthSecurity</b><br/>witness binding · stateless ⇒ stateful<br/>random-oracle bounds"]
@@ -104,6 +105,8 @@ flowchart TB
   CurveM --> FieldM
   PairingM --> EthPairing
   PairingM --> CurveM
+  PrecompilesM --> CurveM
+  PrecompilesM --> EthPrecompiles
   Security --> EthStateless
   Security --> EthStateFull
   Security --> PairingM
@@ -122,7 +125,7 @@ flowchart TB
   classDef extC fill:#fafafa,stroke:#757575,color:#1b1b1b
   classDef oracleC fill:#fff3e0,stroke:#e65100,color:#1b1b1b
   class EthBase,EthHash,EthField,EthCurve,EthPairing,EthCodec,EthState,EthCommit,EthStateCommit,EthStateFull,EthStateWitness,EthVmCore,EthVmInstructions,EthPrecompiles,EthVmRunner,EthBlock,EthFork,EthStateless coreC
-  class FieldM,CurveM,PairingM bridgeC
+  class FieldM,CurveM,PairingM,PrecompilesM bridgeC
   class Security secC
   class Mathlib,VCV,CompPoly,CryptoSpecs,evmasm,pancake,EthConformance extC
   class Oracle oracleC

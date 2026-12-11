@@ -1,8 +1,8 @@
 # STFspec informal specification: design overview
 
-*Status: draft informal specification, updated 2026-11-04. Pin: `tests-zkevm@v21.0.6` @59c1473d (`reference.toml`). Architecture: `STFSpec/informal/ARCHITECTURE.md`. Lean definitions exist for parts of most libraries: each module's §3 lists them, and REVIEW §6 assesses readiness.*
+*Status: draft informal specification, updated 2026-12-10. Pin: `tests-zkevm@v21.0.6` @59c1473d (`reference.toml`). Architecture: `STFSpec/informal/ARCHITECTURE.md`. Lean definitions exist for parts of most libraries: each module's §3 lists them, and REVIEW §6 assesses readiness.*
 
-This document composes the 24 spec guidance documents in [`modules/`](modules) into one end-to-end design. It records how the modules fit together, which seams are resolved, which are provisional, and what is still missing.
+This document composes the 25 spec guidance documents in [`modules/`](modules) into one end-to-end design. It records how the modules fit together, which seams are resolved, which are provisional, and what is still missing.
 
 The review adds [COMPOSITION](COMPOSITION.md), the conditional end-to-end correctness argument and canonical adapters; [REVIEW](REVIEW.md), evidence and implementation gates; [REFERENCE-RECORDS](REFERENCE-RECORDS.md), generated source field layouts; and [contracts.toml](contracts.toml), shared declaration ownership/proof imports. Every module's §7 includes its claim, premises, argument and open obligations.
 
@@ -57,7 +57,7 @@ Layers follow ARCHITECTURE §2, and dependencies are exactly `scripts/boundaries
 | L6 fork | [`EthFork`](modules/EthFork.md) | Amsterdam parameters, composition, proof premises |
 | L7 guest | [`EthStateless`](modules/EthStateless.md) | SSZ I/O, header chain, `verifyStatelessNewPayload`, `runStatelessGuest`, O1–O13 |
 | test | [`EthConformance`](modules/EthConformance.md) | fixture runners, tiers, replay, oracles |
-| proofs | [`EthFieldMathlib`](modules/EthFieldMathlib.md), [`EthCurveMathlib`](modules/EthCurveMathlib.md), [`EthPairingMathlib`](modules/EthPairingMathlib.md) | field isomorphisms, group law, bilinearity |
+| proofs | [`EthFieldMathlib`](modules/EthFieldMathlib.md), [`EthCurveMathlib`](modules/EthCurveMathlib.md), [`EthPairingMathlib`](modules/EthPairingMathlib.md), [`EthPrecompilesMathlib`](modules/EthPrecompilesMathlib.md) | field isomorphisms, group law, bilinearity, precompile agreement |
 | proofs | [`EthSecurity`](modules/EthSecurity.md) | trie agreement, stateless ⇒ stateful, ROM bound |
 | proofs | [`ToVCVio`](modules/ToVCVio.md) | local canonical RLP and Patricia reference support (security package) |
 

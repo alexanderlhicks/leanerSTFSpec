@@ -1,6 +1,6 @@
 # `EthCurveMathlib`: curve operations are the elliptic-curve group law; ECDSA correctness
 
-*Status: informal specification, draft. The supplied-field point interpretation, negation, doubling, addition, natural scalar multiplication and raw subgroup test correspondence are proved. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. The supplied-field point interpretation, negation, doubling, addition, natural scalar multiplication and raw subgroup test correspondence are proved. Date: 2026-12-10. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: gate: [REVIEW §3](../REVIEW.md) · decisions: D7, D12, D15, D26, P4 · questions: Q44, Q45, Q127.*
 
 ## 1. Purpose
@@ -139,6 +139,12 @@ validity of `Proj.mulNat curve point scalar` and equates its image to
 `Proj.inSubgroup curve scalar point = true` with
 `scalar • point.toPoint curve discriminant onCurve = 0`.
 
+The proof-only `Proj.Internal.affineCoordinates` observes an affine model
+point's infinity tag and both coordinates. Its `affineCoordinates_toPoint`
+equation gives exactly the executable normalization of an admitted
+projective point. The G1 MSM proof uses this equation without changing
+the raw subgroup contract.
+
 The remaining signatures are schematic.
 
 ```lean
@@ -206,6 +212,16 @@ orders). Abstraction: `Proj.toPoint` under the public `Proj.isOnCurve` predicate
   (P256VERIFY) is stated in `EthSecurity` (DECISIONS Q44), over `Ecdsa.verifies`; the precompile
   spec does not depend on it.
 
+**BLS MSM observer support.** The internal field and point bridges in
+`STFSpecMathlib/STFSpecMathlib/Curve/Internal/MsmCoordinates.lean` use
+prime and quadratic coordinate maps for BLS12-381.
+`STFSpecMathlib/STFSpecMathlib/Curve/Internal/MsmPaid.lean` establishes the
+full affine equality of the bounded kernel and the paid first-product fold.
+EthPrecompilesMathlib uses that equation in the standalone byte-level proof.
+The G1 subgroup proof of that library also uses the prime coordinate
+map and the `affineCoordinates_toPoint` equation of §5. This library does
+not supply a law for a public raw `Proj.msm` or a group-order proof.
+
 ### Informal correctness argument
 
 **Claim.** Valid concrete points and public operations map to the intended mathematical elliptic-curve groups, supporting the qualified subgroup, mapping and ECDSA laws.
@@ -224,7 +240,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - VCV-io is not imported here; it enters only the security package `STFSpecSecurity/` (P4).
 - Imports `EthCurve` (core), `EthFieldMathlib`, Mathlib (the version pinned by P3).
 - **Used by:** `EthPairingMathlib` (subgroup facts), `EthSecurity` (states its signature assumptions over `Ecdsa.verifies`),
-  consumers proving precompile results.
+  `EthPrecompilesMathlib` (standalone BLS MSM equality).
 - **Seams:** uses only `EthCurve`'s public operations and invariant.
 
 ## 9. Open decisions
@@ -240,8 +256,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
-- **Field handoff:** connect the concrete EthField carriers and arithmetic to the supplied
-  Mathlib field. Establish nonsingularity for the concrete curves.
+- **Field handoff:** the concrete BLS MSM observation uses the
+  prime and quadratic bridges and nonsingularity checks. Extend the
+  concrete field handoffs and nonsingularity proofs to the remaining uses.
 - **Group operations:** prove the remaining commuting equations in §7 and apply the
   supplied-field negation, doubling, addition, scalar and subgroup laws to their
   concrete curve callers, including the P-256 group operation handoff.

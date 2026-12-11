@@ -418,3 +418,49 @@ theorem inSubgroup_iff (curve : Weierstrass F) (disc : (toMathlib curve).Δ ≠ 
     toPoint_mulNat curve disc point valid order]
 
 end STFSpec.Curve.Proj
+
+namespace STFSpec.Curve.Proj.Internal
+
+variable {F : Type} [Field F] [DecidableEq F]
+
+/-- Observe the infinity tag and both coordinates of an affine group element. -/
+def affineCoordinates (curve : Weierstrass F) :
+    (toMathlib curve).toAffine.Point → Affine F
+  | .zero => .infinity
+  | .some x y _ => .point x y
+
+/-- The model point has exactly the coordinates of the executable normalization. -/
+theorem affineCoordinates_toPoint (curve : Weierstrass F)
+    (disc : (toMathlib curve).Δ ≠ 0) (p : Proj F) (valid : isOnCurve curve p = true) :
+    affineCoordinates curve (p.toPoint curve disc valid) = p.toAffine Inv.inv := by
+  cases normalized : p.toAffine Inv.inv with
+  | infinity =>
+    rw [toPoint_eq_of_toAffine p curve disc valid normalized]
+    rfl
+  | point x y =>
+    rw [toPoint_eq_of_toAffine p curve disc valid normalized]
+    rfl
+
+/-- The four point facts that the MSM proof needs. Addition and scalar multiplication keep
+on-curve points on the curve, infinity interprets as zero, and equal interpretations give equal
+affine coordinates. -/
+theorem msmObservation (curve : Weierstrass F) (disc : (toMathlib curve).Δ ≠ 0) :
+    (∀ p q : Proj F, isOnCurve curve p = true → isOnCurve curve q = true →
+      isOnCurve curve (Proj.add curve p q) = true) ∧
+    (∀ (p : Proj F), isOnCurve curve p = true → ∀ n : Nat,
+      isOnCurve curve (Proj.mulNat curve p n) = true) ∧
+    (∀ valid : isOnCurve curve (Proj.infinity : Proj F) = true,
+      (Proj.infinity : Proj F).toPoint curve disc valid = 0) ∧
+    (∀ (p q : Proj F) (hp : isOnCurve curve p = true) (hq : isOnCurve curve q = true),
+      p.toPoint curve disc hp = q.toPoint curve disc hq →
+      p.toAffine Inv.inv = q.toAffine Inv.inv) := by
+  refine ⟨add_valid curve disc, fun p hp n => (mulNat_valid_and_image curve disc p hp n).1, ?_, ?_⟩
+  · intro valid
+    have norm : (Proj.infinity : Proj F).toAffine Inv.inv = .infinity := by
+      simp only [Proj.toAffine_eq, Proj.infinity, ite_true]
+    rw [toPoint_eq_of_toAffine (Proj.infinity : Proj F) curve disc valid norm]
+    rfl
+  · intro p q hp hq same
+    simpa only [affineCoordinates_toPoint] using congrArg (affineCoordinates curve) same
+
+end STFSpec.Curve.Proj.Internal
