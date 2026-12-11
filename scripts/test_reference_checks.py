@@ -334,6 +334,34 @@ class ReferenceChecks(unittest.TestCase):
                                      (1, f"reference: {key} must be an integer\n"
                                          + self.reference_summary(1), ""))
 
+    def test_byte_fields_must_fit_one_byte(self):
+        path = self.root / "reference.toml"
+        text = path.read_text()
+        composite = "reference: schema_id != protocol_fork_index << 8 | schema_revision\n"
+        for key in ("protocol_fork_index", "schema_revision"):
+            original = f"{key} = {PIN['spec'][key]:#04x}"
+            self.assertEqual(text.count(original), 1, original)
+            for value in ("0x100", "-1"):
+                with self.subTest(key=key, value=value):
+                    path.write_text(text.replace(original, f"{key} = {value}", 1))
+                    result = self.run_checker()
+                    # An integer outside one byte still reaches the composite comparison.
+                    self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                     (1, f"reference: {key} must fit one byte\n" + composite
+                                         + self.reference_summary(2), ""))
+
+    def test_schema_id_must_match_fork_and_revision(self):
+        path = self.root / "reference.toml"
+        text = path.read_text()
+        schema_id = PIN["spec"]["schema_id"]
+        original = f"schema_id = {schema_id:#x}"
+        self.assertEqual(text.count(original), 1, original)
+        path.write_text(text.replace(original, f"schema_id = {schema_id + 1:#x}", 1))
+        result = self.run_checker()
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (1, "reference: schema_id != protocol_fork_index << 8 | schema_revision\n"
+                             + self.reference_summary(1), ""))
+
     def test_archive_pair(self):
         self.archive({"case": {"statelessInputBytes": "0x1501", "statelessOutputBytes": "0x" + "00" * 43}})
         self.check(fetch=True)

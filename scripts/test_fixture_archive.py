@@ -161,7 +161,7 @@ class ArchiveTests(unittest.TestCase):
                     target.write_bytes(stale)
                     argv = ["gen_fixture_index.py", str(self.path), "--root", str(root)]
                     output = io.StringIO()
-                    with patch("sys.argv", argv + ["--check"] * check), redirect_stdout(output):
+                    with patch("sys.argv", argv + (["--check"] if check else [])), redirect_stdout(output):
                         status = gen_fixture_index.main()
                     message = "fixture index: archive fails reference.toml size/sha256 authentication\n"
                     self.assertEqual((status, output.getvalue()), (1, message))
