@@ -1,6 +1,6 @@
 # `EthCurve`: elliptic-curve groups, ECDSA, hash-to-curve maps and point codecs
 
-*Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates, raw negation, doubling, addition, normalization, natural scalar multiplication, the raw subgroup test, the internal bounded MSM kernel, the signature error carrier, secp256k1 recovery and P-256 verification are supplied. The public `Proj.msm` operations are planned. Date: 2026-12-10. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates, raw negation, doubling, addition, normalization, natural scalar multiplication, the raw subgroup test, the internal bounded MSM kernel, the signature error carrier, secp256k1 recovery, P-256 verification and the BLS12-381 effective cofactor constants are supplied. The public `Proj.msm` operations are planned. Date: 2026-12-11. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: Montgomery backend results in `EthField` §6 and D6 · interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D25, D26 · questions: B13/Q41, Q44, Q45, Q122, Q123, Q124, Q127, Q128.*
 
 Tags: **[V]** verified by reading pinned source or running the pinned dependency (`esvenv`,
@@ -178,6 +178,23 @@ Scalar multiplication and cofactor clearing recurse structurally on the scalar's
 | `crypto/kzg.py::FQ` | 22 | `Bls12381.G1Proj` | EELS names a *point* type `FQ` (a triple of `FQ`) |
 | `crypto/kzg.py::FQ2` | 25 | `Bls12381.G2Proj` | likewise |
 
+### Supplied BLS12-381 effective cofactor constants
+
+`STFSpec/Curve/BlsEffectiveCofactors.lean` supplies both R8 constants
+through `STFSpec.Curve`. The dependency is py-ecc 8.0.0 from the pinned
+`uv.lock`.
+
+| Locked dependency item | Lean declaration | Complete local contract |
+|---|---|---|
+| `py_ecc/optimized_bls12_381/constants.py:311`, `H_EFF_G1` | `Bls12381.hEffG1 : Nat` | The exact 64-bit natural value in R8. |
+| `py_ecc/optimized_bls12_381/constants.py:117`, `H_EFF_G2` | `Bls12381.hEffG2 : Nat` | The exact 636-bit natural value at the cited line. |
+
+The uses in `py_ecc/optimized_bls12_381/optimized_clear_cofactor.py:18,27`
+multiply by these values. The pinned EELS callers apply the cofactor after
+`map_to_curve` in
+`src/ethereum/forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py:148`
+and `src/ethereum/forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py:149`.
+
 ### Supplied raw curve carriers
 
 `STFSpec/Curve/Point.lean` supplies the three raw types through
@@ -284,6 +301,11 @@ R10 and R11 govern the supplied direct recovery and verification operations.
 The callers own the mappings of either result.
 
 ## 4. Tests
+
+- **Effective cofactor constants.** `Conformance/Curve/BlsEffectiveCofactorsControls.lean`
+  imports the Curve facade and checks both complete natural values and
+  both bit widths. The full-value guards use decimal readbacks of the
+  locked literals.
 
 - **Signature error carrier.** `Conformance/Curve/SignatureErrorControls.lean`
   imports the Curve facade. Four guards exercise the distinct nullary
@@ -551,6 +573,11 @@ triples (D7 "projective internally"). cryptography-specs uses Jacobian coordinat
 representation replacement: only `toAffine`-commuting equations are re-proved.
 
 ## 7. Contract and laws
+
+**Effective cofactor constants (supplied).** Section 3 fixes the complete
+natural values. Neither constant has an input, effect or failure path.
+The constants neither implement the clearing operations nor establish a
+subgroup result.
 
 **Direct secp256k1 recovery (supplied).** R10 applies to the complete
 typed signature and digest domain. The reference uses the existing
@@ -910,10 +937,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   [V]).
 - **SSWU and isogeny constants** (11-isogeny for G1, 3-isogeny for G2) are not yet transcribed;
   cryptography-specs has only the G2 3-isogeny (`Bls/HashToCurve.lean:139–206`) [V].
-- **`h_eff` cofactor clearing vs. RFC 9380's `clear_cofactor_bls12381_g2` (ψ-based)**: EELS/py_ecc
-  use plain multiplication by `h_eff`; cryptography-specs uses the ψ endomorphism (`HashToCurve.lean:224–245`)
-  [V]. They should agree on `E'(Fq2)` [I: RFC 9380 states `h_eff` multiplication is equivalent];
-  unproved.
+- **Effective cofactor clearing (R8).** The two constants are supplied
+  in §3. The concrete maps and clearing operations remain open. EELS
+  and py-ecc multiply by `h_eff`. Cryptography-specs uses the ψ
+  endomorphism (`HashToCurve.lean:224–245`). The equivalence of that
+  G2 algorithm with multiplication by `h_eff` on `E'(Fq2)` remains
+  unproved here.
 - **`Fp2` square-root choice** for `G2.decompress` is unspecified beyond `py_ecc`; only the trusted
   setup constant uses it.
 - **Recursion-depth host limits (O12):** `py_ecc` `multiply` recurses once per scalar bit (636 for

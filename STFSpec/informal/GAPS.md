@@ -288,10 +288,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   [V]).
 - **SSWU and isogeny constants** (11-isogeny for G1, 3-isogeny for G2) are not yet transcribed;
   cryptography-specs has only the G2 3-isogeny (`Bls/HashToCurve.lean:139–206`) [V].
-- **`h_eff` cofactor clearing vs. RFC 9380's `clear_cofactor_bls12381_g2` (ψ-based)**: EELS/py_ecc
-  use plain multiplication by `h_eff`; cryptography-specs uses the ψ endomorphism (`HashToCurve.lean:224–245`)
-  [V]. They should agree on `E'(Fq2)` [I: RFC 9380 states `h_eff` multiplication is equivalent];
-  unproved.
+- **Effective cofactor clearing (R8).** The two constants are supplied
+  in §3. The concrete maps and clearing operations remain open. EELS
+  and py-ecc multiply by `h_eff`. Cryptography-specs uses the ψ
+  endomorphism (`HashToCurve.lean:224–245`). The equivalence of that
+  G2 algorithm with multiplication by `h_eff` on `E'(Fq2)` remains
+  unproved here.
 - **`Fp2` square-root choice** for `G2.decompress` is unspecified beyond `py_ecc`; only the trusted
   setup constant uses it.
 - **Recursion-depth host limits (O12):** `py_ecc` `multiply` recurses once per scalar bit (636 for

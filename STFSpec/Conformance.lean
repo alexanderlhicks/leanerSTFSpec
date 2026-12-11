@@ -237,6 +237,7 @@ import STFSpec.Conformance.Curve.PointCarrierChecks
 import STFSpec.Conformance.Curve.SignatureErrorControls
 import STFSpec.Conformance.Curve.Secp256k1RecoveryControls
 import STFSpec.Conformance.Curve.P256VerifyControls
+import STFSpec.Conformance.Curve.BlsEffectiveCofactorsControls
 import STFSpec.Conformance.Hash.KeccakQueryCallerProofs
 import STFSpec.Conformance.Hash.PackedKeccakGuards
 import STFSpec.Conformance.Hash.PackedKeccakCallerProofs
