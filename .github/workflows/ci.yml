@@ -310,6 +310,8 @@ jobs:
           uv run --no-project --python 3.12 python -B STFSpec/Conformance/Block/header_carriers_differential.py --check-target .lake/header-carriers-interpreted.jsonl
           uv run --no-project --python 3.12 python -B scripts/test_header_carriers_output_parser.py
           uv run --no-project --python 3.12 python -B -O scripts/test_header_carriers_output_parser.py
+          uv run --no-project --python 3.12 python -B scripts/test_header_forward_rlp_source.py
+          uv run --no-project --python 3.12 python -B -O scripts/test_header_forward_rlp_source.py
       - name: Complete strict storage-leaf regressions
         run: |
           lake build storage-decode-native-tests --wfail

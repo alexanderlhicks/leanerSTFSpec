@@ -861,16 +861,16 @@ the entire ordered leaf model and every direct/parent output byte. Section 4
 owns the boundary coverage. These controls execute the adapter through the
 existing packed `Rlp.encodeOf`; expectations do not call a target encoder.
 
-Static source reading establishes the ordinary dataclass field order and the
-unsigned-minimal/fixed-byte dispatch. Consulted types wheel members are
-lock-digest authenticated; the installed RLP body has local RECORD
-self-consistency, without independent wheel-origin authentication. This slice
-adds no source-runtime or Header-specific native comparison. Successful source
-reflection/conversion and host allocation remain premises. Existing raw Codec
-and raw-header native/interpreted/parser checks remain required. The history
-observer uses the direct Amsterdam encoding for its latest header. Header
-typed decoding, ordered fallback, validation, parent authentication and
-actual guest and cost obligations remain open.
+Static source reading establishes the dataclass field order and the
+unsigned-minimal and fixed-byte dispatch. Consulted types wheel members are
+lock-digest authenticated. The installed RLP body has local RECORD
+self-consistency. The existing header lane compares complete native and
+interpreted forward RLP for six source-admitted inputs through the direct
+and matching parent dictionaries (§4). General source reflection,
+conversion and host allocation remain premises. The history observer uses
+the direct Amsterdam encoding for its latest header. Header typed decoding,
+ordered fallback, validation, parent authentication and actual guest and
+cost obligations remain open.
 
 ### Implemented header gas-limit check
 
@@ -1666,8 +1666,26 @@ separate obligations.
   Both variants cover exact outer payload lengths 65,535 and 65,536. Matching
   common fields with zero Amsterdam suffix still produce distinct models/wires.
   Values outside header-validation limits still forward. The raw Codec inverse
-  returns an RlpItem on complete Encodable; no typed header roundtrip is claimed.
-  No new output stream, native runner or parser is introduced.
+  returns an `RlpItem` on complete `Encodable`.
+  The existing native and interpreted header lane also compares 12 complete
+  wires, one direct and one matching parent observation for each of six
+  source-admitted typed inputs. They cover both header shapes, both 33-byte
+  extra-data cases, the maximum Amsterdam slot and a 96-byte previous-header
+  gas-limit integer. `header_forward_rlp_vectors.json` records the typed fields
+  and all expected bytes. `header_forward_rlp_source.py` produces that file. It
+  builds each input as the pinned EELS `Header` dataclass of its fork, encodes
+  it with ethereum-rlp 0.1.6 and requires the same bytes from both Python
+  assertion modes. `header_forward_rlp_source.py --eels EELS --check` rebuilds
+  the file in memory from a clean pinned clone with its frozen `.venv` and
+  compares it byte for byte with the committed file. `--write` replaces the
+  file. `scripts/test_header_forward_rlp_source.py` checks the rendering, the
+  stream admission, the worker authentication and the worker modes without
+  EELS. The target receives only the fields and the checker compares all 7,880
+  emitted wire bytes with the frozen source observations. Parser controls reject
+  missing, changed, malformed and misrouted wire observations. Typed header
+  decoding and host-wide agreement remain open.
+  EELS `src/ethereum/forks/amsterdam/blocks.py:72–270` and
+  `src/ethereum/forks/bpo5/blocks.py:71–247`.
 
 - **Raw BlockParams.** The private public-facade clients in §3 quantify all three arbitrary Nat fields, reconstruct the complete record and update each field independently. Complete zero/distinct/large controls retain the unrestricted domain. All five R-F1 quantity controls and the actual subtraction expression belong to EthFork §3–§4.
 
@@ -3290,11 +3308,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   with private complete arbitrary clients and finite native/interpreted/source
   observations (§3–§5/§7). The three forward RLP models, private complete
   wire/size/domain clients and 133 interpreted mathematical controls are supplied
-  there. The history observer supplies the latest-history-header hash. Typed
-  header decoding, ordered previous-fork fallback, header validation, parent
-  authentication and the block and guest callers remain open. Header-specific
-  source-runtime and native encoder comparison, execution, resource and
-  readiness obligations also remain open.
+  there. The existing header lane supplies bounded native and interpreted
+  forward-wire comparisons for six source-admitted typed inputs (§4). The
+  history observer supplies the latest-history-header hash. Typed header
+  decoding, ordered previous-fork fallback, header validation, parent
+  authentication and the block and guest callers remain open. General source
+  and host correspondence, execution, resource and readiness also remain open.
 
 - **Implemented bounded scope:** `countTokensInData`, `extractDepositData`, `computeRequestsHash` and `logsBloom`, with their complete all-finite result/action laws, extraction success-size law and lawful Bloom empty/sequential-append laws, are supplied (§3/§5/§7). Their 266-case, 142-case, 298-case and 20-case complete native/source observations supply finite coupling only. Bloom observations retain all 85 ordered query occurrences of its 20-case catalogue; the operation requires no oracle law or `LawfulMonad`, while the action laws use lawful sequencing. Its independent single-log test attribution repair is owned by §4. Actual receipt/block integration, generic oracle coupling, compiled ownership and all C1–C4 claims remain open. The request commitment retains each inner and outer Q46 bound for source/FIPS agreement, host/API/native premises, separate streaming/materialized-storage limits and no cryptographic binding claim. Original fixture literal provenance adds no fixture/EVM execution claim. Source/runtime authentication, intermediate allocation and host-resource guarantees, BlockError/request collection integration, composed intrinsic gas/floor and the remaining block pipeline remain open. No readiness or resource gate closes.
 

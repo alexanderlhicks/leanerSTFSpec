@@ -1,6 +1,6 @@
 # Contributing to STFspec
 
-*Status: current contributor guidance. Date: 2026-11-21.*
+*Status: current contributor guidance. Date: 2026-12-11.*
 
 Contributions of these kinds are welcome:
 
@@ -350,6 +350,8 @@ lake env lean --run scripts/HeaderCarriersNativeTests.lean .lake/header-carriers
 uv run --no-project --python 3.12 python -B STFSpec/Conformance/Block/header_carriers_differential.py --check-target .lake/header-carriers-interpreted.jsonl
 uv run --no-project --python 3.12 python -B scripts/test_header_carriers_output_parser.py
 uv run --no-project --python 3.12 python -B -O scripts/test_header_carriers_output_parser.py
+uv run --no-project --python 3.12 python -B scripts/test_header_forward_rlp_source.py
+uv run --no-project --python 3.12 python -B -O scripts/test_header_forward_rlp_source.py
 lake build storage-decode-native-tests --wfail
 lake exe check-decls StorageDecodeNativeTests
 lake exe storage-decode-native-tests > .lake/storage-decode-native.jsonl
@@ -393,9 +395,10 @@ frozen installed `.venv`. Run it after capturing the two Lean streams above.
 uv run --no-project --python 3.12 python -B STFSpec/Conformance/Vm/Instructions/tload_differential.py --eels EELS --check-target .lake/tload-native.jsonl --check-target .lake/tload-interpreted.jsonl --report .lake/tload-source.json
 ```
 
-The account, code and transient storage source comparisons need an authenticated
-pinned EELS clone with its frozen installed `.venv`. Run the comparison for the
-relevant item from the repository root.
+The account, code and transient storage source comparisons, and the forward
+header RLP vector check, need an authenticated pinned EELS clone with its
+frozen installed `.venv`. Run the comparison for the relevant item from the
+repository root.
 
 ```sh
 uv run --no-project --python 3.12 python -B STFSpec/Conformance/State/pre_state_account_source.py --eels EELS --check-target .lake/pre-state-account-native.jsonl --report .lake/pre-state-account-source.json
@@ -404,6 +407,7 @@ uv run --no-project --python 3.12 python -B STFSpec/Conformance/State/account_op
 uv run --no-project --python 3.12 python -B STFSpec/Conformance/State/account_default_source.py --eels EELS --check-target .lake/account-default-native.jsonl --report .lake/account-default-source.json
 uv run --no-project --python 3.12 python -B STFSpec/Conformance/State/code_read_source.py --eels EELS --check-target .lake/code-read-native.jsonl --check-target .lake/code-read-interpreted.jsonl --report .lake/code-read-source.json
 uv run --no-project --python 3.12 python -B STFSpec/Conformance/State/transient_storage_source.py --eels EELS --check-target .lake/transient-storage-native.jsonl --check-target .lake/transient-storage-interpreted.jsonl --report .lake/transient-storage-source.json
+uv run --no-project --python 3.12 python -B STFSpec/Conformance/Block/header_forward_rlp_source.py --eels EELS --check --report .lake/header-forward-rlp-source.json
 ```
 
 Each driver uses `EELS/.venv/bin/python -I -B` directly, normally and with `-O`,
@@ -412,8 +416,10 @@ source directly, bypasses bytecode caches and rejects sourceless imports. Both
 actual probe workers return their own authentication, including the hashes of the
 exact source bytes compiled. The report retains the original
 child streams, actual waits, pin/import/runtime identities and installed RECORD
-integrity. It compares complete bounded answers/calls/successful reads and source
-field retention, with failed source reads separate from Lean's absent failed state.
+integrity. Each State comparison checks complete bounded answers/calls/successful
+reads and source field retention, with failed source reads separate from Lean's
+absent failed state. The header RLP check compares the rebuilt vectors file byte
+for byte with the committed file.
 No downloaded-wheel provenance, backend adapter, full-state projection or guest
 claim follows. CI runs the source-reader/authentication regressions without EELS;
 those tests do not replace the item's actual authenticated source comparison.

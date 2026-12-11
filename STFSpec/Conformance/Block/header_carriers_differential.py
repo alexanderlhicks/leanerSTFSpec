@@ -1,9 +1,9 @@
 #!/usr/bin/env -S uv run --no-project --python 3.12 python
-"""Check complete raw header observations against frozen identity/projection expectations.
+"""Check all raw header projections and complete source-derived forward RLP wires.
 
-The catalogue is independent of both the Lean implementation and the pinned EELS
-classes. Source coupling is finite raw-constructor evidence, separate from this
-reader. This check establishes no codec, admission, hash or execution result.
+The source observations cover a bounded typed cohort. The reader keeps those wire
+checks separate from the original carrier expectations. It checks encoding only,
+with header admission, hashing and execution outside the comparison.
 """
 import argparse
 import hashlib
@@ -17,8 +17,8 @@ spec = importlib.util.spec_from_file_location("header_cases", RECIPE)
 cases = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(cases)
 
-CATALOG = "4639932a31950e19686713ce32266d01ba172dc64417b66d0c922a3cb2152d63"
-COUNT = 2798
+CATALOG = "f10823442ac24390a432f8237759fb136c46e4d2d0cc1f9f2f2bd33c5d6fa726"
+COUNT = 2810
 MAX_BYTES = 24_000_000
 MAX_LINE = 32_000
 
@@ -70,7 +70,7 @@ def expected_frames():
             "frozen input recipe differs")
     rows = list(cases.expected_rows())
     require(len(rows) == COUNT, "catalogue count differs")
-    return [{"schema": "header-carriers-v1", "catalog": CATALOG, "count": COUNT},
+    return [{"schema": "header-carriers-v2", "catalog": CATALOG, "count": COUNT},
             *rows, {"complete": True, "count": COUNT}]
 
 
@@ -102,7 +102,7 @@ def main(argv=None):
     except (ValueError, OSError, UnicodeError, RecursionError) as error:
         print("FAIL:", error, file=sys.stderr)
         return 1
-    print("PASS:", count, "complete raw header rows, every field and parent getter")
+    print("PASS:", count, "complete raw header rows, including selected forward RLP wires")
     return 0
 
 
