@@ -13,6 +13,7 @@ import STFSpec.State.TransactionSnapshot
 import STFSpec.Vm.Core.Jumpdest
 import STFSpec.Vm.Instructions.ChildFrame
 import STFSpec.Vm.Instructions.CreateChildContext
+import STFSpec.Vm.Instructions.CreateResume
 import STFSpec.Vm.Runner.Environment
 import STFSpec.Vm.Runner.MessageEntry
 import STFSpec.Vm.Runner.RunCertifiedPrecompile
@@ -23,15 +24,15 @@ import STFSpec.Vm.Runner.TopOutput
 # Private message dispatch
 
 Library `EthVmRunner`. Select a local precompile handoff after message entry.
-Prepare the nested creation child before init execution. Supply a separate
-code-deposit stage for a settled non-top init result.
-Ordinary execution and the composed callers are not supplied here.
+Prepare a nested creation child before init execution. Deposit an already
+settled init result and resume its held parent. The composed runner still
+supplies the init result.
 Spec guidance: `STFSpec/informal/modules/EthVmRunner.md` R-CALL-3, R-CRE-1/2, R-TOP-3 and §7.
 -/
 
 namespace STFSpec.Vm.Runner.Internal
 open STFSpec.Base STFSpec.Hash STFSpec.State STFSpec.Vm.Core STFSpec.Vm.Runner
-open STFSpec.Vm.Instructions (ChildOutcome CreateRequest childCtxOfCreate childFrame)
+open STFSpec.Vm.Instructions (ChildOutcome CreateRequest childCtxOfCreate childFrame resumeAfterCreate)
 
 /-- The local handoff for a reached message frame. Ordinary execution keeps the
 pre-transfer snapshot. A disabled hit has no result payload. -/
@@ -1327,5 +1328,242 @@ private theorem preparation_balance_fault_control (cfg : VmConfig) :
   | _ => false
 
 end CreationPreparationControls
+
+private theorem resumeDeposited_anchors (cfg : VmConfig) (held : Frame) (request : CreateRequest)
+    (child : ChildOutcome) (room : held.stack.size < STACK_DEPTH_LIMIT) :
+    let next := resumeAfterCreate cfg held request child room
+    next.gasMeter.stateGasBaseline = held.gasMeter.stateGasBaseline ∧
+      next.gasMeter.stateGasCommittedSpill = held.gasMeter.stateGasCommittedSpill := by
+  unfold resumeAfterCreate incorporateChild
+  dsimp only
+  cases failed : child.error.isSome <;> simp only [Bool.false_eq_true, Bool.true_and,
+    Bool.false_and, ite_false, ite_true]
+  · exact ⟨rfl, rfl⟩
+  · split <;> exact ⟨rfl, rfl⟩
+
+private theorem resumeDeposited_phi (cfg : VmConfig) (held : Frame) (request : CreateRequest)
+    (child : ChildOutcome) (room : held.stack.size < STACK_DEPTH_LIMIT) :
+    (resumeAfterCreate cfg held request child room).gasMeter.phi =
+      held.gasMeter.phi + child.frame.gasMeter.phi := by
+  unfold resumeAfterCreate
+  dsimp only
+  split
+  · rw [creditStateGasRefund_phi]
+    exact incorporateChild_phi held child.frame child.error.isSome child.settled
+  · exact incorporateChild_phi held child.frame child.error.isSome child.settled
+
+private abbrev ResumedCreation (held : Frame) (init : ChildOutcome) :=
+  {next : Frame // next.gasMeter.stateGasBaseline = held.gasMeter.stateGasBaseline ∧
+    next.gasMeter.stateGasCommittedSpill = held.gasMeter.stateGasCommittedSpill ∧
+    next.gasMeter.phi ≤ held.gasMeter.phi + init.frame.gasMeter.phi}
+
+private def certifyCreateResume (cfg : VmConfig) (held : Frame) (request : CreateRequest)
+    (room : held.stack.size < STACK_DEPTH_LIMIT) (init : ChildOutcome)
+    (deposited : DepositedChild init) : ResumedCreation held init :=
+  let after := resumeAfterCreate cfg held request deposited.val room
+  have anchors := resumeDeposited_anchors cfg held request deposited.val room
+  have returned := deposited.property.phi_le
+  ⟨after, anchors.1, anchors.2, by
+    change (resumeAfterCreate cfg held request deposited.val room).gasMeter.phi ≤ _
+    rw [resumeDeposited_phi]
+    exact Nat.add_le_add_left returned _⟩
+
+/-- Deposit an already settled init result against the reached outer snapshot,
+then resume the held parent. A typed installation fault propagates unchanged.
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:361–392` and
+`src/ethereum/forks/amsterdam/vm/instructions/system.py:171–185,238–239,303–304`. -/
+private def finishPreparedCreation {m : Type → Type} [Monad m] [KeccakQuery m]
+    (cfg : VmConfig) (held : Frame) (request : CreateRequest)
+    (room : held.stack.size < STACK_DEPTH_LIMIT)
+    (prepared : PreparedCreation (childFrame held request.gas request.stateGasReservoir))
+    (init : ChildOutcome) : VmM m (ResumedCreation held init) := fun world => ExceptT.mk do
+  let result ← runCreationAction (finishCodeDeposit cfg request.contractAddress prepared.outer init) world
+  pure (result.map fun (deposited, next) => (certifyCreateResume cfg held request room init deposited, next))
+
+private theorem finishPreparedCreation_run {m : Type → Type} [Monad m] [KeccakQuery m]
+    (cfg : VmConfig) (held : Frame) (request : CreateRequest)
+    (room : held.stack.size < STACK_DEPTH_LIMIT)
+    (prepared : PreparedCreation (childFrame held request.gas request.stateGasReservoir))
+    (init : ChildOutcome) (world : VmWorld m) :
+    runCreationAction (finishPreparedCreation cfg held request room prepared init) world =
+      (runCreationAction (finishCodeDeposit cfg request.contractAddress prepared.outer init) world >>= fun r =>
+        pure (r.map fun (deposited, next) => (certifyCreateResume cfg held request room init deposited, next))) := rfl
+
+private theorem finishPreparedCreation_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (cfg : VmConfig) (held : Frame) (request : CreateRequest)
+    (room : held.stack.size < STACK_DEPTH_LIMIT)
+    (prepared : PreparedCreation (childFrame held request.gas request.stateGasReservoir))
+    (init : ChildOutcome) (world : VmWorld m) :
+    (fun r : Except VmFault (ResumedCreation held init × VmWorld m) => r.map fun (f, w) => (f.val, w)) <$>
+        runCreationAction (finishPreparedCreation cfg held request room prepared init) world =
+      runCreationAction (finishCodeDeposit cfg request.contractAddress prepared.outer init >>= fun deposited =>
+        pure (resumeAfterCreate cfg held request deposited.val room)) world := by
+  rw [finishPreparedCreation_run, runCreationBind, map_eq_pure_bind, bind_assoc]
+  congr 1
+  funext result
+  rcases result with fault | ⟨deposited, next⟩
+  · rw [pure_bind] <;> rfl
+  · change (pure (Except.ok (certifyCreateResume cfg held request room init deposited, next)) >>= _) = _
+    rw [pure_bind] <;> rfl
+
+private theorem finishPreparedCreation_fault {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (cfg : VmConfig) (held : Frame) (request : CreateRequest)
+    (room : held.stack.size < STACK_DEPTH_LIMIT)
+    (prepared : PreparedCreation (childFrame held request.gas request.stateGasReservoir))
+    (init : ChildOutcome) (world : VmWorld m) (fault : VmFault)
+    (failed : runCreationAction (finishCodeDeposit cfg request.contractAddress prepared.outer init) world =
+      pure (.error fault)) :
+    runCreationAction (finishPreparedCreation cfg held request room prepared init) world =
+      pure (.error fault) := by
+  rw [finishPreparedCreation_run, failed, pure_bind]
+  rfl
+
+private theorem finishPreparedCreation_outer {m : Type → Type} [Monad m] [KeccakQuery m]
+    (cfg : VmConfig) (held : Frame) (request : CreateRequest)
+    (room : held.stack.size < STACK_DEPTH_LIMIT)
+    (left right : PreparedCreation (childFrame held request.gas request.stateGasReservoir))
+    (outer : left.outer = right.outer) (init : ChildOutcome) :
+    finishPreparedCreation (m := m) cfg held request room left init =
+      finishPreparedCreation (m := m) cfg held request room right init := by
+  unfold finishPreparedCreation
+  rw [outer]
+
+private theorem depositedChild_withinGrant (init : ChildOutcome) (request : CreateRequest)
+    (returned : init.frame.gasMeter.phi ≤ request.gas) (deposited : DepositedChild init) :
+    deposited.val.frame.gasMeter.phi ≤ request.gas :=
+  Nat.le_trans deposited.property.phi_le returned
+
+private theorem resumedCreation_parent (cfg : VmConfig) (opening held : Frame) (request : CreateRequest)
+    (init : ChildOutcome) (result : ResumedCreation held init)
+    (returned : init.frame.gasMeter.phi ≤ request.gas)
+    (paid : held.gasMeter.phi + request.gas + cfg.costs.createAccess ≤ opening.gasMeter.phi)
+    (baseline : held.gasMeter.stateGasBaseline = opening.gasMeter.stateGasBaseline)
+    (committed : held.gasMeter.stateGasCommittedSpill = opening.gasMeter.stateGasCommittedSpill) :
+    result.val.gasMeter.phi + cfg.costs.createAccess ≤ opening.gasMeter.phi ∧
+      result.val.gasMeter.stateGasBaseline = opening.gasMeter.stateGasBaseline ∧
+      result.val.gasMeter.stateGasCommittedSpill = opening.gasMeter.stateGasCommittedSpill := by
+  have bound := result.property.2.2
+  exact ⟨by omega, result.property.1.trans baseline, result.property.2.1.trans committed⟩
+
+private theorem resumedCreation_strict (cfg : VmConfig) (opening held : Frame) (request : CreateRequest)
+    (init : ChildOutcome) (result : ResumedCreation held init)
+    (returned : init.frame.gasMeter.phi ≤ request.gas)
+    (paid : held.gasMeter.phi + request.gas + cfg.costs.createAccess ≤ opening.gasMeter.phi)
+    (positive : 0 < cfg.costs.createAccess) :
+    result.val.gasMeter.phi + 1 ≤ opening.gasMeter.phi := by
+  have bound := result.property.2.2
+  omega
+
+section ResumeCompositionControls
+
+private local instance : KeccakQuery DepositProbe where
+  keccak bytes := do
+    modify (· ++ [.keccak bytes.toList])
+    pure returnedDigest
+
+private local instance : BEq DepositEvent where
+  beq
+    | .keccak a, .keccak b => a == b
+    | .account a, .account b => a == b
+    | _, _ => false
+
+private def ctlCfg : VmConfig :=
+  { preparationTestConfig with
+    costs.opcodeKeccak256PerWord := 6
+    stateCosts := ⟨1530,120,0,0⟩
+    limits.maxCodeSize := 65536 }
+private def ctlLog (f : Frame) (datum : Nat) : Frame :=
+  emitTransferLog f (Address.ofNat 31) (depositHash 41) (Address.ofNat 43) (Address.ofNat 47) (U256.ofNat datum)
+
+private def ctlHeld : Frame :=
+  let opening := ctlLog (depositFrame ⟨29,7,31,5,11,13⟩) 71
+  let memory := Memory.expand Memory.empty 32 (by decide)
+  let memory := Memory.write memory 0 (Bytes.ofList [0x99,0x33]) (by decide)
+  { opening with
+    pc := 7
+    memory := memory
+    stack := (Stack.empty.push (U256.ofNat 99)).toOption.getD Stack.empty
+    accessedAddresses := (∅ : AddrSet).insert depositOther,
+    accountsToDelete := (∅ : AddrSet).insert depositOther }
+
+private def ctlReq : CreateRequest := ⟨2000,17,U256.ofNat 7,depositOther,depositTarget,Bytes.ofList [0xfd],true⟩
+
+private def ctlChild (entry : ChildOutcome) : ChildOutcome :=
+  let f := ctlLog entry.frame 73
+  let marked := { f with
+    accessedAddresses := (∅ : AddrSet).insert depositTarget
+    accountsToDelete := (∅ : AddrSet).insert depositTarget }
+  ⟨marked,entry.output,entry.error,entry.settled⟩
+
+private def ctlEntered (start : VmWorld DepositProbe) : VmWorld DepositProbe :=
+  { start with
+    tx.obs.createdAccounts := start.tx.obs.createdAccounts.insert depositTarget,
+    tx.rev.storageClears := start.tx.rev.storageClears.insert depositTarget,
+    tx.rev.transient := start.tx.rev.transient.insert (depositTarget, FixedBytes.ofNat 23) (U256.ofNat 41) }
+
+private def ctlPrepared (deny : Bool) :
+    PreparedCreation (childFrame ctlHeld ctlReq.gas ctlReq.stateGasReservoir) :=
+  let start := depositWorld deny
+  let reached := ctlEntered start
+  let child := childFrame ctlHeld ctlReq.gas ctlReq.stateGasReservoir
+  ⟨copyTxState start.tx, ⟨child, copyTxState reached.tx, rfl⟩⟩
+
+private def ctlDrive (deny : Bool) (init : ChildOutcome) :=
+  let act := finishPreparedCreation ctlCfg ctlHeld ctlReq (by decide) (ctlPrepared deny) init
+  (runCreationAction act (ctlEntered (depositWorld deny))).run [.account depositOther]
+
+private def ctlWord (success : Bool) : U256 := if success then depositTarget.toU256 else U256.zero
+private def ctlEffects (parent : Frame) (success : Bool) : Bool :=
+  let logData := parent.logs.toList.map (fun entry => (entry.data.toList.getLast?).getD 0)
+  parent.pc == 8 && parent.memory.toBytes == ctlHeld.memory.toBytes &&
+    parent.stack.toList == [ctlWord success, U256.ofNat 99] &&
+    parent.accessedAddresses.contains depositOther && parent.accountsToDelete.contains depositOther &&
+    parent.accessedAddresses.contains depositTarget == success && parent.accountsToDelete.contains depositTarget == success &&
+    parent.accessedStorageKeys.toList.isEmpty && logData == (if success then [71,73] else [71])
+
+private def ctlWorld (w : VmWorld DepositProbe) (success : Bool) : Bool :=
+  let expectedCode := w.tx.rev.codeWrites[returnedDigest]?
+  let expectedAccount := (w.tx.rev.accountWrites[depositTarget]?).join
+  w.tx.obs.createdAccounts.contains depositTarget && w.tx.rev.storageClears.contains depositOther &&
+    w.tx.rev.storageClears.contains depositTarget == success &&
+    (w.tx.rev.transient[(depositTarget, (FixedBytes.ofNat 23 : Bytes32))]?).isSome == success &&
+    w.tx.rev.storageWrites.isEmpty && w.tx.obs.storageReads.toList.isEmpty &&
+    (if success then
+      w.tx.rev.accountWrites.size == 1 && w.tx.rev.codeWrites.size == 1 &&
+        expectedCode.any (·.toList == [0x2a]) &&
+        expectedAccount.any (fun a => a.nonce == 5 && a.balance == U256.ofNat 71 && a.codeHash == returnedDigest)
+    else w.tx.rev.accountWrites.isEmpty && w.tx.rev.codeWrites.isEmpty)
+
+private def ctlSuccess : Bool :=
+  match ctlDrive false (ctlChild (successfulInit 2000 [0x2a])) with
+  | (.ok (done, reached), trace) =>
+    trace == [.account depositOther, .keccak [0x2a], .account depositTarget] &&
+      meterFields done.val.gasMeter == (500,0,31,2,1536,13) &&
+      ctlEffects done.val true && ctlWorld reached true && done.val.returnData.toList.isEmpty
+  | _ => false
+
+private def ctlOrdinary (init : ChildOutcome) (expected : MeterFields) (buffer : List UInt8) : Bool :=
+  match ctlDrive true (ctlChild init) with
+  | (.ok (done, reached), trace) =>
+    trace == [.account depositOther] && meterFields done.val.gasMeter == expected &&
+      ctlEffects done.val false && ctlWorld reached false && done.val.returnData.toList == buffer
+  | _ => false
+
+private def ctlFault : Bool :=
+  match ctlDrive true (ctlChild (successfulInit 2000 [0x2a])) with
+  | (.error (.state (.witness (.missing (.node missing)))), trace) =>
+    missing == depositHash 37 && trace == [.account depositOther, .keccak [0x2a], .account depositTarget]
+  | _ => false
+
+#guard ctlSuccess
+#guard ctlOrdinary revertedInit (341,183613,31,5,0,13) [0xef,0x71]
+#guard ctlOrdinary (successfulInit 1535 [0x2a]) (40,183613,31,5,0,13) []
+#guard ctlOrdinary (successfulInit 2000 [0xef]) (40,183613,31,5,0,13) []
+#guard ctlFault
+#guard match chargeCodeDeposit (.ofConfig ctlCfg) (Bytes.ofList [0x2a]) (successfulInit 1535 [0x2a]).frame.gasMeter with
+  | .error (.outOfGas, atCut) => meterFields atCut == (1529,0,17,-3,2,0)
+  | _ => false
+
+end ResumeCompositionControls
 
 end STFSpec.Vm.Runner.Internal

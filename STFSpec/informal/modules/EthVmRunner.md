@@ -139,10 +139,10 @@ In this order:
 - **R-CRE-1** Snapshot; `destroy_storage(target)`; `mark_account_created(target)` (not reverted by later rollbacks within the transaction, D23); `increment_nonce(target)`; run `processCall`.
 - **R-CRE-2** On success, with `c = output`, in this order: `c[0] = 0xEF` → `InvalidContractPrefix` (EIP-3541); `|c| > MAX_CODE_SIZE (0x10000, EIP-7954)` → `OutOfGasError`; charge `6 · ceil32(|c|)/32` execution gas; charge `1530 · |c|` state gas. Any failure: restore the **outer** snapshot, `restore_state_gas`, `forfeit_remaining_gas`, output := ∅, record the error. Otherwise `set_code(target, c)`. On an unsuccessful `processCall`, restore the outer snapshot (`:390–391`).
 
-The private stages in §7 supply nested creation preparation in R-CRE-1
-and code deposit in R-CRE-2. Preparation stops before running init.
-The composed caller still has to execute init and pass its settled result
-with the reached outer snapshot to deposit.
+The private stages in §7 supply nested creation preparation in R-CRE-1,
+code deposit in R-CRE-2 and resumption of the held parent after deposit.
+The composed caller still has to execute and settle init and pass its
+result with the reached preparation to the continuation.
 
 ### 2.6 Frame loop and children
 
@@ -279,6 +279,12 @@ execution/fuel/resource/readiness obligations remain open.
 | Pinned EELS source | Lean declaration | Domain, effects and ordered failures |
 |---|---|---|
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:361–392` and `src/ethereum/forks/amsterdam/state_tracker.py:715–738` at `59c1473d` | Private `finishCodeDeposit` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Consume a settled init result and a supplied outer snapshot. Check and pay in R-CRE-2 order. On success query the exact bytes once and give State the actual answer. Restore the supplied snapshot on ordinary failure. The action and certificate are local to the stage (§7). |
+
+### Supplied private CREATE parent resume
+
+| Pinned EELS source | Lean declaration | Domain, effects and ordered failures |
+|---|---|---|
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:361–392` and `src/ethereum/forks/amsterdam/vm/instructions/system.py:171–185,238–239,303–304` at `59c1473d` | Private `finishPreparedCreation` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Use the outer snapshot in the supplied preparation and an already settled init. Run deposit once. Pass an ordinarily returned child to `resumeAfterCreate`, preserve the reached world and retain a typed installation fault unchanged (§7). |
 
 ### Supplied local precompile adapter
 
@@ -446,6 +452,14 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   bytes and digest, and the reached account. A typed account fault retains the
   query and account-read trace but returns no child or world. The controls
   supply a settled init result and do not run the create caller.
+
+- **Private CREATE parent resume.** Same-file controls supply settled init
+  results for installation, prior revert, prefix rejection and a state charge
+  denied after the hash gas debit. They check all six parent meter fields,
+  the result word and existing stack tail, the PC increment, return bytes,
+  held memory, log data and address observations. They also check restored
+  writes and retention of the created mark. The installation fault returns the
+  exact witness error with one query and the reached account read.
 
 - **Private message selection.** `MessageDispatch.lean` checks a supplied
   table with an instrumented provider and arbitrary unused VM configuration.
@@ -860,6 +874,24 @@ with its child settlement proof. The stage does not derive the init
 result's withheld-grant bound or select a snapshot, execution policy or
 top-level settlement route.
 
+**Private CREATE parent resume (supplied).** The complete action runs deposit
+on the supplied world using the outer snapshot in the preparation. An ordinary
+returned child, including a rejected child, reaches the existing pure resume.
+The resumed frame retains held memory, advances the PC once and records the
+result word and return data. A typed installation fault retains the reached
+base effects and ends the action in the VM fault layer. With a lawful base
+monad, erasing the returned proof gives the complete deposit-then-resume action
+with the same frame and reached world.
+
+The returned parent retains its held baseline and committed spill. Its
+potential is at most the held parent's potential plus the settled init's
+potential. An init bound by the requested grant also bounds the child after
+deposit. If the held potential plus the grant and CREATE access price fits
+within the opening potential, the returned parent's potential plus that price
+fits too. Positive selected access price gives strict decrease. The caller
+supplies the suspension, preparation and settled init for the same reached
+creation, and relates the held meter to the opening meter.
+
 **Supplied entry-kind carrier.** `ExecKind` has exactly the three nullary
 constructors specified in §5, with exhaustive dependent elimination and pairwise
 disjointness checked by private ordinary facade clients. There are no parameters
@@ -1214,11 +1246,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   distinct F10 copied-window proof through the R-LOOP-2 handoff.
 
 - **Nested creation wiring (R-CRE-1/2).** The private stages in §7
-  prepare a supplied suspension and consume a settled init result separately.
-  Compose actual init execution, use the inner snapshot for init settlement
-  and pass the reached outer snapshot to deposit. Carry the separate
-  withheld-grant bound through deposit and parent resume. Top-level creation
-  and composed source, oracle and resource proofs remain open.
+  prepare a supplied suspension and resume its parent after deposit on a
+  supplied settled init result. Run actual init, use the inner snapshot
+  for settlement and pass the reached preparation and child result to the
+  continuation. Discharge its grant and held-frame premises at the actual
+  caller. Top-level creation and composed source, oracle and resource proofs
+  remain open.
 
 - **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. End-to-end F11 and G2–G7 proofs remain open, including exhaustion unreachability.
 

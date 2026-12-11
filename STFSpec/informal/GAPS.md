@@ -1391,11 +1391,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   distinct F10 copied-window proof through the R-LOOP-2 handoff.
 
 - **Nested creation wiring (R-CRE-1/2).** The private stages in §7
-  prepare a supplied suspension and consume a settled init result separately.
-  Compose actual init execution, use the inner snapshot for init settlement
-  and pass the reached outer snapshot to deposit. Carry the separate
-  withheld-grant bound through deposit and parent resume. Top-level creation
-  and composed source, oracle and resource proofs remain open.
+  prepare a supplied suspension and resume its parent after deposit on a
+  supplied settled init result. Run actual init, use the inner snapshot
+  for settlement and pass the reached preparation and child result to the
+  continuation. Discharge its grant and held-frame premises at the actual
+  caller. Top-level creation and composed source, oracle and resource proofs
+  remain open.
 
 - **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. End-to-end F11 and G2–G7 proofs remain open, including exhaustion unreachability.
 
