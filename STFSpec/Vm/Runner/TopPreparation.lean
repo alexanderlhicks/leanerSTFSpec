@@ -53,7 +53,7 @@ def prepareTopLevel {m : Type → Type} [Monad m] [KeccakQuery m]
     VmM m (Except (TransactionOutput × AddrSet) (FrameCtx × Frame × AddrSet)) := do
   let entry : VmWorld m ← get
   let saved := copyTxState entry.tx
-  match ← createEvm env be te paid (entryMeter te) (fun _ => Nat.le_refl _) with
+  match ← createEvm env be te paid (entryMeter te) (fun _ ↦ Nat.le_refl _) with
   | .error err =>
     liftState (restoreTxState saved)
     pure (.error (haltOutput te err,paid))
@@ -68,7 +68,7 @@ theorem prepareTopLevel_run {m : Type → Type} [Monad m] [LawfulMonad m] [Kecca
     ((prepareTopLevel env be te paid).run entry).run = (do
       match ← ((createEvm env be te paid
         ⟨te.executionGasGrant,te.stateGasReservoir,te.stateGasReservoir,0,0,0⟩
-        (fun _ => Nat.le_refl _)).run entry).run with
+        (fun _ ↦ Nat.le_refl _)).run entry).run with
       | .error fault => pure (.error fault)
       | .ok (.error err,reached) =>
         pure (.ok (.error

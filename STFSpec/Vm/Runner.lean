@@ -29,7 +29,8 @@ Library `EthVmRunner`. Its allowed dependencies are listed in `scripts/boundarie
 vocabulary, raw `RunnerEnv`, output records, child outcome conversion, checked control
 carriers, the F14 VM adapter, internal precompile, non-top settlement and
 message-entry helpers, the top-level value-transfer charge, authorization
-recovery, validation, delegation and checked top-level frame preparation.
+recovery, validation, delegation and top-level frame preparation. It also
+exports the internal checked top-level preparation and post-dispatch output projection.
 Recursive execution and fuel guarantees remain open.
 Spec guidance: `STFSpec/informal/modules/EthVmRunner.md`.
 -/

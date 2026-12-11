@@ -22,7 +22,16 @@ Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm
   supplied set and applies each reached insertion. The pair choice applies
   only after the halt. It does not change restoration, read retention, gas
   settlement or either error channel.
-- **R-TOP-3** Otherwise run `processCreate` if `tx_env.is_create`, else `processCall` (`:290–293`). A failed execution contributes no logs and no deletions (`:296–301`). After TransactionEnd tracing (`:303–308`), `refund_counter` is converted with `U256(...)` (`:312`), before state usage (`:318–320`). This unsigned conversion requires both `0 ≤ refundCounter` and `refundCounter < 2^256`; either violation raises `OverflowError` in EELS. The local Lean projection checks both bounds and returns the existing `VmFault.u256Overflow .refundCounter` if either check fails (EthVmCore R-EXC-2). Successful projection to the unchanged Nat output retains the unsigned range for reconstruction through existing Base laws (Q66). Actual normal-return range and fault reachability remain open.
+- **R-TOP-3** Otherwise run `processCreate` if `tx_env.is_create`, else `processCall` (`:290–293`). A failed execution contributes no logs and no deletions (`:296–301`). After TransactionEnd tracing (`:303–308`), `refund_counter` is converted with `U256(...)` (`:312`), before state usage (`:318–320`). This unsigned conversion requires both `0 ≤ refundCounter` and `refundCounter < 2^256`; either violation raises `OverflowError` in EELS. The local Lean projection checks both bounds and returns the existing `VmFault.u256Overflow .refundCounter` if either check fails (EthVmCore R-EXC-2). Successful projection to the unchanged Nat output retains the unsigned range for reconstruction through existing Base laws (Q66).
+
+  A failed top frame always reaches the projection with refund 0. On a
+  revert or an exceptional halt, `process_call` calls `restore_state_gas`
+  (`:456`, `:464`), which sets `refund_counter` to 0 (`gas.py:517`). The
+  code-deposit halt in `process_create` also calls it (`:384`). No step
+  between dispatch and the cast changes the meter (`:295–312`). Thus the
+  conversion fault can occur only after a successful return. The refund
+  range after a successful return and the reachability of the fault there
+  remain open.
 
   When preparation succeeds, keep its returned set in the checked pair
   with the transaction output built after dispatch, including after a
@@ -33,8 +42,9 @@ Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm
   baseline fits the transaction's reservoir. The actual dispatcher must
   supply that bound. The projection preserves the signed state usage and
   the frame output, distinct from its last child return data. On a
-  non-fitting refund it returns the existing conversion diagnostic. Actual
-  reachability and O13 classification remain open.
+  non-fitting refund it returns the existing conversion diagnostic.
+  Reachability after a successful return and O13 classification remain
+  open.
 - **R-TOP-4** `TransactionOutput` (`:86–116`) carries `gas_left`, `refund_counter`, `logs`, `accounts_to_delete`, `error`, `return_data` (= the frame's output), `state_gas_left`, `state_gas_used : Int`. System transactions (`fork.py:724–780`) use the same entry point with `execution_gas_grant = 30_000_000` and a reservoir of `16 · STORAGE_SET` [V].
 
 ### 2.2 Frame preparation (`create_evm`, `interpreter.py:133–232`)
@@ -482,8 +492,12 @@ open.
 **Dispatched output projection controls (R-TOP-3).**
 `TopOutputControls.lean` checks all eight output fields on success, revert
 and halt. It covers the fitting maximum and both non-fitting refund
-boundaries, and checks signed state usage with distinct nonzero spill
-pools and a negative result in a separate case. A separate bounded
+boundaries. The main cases have a spill of 1 and no committed spill, and
+they check the negative signed state usage −2. A separate case checks
+distinct nonzero spill pools (5 and 11) and the positive usage 13. The
+revert with refund 19 and the revert with refund `2^256` are perturbations
+of a supplied frame. EELS cannot reach them, because a reverted top frame
+has refund 0 (R-TOP-3). A separate bounded
 comparison checks every output field on frames observed after actual
 pinned RETURN, REVERT and invalid-opcode dispatch. Four labelled raw
 perturbations check the refund bounds and negative usage. The Lean helper
@@ -590,6 +604,15 @@ def createEvm {m : Type → Type} [Monad m] [KeccakQuery m]
     (paidWrites : AddrSet) (g : GasMeter)
     (entryBound : te.authorizations.isEmpty = false → g.stateGasLeft ≤ g.stateGasBaseline) :
     VmM m (Except ExceptionalHalt (FrameCtx × Frame × AddrSet))
+-- Supplied internal preparation in Runner.Internal. A typed halt restores the
+-- saved writes and returns the entry set (R-TOP-2, Q137).
+def prepareTopLevel {m : Type → Type} [Monad m] [KeccakQuery m]
+    (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment) (paid : AddrSet) :
+    VmM m (Except (TransactionOutput × AddrSet) (FrameCtx × Frame × AddrSet))
+-- Supplied internal projection in Runner.Internal, after dispatch (R-TOP-3).
+def projectTopLevelOutput (result : FrameResult) (reservoir : Nat)
+    (bounded : result.frame.gasMeter.stateGasBaseline ≤ reservoir) :
+    Except VmFault TransactionOutput
 def processTopLevelChecked (env : RunnerEnv m) (b : BudgetPolicy := phiBudget)
     (be : BlockEnvironment) (te : TransactionEnvironment) (paidWrites : AddrSet) :
     VmM m (Except InternalError (TransactionOutput × AddrSet))   -- typed preparation halt: R-TOP-2 (F12, Q137)
@@ -856,7 +879,8 @@ fault. Only the fitting branch computes signed state usage.
 and the returned baseline bound. Success keeps logs and deletions.
 Revert and halt clear both and still use the frame result's output,
 not the frame's last child return data. Dispatch, tracing, production
-of the baseline proof and the refund range of reached frames remain open.
+of the baseline proof and the refund range after a successful return
+remain open (R-TOP-3).
 
 **Authorization creation fault (Q121).** A reached creation entry to
 `setDelegation` fails through `VmM` on any raw meter. The supplied
@@ -991,8 +1015,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Φ + 1 per frame is only a candidate.** It relies on "every continuing opcode costs ≥ 1 execution gas" and "a child returns ≤ the potential it was granted", neither proved; the stipend accounting (2300 returned through `restore_child_gas` on preflight failure, or inside `sub_call` to the child) is covered only by the inequality `transfer cost − stipend = 9000`.
 - **Top-level refund range.** The R-TOP-3 helper supplies the local
   check and existing conversion fault. Prove the returned baseline at
-  the dispatcher and establish whether the fault is reachable on actual
-  dispatched frames (EthVmCore §10). The preparation cast at
+  the dispatcher. R-TOP-3 shows that a failed top frame reaches the
+  projection with refund 0. Establish whether the fault is reachable
+  after an actual successful return (EthVmCore §10). The preparation cast at
   `interpreter.py:279` still executes, but its failure is unreachable by
   R-TOP-2's zero-refund argument.
 - **Host resources.** Gas and fuel do not bound Lean stack depth, allocation or zkVM cycles (ARCHITECTURE §4). 1025 nested runner activations in compiled Lean have not been measured. In the guest process the Python recursion limit is 100,000 (py_ecc raises it; `import ethereum` alone gives 12,288, `src/ethereum/__init__.py:28–30`); deeper host limits are DISC-001 territory (O12).

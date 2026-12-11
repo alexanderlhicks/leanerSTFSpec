@@ -41,20 +41,20 @@ private def emptyTable : PrecompileTable Trace where
   meter_law _ _ _ _ impossible := by contradiction
 private def config : RunnerEnv Trace := ⟨emptyTable,STFSpec.Fork.Amsterdam.vmConfig,a 0xca16⟩
 private def tx (gas : Nat) (create : Bool) : TransactionEnvironment :=
-  ⟨sender,authority,create,Bytes.empty,U256.zero,gas+100000,0,gas,100000,0,∅,∅,#[],
+  ⟨sender,authority,create,Bytes.empty,U256.zero,gas + 100000,0,gas,100000,0,∅,∅,#[],
     #[entryAuth],none,none⟩
 private def code := Bytes.ofList [0x0c]
 private def digest := (KeccakQuery.keccak (m := Id) code.toByteArray).run
 private def world : VmWorld Trace :=
   let pro : PreState Trace :=
-    { getAccount? := fun who => do
+    { getAccount? := fun who ↦ do
         modify (· ++ [(1,who.toNat)])
         pure (.ok (if who = delegate then some ⟨0,U256.ofNat 100,digest⟩ else none))
-      getCode := fun h => do
+      getCode := fun h ↦ do
         modify (· ++ [(2,h.toNat)])
         if h == digest then pure (.ok code.toByteArray) else pure (.error (.missing (.code h)))
-      getStorage := fun _ _ => pure (.error (.missing .leaf))
-      stateRoot := fun _ => pure (.error (.missing .leaf)) }
+      getStorage := fun _ _ ↦ pure (.error (.missing .leaf))
+      stateRoot := fun _ ↦ pure (.error (.missing .leaf)) }
   let t := TxState.new (BlockState.new pro HashConsts.literals)
   let rev : TxRevertible := {t.rev with
     accountWrites := t.rev.accountWrites.insert marker
@@ -81,8 +81,8 @@ private def completeOog (output : TransactionOutput) : Bool :=
     output.returnData.size == 0 && output.stateGasLeft == 100000 && output.stateGasUsed == 0
 
 private def writesPreserved (after : VmWorld Trace) : Bool :=
-  !(after.tx.rev.accountWrites[authority]?.join).isSome &&
-    ((after.tx.rev.accountWrites[marker]?.join).map (fun account => account.balance.toNat)) ==
+  (after.tx.rev.accountWrites[authority]?).isNone &&
+    ((after.tx.rev.accountWrites[marker]?.join).map (fun account ↦ account.balance.toNat)) ==
       some 37 &&
     after.tx.rev.accountOrder.next == 1 &&
     after.tx.rev.accountOrder.toList.map Address.toNat == [marker.toNat] &&

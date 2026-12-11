@@ -56,11 +56,11 @@ private def successFields (r : TransactionOutput) (refund : Nat) : Bool :=
 #guard (match control (-1) none with
   | .error (.u256Overflow .refundCounter) => true
   | _ => false)
-#guard (match control (2^256) (some .revert) with
+#guard (match control (2 ^ 256) (some .revert) with
   | .error (.u256Overflow .refundCounter) => true
   | _ => false)
-#guard (match control (2^256-1) none with
-  | .ok r => commonFields r 103 (-2) && successFields r (2^256-1)
+#guard (match control (2 ^ 256 - 1) none with
+  | .ok r => commonFields r 103 (-2) && successFields r (2 ^ 256 - 1)
   | .error _ => false)
 
 #guard (
