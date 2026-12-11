@@ -1349,9 +1349,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthVmRunner`](modules/EthVmRunner.md)
 
-- **Top-level value-transfer charge:** the helper uses the shared Q132
-  price, and the supplied `createEvm` calls it in call preparation. Supply
-  the R-TOP-2 rollback proof under the entry-meter conditions.
+- **Top-level value-transfer charge.** The helper uses the shared Q132
+  price, and `createEvm` calls it in call preparation. The local R-TOP-2
+  rollback is supplied. Prove its reached source premises in the checked
+  caller.
 
 - **Authorization meter transport (F12):** the standalone `createEvm` uses
   the supplied conditional certificate at commit. Prove the reached State and
@@ -1364,8 +1365,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Checked preparation-halt paid-write result (Q137):** the internal helper
   supplies the checked pair in R-TOP-2 and returns the successful preparation
-  unchanged. Wire it into R-TOP-3 and prove the pinned ordinary and system
-  caller projection with the reached reads and restored State. This does not
+  unchanged. Compose it with dispatch and the R-TOP-3 projection. Prove
+  the pinned ordinary and system caller projection with the reached reads and restored State. This does not
   require equality with a retained mutable source set alias.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
@@ -1394,9 +1395,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Output records and child outcome conversion are supplied.** §3/§4/§5/§7 own
   the records, proof-taking adapter and private facade clients. Actual
-  runFrame/processCall/processCreate/processTopLevelChecked, source refund
-  casts/range evidence, and handoff from the local settlement producer (F11)
-  are open, along with the execution/fuel/resource/readiness gates.
+  runFrame/processCall/processCreate/processTopLevelChecked and handoff
+  from the local settlement producer (F11) are open, along with the
+  execution/fuel/resource/readiness gates.
 
 - **Raw RunnerEnv is supplied:** §3/§5/§7 own its exact three-field Monad-only storage and private complete facade clients. Top-frame copying is supplied. Actual config/table assembly, child transport, execution, the F11 producer proof, D5 coupling, fuel, resource and guest/readiness remain open.
 
@@ -1414,7 +1415,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Termination is unproved.** The measure is a design; no recursive runner definition exists. §3 lists the supplied declarations. G2 (whole-iteration progress), G3 (structural termination), G4–G6 (soundness, completeness/monotonicity, sufficiency) and G7 (internal-error freedom) are all "planned". The Φ argument in §7 is an inference from reading `gas.py` and the handlers.
 - **Φ + 1 per frame is only a candidate.** It relies on "every continuing opcode costs ≥ 1 execution gas" and "a child returns ≤ the potential it was granted", neither proved; the stipend accounting (2300 returned through `restore_child_gas` on preflight failure, or inside `sub_call` to the child) is covered only by the inequality `transfer cost − stipend = 9000`.
-- **Top-level refund range.** `U256(gas_meter.refund_counter)` at `interpreter.py:312` requires `0 ≤ refund_counter ∧ refund_counter < 2^256`; the range proof/fault obligation remains unresolved (EthVmCore §10). The preparation cast at `:279` still executes, but its failure is unreachable by R-TOP-2's zero-refund argument.
+- **Top-level refund range.** The R-TOP-3 helper supplies the local
+  check and existing conversion fault. Prove the returned baseline at
+  the dispatcher and establish whether the fault is reachable on actual
+  dispatched frames (EthVmCore §10). The preparation cast at
+  `interpreter.py:279` still executes, but its failure is unreachable by
+  R-TOP-2's zero-refund argument.
 - **Host resources.** Gas and fuel do not bound Lean stack depth, allocation or zkVM cycles (ARCHITECTURE §4). 1025 nested runner activations in compiled Lean have not been measured. In the guest process the Python recursion limit is 100,000 (py_ecc raises it; `import ethereum` alone gives 12,288, `src/ethereum/__init__.py:28–30`); deeper host limits are DISC-001 territory (O12).
 - **`move_ether` preconditions**: the sender-balance assertion in EthState's `move_ether` is unreachable only because of preflight checks (CALL/CREATE) and transaction validation (top level). EthVmRunner owns the CALL/CREATE caller proof; EthBlock owns the top-level admission proof; both consume EthState's checked `moveEther` contract. Record both proofs before treating the assertion as unreachable.
 - **System transactions** (`fork.py:724–780`) run with 30 M execution gas and a 16-SSTORE reservoir; `phiBudget` gives ≈ 3·10⁷ fuel, which is fine as a bound but the error path (`fork.py:715–719` raises on a failed system call) belongs to EthBlock.

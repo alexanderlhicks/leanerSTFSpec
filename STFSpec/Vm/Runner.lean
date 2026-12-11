@@ -8,6 +8,7 @@ import STFSpec.Vm.Runner.RunChecked
 import STFSpec.Vm.Runner.Environment
 import STFSpec.Vm.Runner.ExecKind
 import STFSpec.Vm.Runner.Output
+import STFSpec.Vm.Runner.TopOutput
 import STFSpec.Vm.Runner.RunPrecompile
 import STFSpec.Vm.Runner.Settlement
 import STFSpec.Vm.Runner.MessageEntry
