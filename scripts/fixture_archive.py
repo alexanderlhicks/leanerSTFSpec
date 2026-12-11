@@ -21,6 +21,15 @@ class FixtureError(ValueError):
     """An archive, metadata or byte-record verification failure."""
 
 
+class ArchiveAuthenticationError(FixtureError):
+    """A snapshot whose observed compressed size or digest does not match the pin."""
+
+    def __init__(self, size_bytes: int, sha256: str):
+        super().__init__("archive fails reference.toml size/sha256 authentication")
+        self.size_bytes = size_bytes
+        self.sha256 = sha256
+
+
 def strict_json(raw: bytes | str) -> Any:
     """Parse JSON, rejecting duplicate keys, constants and lone surrogate escapes."""
     def pairs(entries: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -96,7 +105,7 @@ def authenticated_source(path: pathlib.Path, fixtures: Mapping[str, Any]
                 size += len(chunk)
         sha256 = digest.hexdigest()
         if size != fixtures["size_bytes"] or sha256 != fixtures["sha256"]:
-            raise FixtureError("archive fails reference.toml size/sha256 authentication")
+            raise ArchiveAuthenticationError(size, sha256)
         snapshot.seek(0)
         yield snapshot, sha256
 
