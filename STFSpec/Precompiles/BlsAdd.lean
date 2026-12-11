@@ -14,11 +14,12 @@ import STFSpec.Vm.Core.Config
 import STFSpec.Vm.Core.Precompile
 
 /-!
-# Standalone BLS12-381 G1 and G2 addition and MSM
+# Standalone BLS12-381 entries and private map staging
 
 Library `EthPrecompiles`. This module holds the G1ADD, G2ADD, G1MSM and
 G2MSM entries. Each entry admits and charges its input before visiting
-the points in order.
+the points in order. The private map stage reuses the field decoders and
+point encoders without installing either map entry.
 
 Spec guidance: `STFSpec/informal/modules/EthPrecompiles.md` §§2–7.
 -/
@@ -1420,5 +1421,156 @@ private theorem g2Standalone_priceCongr {m : Type → Type} [Monad m] [KeccakQue
   simp only [bls12G2Msm, g2SelectedResult, g2Selected, stage]
 
 end Msm.Internal
+
+/-! ### Private map staging -/
+
+private def mapEntryResult {P : Type} (width price : Nat)
+    (decode : Bytes → Except ExceptionalHalt P) (finish : P → Bytes)
+    (input : Bytes) (entry : GasMeter) : PrecompileResult :=
+  if input.size ≠ width then .halt .invalidParameter
+  else
+    match chargeGas entry price with
+    | .error fault => .halt fault
+    | .ok paid =>
+      match decode input with
+      | .error fault => .halt fault
+      | .ok value => .ok paid (finish value)
+
+private theorem mapEntryResult_wrongLength {P : Type} (width price : Nat)
+    (decode : Bytes → Except ExceptionalHalt P) (finish : P → Bytes)
+    (input : Bytes) (entry : GasMeter) (wrong : input.size ≠ width) :
+    mapEntryResult width price decode finish input entry = .halt .invalidParameter := by
+  rw [mapEntryResult, ite_eq_left wrong]
+
+private theorem mapEntryResult_unaffordable {P : Type} (width price : Nat)
+    (decode : Bytes → Except ExceptionalHalt P) (finish : P → Bytes)
+    (input : Bytes) (entry : GasMeter) (lengthOk : input.size = width)
+    (short : entry.gasLeft < price) :
+    mapEntryResult width price decode finish input entry = .halt .outOfGas := by
+  rw [mapEntryResult, ite_eq_right (fun wrong => wrong lengthOk),
+    (chargeGas_eq_error_iff _ _ _).2 ⟨short, rfl⟩]
+
+private theorem mapEntryResult_rejected {P : Type} (width price : Nat)
+    (decode : Bytes → Except ExceptionalHalt P) (finish : P → Bytes)
+    (input : Bytes) (entry : GasMeter) (lengthOk : input.size = width)
+    (affordable : price ≤ entry.gasLeft) (fault : ExceptionalHalt)
+    (decoded : decode input = .error fault) :
+    mapEntryResult width price decode finish input entry = .halt fault := by
+  rw [mapEntryResult, ite_eq_right (fun wrong => wrong lengthOk), chargeGas_of_le _ _ affordable, decoded]
+
+private theorem mapEntryResult_success {P : Type} (width price : Nat)
+    (decode : Bytes → Except ExceptionalHalt P) (finish : P → Bytes)
+    (input : Bytes) (entry : GasMeter) (lengthOk : input.size = width)
+    (affordable : price ≤ entry.gasLeft) (value : P) (decoded : decode input = .ok value) :
+    mapEntryResult width price decode finish input entry =
+      .ok { entry with gasLeft := entry.gasLeft - price } (finish value) := by
+  rw [mapEntryResult, ite_eq_right (fun wrong => wrong lengthOk), chargeGas_of_le _ _ affordable, decoded]
+
+private theorem mapEntryResult_meter {P : Type} (width price : Nat)
+    (decode : Bytes → Except ExceptionalHalt P) (finish : P → Bytes)
+    (input : Bytes) (entry : GasMeter) :
+    MeterOk entry (mapEntryResult width price decode finish input entry) := by
+  unfold mapEntryResult
+  split
+  · trivial
+  · by_cases affordable : price ≤ entry.gasLeft
+    · cases decode input with
+      | error fault => simp [chargeGas_of_le _ _ affordable, MeterOk]
+      | ok v => simp [chargeGas_of_le _ _ affordable, MeterOk]
+    · simp [(chargeGas_eq_error_iff entry price .outOfGas).2 ⟨Nat.lt_of_not_ge affordable, rfl⟩,
+        MeterOk]
+
+/-- Stage the G1 field decode, payment and normalized output around a supplied
+cleared map. EELS `vm/precompiled_contracts/bls12_381/bls12_381_g1.py:136–149`. -/
+private def mapG1Result (cfg : VmConfig) (mapCleared : Fq → Proj Fq) (input : Bytes) (entry : GasMeter) :
+    PrecompileResult :=
+  mapEntryResult 64 cfg.costs.precompileBlsG1Map bytesToFq (fun x ↦ g1ToBytes (mapCleared x))
+    input entry
+
+/-- Stage the G2 field-pair decode, payment and normalized output around a supplied
+cleared map. EELS `vm/precompiled_contracts/bls12_381/bls12_381_g2.py:137–151`. -/
+private def mapG2Result (cfg : VmConfig) (mapCleared : Fq2 → Proj Fq2) (input : Bytes) (entry : GasMeter) :
+    PrecompileResult :=
+  mapEntryResult 128 cfg.costs.precompileBlsG2Map bytesToFq2 (fun x ↦ g2ToBytes (mapCleared x))
+    input entry
+
+private theorem mapG1Result_eq (cfg : VmConfig) (mapCleared : Fq → Proj Fq)
+    (input : Bytes) (entry : GasMeter) :
+    mapG1Result cfg mapCleared input entry =
+      mapEntryResult 64 cfg.costs.precompileBlsG1Map bytesToFq
+        (fun value ↦ g1ToBytes (mapCleared value)) input entry := rfl
+
+private theorem mapG2Result_eq (cfg : VmConfig) (mapCleared : Fq2 → Proj Fq2)
+    (input : Bytes) (entry : GasMeter) :
+    mapG2Result cfg mapCleared input entry =
+      mapEntryResult 128 cfg.costs.precompileBlsG2Map bytesToFq2
+        (fun value ↦ g2ToBytes (mapCleared value)) input entry := rfl
+
+private theorem mapEntryResult_satisfies {m : Type → Type} [Monad m] [LawfulMonad m]
+    {P : Type} (width price : Nat) (decode : Bytes → Except ExceptionalHalt P) (finish : P → Bytes)
+    (input : Bytes) (entry : GasMeter) :
+    SatisfiesM (m := m) (MeterOk entry) (pure (mapEntryResult width price decode finish input entry)) := by
+  exact ⟨pure ⟨_, mapEntryResult_meter width price decode finish input entry⟩, map_pure _ _⟩
+
+section MapControls
+
+private def mapWord (v : Nat) : Bytes := (Uint.toBeBytes v).leftPadZero 64
+
+private def mapControlMeter (gas : Nat) : GasMeter := ⟨gas, 37, 61, -11, 6, 3⟩
+
+private def isMapInvalidParameter : PrecompileResult → Bool
+  | .halt .invalidParameter => true
+  | _ => false
+
+private def isMapOutOfGas : PrecompileResult → Bool
+  | .halt .outOfGas => true
+  | _ => false
+
+private def matchesMapSuccess (gas : Nat) (bytes : Bytes) : PrecompileResult → Bool
+  | .ok meter output =>
+    (meter.gasLeft, meter.stateGasLeft, meter.stateGasBaseline, meter.refundCounter,
+      meter.stateGasSpilled, meter.stateGasCommittedSpill) == (gas, 37, 61, -11, 6, 3) &&
+    output.toList == bytes.toList
+  | .halt _ => false
+
+-- Pure unequal marker coordinates check that the reused owner codec normalizes
+-- and encodes the supplied complete result. They are not actual BLS maps.
+private def mapG1Marker (f : Fq) : Proj Fq := ⟨2 * f, 6, 2⟩
+
+private def mapG2Marker (f : Fq2) : Proj Fq2 := ⟨⟨2 * f.c0, 2 * f.c1⟩, ⟨6, 8⟩, ⟨2, 0⟩⟩
+
+private def mapG1Control (price : Nat) :=
+  mapEntryResult 64 price bytesToFq (fun x ↦ g1ToBytes (mapG1Marker x))
+
+private def mapG2Control (price : Nat) :=
+  mapEntryResult 128 price bytesToFq2 (fun x ↦ g2ToBytes (mapG2Marker x))
+
+#guard isMapInvalidParameter (mapG1Control 5500 Bytes.empty (mapControlMeter 0))
+#guard isMapInvalidParameter (mapG1Control 5500 (mapWord 5 ++ mapWord 7) (mapControlMeter 5500))
+#guard isMapOutOfGas (mapG1Control 5500 (mapWord Bls12381.q) (mapControlMeter 5499))
+#guard isMapInvalidParameter (mapG1Control 5500 (mapWord Bls12381.q) (mapControlMeter 5500))
+#guard matchesMapSuccess 0 (mapWord (Bls12381.q - 1) ++ mapWord 3)
+  (mapG1Control 5500 (mapWord (Bls12381.q - 1)) (mapControlMeter 5500))
+#guard matchesMapSuccess 1 (mapWord 5 ++ mapWord 3)
+  (mapG1Control 7 (mapWord 5) (mapControlMeter 8))
+#guard isMapInvalidParameter (mapG2Control 23800 (mapWord 5) (mapControlMeter 0))
+#guard isMapInvalidParameter
+  (mapG2Control 23800 (mapWord 5 ++ mapWord 7 ++ mapWord 3) (mapControlMeter 23800))
+#guard isMapOutOfGas (mapG2Control 23800 (mapWord 5 ++ mapWord Bls12381.q) (mapControlMeter 23799))
+#guard isMapInvalidParameter
+  (mapG2Control 23800 (mapWord 5 ++ mapWord Bls12381.q) (mapControlMeter 23800))
+#guard isMapInvalidParameter
+  (mapG2Control 23800 (mapWord Bls12381.q ++ mapWord 5) (mapControlMeter 23800))
+#guard isMapInvalidParameter
+  (mapG2Control 23800 (mapWord Bls12381.q ++ mapWord Bls12381.q) (mapControlMeter 23800))
+#guard matchesMapSuccess 0 (mapWord 5 ++ mapWord 7 ++ mapWord 3 ++ mapWord 4)
+  (mapG2Control 23800 (mapWord 5 ++ mapWord 7) (mapControlMeter 23800))
+#guard matchesMapSuccess 0 (mapWord 7 ++ mapWord 5 ++ mapWord 3 ++ mapWord 4)
+  (mapG2Control 0 (mapWord 7 ++ mapWord 5) (mapControlMeter 0))
+#guard matchesMapSuccess 0 (mapWord 0 ++ mapWord 0 ++ mapWord 0 ++ mapWord 0)
+  (mapEntryResult 128 0 bytesToFq2 (fun value ↦ g2ToBytes ⟨value, 1, 0⟩)
+    (mapWord 5 ++ mapWord 7) (mapControlMeter 0))
+
+end MapControls
 
 end STFSpec.Precompiles
