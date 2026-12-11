@@ -258,6 +258,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   The concrete source field bridge, resource adequacy and measured cost
   remain open.
 
+- **MSM (R7, D18).** §§5–7 supply the internal bounded kernel and its
+  two laws. The standalone BLS12-381 entries in EthPrecompiles use it.
+  The public `Proj.msm`, `Proj.msmReference` and `Proj.msmWindow` remain
+  open, and so does the refinement obligation in §6.
+
 - **Raw projective normalization (Q124).** The §5 operations, both §7
   laws and the controls in §4 are supplied. The actual provider
   bridges for concrete fields and measured cost remain open. EthCurveMathlib §7 records the point map.
@@ -1300,10 +1305,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   comparisons and the standalone controls leave the host, security and resource
   gates open.
 
-- **Standalone BLS12-381 MSM (Q136):** The configured quote, ordered decoding
-  and exact action laws, standalone entries and controls remain open.
-  Algorithm and cutoff selection, compiled cost evidence, Q83
-  certification and table installation remain separate obligations.
+- **Standalone BLS12-381 MSM composition (Q136):** The standalone
+  entries and complete source-fold equations are supplied (§§3–7).
+  Q83 certification, table installation, full runner/guest composition
+  and production-client and resource cost gates remain open.
 
 - **KZG tag owner:** The PointEvaluation tag aliases `Kzg.versionedHashVersionKzg`.
   Pinned EELS also defines the tag in `forks/amsterdam/transactions.py:64`.
@@ -1336,8 +1341,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   suite exists in EEST sources but not in the zkevm corpus; `test_bls12_precompiles_before_fork`
   and `test_eip_mainnet` fixtures are absent; there is no ECRECOVER area beyond `frontier` and
   `stPreCompiledContracts2` [V: fixture index and file list].
-- **Performance unmeasured.** No numbers exist for pure-Lean MODEXP at 8192 bits, BLS12-381 MSM
-  at `k = 128`, or pairings; the cost envelope in §6 is analytical.
+- **Performance scope.** Pure-Lean MODEXP at 8192 bits and pairing costs
+  remain unmeasured. The standalone MSM measurements in §6 are bounded
+  host observations, not a production-client or resource comparison.
 - **Mathematical-correctness proofs (ii)** inherit every gap of `EthCurveMathlib` and
   `EthPairingMathlib` (group orders, pairing bilinearity).
 - **Discount-table monotonicity** and exact agreement with EIP-2537's published table are not
@@ -1792,8 +1798,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
-- **Field handoff:** connect the concrete EthField carriers and arithmetic to the supplied
-  Mathlib field. Establish nonsingularity for the concrete curves.
+- **Field handoff:** the concrete BLS MSM observation uses the
+  prime and quadratic bridges and nonsingularity checks. Extend the
+  concrete field handoffs and nonsingularity proofs to the remaining uses.
 - **Group operations:** prove the remaining commuting equations in §7 and apply the
   supplied-field negation, doubling, addition, scalar and subgroup laws to their
   concrete curve callers, including the P-256 group operation handoff.
@@ -1825,6 +1832,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **`q`-SDH/KZG binding** has no Lean formalisation we know of; VCV-io lacks pairing groups
   [V: grep of VCV-io at `f5119c6`].
 - The (iii) statements are `EthSecurity`'s (DECISIONS Q44), which has not started; until it does, nothing states KZG binding.
+
+### [`EthPrecompilesMathlib`](modules/EthPrecompilesMathlib.md)
+
+- **Precompile composition:** the standalone equations do not certify Q83,
+  install the entries in the fork table or close the runner and guest gates.
 
 ### [`EthSecurity`](modules/EthSecurity.md)
 
