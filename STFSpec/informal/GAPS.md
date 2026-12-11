@@ -1312,6 +1312,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   Q83 certification, table installation, full runner/guest composition
   and production-client and resource cost gates remain open.
 
+- **BLS12-381 map entries:** The private width, payment, field-admission,
+  normalized output and meter laws are supplied (§§3–4 and 7). The
+  once-cleared map providers, standalone entries and installed table
+  remain open. The local controls do not establish group or guest agreement.
+
 - **KZG tag owner:** The PointEvaluation tag aliases `Kzg.versionedHashVersionKzg`.
   Pinned EELS also defines the tag in `forks/amsterdam/transactions.py:64`.
   EthBlock §3 plans its own name without an EthPrecompiles dependency. A shared
