@@ -771,8 +771,9 @@ the scalar result is canonical infinity. At order one the Boolean result
 is the infinity test on the supplied point. The precompile callers
 establish curve membership. `Proj.inSubgroup_iff` proves the supplied-field
 equivalence to annihilation by the multiplier (EthCurveMathlib §7).
-Concrete subgroup claims also require the group premises below. The
-standalone G1 MSM decoder uses an endomorphism comparison instead.
+Concrete subgroup claims also require the group premises below. Instead
+of `Proj.inSubgroup`, the standalone G1 MSM decoder uses an endomorphism
+comparison.
 EthPrecompiles §7 records its proved agreement with `Proj.inSubgroup`
 at the subgroup order on every on-curve BLS12-381 G1 point.
 

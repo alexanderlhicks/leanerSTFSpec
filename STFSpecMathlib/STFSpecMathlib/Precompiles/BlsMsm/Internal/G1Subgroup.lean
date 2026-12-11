@@ -5,7 +5,6 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 import STFSpec.Precompiles.BlsAdd
 import STFSpecMathlib.Curve.Internal.MsmCoordinates
 import Mathlib.Algebra.Field.Basic
-import Mathlib.Tactic.FieldSimp
 import Mathlib.GroupTheory.OrderOfElement
 import Mathlib.GroupTheory.Index
 import Mathlib.SetTheory.Cardinal.NatCard
@@ -55,7 +54,6 @@ namespace STFSpecMathlib.Internal.BlsG1Subgroup.Generator
 open STFSpec.Curve STFSpec.Field
 
 set_option maxRecDepth 8192
-set_option maxHeartbeats 12000000
 
 private local instance : FieldModulus Bls12381.q where
   one_lt := by decide
@@ -64,10 +62,16 @@ private abbrev Fq := PrimeFieldRef Bls12381.q
 private local instance (n : Nat) : OfNat Fq n := ⟨PrimeFieldRef.ofNat n⟩
 
 private def curve : Weierstrass Fq := ⟨0,4⟩
-private def generator : Proj Fq := ⟨
-  0x17f1d3a73197d7942695638c4fa9ac0fc3688c4f9774b905a14e3a3f171bac586c55e83ff97a1aeffb3af00adb22c6bb,
-  0x08b3f481e3aaa0f1a09e30ed741d8ae4fcf5e095d5d00af600db18cb2c04b3edd03cc744a2888ae40caa232946c5e7e1,
-  1⟩
+/-- Join two 192-bit halves of a coordinate. -/
+private def join192 (high low : Nat) : Nat := high * 2 ^ 192 + low
+/-- The affine x-coordinate of the standard G1 generator. -/
+private def gxNat : Nat := join192 0x17f1d3a73197d7942695638c4fa9ac0fc3688c4f9774b905
+  0xa14e3a3f171bac586c55e83ff97a1aeffb3af00adb22c6bb
+/-- The affine y-coordinate of the standard G1 generator. -/
+private def gyNat : Nat := join192 0x08b3f481e3aaa0f1a09e30ed741d8ae4fcf5e095d5d00af6
+  0x00db18cb2c04b3edd03cc744a2888ae40caa232946c5e7e1
+private def generator : Proj Fq :=
+  ⟨PrimeFieldRef.ofNat gxNat, PrimeFieldRef.ofNat gyNat, 1⟩
 private def absX : Nat := 0xd201000000010000
 private def beta : Fq :=
   0x5f19672fdf76ce51ba69c6076a0f77eaddb3a93be6f89688de17d813620a00022e01fffffffefffe
@@ -477,10 +481,8 @@ private abbrev A := model.Point
 private def beta : Fq :=
   0x5f19672fdf76ce51ba69c6076a0f77eaddb3a93be6f89688de17d813620a00022e01fffffffefffe
 private def absX : Nat := 0xd201000000010000
-private def gx : Fq :=
-  0x17f1d3a73197d7942695638c4fa9ac0fc3688c4f9774b905a14e3a3f171bac586c55e83ff97a1aeffb3af00adb22c6bb
-private def gy : Fq :=
-  0x08b3f481e3aaa0f1a09e30ed741d8ae4fcf5e095d5d00af600db18cb2c04b3edd03cc744a2888ae40caa232946c5e7e1
+private def gx : Fq := (Generator.gxNat : Fq)
+private def gy : Fq := (Generator.gyNat : Fq)
 
 private theorem betaCube : beta ^ 3 = 1 := by decide
 private theorem betaSum : beta ^ 2 + beta + 1 = 0 := by decide

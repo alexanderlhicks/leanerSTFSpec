@@ -16,7 +16,7 @@ G1 subgroup premise of the executable decoder (EthPrecompiles §7).
 
 Prove equality of the complete standalone actions with the source-shaped
 references. Respect the constructor domain and original failure order of
-EthPrecompiles §2.3. Discharge the concrete arithmetic premise without
+EthPrecompiles §2.3. Discharge the concrete arithmetic premises without
 exposing raw projective equality or bypassing the core restrictions in
 CONTRIBUTING §4.
 

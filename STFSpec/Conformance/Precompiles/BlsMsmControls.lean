@@ -26,30 +26,30 @@ private def scalar (n : Nat) : Bytes := (FixedBytes.ofNat (n := 32) n).toBytes
 private def meter (grant : Nat) : GasMeter := ⟨grant,23,31,-7,5,2⟩
 
 /-- Join two 192-bit halves of a field element. -/
-private def fp (high low : Nat) : Nat := high * 2 ^ 192 + low
+private def join192 (high low : Nat) : Nat := high * 2 ^ 192 + low
 
 private def generatorG1 : Bytes :=
-  coordinate (fp 0x17f1d3a73197d7942695638c4fa9ac0fc3688c4f9774b905
+  coordinate (join192 0x17f1d3a73197d7942695638c4fa9ac0fc3688c4f9774b905
     0xa14e3a3f171bac586c55e83ff97a1aeffb3af00adb22c6bb) ++
-  coordinate (fp 0x08b3f481e3aaa0f1a09e30ed741d8ae4fcf5e095d5d00af6
+  coordinate (join192 0x08b3f481e3aaa0f1a09e30ed741d8ae4fcf5e095d5d00af6
     0x00db18cb2c04b3edd03cc744a2888ae40caa232946c5e7e1)
 
 private def generatorG2 : Bytes :=
-  coordinate (fp 0x024aa2b2f08f0a91260805272dc51051c6e47ad4fa403b02
+  coordinate (join192 0x024aa2b2f08f0a91260805272dc51051c6e47ad4fa403b02
     0xb4510b647ae3d1770bac0326a805bbefd48056c8c121bdb8) ++
-  coordinate (fp 0x13e02b6052719f607dacd3a088274f65596bd0d09920b61a
+  coordinate (join192 0x13e02b6052719f607dacd3a088274f65596bd0d09920b61a
     0xb5da61bbdc7f5049334cf11213945d57e5ac7d055d042b7e) ++
-  coordinate (fp 0x0ce5d527727d6e118cc9cdc6da2e351aadfd9baa8cbdd3a7
+  coordinate (join192 0x0ce5d527727d6e118cc9cdc6da2e351aadfd9baa8cbdd3a7
     0x6d429a695160d12c923ac9cc3baca289e193548608b82801) ++
-  coordinate (fp 0x0606c4a02ea734cc32acd2b02bc28b99cb3e287e85a763af
+  coordinate (join192 0x0606c4a02ea734cc32acd2b02bc28b99cb3e287e85a763af
     0x267492ab572e99ab3f370d275cec1da1aaa9075ff05f79be)
 
 /-- An on-curve G2 point with `x = 2` outside the prime-order subgroup. -/
 private def nonSubgroupG2 : Bytes :=
   coordinate 2 ++ coordinate 0 ++
-  coordinate (fp 0x18c6b864ae17dc9da64203ffefb966306425a7bc6aeb7c75
+  coordinate (join192 0x18c6b864ae17dc9da64203ffefb966306425a7bc6aeb7c75
     0x247438372716284a4173830420cd476ba1a365b95bfcec38) ++
-  coordinate (fp 0x172e93db764a8400a7d5071b6b6f5de0da2f0f4a063119ab
+  coordinate (join192 0x172e93db764a8400a7d5071b6b6f5de0da2f0f4a063119ab
     0xca014006b7c40a2cfe291a1924e65db0d6d0fcfbf3bf3d5c)
 
 private def g1 := bls12G1Msm (m := Id) amsterdam (by decide) (by decide)
