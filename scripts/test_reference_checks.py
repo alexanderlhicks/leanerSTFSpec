@@ -39,11 +39,14 @@ class ReferenceChecks(unittest.TestCase):
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, target)
 
-    def check(self, diagnostic=None, fetch=False):
+    def run_checker(self, fetch=False):
         args = [sys.executable, str(ROOT / "scripts/check_reference.py"), "--root", str(self.root)]
         if fetch:
             args += ["--fetch", str(self.root)]
-        result = subprocess.run(args, capture_output=True, text=True)
+        return subprocess.run(args, capture_output=True, text=True)
+
+    def check(self, diagnostic=None, fetch=False):
+        result = self.run_checker(fetch)
         self.assertEqual(result.returncode, 0 if diagnostic is None else 1, result.stdout + result.stderr)
         if diagnostic:
             self.assertIn(diagnostic, result.stdout + result.stderr)
@@ -153,6 +156,30 @@ class ReferenceChecks(unittest.TestCase):
             patch.object(check_reference, "archive_json") as parse,
         ):
             expected = "reference: archive sha256 differs from reference.toml\n" + self.reference_summary(1)
+            self.assertEqual(self.fetch_main(self.root), (1, expected))
+        snapshot.assert_called_once()
+        digest.assert_not_called()
+        parse.assert_not_called()
+
+    def test_archive_changed_after_stat_reports_snapshot_size_and_digest(self):
+        self.archive(PAIR)
+        path = self.root / FIXTURES["asset"]
+        original_authenticate = check_reference.authenticated_source
+
+        def grow_then_authenticate(candidate, fixtures):
+            # The cached-size check has already passed, so only the snapshot can see this write.
+            with candidate.open("ab") as stream:
+                stream.write(b"\0")
+            return original_authenticate(candidate, fixtures)
+
+        with (
+            patch.object(check_reference, "authenticated_source", side_effect=grow_then_authenticate) as snapshot,
+            patch.object(check_reference, "digest") as digest,
+            patch.object(check_reference, "archive_json") as parse,
+        ):
+            expected = ("reference: archive size differs from reference.toml\n"
+                        "reference: archive sha256 differs from reference.toml\n"
+                        + self.reference_summary(2))
             self.assertEqual(self.fetch_main(self.root), (1, expected))
         snapshot.assert_called_once()
         digest.assert_not_called()
@@ -283,12 +310,29 @@ class ReferenceChecks(unittest.TestCase):
                 path.write_text(original.replace("schema = 1", f"schema = {value}", 1))
                 self.check("unsupported reference schema")
 
-    def test_schema_id_rejects_equal_float(self):
+    def test_schema_id_rejects_nonintegers(self):
         path = self.root / "reference.toml"
+        text = path.read_text()
         schema_id = PIN["spec"]["schema_id"]
         original = f"schema_id = {schema_id:#x}"
-        path.write_text(path.read_text().replace(original, f"schema_id = {schema_id}.0", 1))
-        self.check("schema_id must be an integer")
+        for value in (f"{schema_id}.0", "true"):
+            with self.subTest(value=value):
+                path.write_text(text.replace(original, f"schema_id = {value}", 1))
+                self.check("schema_id must be an integer")
+
+    def test_byte_fields_reject_nonintegers_without_composite_check(self):
+        path = self.root / "reference.toml"
+        text = path.read_text()
+        for key in ("protocol_fork_index", "schema_revision"):
+            original = f"{key} = {PIN['spec'][key]:#04x}"
+            self.assertEqual(text.count(original), 1, original)
+            for value in ("1.0", '"1"'):
+                with self.subTest(key=key, value=value):
+                    path.write_text(text.replace(original, f"{key} = {value}", 1))
+                    result = self.run_checker()
+                    self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                     (1, f"reference: {key} must be an integer\n"
+                                         + self.reference_summary(1), ""))
 
     def test_archive_pair(self):
         self.archive({"case": {"statelessInputBytes": "0x1501", "statelessOutputBytes": "0x" + "00" * 43}})
@@ -296,7 +340,11 @@ class ReferenceChecks(unittest.TestCase):
 
     def test_separate_fields_are_not_a_pair(self):
         self.archive({"a": {"statelessInputBytes": "0x1501"}, "b": {"statelessOutputBytes": "0x" + "00" * 43}})
-        self.check("unpaired", fetch=True)
+        result = self.run_checker(fetch=True)
+        name = "blockchain_tests/for_amsterdam/frontier/test/case.json"
+        # A fixture error after authentication is reported once, without a traceback.
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (1, f"reference: {name}: unpaired guest fields\n", ""))
 
     def test_output_width(self):
         self.archive({"statelessInputBytes": "0x1501", "statelessOutputBytes": "0x00"})

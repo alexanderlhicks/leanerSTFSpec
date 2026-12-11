@@ -57,13 +57,14 @@ def check_pin(root, m):
                                   ("fixtures.sha256", fx["sha256"], r"[0-9a-f]{64}")):
         if not isinstance(value, str) or not re.fullmatch(pattern, value):
             errors.append(f"{label} has an invalid shape")
-    for key in ("protocol_fork_index", "schema_revision"):
-        if type(spec[key]) is not int or not 0 <= spec[key] <= 255:
+    integers = True
+    for key in ("protocol_fork_index", "schema_revision", "schema_id"):
+        if type(spec[key]) is not int:
+            errors.append(f"{key} must be an integer")
+            integers = False
+        elif key != "schema_id" and not 0 <= spec[key] <= 255:
             errors.append(f"{key} must fit one byte")
-    schema_id = spec["schema_id"]
-    if type(schema_id) is not int:
-        errors.append("schema_id must be an integer")
-    elif schema_id != (spec["protocol_fork_index"] << 8) | spec["schema_revision"]:
+    if integers and spec["schema_id"] != (spec["protocol_fork_index"] << 8) | spec["schema_revision"]:
         errors.append("schema_id != protocol_fork_index << 8 | schema_revision")
     for key in ("size_bytes", "json_files", "guest_records", "distinct_guest_inputs"):
         if type(fx[key]) is not int or fx[key] <= 0:
@@ -107,21 +108,22 @@ def main():
                     tmp.replace(path)
                 finally:
                     tmp.unlink(missing_ok=True)
-            mismatch = None
+            wrong_size = wrong_digest = False
             if path.stat().st_size != fx["size_bytes"]:
-                mismatch = (True, digest(path) != fx["sha256"])
+                wrong_size, wrong_digest = True, digest(path) != fx["sha256"]
             else:
                 try:
                     files, records, distinct, _ = fixture_stats(path, fx)
                 except ArchiveAuthenticationError as error:
-                    mismatch = (error.size_bytes != fx["size_bytes"], error.sha256 != fx["sha256"])
-            if mismatch is not None:
-                wrong_size, wrong_digest = mismatch
-                if wrong_size:
-                    errors.append("archive size differs from reference.toml")
-                if wrong_digest:
-                    errors.append("archive sha256 differs from reference.toml")
-            else:
+                    wrong_size = error.size_bytes != fx["size_bytes"]
+                    wrong_digest = error.sha256 != fx["sha256"]
+                    if not (wrong_size or wrong_digest):
+                        raise
+            if wrong_size:
+                errors.append("archive size differs from reference.toml")
+            if wrong_digest:
+                errors.append("archive sha256 differs from reference.toml")
+            if not (wrong_size or wrong_digest):
                 for label, actual, expected in (("JSON files", files, fx["json_files"]),
                                                 ("guest records", records, fx["guest_records"]),
                                                 ("distinct inputs (SHA-256 fingerprints)", distinct, fx["distinct_guest_inputs"])):
