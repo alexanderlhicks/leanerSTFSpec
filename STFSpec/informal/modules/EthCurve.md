@@ -1,6 +1,6 @@
 # `EthCurve`: elliptic-curve groups, ECDSA, hash-to-curve maps and point codecs
 
-*Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates, raw negation, doubling, addition, normalization, natural scalar multiplication, the raw subgroup test, the internal bounded MSM kernel, the signature error carrier, secp256k1 recovery, P-256 verification and the BLS12-381 effective cofactor constants are supplied. The public `Proj.msm` operations are planned. Date: 2026-12-11. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates, raw negation, doubling, addition, normalization, natural scalar multiplication, the raw subgroup test, the internal bounded MSM kernel, the signature error carrier, secp256k1 recovery, P-256 verification, the BLS12-381 effective cofactor constants and internal map data, and the private G1 and G2 map references are supplied. The public `Proj.msm` operations are planned. Date: 2026-12-11. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: Montgomery backend results in `EthField` §6 and D6 · interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D25, D26 · questions: B13/Q41, Q44, Q45, Q122, Q123, Q124, Q127, Q128.*
 
 Tags: **[V]** verified by reading pinned source or running the pinned dependency (`esvenv`,
@@ -97,7 +97,11 @@ with the 11-isogeny, and `mapFp2ToG2 u = clearCofactorG2 (isoMapG2 (sswuG2 u))` 
 `map_to_curve` and `clear_cofactor` are used; there is no `hash_to_field` and no DST in the EVM
 path. SSWU's exceptional case and the sign choice through `sgn0` (`optimized_swu.py:56`, `:110`)
 are normative; EEST has `bls12_map_fp_to_g1/isogeny_kernel_values.json` for inputs whose image
-hits the isogeny kernel [V: fixture name].
+hits the isogeny kernel [V: fixture name]. At `59c1473d`, the EELS callers
+`src/ethereum/forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py:121–149`
+and `src/ethereum/forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py:122–151`
+reach these maps through `py_ecc/bls/hash_to_curve.py:91–92,157–158` [V].
+EELS `uv.lock:2236–2246` pins the py-ecc 8.0.0 constants used here (§3).
 
 **R9. BLS12-381 compressed points (ZCash format), for KZG only.** `G1.decompress` on a 48-byte
 big-endian integer `z` (`py_ecc/bls/point_compression.py:80–117`) [V]:
@@ -291,6 +295,57 @@ serialization operations.
 |---|---|---|
 | R2, Q124, py-ecc 8.0.0 `optimized_bn128/optimized_curve.py:146–150`, `optimized_bls12_381/optimized_curve.py:154–158` and `fields/optimized_field_elements.py:127–142,305–323,352–375` | `Proj.toAffine`, `Proj.toXY` and their two §7 laws in `Curve/Point.lean` | Zero `z` selects the distinct infinity variant or zero coordinate pair. On a finite triple, use one supplied inverse and the two ordered products. |
 
+### Supplied BLS map constants
+
+`Curve/Internal/BlsMapConstants.lean` supplies the R8 fixed data in
+`STFSpec.Curve.Internal.BlsMapConstants`. Source ranges below are in
+py-ecc 8.0.0 `py_ecc/optimized_bls12_381/constants.py`, locked by EELS
+`uv.lock:2236–2246` at `59c1473d`.
+
+| Source data | Lean declarations | Complete local contract |
+|---|---|---|
+| G1 SSWU, lines 120–130 | `g1SswuA`, `g1SswuB`, `g1SswuZ`, `g1SqrtMinus11Cubed`, `g1SqrtExponent` | Four canonical residues and the unreduced exponent `(q − 3) / 4`. |
+| G2 SSWU, lines 9–26 | `g2SswuA`, `g2SswuB`, `g2SswuZ`, `g2Etas`, `g2PositiveEighthRoots`, `g2SqrtExponent` | Three canonical pairs, two ordered four-pair sequences, and the unreduced exponent `(q² − 9) / 16`. |
+| G1 11-isogeny, lines 133–308 | `g1IsoXNumerator`, `g1IsoXDenominator`, `g1IsoYNumerator`, `g1IsoYDenominator` | Rows of 12, 11, 16 and 16 residues. The private evaluator multiplies the evaluated x denominator by z (`optimized_swu.py:201–203`). The factor is not a coefficient. |
+| G2 3-isogeny, lines 29–114 | `g2IsoXNumerator`, `g2IsoXDenominator`, `g2IsoYNumerator`, `g2IsoYDenominator` | Four rows of four canonical pairs. Keep the final `(0, 0)` of the x denominator. It affects homogeneous evaluation even though it vanishes in the affine polynomial. |
+
+The row names give the source order. Each row starts at the constant
+coefficient. Pairs list the constant and imaginary components in that order.
+A literal too wide for one line is written as `join192 high low`, which is
+`high * 2 ^ 192 + low`. The G1 and G2 map references also use it for their
+control data.
+
+### Supplied private G1 map reference
+
+`Curve/Internal/BlsG1MapReference.lean` implements the R8 G1 reference over
+existing canonical `PrimeFieldRef` residues. Its operations are Lean-private.
+The library root imports the module for coverage, not as a consumer interface.
+Source paths below are in locked py-ecc 8.0.0 unless stated otherwise.
+
+| Source | Lean declaration | Complete local behavior |
+|---|---|---|
+| `optimized_bls12_381/optimized_swu.py:118–122` | `sqrtDivision` | Form the powered candidate and test its complete square relation. |
+| `optimized_bls12_381/optimized_swu.py:32–61` | `sswuG1Ref` | Repair the exceptional denominator before the root test. On a primary-root miss, update both the numerator and y. Match y to the input parity before multiplying y by the denominator. Return the complete auxiliary-curve triple. |
+| `optimized_bls12_381/optimized_swu.py:173–212` | `isoMapG1Ref` | Reuse the same 15 z powers for descending Horner steps on the four ascending rows. Apply the extra x-denominator z multiplier and the y and z factors for the y rows before the final cross-products. Do not canonicalize a zero-z result. |
+| `bls/hash_to_curve.py:146–158` | `mapToCurveG1Ref` | Compose SSWU and the isogeny without clearing. |
+| `bls/hash_to_curve.py:161–167` and EELS `vm/precompiled_contracts/bls12_381/bls12_381_g1.py:145–149` at `59c1473d` | `mapFpToG1Ref` | Call the existing Q127 scalar multiplication once with `hEffG1` after the map. Retain the complete cleared triple. No wrapper checks, payment or wire encoding are supplied. |
+
+### Supplied private G2 map reference
+
+`Curve/Internal/BlsG2MapReference.lean` implements the R8 G2 reference on
+canonical `PrimeFieldRef` pairs with quadratic coefficient −1. The operations
+and field instances stay Lean-private. The library root imports the module
+for coverage, not as a consumer interface. Source paths below are in locked
+py-ecc 8.0.0 unless stated otherwise.
+
+| Source | Lean declaration | Complete local behavior |
+|---|---|---|
+| `optimized_bls12_381/optimized_swu.py:125–148` | `sqrtDivision` | Try the four primary factors in source order. Return the first match, if any, and retain the original gamma for fallback. |
+| `optimized_bls12_381/optimized_swu.py:66–115` and `fields/optimized_field_elements.py:435–450` | `etaRoot`, `sswuG2Ref` | Repair the exceptional denominator before the root test. On a primary miss, multiply the numerator by `z·t²` and take the first matching eta. For the fixed canonical field and table, the fourth eta is the match if the first three fail. Select the parity of c0 if it is nonzero and of c1 otherwise. Match y to the input parity before multiplying y by the denominator. |
+| `optimized_bls12_381/optimized_swu.py:152–170` | `horner`, `isoMapG2Ref` | Share z, z² and z³ across the four descending Horner evaluations. Include the last zero coefficient of the x denominator and do not multiply that denominator by an extra z. Multiply the evaluated y numerator by y and y denominator by z, then take the three cross-products. Retain the raw zero-z result. |
+| `bls/hash_to_curve.py:91–92` | `mapToCurveG2Ref` | Compose SSWU and the isogeny without clearing. |
+| `bls/hash_to_curve.py:95–101`, `optimized_bls12_381/optimized_clear_cofactor.py:24–27` and EELS `vm/precompiled_contracts/bls12_381/bls12_381_g2.py:148–151` at `59c1473d` | `mapFp2ToG2Ref` | Call Q127 scalar multiplication once with `hEffG2` and retain the complete cleared triple. The caller's admission, payment and wire encoding are outside this module. |
+
 ### Supplied signature error carrier
 
 `Curve/SignatureError.lean` supplies the four nullary §5 constructors through
@@ -308,6 +363,46 @@ The callers own the mappings of either result.
   imports the Curve facade and checks both complete natural values and
   both bit widths. The full-value guards use decimal readbacks of the
   locked literals.
+
+- **BLS map constants (R8).** `Conformance/Curve/BlsMapConstantsControls.lean`
+  imports the internal data directly. It compares all 113 ordered residue
+  slots and both full exponents to independently read locked py-ecc values,
+  without reduction. It checks row lengths, both candidate orders, canonical
+  bounds and exact widths. Negative controls distinguish a one-unit
+  coefficient change, a component swap, either candidate reorder, an
+  exponent change, an in-width noncanonical alias and an oversized residue.
+  The pinned normal and optimized source comparisons also distinguish
+  omitting the G1 x-denominator factor and trimming the G2 trailing zero
+  on complete homogeneous triples. Those source-only observations do not
+  test a Lean map or a precompile result.
+
+- **Private G1 map reference (R8).** The owner module compares the complete
+  SSWU, isogeny and cleared triples on the eight ordinary root and parity
+  combinations, all three repaired inputs and eight isogeny-kernel inputs.
+  The pinned source comparisons retain the full triples and distinguish
+  missing repair, missing x-denominator z, absent or repeated clearing,
+  missing fallback and parity chosen after scaling. Raw zero-z controls
+  retain the complete isogeny result. Test-only normalization compares all
+  128 bytes on three finite inputs and eight kernel inputs. Both indexed
+  Amsterdam `isogeny_kernel_values.json` archive members agree on the
+  eight calldata cases and the committed zero outputs. This is not a full
+  fixture replay or an all-input wire proof.
+
+- **Private G2 map reference (R8).** Seventeen owner-local guards compare
+  the complete SSWU, isogeny and cleared triples and all 256 output bytes.
+  They cover the four primary roots, four eta candidates, denominator repair
+  and both parities in each active coefficient lane. Three more guards check
+  the literal zero isogeny triple and the 256 zero normalization bytes on
+  raw zero-z inputs. The test-only byte observation follows EELS
+  `vm/precompiled_contracts/bls12_381/__init__.py:554–591` at `59c1473d`.
+  The normal and optimized source comparisons cover 70 distinct inputs,
+  including the eight inputs from 16 valid fixture leaves in two Amsterdam
+  archive members. The fixture `fp_map_to_inf` stays finite before clearing
+  and reaches infinity only after clearing. These are direct observations,
+  not block or guest replay. Mutation checks distinguish missing repair,
+  missing eta four, sign after scaling, imaginary-first parity, a trimmed
+  x denominator, an extra G1-style z factor, absent or repeated clearing
+  and swapped output lanes.
 
 - **Signature error carrier.** `Conformance/Curve/SignatureErrorControls.lean`
   imports the Curve facade. Four guards exercise the distinct nullary
@@ -508,7 +603,10 @@ abbrev Bls12381.G1Proj := Proj Bls12381.Fq               -- EELS crypto/kzg.py `
 abbrev Bls12381.G2Proj := Proj Bls12381.Fq2              -- EELS crypto/kzg.py `FQ2`
 def Bn254.g1Gen Bn254.g2Gen Bls12381.g1Gen Bls12381.g2Gen : …
 
--- BLS12-381 hash-to-curve pieces (EIP-2537)
+-- BLS12-381 fixed data are supplied only in Curve.Internal.BlsMapConstants (§3).
+-- The library root imports the fixed data for coverage, not as a consumer interface.
+-- Planned BLS12-381 hash-to-curve pieces (EIP-2537)
+-- The private G1 and G2 references in §3 do not supply these interfaces.
 def Bls12381.sswuG1 : Bls12381.Fq → Proj Bls12381.Fq           -- on the 11-isogenous curve (internal)
 def Bls12381.isoMapG1 : Proj Bls12381.Fq → Bls12381.G1Proj      -- internal
 def Bls12381.mapToCurveG1 (u : Bls12381.Fq) : Bls12381.G1Proj
@@ -581,6 +679,21 @@ representation replacement: only `toAffine`-commuting equations are re-proved.
 natural values. Neither constant has an input, effect or failure path.
 The constants neither implement the clearing operations nor establish a
 subgroup result.
+
+**Internal BLS map constants (R8, supplied).** The §3 tables hold
+canonical naturals below EthField's `Bls12381.q`. The largest occupied
+bit width is 381. The two separate natural exponents have widths 379
+and 758. Private ordinary proofs check `4 · e₁ + 3 = q` and
+`16 · e₂ + 9 = q²`. No selected-field or public caller law follows
+from the data checks.
+
+**Private G1 and G2 map references (R8, supplied).** The definitions consume
+only canonical reference residues or pairs, the fixed R8 data and Q127
+operations. They supply no wire or error operation. The §4 branch controls
+check the complete triples and separate the effective cofactor step from
+the isogeny. All-input Lean correspondence with source triples, tracked
+group membership proofs and an all-input wire law remain open. The bounded
+controls do not establish a production backend, a replacement law or C1–C4.
 
 **Direct secp256k1 recovery (supplied).** R10 applies to the complete
 typed signature and digest domain. The reference uses the existing
@@ -938,10 +1051,15 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   strategy** in Mathlib (no point-counting or CM machinery). `r • G = ∞` for generators is
   checkable by computation (cryptography-specs `Proofs/Bls/G1Order.lean` does it for BLS12-381 G1
   [V]).
-- **SSWU and isogeny constants** (11-isogeny for G1, 3-isogeny for G2) are not yet transcribed;
-  cryptography-specs has only the G2 3-isogeny (`Bls/HashToCurve.lean:139–206`) [V].
-- **Effective cofactor clearing (R8).** The two constants are supplied
-  in §3. The concrete maps and clearing operations remain open. EELS
+- **SSWU and isogeny execution and proofs.** The fixed data are supplied, and
+  both private references execute their literal SSWU and isogeny (§3).
+  Field installation, public map interfaces, all-input correspondence of
+  the homogeneous coefficients, sign and exception proofs, and byte-exact
+  mapping remain open.
+- **Effective cofactor clearing (R8).** Both constants and the single
+  multiplication in each private reference are supplied (§3). The public
+  operations, tracked subgroup proofs, wire and wrapper composition and
+  cost gates remain open. EELS
   and py-ecc multiply by `h_eff`. Cryptography-specs uses the ψ
   endomorphism (`HashToCurve.lean:224–245`) [V]. The equivalence of that
   G2 algorithm with multiplication by `h_eff` on `E'(Fq2)` remains

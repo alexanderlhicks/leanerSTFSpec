@@ -286,10 +286,15 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   strategy** in Mathlib (no point-counting or CM machinery). `r • G = ∞` for generators is
   checkable by computation (cryptography-specs `Proofs/Bls/G1Order.lean` does it for BLS12-381 G1
   [V]).
-- **SSWU and isogeny constants** (11-isogeny for G1, 3-isogeny for G2) are not yet transcribed;
-  cryptography-specs has only the G2 3-isogeny (`Bls/HashToCurve.lean:139–206`) [V].
-- **Effective cofactor clearing (R8).** The two constants are supplied
-  in §3. The concrete maps and clearing operations remain open. EELS
+- **SSWU and isogeny execution and proofs.** The fixed data are supplied, and
+  both private references execute their literal SSWU and isogeny (§3).
+  Field installation, public map interfaces, all-input correspondence of
+  the homogeneous coefficients, sign and exception proofs, and byte-exact
+  mapping remain open.
+- **Effective cofactor clearing (R8).** Both constants and the single
+  multiplication in each private reference are supplied (§3). The public
+  operations, tracked subgroup proofs, wire and wrapper composition and
+  cost gates remain open. EELS
   and py-ecc multiply by `h_eff`. Cryptography-specs uses the ψ
   endomorphism (`HashToCurve.lean:224–245`) [V]. The equivalence of that
   G2 algorithm with multiplication by `h_eff` on `E'(Fq2)` remains
@@ -1316,6 +1321,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   entries and complete source-fold equations are supplied (§§3–7).
   Q83 certification, table installation, full runner/guest composition
   and production-client and resource cost gates remain open.
+
+- **BLS12-381 map entries:** The private width, payment, field-admission,
+  normalized output and meter laws are supplied (§§3–4 and 7). The
+  once-cleared map providers, standalone entries and installed table
+  remain open. The local controls do not establish group or guest agreement.
 
 - **KZG tag owner:** The PointEvaluation tag aliases `Kzg.versionedHashVersionKzg`.
   Pinned EELS also defines the tag in `forks/amsterdam/transactions.py:64`.
