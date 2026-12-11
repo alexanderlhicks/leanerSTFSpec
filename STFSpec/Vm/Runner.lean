@@ -13,6 +13,7 @@ import STFSpec.Vm.Runner.RunPrecompile
 import STFSpec.Vm.Runner.RunCertifiedPrecompile
 import STFSpec.Vm.Runner.Settlement
 import STFSpec.Vm.Runner.MessageEntry
+import STFSpec.Vm.Runner.MessageDispatch
 import STFSpec.Vm.Runner.ChargeValueTransfer
 import STFSpec.Vm.Runner.RecoverAuthority
 import STFSpec.Vm.Runner.ValidateAuthorization

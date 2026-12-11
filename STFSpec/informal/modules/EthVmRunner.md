@@ -1,6 +1,6 @@
 # `EthVmRunner`: message-call and create execution, child frames, precompile dispatch, termination
 
-*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, raw precompile adapter, top-level value-transfer charge, authorization fold, top-level frame preparation with the shared Q132 price, local checked preparation rollback (Q137), and checked post-dispatch output projection (R-TOP-3) supplied. Date: 2026-12-11. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, raw precompile adapter, private message selection, top-level value-transfer charge, authorization fold, top-level frame preparation with the shared Q132 price, local checked preparation rollback (Q137), and checked post-dispatch output projection (R-TOP-3) supplied. Date: 2026-12-11. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F3, F8, F10, F11, F12, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D13, D14, D17, D22, D23, D24, D26 · questions: B11/Q28, B12/Q4, B14, F11, Q6/Q20, Q83, Q91, Q108, Q121, Q129, Q137, Q138.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference not yet checked by proof or execution. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -268,7 +268,7 @@ execution/fuel/resource/readiness obligations remain open.
 
 | Source / operation | Lean declaration and type | Domain, effects and ordered failures | Client / status |
 |---|---|---|---|
-| `vm/interpreter.py:432–436,450–459,467–468` at `59c1473d` and Q138 | `Internal.runCertifiedPrecompile` in `STFSpec/Vm/Runner/RunCertifiedPrecompile.lean` (§5) | A supplied table hit, reached frame, input and saved snapshot with `Monad`. Invoke the selected base action once. Reconstruct the success meter as in R-LOOP-3. On halt preserve the cause, settle gas and restore the supplied snapshot through `liftState`. The restore is in the continuation after the selected base action. | Supplied local action and whole-action erasure under `LawfulMonad`. `RunCertifiedPrecompileControls` checks the complete result and effects (§§4 and 7). `processCall` still owns selection and the snapshot handoff. |
+| `vm/interpreter.py:432–436,450–459,467–468` at `59c1473d` and Q138 | `Internal.runCertifiedPrecompile` in `STFSpec/Vm/Runner/RunCertifiedPrecompile.lean` (§5) | A supplied table hit, reached frame, input and saved snapshot with `Monad`. Invoke the selected base action once. Reconstruct the success meter as in R-LOOP-3. On halt preserve the cause, settle gas and restore the supplied snapshot through `liftState`. The restore is in the continuation after the selected base action. | Supplied local action and whole-action erasure under `LawfulMonad`. `RunCertifiedPrecompileControls` checks the complete result and effects (§§4 and 7). The private message selection below calls it on an enabled hit. The composed `processCall` remains open. |
 | Incorporation assertions at `vm/__init__.py:221,226–228` at `59c1473d`, with F11 and Q138 | `Internal.CertifiedPrecompileResult.toNonTop` and `.returned_le_grant` | The reached local return carries the unchanged baseline and committed spill, nonincreasing potential and the failure-reset fields. Zero entry committed spill supplies the existing F11 carrier. The opening bound separately gives the returned potential bound. | Supplied local proof transport. Actual CALL return and continuation wiring remain open. |
 
 ### Supplied mathematical budget vocabulary
@@ -387,6 +387,13 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 |---|---|---|
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:414–431` | `prepareMessageTransfer` (§5) | Snapshot the entry transaction. Transfer only when selected and nonzero. After successful transfer between distinct addresses, append the supplied-address log with the reached world's F20 topic. An existing `VmFault.state` is returned unchanged. |
 
+### Supplied private message selection
+
+| Pinned EELS source | Lean declaration | Domain, effects and ordered failures |
+|---|---|---|
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:432–448` | Private `dispatchPrepared` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Select by optional code address. Absence or a table miss leaves the reached frame, world and saved snapshot for ordinary execution. A disabled hit runs neither the provider nor ordinary code. Its success has empty output and no frame error. An enabled hit passes the selected action, reached frame, call bytes and saved snapshot to the local Q138 adapter. |
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:414–448` | Private `prepareAndDispatch` in the same module | Bind the actual `prepareMessageTransfer`. Its fault skips selection. On success use its reached frame and world and keep its entry snapshot. This is the local selection, not the loop or composed `processCall`. |
+
 ## 4. Tests
 
 - **Message entry preparation.** `MessageEntryControls.lean` checks the
@@ -397,6 +404,19 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   controls cover sender and recipient witness failures, insufficient balance
   and recipient overflow. They retain exactly the effects reached before the
   failure. These are local preparation controls, not `processCall` execution.
+
+- **Private message selection.** `MessageDispatch.lean` checks a supplied
+  table with an instrumented provider and arbitrary unused VM configuration.
+  An absent code address and a miss with the disabled flag both keep the
+  supplied entry snapshot and reached frame even when the transfer target is an
+  installed entry. A disabled hit on invalid ordinary code leaves the reached
+  frame and produces empty output without a provider call. Enabled payment and
+  denial check the single provider invocation, complete input and meter,
+  complete returned frame and separate output. Denial restores the supplied
+  transaction snapshot without discarding the rest of the world. The
+  preparation proof preserves the original snapshot, reached frame and world.
+  A concrete transfer fault skips the provider. The incoming PC
+  on the ordinary branch is not a post-STOP observation.
 
 - **Signed STOP transaction.** `GoldenStopTransactionControls.lean` checks the
   Amsterdam EEST `test_existing_account_no_refund` transaction through sender
@@ -866,9 +886,29 @@ neither assumes nor proves that the underlying action returns.
 The local return retains the entry baseline for a top caller. For a non-top
 caller, zero entry committed spill gives `ChildSettled` for the exact
 returned frame and error. The opening bound gives the separate potential
-bound for that frame. These facts do not choose a route or prove the
-reached premises. The selected dispatcher, entry and snapshot handoffs,
-and composed caller proofs remain open. See `interpreter.py:432–436,467–468`.
+bound for that frame. These facts do not prove the reached premises. The
+private selector supplies the local entry handoff below. The composed caller
+proofs remain open. See `interpreter.py:432–436,467–468`.
+
+**Private message selection (supplied).** The four `Monad` branch equations
+cover an absent code address, a table miss and both hit branches. The
+ordinary handoff keeps the snapshot from before transfer, not a snapshot of
+the reached world. The disabled tag carries no result payload. Its
+certificate keeps the exact reached frame and separately supports the
+zero-spill non-top return and the opening grant bound. In the reached
+source constructors, output and error are initially empty. A disabled hit
+does not overwrite stale output or error on an arbitrary Python frame.
+
+The complete prepared-action erasure under `LawfulMonad` agrees with the
+raw selection after the same transfer. It preserves the world, original
+snapshot on an ordinary handoff, complete returned frame and output on
+precompile completion, and underlying effects or absence. An outer
+transfer fault is passed through unchanged. This law does not classify
+the corresponding Python exception. The frame transfer log can remain
+after a local halt. Top output and child incorporation discard failed
+logs at their respective boundaries. The selector neither executes the
+ordinary loop nor supplies the composed caller, reached F11 premises or
+whole-call progress.
 
 **Authorization recovery (Q129, supplied).** The operation follows the
 R-AUTH-1 branches in `eoa_delegation.py:132–152` at `59c1473d`. The two
@@ -1055,10 +1095,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. End-to-end F11 and G2–G7 proofs remain open, including exhaustion unreachability.
 
 - **Checked precompile hit (Q138).** The local R-LOOP-3 action, lawful erasure
-  and local F11 and returned-potential facts are supplied (§7). The installed
-  table and provider proofs, actual routing, message-entry and snapshot
-  handoffs, and composed settlement and returned-potential proofs remain
-  open. F10, F11 and F14 caller proofs, D5 coupling and G2–G7 remain separate.
+  and local F11 and returned-potential facts are supplied (§7). The private
+  selector supplies the local message-entry and snapshot handoffs. Installed
+  tables and provider proofs, routing through the composed caller, and composed
+  settlement and returned-potential proofs remain open. F10, F11 and F14
+  caller proofs, D5 coupling and G2–G7 remain separate.
 
 - **Output records and child outcome conversion are supplied.** §3/§4/§5/§7 own
   the records, proof-taking adapter and private facade clients. Actual
