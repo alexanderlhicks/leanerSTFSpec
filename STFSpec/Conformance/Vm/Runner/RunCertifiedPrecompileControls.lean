@@ -10,7 +10,7 @@ import STFSpec.State.TransactionInitialization
 import STFSpec.Vm.Runner
 
 /-!
-# Checked precompile hit controls
+# Q138 precompile adapter controls
 
 Library `EthConformance`. Exercise the selected entry through the Runner facade.
 See `STFSpec/informal/modules/EthVmRunner.md` §§4 and 7.
@@ -60,7 +60,8 @@ private theorem checked_erases {m : Type → Type} [Monad m] [LawfulMonad m]
   congr 1
 
 private theorem nonTop_return (f : Frame) (r : CertifiedPrecompileResult f)
-    (zero : f.gasMeter.stateGasCommittedSpill = 0) (grant : Nat) (opening : f.gasMeter.phi ≤ grant) :
+    (zero : f.gasMeter.stateGasCommittedSpill = 0) (grant : Nat)
+    (opening : f.gasMeter.phi ≤ grant) :
     let child := r.toNonTop zero
     child.val.toChildOutcome child.property = ⟨r.result.frame, r.result.output, r.result.error,
       r.committed.trans zero, r.failedReset⟩ ∧ child.val.frame.gasMeter.phi ≤ grant :=
@@ -78,7 +79,8 @@ private def singletonTable {m : Type → Type} [Monad m] (key : Address) (entry 
       simp [h, h']
   meter_law a p i g hit := by
     by_cases h : a = key
-    · have same := Option.some.inj (show some entry = some p by simpa only [h, ite_true] using hit)
+    · have same := Option.some.inj
+        (show some entry = some p by simpa only [h, ite_true] using hit)
       subst p
       exact law i g
     · simp [h] at hit
@@ -105,7 +107,8 @@ private def meterFields (g : GasMeter) :=
 
 private def frameFields (f : Frame) :=
   (f.pc, f.stack.toList.map U256.toNat, f.memory.toBytes, meterFields f.gasMeter,
-    f.logs.toList.map (fun log => (log.address.toNat, log.topics.toList.map Hash32.toNat, log.data.toList)),
+    f.logs.toList.map (fun log =>
+      (log.address.toNat, log.topics.toList.map Hash32.toNat, log.data.toList)),
     f.accountsToDelete.toList.map Address.toNat, f.returnData.toList,
     f.accessedAddresses.toList.map Address.toNat,
     f.accessedStorageKeys.toList.map (fun (a, s) => (a.toNat, s.toNat)))
@@ -116,7 +119,8 @@ private def generatorX := 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2
 private def generatorY := 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8
 private def recoveryInput (v : Nat) : Bytes :=
   (slot 0).toBytes ++ (slot v).toBytes ++ (slot generatorX).toBytes ++ (slot generatorX).toBytes
-private def keyInput : List UInt8 := ((slot generatorX).toBytes ++ (slot generatorY).toBytes).toList
+private def keyInput : List UInt8 :=
+  ((slot generatorX).toBytes ++ (slot generatorY).toBytes).toList
 private def expectedOutput : List UInt8 :=
   List.replicate 12 0 ++ [12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
     23, 24, 25, 26, 27, 28, 29, 30, 31]
@@ -146,7 +150,8 @@ private def writes (n : Nat) : TxRevertible :=
   {rev with
     accountWrites := rev.accountWrites.insert a (some ⟨n + 2, word (n + 3), hash (n + 4)⟩)
     accountOrder := rev.accountOrder.record a
-    storageWrites := rev.storageWrites.insert a ((∅ : Std.ExtTreeMap Bytes32 U256).insert s (word (n + 5)))
+    storageWrites :=
+      rev.storageWrites.insert a ((∅ : Std.ExtTreeMap Bytes32 U256).insert s (word (n + 5)))
     storageAddressOrder := rev.storageAddressOrder.record a
     storageSlotOrder := rev.storageSlotOrder.insert a (WriteOrder.empty.record s)
     codeWrites := rev.codeWrites.insert (hash (n + 6)) (bytes [81, 0, 82]).toByteArray
@@ -252,7 +257,8 @@ private def scenario (input : Bytes) (gas : Nat) (g : GasMeter) (output : List U
       blockFields after.tx.block == blockFields reached.tx.block
   | _ => false
 
-#guard scenario (recoveryInput 27) 3007 ⟨7, 31, 37, -3, 7, 11⟩ expectedOutput false [[0xa5], keyInput]
+#guard scenario (recoveryInput 27) 3007 ⟨7, 31, 37, -3, 7, 11⟩ expectedOutput false
+  [[0xa5], keyInput]
 #guard scenario (recoveryInput 29) 3000 ⟨0, 31, 37, -3, 7, 11⟩ [] false [[0xa5]]
 #guard scenario (recoveryInput 27) 2999 ⟨0, 37, 37, 0, 0, 11⟩ [] true [[0xa5]]
 
@@ -304,7 +310,8 @@ private def countedWorld : VmWorld Counted := worldOf
     fun _ => (0, .ok ByteArray.empty), fun _ => (0, .ok (hash 619))⟩
 
 private theorem nonlawful_bind_counts (f : Frame) (input : Bytes) (snapshot : TxRevertible) :
-    (((runCertifiedPrecompile countedTable (addr 617) counted (by simp [countedTable, singletonTable])
+    (((runCertifiedPrecompile countedTable (addr 617) counted
+      (by simp [countedTable, singletonTable])
       f input snapshot).run countedWorld).run).1 = 8 ∧
     (((rawAtWorld counted f input snapshot).run countedWorld).run).1 = 9 :=
   ⟨rfl, rfl⟩

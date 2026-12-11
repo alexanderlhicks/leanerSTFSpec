@@ -4857,7 +4857,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   committed-spill-zero preservation, call/create settlement and snapshots,
   returned proof production and runner resume integration remain open.
   EthVmRunner §7 owns the adopted proof-carrying route. The settled executor
-  and the Q138 precompile adapter (EthVmRunner R-LOOP-3) remain open.
+  remains open. EthVmRunner §7 supplies the local Q138 precompile adapter
+  (R-LOOP-3), and its wiring into the runner remains open.
 
 - **F8 address inheritance and SELFDESTRUCT:** The Q108 local CALL context
   and standalone SELFDESTRUCT emission are supplied. Connect runner integration,

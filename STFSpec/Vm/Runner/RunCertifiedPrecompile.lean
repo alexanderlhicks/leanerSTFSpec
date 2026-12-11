@@ -7,7 +7,7 @@ import STFSpec.Vm.Core.StateLift
 import STFSpec.Vm.Runner.RunPrecompile
 
 /-!
-# Checked precompile hit
+# Q138 precompile adapter
 
 Library `EthVmRunner`. Run an already selected entry and settle its result.
 Message entry and dispatch supply the selected hit and rollback snapshot.

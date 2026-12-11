@@ -431,9 +431,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Precompile construction (Q83):** the supplied raw Core carriers (Core §3/§5/§7) and
   the Q83 predicate and Id law (EthVmCore §7) supply no installed table, adapter
-  equation, constructor law packaging or the Q138 precompile adapter
-  (EthVmRunner R-LOOP-3). Generic construction remains open at the unchanged
-  Monad/KeccakQuery sketch; stronger public assumptions
+  equation or constructor law packaging. EthVmRunner R-LOOP-3 and §7 supply the
+  separate local Q138 precompile adapter. Generic construction remains open at
+  the unchanged Monad/KeccakQuery sketch; stronger public assumptions
   need a separate approved proposal. Preserve the same table through
   BlockConfig.runnerEnv; settlement remains Runner-owned.
 

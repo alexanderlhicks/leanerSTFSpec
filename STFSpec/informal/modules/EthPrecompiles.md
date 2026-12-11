@@ -951,7 +951,9 @@ Per precompile operation (the raw helper is separate):
   (ARCHITECTURE §5.5): a precompile frame never
   increases Φ at Id; a generic observed-result consequence additionally needs an
   actual bridge for the action/effects used by the consumer. The checked runner
-  needs the Q138 precompile adapter (EthVmRunner R-LOOP-3).
+  must use the local Q138 precompile adapter, whose erasure law consumes
+  `meter_law` (EthVmRunner R-LOOP-3 and §7). Its composition into the checked
+  caller remains open.
 - [C] **Normal form.** `p = (pSpec).toPrecompile` up to the halt constructor, for every `p`.
   Proved per precompile against an EELS-shaped definition (check order as in EELS).
 - [C] **Gas laws.** Closed forms of §2.2/§2.3, e.g. `sha256Gas n = 60 + 12 * ((n + 31) / 32)`;
