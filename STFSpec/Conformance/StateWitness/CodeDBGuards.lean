@@ -98,19 +98,23 @@ private instance : KeccakQuery ArchiveTrace where
     let answer := keccak256 code
     (answer, (answer, code) :: observations)
 
-private def readSelected (consts : HashConsts) (db : CodeDB) : ArchiveTrace (Except WitnessError ByteArray) :=
+private def readSelected (consts : HashConsts) (db : CodeDB) :
+    ArchiveTrace (Except WitnessError ByteArray) :=
   pure (db.getCode consts (hash CodeDBArchive.targetDigest))
 
-private def matchesRead (expected : Option ByteArray) (result : Except WitnessError ByteArray) : Bool :=
+private def matchesRead (expected : Option ByteArray)
+    (result : Except WitnessError ByteArray) : Bool :=
   match expected, result with
   | some code, .ok actual => actual == code
   | none, .error (.missing (.code actual)) => actual == hash CodeDBArchive.targetDigest
   | _, _ => false
 
-private def checkArchive (control : CodeDBArchive.Input) (expectedRead : Option ByteArray) : Bool :=
+private def checkArchive (control : CodeDBArchive.Input)
+    (expectedRead : Option ByteArray) : Bool :=
   ((do
     let wire ← bytesFromHex? control.wireHex
-    if wire.size != control.size || sha256 wire != FixedBytes.ofNat control.digest then return false
+    if wire.size != control.size || sha256 wire != FixedBytes.ofNat control.digest then
+      return false
     let input ← (deserializeStatelessInput wire).toOption
     let expected ← control.codeQueries.mapM fun (code, digest) => do
       let raw ← bytesFromHex? code
