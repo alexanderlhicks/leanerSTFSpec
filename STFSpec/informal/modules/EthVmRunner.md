@@ -393,6 +393,7 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 |---|---|---|
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:432–448` | Private `dispatchPrepared` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Select by optional code address. Absence or a table miss leaves the reached frame, world and saved snapshot for ordinary execution. A disabled hit runs neither the provider nor ordinary code. Its success has empty output and no frame error. An enabled hit passes the selected action, reached frame, call bytes and saved snapshot to the local Q138 adapter. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:414–448` | Private `prepareAndDispatch` in the same module | Bind the actual `prepareMessageTransfer`. Its fault skips selection. On success use its reached frame and world and keep its entry snapshot. This is the local selection, not the loop or composed `processCall`. |
+| `vm/interpreter.py:414–448,450–468` and `vm/__init__.py:221,226–228` at the pin, with F11 and Q138 | Private `prepareMeteredDispatch` and `MeteredDispatch.nonTopReady?` in the same module | Prepare and select once, retaining the reached meter's equality to the opening meter before selection. Prove complete lawful-action erasure to `prepareAndDispatch`. Only a selected completion can supply the F11 carrier and separate return-grant bound. The two opening premises and the composed caller remain open. |
 
 ## 4. Tests
 
@@ -417,6 +418,16 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   preparation proof preserves the original snapshot, reached frame and world.
   A concrete transfer fault skips the provider. The incoming PC
   on the ordinary branch is not a post-STOP observation.
+
+- **Private checked message continuation.** The same module checks the
+  prepared action with traced account reads and provider calls. Both
+  ordinary cases retain the entry snapshot, reached frame and transferred
+  balances without a finished result. A disabled hit retains that frame
+  and empty success. Enabled success and denial use one provider call
+  after both account reads, with the original input and all six meter
+  fields. Denial restores the saved writes and keeps the local frame log.
+  An underfunded transfer stops after the sender read. Two disabled
+  frames distinguish the F11 postcondition from the return-grant bound.
 
 - **Signed STOP transaction.** `GoldenStopTransactionControls.lean` checks the
   Amsterdam EEST `test_existing_account_no_refund` transaction through sender
@@ -910,6 +921,20 @@ logs at their respective boundaries. The selector neither executes the
 ordinary loop nor supplies the composed caller, reached F11 premises or
 whole-call progress.
 
+**Private checked message continuation (supplied).** Run the same transfer
+once. On success, rebuild only the reached frame's unchanged opening
+meter and retain its equality proof, the original snapshot and the
+reached world. The transfer-log equations preserve that field. Use the
+existing selector once on the reached frame. Under `LawfulMonad`, dropping
+the proof gives the complete `prepareAndDispatch` action, including nominal
+preparation faults and base-monad failures. This introduces no extra
+admission check. An ordinary handoff has no finished result. For a disabled
+or enabled completion, transport zero opening committed spill and the
+opening potential bound separately through the meter equality. Apply
+`toNonTop` for F11 and `returned_le_grant` for the additional bound, retaining
+the exact selected result. The reached premises and actual caller proofs
+remain open.
+
 **Authorization recovery (Q129, supplied).** The operation follows the
 R-AUTH-1 branches in `eoa_delegation.py:132–152` at `59c1473d`. The two
 queries consume their supplied answers in order. The first is the signing
@@ -1096,10 +1121,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Checked precompile hit (Q138).** The local R-LOOP-3 action, lawful erasure
   and local F11 and returned-potential facts are supplied (§7). The private
-  selector supplies the local message-entry and snapshot handoffs. Installed
-  tables and provider proofs, routing through the composed caller, and composed
-  settlement and returned-potential proofs remain open. F10, F11 and F14
-  caller proofs, D5 coupling and G2–G7 remain separate.
+  selector supplies the local message-entry and snapshot handoffs. Its
+  checked continuation transports the two separate opening premises to
+  selected non-top completions. Installed tables and provider proofs,
+  routing through the composed caller, reaching those premises and
+  composing settlement and returned-potential proofs remain open. F10,
+  F11 and F14 caller proofs, D5 coupling and G2–G7 remain separate.
 
 - **Output records and child outcome conversion are supplied.** §3/§4/§5/§7 own
   the records, proof-taking adapter and private facade clients. Actual

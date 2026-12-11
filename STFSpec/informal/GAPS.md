@@ -1394,10 +1394,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Checked precompile hit (Q138).** The local R-LOOP-3 action, lawful erasure
   and local F11 and returned-potential facts are supplied (§7). The private
-  selector supplies the local message-entry and snapshot handoffs. Installed
-  tables and provider proofs, routing through the composed caller, and composed
-  settlement and returned-potential proofs remain open. F10, F11 and F14
-  caller proofs, D5 coupling and G2–G7 remain separate.
+  selector supplies the local message-entry and snapshot handoffs. Its
+  checked continuation transports the two separate opening premises to
+  selected non-top completions. Installed tables and provider proofs,
+  routing through the composed caller, reaching those premises and
+  composing settlement and returned-potential proofs remain open. F10,
+  F11 and F14 caller proofs, D5 coupling and G2–G7 remain separate.
 
 - **Output records and child outcome conversion are supplied.** §3/§4/§5/§7 own
   the records, proof-taking adapter and private facade clients. Actual

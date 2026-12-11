@@ -239,6 +239,141 @@ private theorem reached_miss_keeps_snapshot {m : Type → Type} [Monad m] [Lawfu
     miss_keeps_loop env ctx f saved address code miss]
   simp only [StateT.run_pure, ExceptT.run_pure, map_pure, Except.map]
 
+private structure PreparedMessage (opening : Frame) where
+  frame : Frame
+  snapshot : TxRevertible
+  meter_eq : frame.gasMeter = opening.gasMeter
+
+private def PreparedMessage.erase {opening : Frame} (prepared : PreparedMessage opening) :
+    Frame × TxRevertible :=
+  (prepared.frame, prepared.snapshot)
+
+private def certifyPreparation (opening reached : Frame) (snapshot : TxRevertible) :
+    PreparedMessage opening :=
+  ⟨{reached with gasMeter := opening.gasMeter}, snapshot, rfl⟩
+
+private theorem certifyPreparation_erases (opening reached : Frame) (snapshot : TxRevertible)
+    (meter : reached.gasMeter = opening.gasMeter) :
+    (certifyPreparation opening reached snapshot).erase = (reached, snapshot) := by
+  cases reached
+  simp_all [certifyPreparation, PreparedMessage.erase]
+
+private theorem transferLog_meter (ctx : FrameCtx) (f : Frame) (topic : Hash32) :
+    (emitTransferLog f ctx.systemAddress topic ctx.caller ctx.currentTarget ctx.value).gasMeter =
+      f.gasMeter := by
+  by_cases zero : ctx.value = U256.zero
+  · rw [zero, emitTransferLog_zero]
+  · rw [emitTransferLog_of_ne_zero _ _ _ _ _ _ zero]
+
+/-- Run the existing preparation once and retain the opening meter as evidence
+on its reached frame. The erasure law checks that this field is unchanged. -/
+private def prepareCertified {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
+    VmM m (PreparedMessage opening) := fun world ↦ ExceptT.mk do
+  let prepared ← ((prepareMessageTransfer ctx opening).run world).run
+  pure (prepared.map fun ((reached, snapshot), next) =>
+    (certifyPreparation opening reached snapshot, next))
+
+private theorem prepareCertified_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening : Frame) (world : VmWorld m) :
+    (fun r : Except VmFault (PreparedMessage opening × VmWorld m) =>
+      r.map fun v => (v.1.erase, v.2)) <$> ((prepareCertified ctx opening).run world).run =
+      ((prepareMessageTransfer ctx opening).run world).run := by
+  unfold prepareCertified prepareMessageTransfer
+  simp only [StateT.run, ExceptT.run, ExceptT.mk, map_eq_pure_bind]
+  split
+  · simp only [bind_assoc]
+    congr 1
+    funext result
+    rcases result with fault | ⟨⟨⟩, reached⟩
+    · simp only [pure_bind, Except.map]
+    · simp only [pure_bind, Except.map]
+      split
+      · rw [certifyPreparation_erases opening opening _ rfl]
+      · rw [certifyPreparation_erases opening _ _ (transferLog_meter ctx opening _)]
+  · simp only [pure_bind, Except.map, certifyPreparation_erases opening opening _ rfl]
+
+private structure MeteredDispatch (opening : Frame) where
+  reached : Frame
+  meter_eq : reached.gasMeter = opening.gasMeter
+  branch : MessageBranch reached
+
+private def MeteredDispatch.erase {opening : Frame} (d : MeteredDispatch opening) :
+    Sigma MessageBranch :=
+  ⟨d.reached, d.branch⟩
+
+private def prepareMeteredDispatch {m : Type → Type} [Monad m] (env : RunnerEnv m)
+    (ctx : FrameCtx) (opening : Frame) : VmM m (MeteredDispatch opening) := do
+  let prepared ← prepareCertified ctx opening
+  let branch ← dispatchPrepared env ctx prepared.frame prepared.snapshot
+  pure ⟨prepared.frame, prepared.meter_eq, branch⟩
+
+private theorem prepareMeteredDispatch_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (env : RunnerEnv m) (ctx : FrameCtx) (opening : Frame) (world : VmWorld m) :
+    (fun r : Except VmFault (MeteredDispatch opening × VmWorld m) =>
+      r.map fun v => (v.1.erase, v.2)) <$> ((prepareMeteredDispatch env ctx opening).run world).run =
+      ((prepareAndDispatch env ctx opening).run world).run := by
+  simp only [prepareMeteredDispatch, prepareAndDispatch, StateT.run_bind, ExceptT.run_bind,
+    map_eq_pure_bind, bind_assoc]
+  rw [← prepareCertified_erases ctx opening world]
+  simp only [map_eq_pure_bind, bind_assoc]
+  congr 1
+  funext result
+  rcases result with fault | ⟨⟨reached, snapshot, meter⟩, next⟩
+  · simp only [pure_bind, Except.map]
+  · simp only [StateT.run_pure, ExceptT.run_pure, bind_assoc, pure_bind, Except.map,
+      MeteredDispatch.erase, PreparedMessage.erase]
+    apply congrArg (fun continuation => ((dispatchPrepared env ctx reached snapshot).run next).run >>=
+      continuation)
+    funext selected
+    cases selected <;> simp only [pure_bind] <;> rfl
+
+private def MeteredDispatch.selectedResult? {opening : Frame} (d : MeteredDispatch opening) :
+    Option (CertifiedPrecompileResult d.reached) :=
+  match d.branch with
+  | .loop _ => none
+  | .disabled => some (disabledResult d.reached)
+  | .ran result => some result
+
+/-- Only a selected precompile can finish here. The opening spill and grant
+premises establish different properties of its non-top return. -/
+private def MeteredDispatch.nonTopReady? {opening : Frame} (d : MeteredDispatch opening)
+    (zero : opening.gasMeter.stateGasCommittedSpill = 0) (grant : Nat)
+    (openingBound : opening.gasMeter.phi ≤ grant) :
+    Option {r : FrameResult // ChildSettled r.frame r.error.isSome ∧ r.frame.gasMeter.phi ≤ grant} := do
+  let result ← d.selectedResult?
+  have zeroReached : d.reached.gasMeter.stateGasCommittedSpill = 0 := d.meter_eq ▸ zero
+  have reachedBound : d.reached.gasMeter.phi ≤ grant := d.meter_eq ▸ openingBound
+  let nonTop := result.toNonTop zeroReached
+  pure ⟨nonTop.val, nonTop.property, result.returned_le_grant grant reachedBound⟩
+
+private theorem ordinary_does_not_finish {opening : Frame} (d : MeteredDispatch opening)
+    (snapshot : TxRevertible) (loop : d.branch = .loop snapshot)
+    (zero : opening.gasMeter.stateGasCommittedSpill = 0) (grant : Nat)
+    (openingBound : opening.gasMeter.phi ≤ grant) :
+    d.nonTopReady? zero grant openingBound = none := by
+  unfold MeteredDispatch.nonTopReady? MeteredDispatch.selectedResult?
+  rw [loop]
+  rfl
+
+private theorem disabled_finishes_exactly {opening : Frame} (d : MeteredDispatch opening)
+    (disabled : d.branch = .disabled)
+    (zero : opening.gasMeter.stateGasCommittedSpill = 0) (grant : Nat)
+    (openingBound : opening.gasMeter.phi ≤ grant) :
+    (d.nonTopReady? zero grant openingBound).map Subtype.val =
+      some ⟨d.reached, Bytes.empty, none⟩ := by
+  unfold MeteredDispatch.nonTopReady? MeteredDispatch.selectedResult?
+  rw [disabled]
+  rfl
+
+private theorem enabled_finishes_exactly {opening : Frame} (d : MeteredDispatch opening)
+    (chosen : CertifiedPrecompileResult d.reached) (ran : d.branch = .ran chosen)
+    (zero : opening.gasMeter.stateGasCommittedSpill = 0) (grant : Nat)
+    (openingBound : opening.gasMeter.phi ≤ grant) :
+    (d.nonTopReady? zero grant openingBound).map Subtype.val = some chosen.result := by
+  unfold MeteredDispatch.nonTopReady? MeteredDispatch.selectedResult?
+  rw [ran]
+  rfl
+
 section Controls
 
 /- The test table records the complete argument and entry meter. Its one fixture
@@ -352,6 +487,81 @@ private theorem transfer_fault_control (cfg : VmConfig) :
     let ctx := testContext cfg (some testTarget) false
     ((((prepareAndDispatch env ctx (testFrame 19)).run (testInitial 2)).run).run []) =
       (.error (.state .balanceUnderflow), []) := rfl
+
+private def openingFrame (gas : Nat) : Frame :=
+  {testFrame gas with gasMeter.stateGasCommittedSpill := 0}
+
+private def callerRead : List UInt8 × MeterFields := ([0x43], (0, 0, 0, 0, 0, 0))
+private def targetRead : List UInt8 × MeterFields := ([0x54], (0, 0, 0, 0, 0, 0))
+
+private def tracedWorld (balance : Nat) : VmWorld Probe :=
+  let account (n : Nat) : Account := ⟨0, U256.ofNat n, HashConsts.literals.emptyCodeHash⟩
+  let preState : PreState Probe :=
+    ⟨fun a trace =>
+      let isCaller := a = testCaller
+      (.ok (some (account (if isCaller then balance else 15))),
+        trace ++ [if isCaller then callerRead else targetRead]),
+      fun _ _ => pure (.ok U256.zero), fun _ => pure (.ok ByteArray.empty),
+      fun _ => pure (.ok HashConsts.literals.emptyCodeHash)⟩
+  ⟨TxState.new (BlockState.new preState HashConsts.literals)⟩
+
+private def observedWrite (world : VmWorld Probe) (a : Address) : Option Nat :=
+  (world.tx.rev.accountWrites[a]?).join.map (fun account => account.balance.toNat)
+
+private def loggedOpening (gas : Nat) : Frame :=
+  emitTransferLog (openingFrame gas) testSystem (tracedWorld 30).tx.block.consts.transferTopic
+    testCaller testTarget (U256.ofNat 3)
+
+private def testContinuation (cfg : VmConfig) (selected : Option Address) (disabled : Bool)
+    (gas balance : Nat) :
+    Except VmFault (Frame × RawBranch × Option FrameResult × Option Nat × Option Nat) ×
+      List (List UInt8 × MeterFields) :=
+  let env : RunnerEnv Probe := ⟨testTable, cfg, testSystem⟩
+  let ctx := testContext cfg selected disabled
+  let opening := openingFrame gas
+  let (result, trace) := (((prepareMeteredDispatch env ctx opening).run (tracedWorld balance)).run).run []
+  (result.map fun (d, world) =>
+    let ready := d.nonTopReady? rfl opening.gasMeter.phi (Nat.le_refl _)
+    (d.reached, d.branch.erase, ready.map Subtype.val, observedWrite world testCaller,
+      observedWrite world testTarget), trace)
+
+private theorem ordinary_continuation_controls (cfg : VmConfig) :
+    let expected := (.ok (loggedOpening 9, .loop (copyTxState (tracedWorld 30).tx), none,
+      some 27, some 18), [callerRead, targetRead])
+    testContinuation cfg none true 9 30 = expected ∧
+      testContinuation cfg (some testMissing) true 9 30 = expected :=
+  ⟨rfl, rfl⟩
+
+private theorem disabled_continuation_control (cfg : VmConfig) :
+    let returned : FrameResult := ⟨loggedOpening 9, Bytes.empty, none⟩
+    testContinuation cfg (some testTarget) true 9 30 =
+      (.ok (loggedOpening 9, .disabled returned, some returned, some 27, some 18),
+        [callerRead, targetRead]) := rfl
+
+private theorem enabled_continuation_control (cfg : VmConfig) :
+    let returned : FrameResult := ⟨{loggedOpening 9 with gasMeter.gasLeft := 0},
+      Bytes.ofList [3, 0x19, 0, 0xa0], none⟩
+    testContinuation cfg (some testTarget) false 9 30 =
+      (.ok (loggedOpening 9, .ran returned, some returned, some 27, some 18),
+        [callerRead, targetRead, ([0xa0, 0, 0x19], (9, 31, 37, -3, 7, 0))]) := rfl
+
+private theorem denied_continuation_control (cfg : VmConfig) :
+    let returned : FrameResult := ⟨{loggedOpening 8 with gasMeter := ⟨0, 37, 37, 0, 0, 0⟩},
+      Bytes.empty, some (.halt .outOfGas)⟩
+    testContinuation cfg (some testTarget) false 8 30 =
+      (.ok (loggedOpening 8, .ran returned, some returned, none, none),
+        [callerRead, targetRead, ([0xa0, 0, 0x19], (8, 31, 37, -3, 7, 0))]) := rfl
+
+private theorem faulted_continuation_control (cfg : VmConfig) :
+    testContinuation cfg (some testTarget) false 9 2 =
+      (.error (.state .balanceUnderflow), [callerRead]) := rfl
+
+private theorem spill_and_grant_independent :
+    let withSpill := (disabledResult (testFrame 19)).result
+    let overGrant := (disabledResult (openingFrame 19)).result
+    (withSpill.frame.gasMeter.phi ≤ 37 ∧ ¬ ChildSettled withSpill.frame withSpill.error.isSome) ∧
+      (ChildSettled overGrant.frame overGrant.error.isSome ∧ ¬ overGrant.frame.gasMeter.phi ≤ 25) := by
+  decide
 
 end Controls
 
