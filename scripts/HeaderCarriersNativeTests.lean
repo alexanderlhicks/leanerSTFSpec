@@ -197,7 +197,8 @@ private def observeParent (h : ParentHeader) : List Json :=
    accessor "blobGasUsed" "U64" (toJson (h.blobGasUsed).toNat),
    accessor "parentHash" "Hash32" (toJson (hex (h.parentHash).toBytes))]
 
-private def observeRlp {α : Type} [RlpEncode α] (id : String) (value : α) : List (String × Json) :=
+private def observeRlp {α : Type} [RlpEncode α] (id : String) (value : α) :
+    List (String × Json) :=
   if id.startsWith "forward-rlp/" then
     [("rlp", toJson (hex (Bytes.ofByteArray (Rlp.encodeOf value))))]
   else []
@@ -212,14 +213,16 @@ private def observe (id family variant : String) (values : Array String) : IO Un
       pure (observePrevHeader h, [], "bpo5", observeRlp id h)
     | "ParentHeader", "amsterdam" => do
       let parent := ParentHeader.amsterdam (← constructHeader values)
+      let wire := observeRlp id parent
       match parent with
-      | .amsterdam h => pure (observeHeader h, observeParent parent, "amsterdam", observeRlp id parent)
-      | .bpo5 h => pure (observePrevHeader h, observeParent parent, "bpo5", observeRlp id parent)
+      | .amsterdam h => pure (observeHeader h, observeParent parent, "amsterdam", wire)
+      | .bpo5 h => pure (observePrevHeader h, observeParent parent, "bpo5", wire)
     | "ParentHeader", "bpo5" => do
       let parent := ParentHeader.bpo5 (← constructPrevHeader values)
+      let wire := observeRlp id parent
       match parent with
-      | .amsterdam h => pure (observeHeader h, observeParent parent, "amsterdam", observeRlp id parent)
-      | .bpo5 h => pure (observePrevHeader h, observeParent parent, "bpo5", observeRlp id parent)
+      | .amsterdam h => pure (observeHeader h, observeParent parent, "amsterdam", wire)
+      | .bpo5 h => pure (observePrevHeader h, observeParent parent, "bpo5", wire)
     | _, _ => throw (IO.userError "input family or variant differs")
   emit <| Json.mkObj ([("caseId", toJson id), ("family", toJson family),
     ("variant", toJson actualVariant), ("fields", toJson fields),

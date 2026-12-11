@@ -366,7 +366,8 @@ private def checkFullInput (control : FullInput) : Bool :=
   match wire? with
   | none => false
   | some wire =>
-    if wire.size != control.size || STFSpec.Hash.sha256 wire != FixedBytes.ofNat control.digest then
+    if wire.size != control.size ||
+        STFSpec.Hash.sha256 wire != FixedBytes.ofNat control.digest then
       false
     else
       match deserializeStatelessInput wire with

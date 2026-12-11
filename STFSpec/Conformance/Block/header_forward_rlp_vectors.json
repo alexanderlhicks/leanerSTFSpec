@@ -1,7 +1,6 @@
 {
   "sourceCommit": "59c1473ddfba341babaeca1c97a50e996f639a0b",
   "rlpVersion": "0.1.6",
-  "sourceTapeSha256": "ac937668c67d941a17397fdc1e02bef143257cfed26baf3b8cefb809d22bb87f",
   "vectors": [
     {
       "case": "current-valid",

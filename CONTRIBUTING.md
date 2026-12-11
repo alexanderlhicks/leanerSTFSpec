@@ -1,6 +1,6 @@
 # Contributing to STFspec
 
-*Status: current contributor guidance. Date: 2026-11-21.*
+*Status: current contributor guidance. Date: 2026-12-11.*
 
 Contributions of these kinds are welcome:
 
@@ -350,6 +350,8 @@ lake env lean --run scripts/HeaderCarriersNativeTests.lean .lake/header-carriers
 uv run --no-project --python 3.12 python -B STFSpec/Conformance/Block/header_carriers_differential.py --check-target .lake/header-carriers-interpreted.jsonl
 uv run --no-project --python 3.12 python -B scripts/test_header_carriers_output_parser.py
 uv run --no-project --python 3.12 python -B -O scripts/test_header_carriers_output_parser.py
+uv run --no-project --python 3.12 python -B scripts/test_header_forward_rlp_source.py
+uv run --no-project --python 3.12 python -B -O scripts/test_header_forward_rlp_source.py
 lake build storage-decode-native-tests --wfail
 lake exe check-decls StorageDecodeNativeTests
 lake exe storage-decode-native-tests > .lake/storage-decode-native.jsonl

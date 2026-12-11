@@ -2,8 +2,9 @@
 """Raw header catalogue with a source-derived forward RLP cohort.
 
 The original carrier inputs and projection expectations were frozen before
-source and Lean observation. The additional typed inputs and complete wires are
-from the pinned EELS encoders. Run --write-input PATH before either producer.
+source and Lean observation. header_forward_rlp_source.py produces the additional
+typed inputs and complete wires from the pinned EELS header classes. Run
+--write-input PATH before the native or interpreted producer.
 """
 
 import hashlib
@@ -12,7 +13,7 @@ from pathlib import Path
 
 
 FORWARD_VECTORS = Path(__file__).with_name("header_forward_rlp_vectors.json")
-FORWARD_VECTORS_SHA256 = "b9d8819da1ade8994fe45d0b3854458345644e1664e0addfd5bf30ed86b3ef89"
+FORWARD_VECTORS_SHA256 = "5f080c9792b7c38132a0cec1ab9e782ebfdcd077e919e417e3421a3f2c466f6c"
 
 
 FIELDS = [
