@@ -10,7 +10,7 @@ from collections import Counter
 import hashlib
 import pathlib
 import re
-from fixture_archive import archive_json, authenticated_source, paired_bytes
+from fixture_archive import ArchiveAuthenticationError, archive_json, authenticated_source, paired_bytes
 import sys
 import tarfile
 import tempfile
@@ -107,12 +107,21 @@ def main():
                     tmp.replace(path)
                 finally:
                     tmp.unlink(missing_ok=True)
+            mismatch = None
             if path.stat().st_size != fx["size_bytes"]:
-                errors.append("archive size differs from reference.toml")
-            if digest(path) != fx["sha256"]:
-                errors.append("archive sha256 differs from reference.toml")
-            if not errors:
-                files, records, distinct, _ = fixture_stats(path, fx)
+                mismatch = (True, digest(path) != fx["sha256"])
+            else:
+                try:
+                    files, records, distinct, _ = fixture_stats(path, fx)
+                except ArchiveAuthenticationError as error:
+                    mismatch = (error.size_bytes != fx["size_bytes"], error.sha256 != fx["sha256"])
+            if mismatch is not None:
+                wrong_size, wrong_digest = mismatch
+                if wrong_size:
+                    errors.append("archive size differs from reference.toml")
+                if wrong_digest:
+                    errors.append("archive sha256 differs from reference.toml")
+            else:
                 for label, actual, expected in (("JSON files", files, fx["json_files"]),
                                                 ("guest records", records, fx["guest_records"]),
                                                 ("distinct inputs (SHA-256 fingerprints)", distinct, fx["distinct_guest_inputs"])):
