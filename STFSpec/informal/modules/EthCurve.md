@@ -186,14 +186,16 @@ through `STFSpec.Curve`. The dependency is py-ecc 8.0.0 from the pinned
 
 | Locked dependency item | Lean declaration | Complete local contract |
 |---|---|---|
-| `py_ecc/optimized_bls12_381/constants.py:311`, `H_EFF_G1` | `Bls12381.hEffG1 : Nat` | The exact 64-bit natural value in R8. |
-| `py_ecc/optimized_bls12_381/constants.py:117`, `H_EFF_G2` | `Bls12381.hEffG2 : Nat` | The exact 636-bit natural value at the cited line. |
+| R8, py-ecc 8.0.0 `optimized_bls12_381/constants.py:311`, `H_EFF_G1` | `Bls12381.hEffG1 : Nat` | The exact 64-bit natural value in R8. |
+| R8, py-ecc 8.0.0 `optimized_bls12_381/constants.py:117`, `H_EFF_G2` | `Bls12381.hEffG2 : Nat` | The exact 636-bit natural value at the cited line. |
 
-The uses in `py_ecc/optimized_bls12_381/optimized_clear_cofactor.py:18,27`
-multiply by these values. The pinned EELS callers apply the cofactor after
+The uses in py-ecc 8.0.0 `optimized_bls12_381/optimized_clear_cofactor.py:18,27`
+multiply by these values. EELS calls those multiplications through py-ecc
+`clear_cofactor_G1` (`bls/hash_to_curve.py:161–167`) and `clear_cofactor_G2`
+(`:95–101`). The pinned EELS callers apply the cofactor after
 `map_to_curve` in
-`src/ethereum/forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py:148`
-and `src/ethereum/forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py:149`.
+`src/ethereum/forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py:148` and
+`src/ethereum/forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py:149`.
 
 ### Supplied raw curve carriers
 
@@ -516,6 +518,7 @@ def Bls12381.mapToCurveG2 (u : Bls12381.Fq2) : Bls12381.G2Proj
 def Bls12381.mapFpToG1 (u : Bls12381.Fq) : Bls12381.G1Proj  -- clearCofactorG1 (mapToCurveG1 u)
 def Bls12381.mapFp2ToG2 (u : Bls12381.Fq2) : Bls12381.G2Proj -- clearCofactorG2 (mapToCurveG2 u)
 def Bls12381.clearCofactorG2 (P : Bls12381.G2Proj) : Bls12381.G2Proj
+-- Supplied effective cofactor constants (R8), STFSpec/Curve/BlsEffectiveCofactors.lean.
 def Bls12381.hEffG1 Bls12381.hEffG2 : Nat
 
 -- BLS12-381 ZCash compressed codec (R9)
@@ -940,7 +943,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Effective cofactor clearing (R8).** The two constants are supplied
   in §3. The concrete maps and clearing operations remain open. EELS
   and py-ecc multiply by `h_eff`. Cryptography-specs uses the ψ
-  endomorphism (`HashToCurve.lean:224–245`). The equivalence of that
+  endomorphism (`HashToCurve.lean:224–245`) [V]. The equivalence of that
   G2 algorithm with multiplication by `h_eff` on `E'(Fq2)` remains
   unproved here.
 - **`Fp2` square-root choice** for `G2.decompress` is unspecified beyond `py_ecc`; only the trusted

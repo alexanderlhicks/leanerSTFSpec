@@ -291,7 +291,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Effective cofactor clearing (R8).** The two constants are supplied
   in §3. The concrete maps and clearing operations remain open. EELS
   and py-ecc multiply by `h_eff`. Cryptography-specs uses the ψ
-  endomorphism (`HashToCurve.lean:224–245`). The equivalence of that
+  endomorphism (`HashToCurve.lean:224–245`) [V]. The equivalence of that
   G2 algorithm with multiplication by `h_eff` on `E'(Fq2)` remains
   unproved here.
 - **`Fp2` square-root choice** for `G2.decompress` is unspecified beyond `py_ecc`; only the trusted
