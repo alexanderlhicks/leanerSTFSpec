@@ -9,11 +9,11 @@ import Lean
 # Complete raw header observations
 
 Library `EthConformance`. The runtime catalogue contains inputs only.
-Observations read actual record fields and each common parent getter.
+Observations read record fields, common parent getters and selected forward RLP wires.
 Spec guidance: `STFSpec/informal/modules/EthBlock.md` §§3–7.
 -/
 
-open STFSpec.Base STFSpec.Block Lean
+open STFSpec.Base STFSpec.Block STFSpec.Codec Lean
 
 private def emit (j : Json) : IO Unit := do
   (← IO.getStdout).putStrLn j.compress
@@ -197,28 +197,33 @@ private def observeParent (h : ParentHeader) : List Json :=
    accessor "blobGasUsed" "U64" (toJson (h.blobGasUsed).toNat),
    accessor "parentHash" "Hash32" (toJson (hex (h.parentHash).toBytes))]
 
+private def observeRlp {α : Type} [RlpEncode α] (id : String) (value : α) : List (String × Json) :=
+  if id.startsWith "forward-rlp/" then
+    [("rlp", toJson (hex (Bytes.ofByteArray (Rlp.encodeOf value))))]
+  else []
+
 private def observe (id family variant : String) (values : Array String) : IO Unit := do
-  let (fields, accessors, actualVariant) ← match family, variant with
+  let (fields, accessors, actualVariant, wire) ← match family, variant with
     | "Header", "amsterdam" => do
       let h ← constructHeader values
-      pure (observeHeader h, [], "amsterdam")
+      pure (observeHeader h, [], "amsterdam", observeRlp id h)
     | "PrevHeader", "bpo5" => do
       let h ← constructPrevHeader values
-      pure (observePrevHeader h, [], "bpo5")
+      pure (observePrevHeader h, [], "bpo5", observeRlp id h)
     | "ParentHeader", "amsterdam" => do
       let parent := ParentHeader.amsterdam (← constructHeader values)
       match parent with
-      | .amsterdam h => pure (observeHeader h, observeParent parent, "amsterdam")
-      | .bpo5 h => pure (observePrevHeader h, observeParent parent, "bpo5")
+      | .amsterdam h => pure (observeHeader h, observeParent parent, "amsterdam", observeRlp id parent)
+      | .bpo5 h => pure (observePrevHeader h, observeParent parent, "bpo5", observeRlp id parent)
     | "ParentHeader", "bpo5" => do
       let parent := ParentHeader.bpo5 (← constructPrevHeader values)
       match parent with
-      | .amsterdam h => pure (observeHeader h, observeParent parent, "amsterdam")
-      | .bpo5 h => pure (observePrevHeader h, observeParent parent, "bpo5")
+      | .amsterdam h => pure (observeHeader h, observeParent parent, "amsterdam", observeRlp id parent)
+      | .bpo5 h => pure (observePrevHeader h, observeParent parent, "bpo5", observeRlp id parent)
     | _, _ => throw (IO.userError "input family or variant differs")
-  emit <| Json.mkObj [("caseId", toJson id), ("family", toJson family),
+  emit <| Json.mkObj ([("caseId", toJson id), ("family", toJson family),
     ("variant", toJson actualVariant), ("fields", toJson fields),
-    ("commonAccessors", toJson accessors)]
+    ("commonAccessors", toJson accessors)] ++ wire)
 
 /-- Emit complete actual observations from the input-only catalogue. -/
 def main (args : List String) : IO UInt32 := do
@@ -227,8 +232,8 @@ def main (args : List String) : IO UInt32 := do
       | [path] => pure path
       | _ => throw (IO.userError "expected one input path")
     let rows := (← IO.FS.readFile path).splitOn "\n" |>.filter (· != "")
-    emit <| Json.mkObj [("schema", toJson "header-carriers-v1"),
-      ("catalog", toJson "4639932a31950e19686713ce32266d01ba172dc64417b66d0c922a3cb2152d63"),
+    emit <| Json.mkObj [("schema", toJson "header-carriers-v2"),
+      ("catalog", toJson "f10823442ac24390a432f8237759fb136c46e4d2d0cc1f9f2f2bd33c5d6fa726"),
       ("count", toJson rows.length)]
     for row in rows do
       match row.splitOn "\t" with

@@ -34,13 +34,27 @@ class HeaderOutput(unittest.TestCase):
         cls.good = encode(cls.frames)
 
     def test_complete_catalogue(self):
-        self.assertEqual(reader.check_bytes(self.good), 2798)
+        self.assertEqual(reader.check_bytes(self.good), 2810)
         rows = self.frames[1:-1]
-        self.assertEqual(sum(len(row["fields"]) for row in rows), 61638)
-        self.assertEqual(sum(len(row["commonAccessors"]) for row in rows), 12591)
+        self.assertEqual(sum(len(row["fields"]) for row in rows), 61902)
+        self.assertEqual(sum(len(row["commonAccessors"]) for row in rows), 12645)
         self.assertEqual({(row["family"], row["variant"]) for row in rows},
                          {("Header", "amsterdam"), ("PrevHeader", "bpo5"),
                           ("ParentHeader", "amsterdam"), ("ParentHeader", "bpo5")})
+
+    def test_forward_rlp_cases(self):
+        rows = [row for row in self.frames[1:-1] if "rlp" in row]
+        self.assertEqual(len(rows), 12)
+        self.assertEqual(sum(len(bytes.fromhex(row["rlp"])) for row in rows), 7880)
+        for direct, parent in zip(rows[::2], rows[1::2], strict=True):
+            self.assertIn(direct["family"], ("Header", "PrevHeader"))
+            self.assertEqual(parent["family"], "ParentHeader")
+            self.assertEqual(parent["variant"], direct["variant"])
+            self.assertEqual(parent["fields"], direct["fields"])
+            self.assertEqual(parent["rlp"], direct["rlp"])
+            for wrong_type in (True, 1, None, [], {}):
+                with self.assertRaises(ValueError):
+                    reader.exact({**direct, "rlp": wrong_type}, direct)
 
     def test_every_field_and_accessor_position(self):
         # All four families, including both same-common-field parent variants.
@@ -123,12 +137,22 @@ class HeaderOutput(unittest.TestCase):
                          if row.get("fields") and len(str(row["fields"][12]["value"])) == 2050)
         mutation("truncated-long-data", lambda r: r[long_data]["fields"][12].__setitem__(
             "value", r[long_data]["fields"][12]["value"][:-2]))
+        wire_row = next(i for i, row in enumerate(self.frames) if "rlp" in row)
+        expected_wire = self.frames[wire_row]["rlp"]
+        mutation("missing-wire", lambda r: r[wire_row].pop("rlp"))
+        mutation("wire-on-carrier-row", lambda r: r[1].__setitem__("rlp", expected_wire))
+        mutation("truncated-wire", lambda r: r[wire_row].__setitem__("rlp", expected_wire[:-2]))
+        mutation("changed-wire", lambda r: r[wire_row].__setitem__("rlp", changed(expected_wire)))
+        mutation("nonhex-wire", lambda r: r[wire_row].__setitem__("rlp", "zz" + expected_wire[2:]))
+        mutation("bool-wire", lambda r: r[wire_row].__setitem__("rlp", True))
+        mutation("wrong-parent-wire", lambda r: r[wire_row + 1].__setitem__(
+            "rlp", self.frames[wire_row + 2]["rlp"]))
         for label, raw in {
             "empty": b"", "missing-lf": self.good[:-1], "crlf": self.good.replace(b"\n", b"\r\n"),
             "blank": b"\n" + self.good, "bom": b"\xef\xbb\xbf" + self.good,
             "extra-json": self.good + b"{}\n", "array": b"[]\n",
             "invalid-utf8": b"\xff" + self.good,
-            "duplicate-key": self.good.replace(b'"count":2798', b'"count":2798,"count":2798', 1),
+            "duplicate-key": self.good.replace(b'"count":2810', b'"count":2810,"count":2810', 1),
             "duplicate-nested-key": self.good.replace(
                 b'"position":0', b'"position":0,"position":0', 1),
             "negative-zero": self.good.replace(b'"value":0', b'"value":-0', 1),
