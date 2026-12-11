@@ -44,6 +44,11 @@ Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm
   the frame output, distinct from its last child return data. On a
   non-fitting refund it returns the existing conversion diagnostic.
   O13 classification remains open.
+
+  The private message continuation supplies this projection for a
+  selected precompile completion, including a disabled hit. It takes
+  the bound on the opening baseline and transports it to that exact
+  result. The ordinary handoff has no selected output.
 - **R-TOP-4** `TransactionOutput` (`:86–116`) carries `gas_left`, `refund_counter`, `logs`, `accounts_to_delete`, `error`, `return_data` (= the frame's output), `state_gas_left`, `state_gas_used : Int`. System transactions (`fork.py:724–780`) use the same entry point with `execution_gas_grant = 30_000_000` and a reservoir of `16 · STORAGE_SET` [V].
 
 ### 2.2 Frame preparation (`create_evm`, `interpreter.py:133–232`)
@@ -394,6 +399,7 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:432–448` | Private `dispatchPrepared` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Select by optional code address. Absence or a table miss leaves the reached frame, world and saved snapshot for ordinary execution. A disabled hit runs neither the provider nor ordinary code. Its success has empty output and no frame error. An enabled hit passes the selected action, reached frame, call bytes and saved snapshot to the local Q138 adapter. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:414–448` | Private `prepareAndDispatch` in the same module | Bind the actual `prepareMessageTransfer`. Its fault skips selection. On success use its reached frame and world and keep its entry snapshot. This is the local selection, not the loop or composed `processCall`. |
 | `vm/interpreter.py:414–448,450–468` and `vm/__init__.py:221,226–228` at the pin, with F11 and Q138 | Private `prepareMeteredDispatch` and `MeteredDispatch.nonTopReady?` in the same module | Prepare and select once, retaining the reached meter's equality to the opening meter before selection. Prove complete lawful-action erasure to `prepareAndDispatch`. Only a selected completion can supply the F11 carrier and separate return-grant bound. The two opening premises and the composed caller remain open. |
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:295–321,432–448,450–468` and `vm/gas.py:558–591` at the pin | Private `MeteredDispatch.projectSelectedTop?` in the same module | Use the exact selected result and a proof that the opening baseline fits the supplied transaction reservoir. An ordinary handoff returns `none`. A disabled or enabled completion uses `projectTopLevelOutput` without replaying any action. A reached refund conversion fault is a selected error inside `some`. |
 
 ## 4. Tests
 
@@ -428,6 +434,18 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   fields. Denial restores the saved writes and keeps the local frame log.
   An underfunded transfer stops after the sender read. Two disabled
   frames distinguish the F11 postcondition from the return-grant bound.
+
+- **Private selected top output (R-TOP-3).** The same module checks every
+  output field on disabled success and enabled success and halt. The
+  reservoir differs from the opening baseline, and all three retain
+  positive committed spill. The controls compare complete frames, output
+  bytes, the retained or suppressed logs and deletions, and the ordered
+  read and provider trace. The halt restores the message snapshot.
+  An ordinary miss keeps its reached frame and snapshot and produces no
+  selected output, even with a negative opening refund. Separate raw
+  controls distinguish both selected refund faults from this absence
+  and check negative signed usage. They do not establish which raw
+  meters actual top preparation can produce.
 
 - **Signed STOP transaction.** `GoldenStopTransactionControls.lean` checks the
   Amsterdam EEST `test_existing_account_no_refund` transaction through sender
@@ -1011,9 +1029,17 @@ fault. Only the fitting branch computes signed state usage.
 `projectTopLevelOutput_ok` gives all eight fields with both refund bounds
 and the returned baseline bound. Success keeps logs and deletions.
 Revert and halt clear both and still use the frame result's output,
-not the frame's last child return data. Dispatch, tracing, production
-of the baseline proof and the refund range after a successful return
-remain open (R-TOP-3).
+not the frame's last child return data.
+
+For the private selected message result, `MeteredDispatch.projectSelectedTop?`
+uses the preserved meter equality and the selected certificate's baseline
+equality to supply the projector's proof from the opening bound. It needs
+no F11 or return-grant premise. Its three equations preserve `none` for
+an ordinary handoff, project the complete reached disabled result and
+project the exact certified enabled result. Neither selected equation
+removes the refund check, and neither replays the message action.
+Composed dispatch and tracing, the reached opening bound and the refund
+range after a successful return remain open (R-TOP-3).
 
 **Authorization creation fault (Q121).** A reached creation entry to
 `setDelegation` fails through `VmM` on any raw meter. The supplied
@@ -1151,12 +1177,14 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Termination is unproved.** The measure is a design; no recursive runner definition exists. §3 lists the supplied declarations. G2 (whole-iteration progress), G3 (structural termination), G4–G6 (soundness, completeness/monotonicity, sufficiency) and G7 (internal-error freedom) are all "planned". The Φ argument in §7 is an inference from reading `gas.py` and the handlers.
 - **Φ + 1 per frame is only a candidate.** It relies on "every continuing opcode costs ≥ 1 execution gas" and "a child returns ≤ the potential it was granted", neither proved; the stipend accounting (2300 returned through `restore_child_gas` on preflight failure, or inside `sub_call` to the child) is covered only by the inequality `transfer cost − stipend = 9000`.
 - **Top-level refund range.** The R-TOP-3 helper supplies the local
-  check and existing conversion fault. Prove the returned baseline at
-  the dispatcher. R-TOP-3 shows that a failed top frame reaches the
+  check and existing conversion fault. The private selected projection
+  transports the opening baseline bound. Prove that bound from actual
+  top preparation and supply the returned baseline proof for the other
+  dispatch routes. R-TOP-3 shows that a failed top frame reaches the
   projection with refund 0. Establish whether the fault is reachable
-  after an actual successful return (EthVmCore §10). The preparation cast at
-  `interpreter.py:279` still executes, but its failure is unreachable by
-  R-TOP-2's zero-refund argument.
+  after an actual successful return (EthVmCore §10). The preparation cast
+  at `interpreter.py:279` still executes, but its failure is unreachable as
+  R-TOP-2 explains.
 - **Host resources.** Gas and fuel do not bound Lean stack depth, allocation or zkVM cycles (ARCHITECTURE §4). 1025 nested runner activations in compiled Lean have not been measured. In the guest process the Python recursion limit is 100,000 (py_ecc raises it; `import ethereum` alone gives 12,288, `src/ethereum/__init__.py:28–30`); deeper host limits are DISC-001 territory (O12).
 - **`move_ether` preconditions**: the sender-balance assertion in EthState's `move_ether` is unreachable only because of preflight checks (CALL/CREATE) and transaction validation (top level). EthVmRunner owns the CALL/CREATE caller proof; EthBlock owns the top-level admission proof; both consume EthState's checked `moveEther` contract. Record both proofs before treating the assertion as unreachable.
 - **System transactions** (`fork.py:724–780`) run with 30 M execution gas and a 16-SSTORE reservoir; `phiBudget` gives ≈ 3·10⁷ fuel, which is fine as a bound but the error path (`fork.py:715–719` raises on a failed system call) belongs to EthBlock.

@@ -8,13 +8,14 @@ import STFSpec.Vm.Core.Jumpdest
 import STFSpec.Vm.Runner.Environment
 import STFSpec.Vm.Runner.MessageEntry
 import STFSpec.Vm.Runner.RunCertifiedPrecompile
+import STFSpec.Vm.Runner.TopOutput
 
 /-!
 # Private message dispatch
 
 Library `EthVmRunner`. Select a local precompile handoff after message entry.
 Ordinary execution and the composed caller are not supplied here.
-Spec guidance: `STFSpec/informal/modules/EthVmRunner.md` R-CALL-3 and §7.
+Spec guidance: `STFSpec/informal/modules/EthVmRunner.md` R-CALL-3, R-TOP-3 and §7.
 -/
 
 namespace STFSpec.Vm.Runner.Internal
@@ -374,6 +375,42 @@ private theorem enabled_finishes_exactly {opening : Frame} (d : MeteredDispatch 
   rw [ran]
   rfl
 
+/-- Project the selected completion, without running any part of the message
+again. An ordinary handoff has no output. A selected refund fault is still
+a selection. EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:295–321`. -/
+private def MeteredDispatch.projectSelectedTop? {opening : Frame} (d : MeteredDispatch opening)
+    (reservoir : Nat) (bound : opening.gasMeter.stateGasBaseline ≤ reservoir) :
+    Option (Except VmFault TransactionOutput) := do
+  let chosen ← d.selectedResult?
+  have reachedBound : d.reached.gasMeter.stateGasBaseline ≤ reservoir := d.meter_eq ▸ bound
+  pure (projectTopLevelOutput chosen.result reservoir (chosen.baseline ▸ reachedBound))
+
+private theorem ordinary_does_not_project_top {opening : Frame} (d : MeteredDispatch opening)
+    (snapshot : TxRevertible) (loop : d.branch = .loop snapshot)
+    (reservoir : Nat) (bound : opening.gasMeter.stateGasBaseline ≤ reservoir) :
+    d.projectSelectedTop? reservoir bound = none := by
+  unfold MeteredDispatch.projectSelectedTop? MeteredDispatch.selectedResult?
+  rw [loop]
+  rfl
+
+private theorem disabled_projects_exactly_top {opening : Frame} (d : MeteredDispatch opening)
+    (disabled : d.branch = .disabled)
+    (reservoir : Nat) (bound : opening.gasMeter.stateGasBaseline ≤ reservoir) :
+    d.projectSelectedTop? reservoir bound =
+      some (projectTopLevelOutput ⟨d.reached, Bytes.empty, none⟩ reservoir (d.meter_eq ▸ bound)) := by
+  unfold MeteredDispatch.projectSelectedTop? MeteredDispatch.selectedResult?
+  rw [disabled]
+  rfl
+
+private theorem enabled_projects_exactly_top {opening : Frame} (d : MeteredDispatch opening)
+    (chosen : CertifiedPrecompileResult d.reached) (ran : d.branch = .ran chosen)
+    (reservoir : Nat) (bound : opening.gasMeter.stateGasBaseline ≤ reservoir) :
+    d.projectSelectedTop? reservoir bound =
+      some (projectTopLevelOutput chosen.result reservoir (chosen.baseline ▸ d.meter_eq ▸ bound)) := by
+  unfold MeteredDispatch.projectSelectedTop? MeteredDispatch.selectedResult?
+  rw [ran]
+  rfl
+
 section Controls
 
 /- The test table records the complete argument and entry meter. Its one fixture
@@ -562,6 +599,94 @@ private theorem spill_and_grant_independent :
     (withSpill.frame.gasMeter.phi ≤ 37 ∧ ¬ ChildSettled withSpill.frame withSpill.error.isSome) ∧
       (ChildSettled overGrant.frame overGrant.error.isSome ∧ ¬ overGrant.frame.gasMeter.phi ≤ 25) := by
   decide
+
+private def topOpening (gas : Nat) (refund : Int) : Frame :=
+  {testFrame gas with
+    gasMeter.refundCounter := refund
+    accountsToDelete := (∅ : AddrSet).insert testMissing}
+
+private def loggedTopOpening (gas : Nat) (refund : Int) : Frame :=
+  emitTransferLog (topOpening gas refund) testSystem (tracedWorld 30).tx.block.consts.transferTopic
+    testCaller testTarget (U256.ofNat 3)
+
+private def testTopProjection (cfg : VmConfig) (selected : Option Address) (disabled : Bool)
+    (gas : Nat) (refund : Int) :
+    Except VmFault (Frame × RawBranch × Option (Except VmFault TransactionOutput) ×
+      Option Nat × Option Nat) × List (List UInt8 × MeterFields) :=
+  let env : RunnerEnv Probe := ⟨testTable, cfg, testSystem⟩
+  let ctx := testContext cfg selected disabled
+  let opening := topOpening gas refund
+  let (result, trace) := (((prepareMeteredDispatch env ctx opening).run (tracedWorld 30)).run).run []
+  (result.map fun (d, world) =>
+    let output := d.projectSelectedTop? 48 (show 37 ≤ 48 from by decide)
+    (d.reached, d.branch.erase, output, observedWrite world testCaller, observedWrite world testTarget),
+    trace)
+
+private theorem ordinary_top_projection_control (cfg : VmConfig) :
+    testTopProjection cfg (some testMissing) true 19 (-1) =
+      (.ok (loggedTopOpening 19 (-1), .loop (copyTxState (tracedWorld 30).tx), none,
+        some 27, some 18), [callerRead, targetRead]) := rfl
+
+private theorem disabled_top_projection_control (cfg : VmConfig) :
+    let reached := loggedTopOpening 19 5
+    let output : TransactionOutput :=
+      ⟨19, 5, reached.logs, (∅ : AddrSet).insert testMissing, none, Bytes.empty, 31, 35⟩
+    testTopProjection cfg (some testTarget) true 19 5 =
+      (.ok (reached, .disabled ⟨reached, Bytes.empty, none⟩, some (.ok output), some 27, some 18),
+        [callerRead, targetRead]) := rfl
+
+private theorem enabled_top_projection_control (cfg : VmConfig) :
+    let reached := loggedTopOpening 20 5
+    let bytes := Bytes.ofList [3, 0x19, 0, 0xa0]
+    let returned : FrameResult := ⟨{reached with gasMeter.gasLeft := 11}, bytes, none⟩
+    let output : TransactionOutput :=
+      ⟨11, 5, reached.logs, (∅ : AddrSet).insert testMissing, none, bytes, 31, 35⟩
+    testTopProjection cfg (some testTarget) false 20 5 =
+      (.ok (reached, .ran returned, some (.ok output), some 27, some 18),
+        [callerRead, targetRead, ([0xa0, 0, 0x19], (20, 31, 37, 5, 7, 11))]) := rfl
+
+private theorem denied_top_projection_control (cfg : VmConfig) :
+    let reached := loggedTopOpening 8 5
+    let returned : FrameResult := ⟨{reached with gasMeter := ⟨0, 37, 37, 0, 0, 11⟩},
+      Bytes.empty, some (.halt .outOfGas)⟩
+    let output : TransactionOutput := ⟨0, 0, .empty, ∅, some (.halt .outOfGas), Bytes.empty, 37, 22⟩
+    testTopProjection cfg (some testTarget) false 8 5 =
+      (.ok (reached, .ran returned, some (.ok output), none, none),
+        [callerRead, targetRead, ([0xa0, 0, 0x19], (8, 31, 37, 5, 7, 11))]) := rfl
+
+private theorem negative_top_refund_control (cfg : VmConfig) :
+    let reached := loggedTopOpening 19 (-1)
+    testTopProjection cfg (some testTarget) true 19 (-1) =
+      (.ok (reached, .disabled ⟨reached, Bytes.empty, none⟩, some (.error (.u256Overflow .refundCounter)),
+        some 27, some 18), [callerRead, targetRead]) := rfl
+
+private theorem wide_top_refund_control (cfg : VmConfig) :
+    let refund : Int := 2 ^ 256
+    let reached := loggedTopOpening 20 refund
+    let returned : FrameResult := ⟨{reached with gasMeter.gasLeft := 11},
+      Bytes.ofList [3, 0x19, 0, 0xa0], none⟩
+    testTopProjection cfg (some testTarget) false 20 refund =
+      (.ok (reached, .ran returned, some (.error (.u256Overflow .refundCounter)), some 27, some 18),
+        [callerRead, targetRead, ([0xa0, 0, 0x19], (20, 31, 37, refund, 7, 11))]) := by
+  intro refund reached returned
+  have bound : returned.frame.gasMeter.stateGasBaseline ≤ 48 := show 37 ≤ 48 from by decide
+  have wide : 2 ^ 256 ≤ returned.frame.gasMeter.refundCounter.toNat := by
+    change 2 ^ 256 ≤ ((2 : Int) ^ 256).toNat
+    rw [Int.toNat_pow_of_nonneg (by decide : 0 ≤ (2 : Int))]
+    exact Nat.le_refl _
+  have fault := (projectTopLevelOutput_error_iff returned 48 bound).mpr (Or.inr wide)
+  calc
+    _ = (Except.ok (reached, RawBranch.ran returned, some (projectTopLevelOutput returned 48 bound),
+        some 27, some 18), [callerRead, targetRead, ([0xa0, 0, 0x19], (20, 31, 37, refund, 7, 11))]) :=
+      rfl
+    _ = _ := by rw [fault]
+
+private theorem negative_top_usage_control :
+    let reached := {loggedTopOpening 19 5 with gasMeter.stateGasLeft := 99}
+    let d : MeteredDispatch reached := ⟨reached, rfl, .disabled⟩
+    let output : TransactionOutput :=
+      ⟨19, 5, reached.logs, (∅ : AddrSet).insert testMissing, none, Bytes.empty, 99, -33⟩
+    d.projectSelectedTop? 48 (by decide) = some (.ok output) := rfl
 
 end Controls
 
