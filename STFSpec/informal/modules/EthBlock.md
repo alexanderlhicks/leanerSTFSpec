@@ -1675,14 +1675,15 @@ separate obligations.
   and all expected bytes. `header_forward_rlp_source.py` produces that file. It
   builds each input as the pinned EELS `Header` dataclass of its fork, encodes
   it with ethereum-rlp 0.1.6 and requires the same bytes from both Python
-  assertion modes. `header_forward_rlp_source.py --eels EELS --check`
-  regenerates the file byte for byte from a clean pinned clone with its frozen
-  `.venv`, and `--write` replaces it. `scripts/test_header_forward_rlp_source.py`
-  checks the rendering and the stream admission without EELS. The target
-  receives only the fields and the checker compares all 7,880 emitted wire
-  bytes with the frozen source observations. Parser controls reject missing,
-  changed, malformed and misrouted wire observations. Typed header decoding and
-  host-wide agreement remain open.
+  assertion modes. `header_forward_rlp_source.py --eels EELS --check` rebuilds
+  the file in memory from a clean pinned clone with its frozen `.venv` and
+  compares it byte for byte with the committed file. `--write` replaces the
+  file. `scripts/test_header_forward_rlp_source.py` checks the rendering, the
+  stream admission, the worker authentication and the worker modes without
+  EELS. The target receives only the fields and the checker compares all 7,880
+  emitted wire bytes with the frozen source observations. Parser controls reject
+  missing, changed, malformed and misrouted wire observations. Typed header
+  decoding and host-wide agreement remain open.
   EELS `src/ethereum/forks/amsterdam/blocks.py:72–270` and
   `src/ethereum/forks/bpo5/blocks.py:71–247`.
 

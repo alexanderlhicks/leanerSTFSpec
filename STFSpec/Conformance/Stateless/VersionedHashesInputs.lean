@@ -11,16 +11,24 @@ Library `EthConformance`. The two archive rows use the full wires from
 The two derived rows change the second input's requested hashes. Each digest,
 ordered transaction list, ordered requested list and guard result comes from
 running the pinned source on the complete wire.
+Spec guidance: `STFSpec/informal/modules/EthStateless.md` §4.
 -/
 
 namespace STFSpec.Conformance.Stateless.VersionedHashes
 
+/-- A complete SSZ guest input with the values that the pinned source gives for it. -/
 structure FullInput where
+  /-- The wire size in bytes. -/
   size : Nat
+  /-- The SHA-256 digest of the wire, as a big-endian number. -/
   digest : Nat
+  /-- The wire as lowercase hex chunks, in order. -/
   wireHex : Array String
+  /-- The ordered transaction wires of the decoded payload, as lowercase hex. -/
   transactionsHex : Array String
+  /-- The ordered requested versioned hashes of the decoded request, as lowercase hex. -/
   hashesHex : Array String
+  /-- The result of the versioned-hash guard on the decoded request. -/
   accepted : Bool
 
 private def mixedWire : Array String := #[
@@ -304,7 +312,7 @@ private def multiBlobTransactions : Array String := #[
     768d86d6faa05b4f444a6e7257fd5e4cfb4320a28808aeac16ff07f3d3a6dc0f62bc910712da",
 ]
 
--- Archived body with a blob transaction followed by a fee-market transaction.
+/-- Archived body with a blob transaction followed by a fee-market transaction. -/
 def blobhashMultiple : FullInput :=
   { size := 6348
     digest := 0x11551e62950bb437f72d1537aabb89a07bc801844d8f250f2aa8626e68ac0711
@@ -333,7 +341,7 @@ def blobhashMultiple : FullInput :=
     ]
     accepted := true }
 
--- Archived body with two blob transactions. The guard accepts its exact sequence.
+/-- Archived body with two blob transactions. The guard accepts its exact sequence. -/
 def invalidBlobHashVersion : FullInput :=
   let hashes := #[
     "0100000000000000000000000000000000000000000000000000000000000001",
@@ -347,7 +355,7 @@ def invalidBlobHashVersion : FullInput :=
     hashesHex := hashes
     accepted := true }
 
--- Derived by reversing the distinct requested hashes.
+/-- Derived by reversing the distinct requested hashes. -/
 def reverseDistinct : FullInput :=
   let hashes := #[
     "0000000000000000000000000000000000000000000000000000000000000002",
@@ -361,7 +369,7 @@ def reverseDistinct : FullInput :=
     hashesHex := hashes
     accepted := false }
 
--- Derived by appending a repeated requested hash.
+/-- Derived by appending a repeated requested hash. -/
 def extraRepeat : FullInput :=
   let hashes := #[
     "0100000000000000000000000000000000000000000000000000000000000001",

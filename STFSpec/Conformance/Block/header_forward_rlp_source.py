@@ -13,9 +13,11 @@ EELS must be a clean checkout of reference.toml's release commit with its frozen
 .venv (uv sync --frozen --no-dev). This driver never installs packages or writes to EELS.
 It invokes EELS/.venv/bin/python -I -B directly, normally and with -O, and requires
 byte-identical observations from both modes. Each worker uses the shared source-only
-import policy. Each worker checks the installed versions and RECORD integrity of the
-pinned Python dependencies, against reference.toml and uv.lock. It does not authenticate
-an independently downloaded wheel.
+import policy. The driver checks that this policy compiled both header modules and
+ethereum_rlp from the files that the worker reports, and that the header files are the
+pinned clone's files. Each worker checks the installed versions and RECORD integrity of
+the pinned Python dependencies, against reference.toml and uv.lock. It does not
+authenticate an independently downloaded wheel.
 
 Each worker builds the typed inputs below as the Amsterdam and bpo5 Header dataclasses,
 in their field order and through their field types, so a value outside a field type fails.
@@ -54,6 +56,9 @@ install_source_only_imports = SOURCE_POLICY.install_source_only_imports
 SOURCE_FILES = ["src/ethereum/forks/amsterdam/blocks.py", "src/ethereum/forks/bpo5/blocks.py",
                 "uv.lock"]
 OBSERVATION_KEYS = {"case", "variant", "wire"}
+# The imported modules in imported_files order. The first two are the SOURCE_FILES.
+SOURCE_MODULES = ["ethereum.forks.amsterdam.blocks", "ethereum.forks.bpo5.blocks",
+                  "ethereum_rlp"]
 
 
 def word(value):
@@ -144,7 +149,7 @@ def document(commit, rlp_version, observations):
 
 
 def authenticate(eels, policy):
-    """Run inside the supplied source interpreter; report actual imported bytes."""
+    """Run inside the supplied source interpreter and report the actual imported bytes."""
     import ethereum.forks.amsterdam.blocks as amsterdam
     import ethereum.forks.bpo5.blocks as bpo5
     import ethereum_rlp
@@ -186,13 +191,14 @@ def authenticate(eels, policy):
             "dont_write_bytecode": sys.dont_write_bytecode,
             "operation_source": (inspect.getsource(amsterdam.Header) +
                                  inspect.getsource(bpo5.Header)),
-            "imported_files": [file_identity(inspect.getfile(module)) for module in
-                               [amsterdam, bpo5, ethereum_rlp]],
+            "imported_files": [file_identity(Path(inspect.getfile(module)).resolve())
+                               for module in [amsterdam, bpo5, ethereum_rlp]],
             "rlp_version": rlp.version,
             "uv_lock": file_identity(eels / "uv.lock"), "dependencies": dependencies,
             "source_loading": {"policy": "compile-source-without-bytecode-cache",
                                "compiled_sources": policy.compiled_sources},
-            "limit": "Installed integrity and pinned versions; no downloaded-wheel provenance."}
+            "limit": ("Installed integrity and pinned versions, "
+                      "without downloaded-wheel provenance.")}
 
 
 def probe():
@@ -257,7 +263,26 @@ def source_identity(eels, report):
     return {"head": head, "files": [file_identity(eels / relative) for relative in SOURCE_FILES]}
 
 
-def check_authentication(before, after):
+def check_source_loading(auth, identity):
+    """Require that the source-only policy compiled each imported module from its file."""
+    loading, imported = auth["source_loading"], auth["imported_files"]
+    if (type(loading) is not dict or
+            loading.keys() != {"policy", "compiled_sources"} or
+            loading["policy"] != "compile-source-without-bytecode-cache" or
+            type(loading["compiled_sources"]) is not dict):
+        raise ValueError("wrong source loading policy")
+    if type(imported) is not list or len(imported) != len(SOURCE_MODULES):
+        raise ValueError("wrong imported source files")
+    for name, file in zip(SOURCE_MODULES, imported, strict=True):
+        if loading["compiled_sources"].get(name) != file:
+            raise ValueError("the source-only policy did not compile " + name)
+    recorded = {entry["path"]: entry for entry in identity["files"]}
+    for file in imported[:2]:
+        if type(file) is not dict or recorded.get(file.get("path")) != file:
+            raise ValueError("compiled source differs from the pinned clone")
+
+
+def check_authentication(before, after, identity):
     """Keep runtime-mode checks strict and require unchanged authenticated inputs."""
     fields = {"executable", "version", "optimize", "isolated", "dont_write_bytecode",
               "operation_source", "imported_files", "rlp_version", "uv_lock", "dependencies",
@@ -268,6 +293,7 @@ def check_authentication(before, after):
         flags = [auth["optimize"], auth["isolated"], auth["dont_write_bytecode"]]
         if [type(flag) for flag in flags] != [int, int, bool] or flags != [mode, 1, True]:
             raise ValueError("wrong runtime flags")
+        check_source_loading(auth, identity)
     if ({key: val for key, val in before.items() if key != "optimize"} !=
             {key: val for key, val in after.items() if key != "optimize"}):
         raise ValueError("source authentication differs between Python modes")
@@ -292,7 +318,7 @@ def produce(eels, report):
         raise ValueError("source observations differ between Python modes")
     observations = parse_observations(normal)
     auth_before, auth_after = [worker["authentication"] for worker in workers]
-    check_authentication(auth_before, auth_after)
+    check_authentication(auth_before, auth_after, report["source_before"])
     report["source_after"] = source_identity(eels, report)
     report["inputs_after"] = [file_identity(path) for path in paths]
     if (report["source_before"] != report["source_after"] or
