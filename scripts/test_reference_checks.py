@@ -75,6 +75,21 @@ class ReferenceChecks(unittest.TestCase):
         path.write_text(path.read_text().replace("schema = 1", "schema = 2", 1))
         self.check("schema")
 
+    def test_schema_version_rejects_equal_nonintegers(self):
+        path = self.root / "reference.toml"
+        original = path.read_text()
+        for value in ("true", "1.0"):
+            with self.subTest(value=value):
+                path.write_text(original.replace("schema = 1", f"schema = {value}", 1))
+                self.check("unsupported reference schema")
+
+    def test_schema_id_rejects_equal_float(self):
+        path = self.root / "reference.toml"
+        schema_id = PIN["spec"]["schema_id"]
+        original = f"schema_id = {schema_id:#x}"
+        path.write_text(path.read_text().replace(original, f"schema_id = {schema_id}.0", 1))
+        self.check("schema_id must be an integer")
+
     def test_archive_pair(self):
         self.archive({"case": {"statelessInputBytes": "0x1501", "statelessOutputBytes": "0x" + "00" * 43}})
         self.check(fetch=True)

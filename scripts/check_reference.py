@@ -49,7 +49,8 @@ def fixture_stats(path, fx):
 def check_pin(root, m):
     rel, spec, fx = m["release"], m["release"]["spec"], m["release"]["fixtures"]
     errors = []
-    if m.get("schema") != 1:
+    schema = m.get("schema")
+    if type(schema) is not int or schema != 1:
         errors.append("unsupported reference schema (expected 1)")
     for label, value, pattern in (("release.commit", rel["commit"], r"[0-9a-f]{40}"),
                                   ("release.tag", rel["tag"], r"tests-zkevm@v\d+\.\d+\.\d+"),
@@ -59,7 +60,10 @@ def check_pin(root, m):
     for key in ("protocol_fork_index", "schema_revision"):
         if type(spec[key]) is not int or not 0 <= spec[key] <= 255:
             errors.append(f"{key} must fit one byte")
-    if spec["schema_id"] != (spec["protocol_fork_index"] << 8) | spec["schema_revision"]:
+    schema_id = spec["schema_id"]
+    if type(schema_id) is not int:
+        errors.append("schema_id must be an integer")
+    elif schema_id != (spec["protocol_fork_index"] << 8) | spec["schema_revision"]:
         errors.append("schema_id != protocol_fork_index << 8 | schema_revision")
     for key in ("size_bytes", "json_files", "guest_records", "distinct_guest_inputs"):
         if type(fx[key]) is not int or fx[key] <= 0:
