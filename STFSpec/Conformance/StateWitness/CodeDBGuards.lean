@@ -89,7 +89,7 @@ private def appendHex? (bytes : ByteArray) : List Char → Option ByteArray
   | [_] => none
 
 private def bytesFromHex? (chunks : Array String) : Option ByteArray :=
-  chunks.foldlM (fun bytes chunk => appendHex? bytes chunk.toList) ByteArray.empty
+  chunks.foldlM (fun bytes chunk ↦ appendHex? bytes chunk.toList) ByteArray.empty
 
 private abbrev ArchiveTrace := StateM (List (Hash32 × ByteArray))
 
@@ -116,7 +116,7 @@ private def checkArchive (control : CodeDBArchive.Input)
     if wire.size != control.size || sha256 wire != FixedBytes.ofNat control.digest then
       return false
     let input ← (deserializeStatelessInput wire).toOption
-    let expected ← control.codeQueries.mapM fun (code, digest) => do
+    let expected ← control.codeQueries.mapM fun (code, digest) ↦ do
       let raw ← bytesFromHex? code
       return (hash digest, raw)
     let codes := input.witness.codes
