@@ -6,9 +6,12 @@ import STFSpec.Curve.Internal.BlsMapConstants
 import STFSpec.Field.Moduli
 
 /-!
-The private controls compare every ordered value to the independently read py-ecc
-8.0.0 values from `optimized_bls12_381/constants.py`. They compare the naturals
-directly, without converting to a field or reducing either side.
+# BLS12-381 map constant controls
+
+Library `EthConformance`. The private controls compare every ordered value to the
+independently read py-ecc 8.0.0 values from `optimized_bls12_381/constants.py`.
+They compare the naturals directly, without converting to a field or reducing
+either side. Spec guidance: `STFSpec/informal/modules/EthCurve.md` R8 and §4.
 -/
 
 namespace STFSpec.Conformance.Curve

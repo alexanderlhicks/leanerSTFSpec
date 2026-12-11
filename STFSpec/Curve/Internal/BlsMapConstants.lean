@@ -11,6 +11,7 @@ Library `EthCurve`. The literals follow py-ecc 8.0.0
 coefficient. Each pair lists the constant component c0 and then the imaginary component c1.
 The residues are canonical naturals, and the exponents are unreduced naturals.
 No field representation or map operation is selected here.
+Spec guidance: `STFSpec/informal/modules/EthCurve.md` (R8).
 -/
 
 namespace STFSpec.Curve.Internal.BlsMapConstants
