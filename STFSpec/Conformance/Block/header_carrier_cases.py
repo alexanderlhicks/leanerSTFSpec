@@ -1,12 +1,18 @@
 #!/usr/bin/env -S uv run --no-project --python 3.12 python
-"""Independent raw header catalogue; no Lean or EELS implementation imports.
+"""Raw header catalogue with a source-derived forward RLP cohort.
 
-The inputs and identity/projection expectations were frozen before source and
-Lean observation. The source comparison is finite raw-constructor evidence.
-Run --write-input PATH before the native or interpreted producer.
+The original carrier inputs and projection expectations were frozen before
+source and Lean observation. The additional typed inputs and complete wires are
+from the pinned EELS encoders. Run --write-input PATH before either producer.
 """
 
+import hashlib
+import json
 from pathlib import Path
+
+
+FORWARD_VECTORS = Path(__file__).with_name("header_forward_rlp_vectors.json")
+FORWARD_VECTORS_SHA256 = "b9d8819da1ade8994fe45d0b3854458345644e1664e0addfd5bf30ed86b3ef89"
 
 
 FIELDS = [
@@ -117,7 +123,22 @@ def catalogue():
                 changed = list(base)
                 changed[position] = alternative
                 add("field-%02d-value-%02d" % (position, index), changed)
+    rows.extend(forward_rlp_cases())
     return rows
+
+
+def forward_rlp_cases():
+    raw = FORWARD_VECTORS.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != FORWARD_VECTORS_SHA256:
+        raise ValueError("frozen forward RLP vectors differ")
+    source = json.loads(raw)
+    direct_families = {"amsterdam": "Header", "bpo5": "PrevHeader"}
+    for vector in source["vectors"]:
+        variant = vector["variant"]
+        for family in (direct_families[variant], "ParentHeader"):
+            yield {"caseId": f"forward-rlp/{family}/{variant}/{vector['case']}",
+                   "family": family, "variant": variant,
+                   "values": vector["values"], "rlp": vector["wire"]}
 
 
 def input_bytes():
@@ -134,8 +155,11 @@ def expected_rows():
         named = {field["name"]: field for field in fields}
         accessors = [{key: named[name][key] for key in ("name", "type", "value")}
                      for name in ACCESSORS] if case["family"] == "ParentHeader" else []
-        yield {"caseId": case["caseId"], "family": case["family"],
-               "variant": case["variant"], "fields": fields, "commonAccessors": accessors}
+        observed = {"caseId": case["caseId"], "family": case["family"],
+                    "variant": case["variant"], "fields": fields, "commonAccessors": accessors}
+        if "rlp" in case:
+            observed["rlp"] = case["rlp"]
+        yield observed
 
 
 if __name__ == "__main__":
