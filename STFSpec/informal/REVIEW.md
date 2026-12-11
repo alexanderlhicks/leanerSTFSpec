@@ -839,6 +839,10 @@ failure, exact halt and snapshot restoration, disabled hit and lookup miss.
 handoff. F10, F11, F14, installed-provider and composed progress proofs
 remain separate.
 
+| Operation | Source-to-Lean | Checks and remaining scope |
+|---|---|---|
+| Direct witness storage read | EELS `src/ethereum/forks/amsterdam/witness_state.py:83–127` at `59c1473d`. The caller tests in `STFSpec/Conformance/StateWitness/StorageArchiveGuards.lean` compose the shipped SSZ input decoder, `NodeDB.build`, secured `decodeWitnessToMpt`, pure `lookup` and strict leaf decoders. | EthStateWitness §4 owns the three complete archive cases and their query traces. The actual W3/W4 provider, memo refinement and guest classification remain open. |
+
 EthStateWitness §§3–7 supplies the W1 code database with exactly the one-field
 `CodeDB` carrier, separate `Authentic` predicate and bare `Monad`/`KeccakQuery`
 builder. This slice proves the private ordered list equality, concrete Id
