@@ -2,13 +2,16 @@
 Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 -/
 
+import STFSpec.Conformance.Stateless.VersionedHashesInputs
+import STFSpec.Hash.Sha256Digest
 import STFSpec.Stateless
 
 /-!
 # Versioned-hash guard controls
 
 Library `EthConformance`. These checks call the public guard with complete
-transaction wires and requested hash arrays.
+transaction wires and requested hash arrays. The full SSZ cases also call
+the public input decoder and compare both ordered fields before the guard.
 Spec guidance: `STFSpec/informal/modules/EthStateless.md` §4 and §7.
 -/
 
@@ -340,5 +343,44 @@ private def request (wires : Array ByteArray) (hashes : Array VersionedHash) : N
     ]
   ]
   #[]) == false
+
+private def hexDigit? (c : Char) : Option Nat :=
+  if '0' ≤ c ∧ c ≤ '9' then some (c.toNat - '0'.toNat)
+  else if 'a' ≤ c ∧ c ≤ 'f' then some (c.toNat - 'a'.toNat + 10)
+  else none
+
+private def appendHex? (bytes : ByteArray) : List Char → Option ByteArray
+  | [] => some bytes
+  | a :: b :: rest => do
+    let high ← hexDigit? a
+    let low ← hexDigit? b
+    appendHex? (bytes.push (UInt8.ofNat (16 * high + low))) rest
+  | [_] => none
+
+private def parseHex? (text : String) : Option ByteArray :=
+  appendHex? ByteArray.empty text.toList
+
+private def checkFullInput (control : FullInput) : Bool :=
+  let wire? := control.wireHex.foldlM (fun bytes chunk => appendHex? bytes chunk.toList)
+    ByteArray.empty
+  match wire? with
+  | none => false
+  | some wire =>
+    if wire.size != control.size || STFSpec.Hash.sha256 wire != FixedBytes.ofNat control.digest then
+      false
+    else
+      match deserializeStatelessInput wire with
+      | .error _ => false
+      | .ok input =>
+        let request := input.newPayloadRequest
+        some request.executionPayload.transactions == control.transactionsHex.mapM parseHex? &&
+          some (request.versionedHashes.map (fun hash => hash.toBytes.toByteArray)) ==
+            control.hashesHex.mapM parseHex? &&
+          isValidVersionedHashes request == control.accepted
+
+#guard checkFullInput blobhashMultiple
+#guard checkFullInput invalidBlobHashVersion
+#guard checkFullInput reverseDistinct
+#guard checkFullInput extraRepeat
 
 end STFSpec.Conformance.Stateless.VersionedHashes
