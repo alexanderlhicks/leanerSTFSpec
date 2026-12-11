@@ -1,6 +1,6 @@
 # `EthPrecompiles`: the Amsterdam precompiled contracts
 
-*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY, BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD, G2ADD, G1MSM, G2MSM and MODEXP entries and the KZG versioned-hash helper are supplied. The address identifiers and three PointEvaluation constants are supplied. Date: 2026-12-10. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY, BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD, G2ADD, G1MSM, G2MSM and MODEXP entries and the KZG versioned-hash helper are supplied. The address identifiers and three PointEvaluation constants are supplied. Date: 2026-12-11. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F3, F8, F9, F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D4, D5, D6, D7, D12, D14, D15, D17, D18, D21 · questions: B8/Q43, B13/Q40–Q42, Q19, Q46, Q73, Q83, Q135, Q136.*
 
 Tags: **[V]** verified by reading the pinned source (or running the pinned dependency);
@@ -950,7 +950,8 @@ Per precompile operation (the raw helper is separate):
   still needs its own witness/erasure proof. Supports the runner's potential Φ
   (ARCHITECTURE §5.5): a precompile frame never
   increases Φ at Id; a generic observed-result consequence additionally needs an
-  actual bridge for the action/effects used by the consumer.
+  actual bridge for the action/effects used by the consumer. The checked runner
+  needs the Q138 precompile adapter (EthVmRunner R-LOOP-3).
 - [C] **Normal form.** `p = (pSpec).toPrecompile` up to the halt constructor, for every `p`.
   Proved per precompile against an EELS-shaped definition (check order as in EELS).
 - [C] **Gas laws.** Closed forms of §2.2/§2.3, e.g. `sha256Gas n = 60 + 12 * ((n + 31) / 32)`;

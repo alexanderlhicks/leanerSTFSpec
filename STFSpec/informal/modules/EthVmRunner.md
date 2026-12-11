@@ -174,26 +174,27 @@ In this order:
   and committed spill come from the entry meter. Keep every other frame
   field, including its last child return data. Do not charge again.
   Keep the exact cause of `.halt e` and apply R-CALL-4, including restoration
-  of the supplied snapshot. Keep the disabled-hit and lookup-miss behavior
+  of the supplied snapshot. Keep the disabled-hit and lookup-miss behaviour
   of R-CALL-3. The table's key set is also the warm-set seed of §2.2 step 3.
 
-  Use the reconstructed result for the checked runner's local settlement
-  and returned-potential proofs. For a non-top return, the runner supplies
-  zero entry committed spill and that the opening potential is at most the
-  child grant. Return the existing F11 carrier and retain the separate
-  proof that the returned potential is at most that grant. Reconstruction
-  adds no runtime class, admission check or fault. Direct
-  `runPrecompile` still takes an arbitrary raw action and installs its
-  complete reported meter on success. Q138 specifies no reconstruction
-  policy for an uncertified raw action.
+  Use the reconstructed result (`reconstructPrecompile`, §5) for the checked
+  runner's local settlement and returned-potential proofs. For a non-top
+  return, the runner supplies proofs that the entry committed spill is zero
+  and that the opening potential is at most the child grant. Return the
+  existing F11 carrier and retain the separate proof that the returned
+  potential is at most that grant. Reconstruction adds no runtime class,
+  admission check or fault. Direct `runPrecompile` still takes an arbitrary
+  raw action and installs its complete reported meter on success. Q138
+  specifies no reconstruction policy for an uncertified raw action.
 
   Under `LawfulMonad`, including `Id`, dropping the local proofs must give
-  the same complete action as the original raw route with the same lift,
-  world and snapshot (see §7). This is not a result observer for arbitrary
-  monads and makes no nonlawful erasure or termination claim. In EELS the
-  selected precompile charges execution gas on the frame's own meter
-  (`interpreter.py:432–436`, EthPrecompiles §2). ECRECOVER and P256VERIFY keep
-  their empty-output behavior on invalid input (O9).
+  the same complete action as the R-CALL-3 route through `runPrecompile`
+  with the same lift, world and snapshot (see §7). This is not a result
+  observer for arbitrary monads and makes no nonlawful erasure or
+  termination claim. In EELS the selected precompile charges execution gas
+  on the frame's own meter (`interpreter.py:432–436`, EthPrecompiles §2).
+  ECRECOVER and P256VERIFY keep their empty-output behaviour on invalid
+  input (O9).
 
 EthVmInstructions §7 supplies the mutable child frame initialization used by
 R-LOOP-2. At child entry, obtain zero committed spill from that construction.
@@ -258,7 +259,7 @@ execution/fuel/resource/readiness obligations remain open.
 |---|---|---|---|
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:450–469` and `vm/gas.py:493–517,650–663` at the pin | Internal `settleNonTop` in `STFSpec/Vm/Runner/Settlement.lean` | Consumes the caller's saved revertible state and a reached terminal frame with zero committed spill. Returns a proof of the F11 postcondition. Rules in §7. | Supplied, with `SettlementControls` (§4). Actual call and create wiring remains open. |
 
-### Supplied local precompile adapter
+### Supplied raw precompile adapter
 
 | Source / operation | Lean declaration and type | Domain, effects and ordered failures | Client / status |
 |---|---|---|---|
@@ -623,6 +624,14 @@ def prepareMessageTransfer {m : Type → Type} [Monad m] (ctx : FrameCtx) (f : F
 -- Supplied raw adapter. The action stays in base m (R-LOOP-3).
 def runPrecompile {m : Type → Type} [Monad m]
     (p : PrecompileFn m) (f : Frame) (input : Bytes) : m FrameResult
+-- Planned internal Q138 reconstruction, private to the runner recursion (R-LOOP-3).
+-- Applied only to results of the selected certified table action.
+-- Success keeps the entry meter with the smaller execution gas. Halt is unchanged.
+def reconstructPrecompile (entry : GasMeter) (r : PrecompileResult) :
+    {r' : PrecompileResult // MeterOk entry r'}
+-- Planned identity law on certified values, used by the §7 erasure proof.
+theorem reconstructPrecompile_of_meterOk (entry : GasMeter) (r : PrecompileResult)
+    (h : MeterOk entry r) : (reconstructPrecompile entry r).val = r
 
 -- Top level (public, preparation supplied)
 def chargeValueTransferToNonAliveAccount (cfg : VmConfig) (g : GasMeter) (recipient : Address) (value : U256) : VmM m (Except ExceptionalHalt GasMeter)
@@ -711,9 +720,9 @@ restores the reservoir to its baseline. The producer must preserve zero
 committed spill through rollback as well. The CALL and CREATE snapshot,
 revert, halt and code deposit contracts still apply. Share the operation
 bodies wherever the top-level and child routes have the same semantics. The
-exact private recursion, producer proof and Q138 adapter integration remain
-implementation work. The CALL copied-window proof uses the separate suspension
-handoff in R-LOOP-2, not the F11 settlement evidence.
+exact private recursion, producer proof and Q138 precompile adapter integration
+remain implementation work. The CALL copied-window proof uses the separate
+suspension handoff in R-LOOP-2, not the F11 settlement evidence.
 The returned-child potential bound and strict parent-iteration progress are
 separate G2 obligations.
 
@@ -825,7 +834,7 @@ Use EthVmCore §7 for affordability and the exact reservoir and
 pending-spill change. The R-TOP-2 proof still has to establish the
 preparation-meter conditions for the actual call.
 
-**Local precompile adapter (supplied).** `runPrecompile` binds `p input f.gasMeter` and returns the branch via `pure`. Success replaces the complete meter and sets the output with an empty error. Halt replaces the meter with `forfeitRemainingGas (restoreStateGas f.gasMeter)`, using the zero-pending-spill postcondition of the restore. The reservoir returns to its baseline, execution gas, pending spill and refund become zero, and the baseline and committed spill are retained. Output is empty and the error is `.halt e`. Both branches preserve every other frame field, including `returnData`. The halted result is equal for two entry meters related by changing only execution gas. At Id, Q83 bounds successful installed actions and shows that their returned meters differ only in execution gas. The arbitrary-monad equation retains underlying effects and failure. These checks are private Conformance clients.
+**Raw precompile adapter (supplied).** `runPrecompile` binds `p input f.gasMeter` and returns the branch via `pure`. Success replaces the complete meter and sets the output with an empty error. Halt replaces the meter with `forfeitRemainingGas (restoreStateGas f.gasMeter)`, using the zero-pending-spill postcondition of the restore. The reservoir returns to its baseline, execution gas, pending spill and refund become zero, and the baseline and committed spill are retained. Output is empty and the error is `.halt e`. Both branches preserve every other frame field, including `returnData`. The halted result is equal for two entry meters related by changing only execution gas. At Id, Q83 bounds successful installed actions and shows that their returned meters differ only in execution gas. The arbitrary-monad equation retains underlying effects and failure. These checks are private Conformance clients.
 
 **Certified precompile dispatch (Q138)** [C]. Prove whole-action erasure
 at the actual lift and settlement boundary in R-LOOP-3. The table's
@@ -980,7 +989,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Q137** (accepted): R-TOP-2 fixes the checked result's entry set on a
   typed preparation halt. R-TOP-3 retains the successfully prepared set
   on the dispatched path. §7 owns the pinned caller-outcome projection.
-- **Q138.** R-LOOP-3 specifies the checked runner's certified adapter.
+- **Q138** (accepted): R-LOOP-3 specifies the checked runner's precompile adapter.
   Section 7 gives the required erasure law and §10 tracks implementation.
 - **F11** (adopted): carry the settlement proof at the internal non-top
   CALL/CREATE return (§7). The local producer `settleNonTop` is supplied.
@@ -1021,12 +1030,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   their runners remain open. EthVmInstructions §7 proves local CREATE progress
   through resume under the separately required child-return Φ bound (G2).
   F11 chooses the proof-carrying return. Wire the producer into the child
-  paths and prove the Q138 adapter handoff. For CALL, supply the
+  paths and prove the Q138 precompile adapter handoff. For CALL, supply the
   distinct F10 copied-window proof through the R-LOOP-2 handoff.
 
 - **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. End-to-end F11 and G2–G7 proofs remain open, including exhaustion unreachability.
 
-- **Certified precompile adapter (Q138).** Implement R-LOOP-3 and prove its
+- **Q138 precompile adapter.** Implement R-LOOP-3 and prove its
   lawful erasure (§7). The raw `runPrecompile` and Q83 Core carriers and
   laws are supplied. The installed table and provider proofs, actual routing,
   checked lift, message-entry and snapshot handoffs, and composed settlement

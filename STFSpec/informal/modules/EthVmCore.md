@@ -1,7 +1,7 @@
 # `EthVmCore`: EVM frame, environments, stack, memory, 2-D gas meter, jumpdest analysis
 
 *Status: informal specification, draft; §3 lists the supplied declarations and §10 the remaining work. Date: 2026-12-11. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F3, F8, F9, F11, F12, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D11, D13, D14, D17, D22, D23, D24, D25, D27 · questions: B7/Q24, B8/Q1/Q26/Q43, B14/Q23, F11, Q61, Q62, Q63, Q64, Q65, Q66, Q82, Q83, Q93, Q95, Q109, Q110, Q121, Q132, Q134, Q135.*
+*Navigation: interface findings F1, F2, F3, F8, F9, F11, F12, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D11, D13, D14, D17, D22, D23, D24, D25, D27 · questions: B7/Q24, B8/Q1/Q26/Q43, B14/Q23, F11, Q61, Q62, Q63, Q64, Q65, Q66, Q82, Q83, Q93, Q95, Q109, Q110, Q121, Q132, Q134, Q135, Q138.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless they start with another directory. "[V]" marks a claim checked against the pinned source by reading; "[I]" marks an inference not yet checked by execution or proof. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -466,8 +466,9 @@ and retaining all Frame fields. The complete `(3,10,1,-2,4,7)` meter restores to
 EthVmInstructions §7 supplies the committed-spill clause at child entry.
 EthVmCore supplies local incorporation, and EthVmInstructions supplies CREATE
 resume. The runner must establish preservation through execution, settlement
-and snapshots to produce the return proof (F11). Runner integration, generic Q83
-effect bridges, G1/G2–G7, S2, resources and guest/readiness remain open.
+and snapshots to produce the return proof (F11). Runner integration, the Q138
+precompile adapter (EthVmRunner R-LOOP-3 and §7), G1/G2–G7, S2, resources and
+guest/readiness remain open.
 
 ### Supplied incorporation of a settled child
 
@@ -2499,10 +2500,11 @@ A generic empty table is vacuous; an Id singleton proves its exact finite domain
 and supplies the actual witness through the existing Id law.
 **Open obligations.** These inhabitants do not construct the installed table.
 Actual entry/source/normal-form proofs, generic construction assumptions and
-adapter equations, arbitrary-monad observation, effect/transformer/dispatch and
-halt-settlement bridges remain open. CountMap's Q83 limitation still applies;
-True on halt asserts no gas, progress, error or settlement policy. The F11
-producer proof, D5 coupling and all resource/fuel/VM/guest readiness gates
+adapter equations, arbitrary-monad observation and transformer bridges remain
+open. The Q138 precompile adapter, with its dispatch and halt settlement,
+remains open under EthVmRunner R-LOOP-3 and §7. CountMap's Q83 limitation still
+applies; True on halt asserts no gas, progress, error or settlement policy. The
+F11 producer proof, D5 coupling and all resource/fuel/VM/guest readiness gates
 remain separate.
 
 **Raw Frame carrier controls are supplied.** §3/§5 own the two persistent-set
@@ -3655,7 +3657,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Q83:** DECISIONS owns the bounded predicate disposition; §5/§7 supply exactly
   action factorization and its Id law. Generic construction assumptions, adapter
-  equations, effect/transformer bridges and nominal-halt equivalence remain open.
+  equations, transformer bridges and nominal-halt equivalence remain open. The
+  checked runner needs the Q138 precompile adapter (EthVmRunner R-LOOP-3).
 
 - **Q109** owns the two raw block-field conversion sites (§§2.6/5).
   EthVmInstructions §§2 and 7 specify the handlers.
@@ -3704,8 +3707,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   cover the predicate boundary. EthVmInstructions §7 supplies zero committed spill at child entry.
   EthVmRunner §3 supplies the proof-taking result adapter. The runner still
   needs to prove preservation through execution, settlement and snapshots,
-  produce the return proof and integrate resume (F11). Generic Q83 effect
-  bridges, G1/G2–G7, S2, resources and VM/guest/EEST/readiness remain open.
+  produce the return proof and integrate resume (F11). The Q138 precompile
+  adapter (EthVmRunner R-LOOP-3), G1/G2–G7, S2, resources and
+  VM/guest/EEST/readiness remain open.
 
 - **Nominal non-frame fault vocabulary is supplied:** §3/§4/§5/§7 own exactly
   OverflowSite and VmFault with private complete facade clients/controls. Actual
@@ -3738,7 +3742,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   complete payload/meter/table clients and logical controls. Actual generic
   producer construction needs an actual witness/erasure proof and
   separately selected local laws or equations; adapter/normal-form/halt equivalence,
-  concrete effect observations and actual Runner bridges/settlement remain open.
+  concrete effect observations and the Q138 precompile adapter with its
+  settlement (EthVmRunner R-LOOP-3 and §7) remain open.
   The runner settlement producer proof (F11), D5 coupling, G1/G2–G7, resource
   and VM/guest readiness gates remain open.
 

@@ -890,8 +890,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   cover the predicate boundary. EthVmInstructions §7 supplies zero committed spill at child entry.
   EthVmRunner §3 supplies the proof-taking result adapter. The runner still
   needs to prove preservation through execution, settlement and snapshots,
-  produce the return proof and integrate resume (F11). Generic Q83 effect
-  bridges, G1/G2–G7, S2, resources and VM/guest/EEST/readiness remain open.
+  produce the return proof and integrate resume (F11). The Q138 precompile
+  adapter (EthVmRunner R-LOOP-3), G1/G2–G7, S2, resources and
+  VM/guest/EEST/readiness remain open.
 
 - **Nominal non-frame fault vocabulary is supplied:** §3/§4/§5/§7 own exactly
   OverflowSite and VmFault with private complete facade clients/controls. Actual
@@ -924,7 +925,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   complete payload/meter/table clients and logical controls. Actual generic
   producer construction needs an actual witness/erasure proof and
   separately selected local laws or equations; adapter/normal-form/halt equivalence,
-  concrete effect observations and actual Runner bridges/settlement remain open.
+  concrete effect observations and the Q138 precompile adapter with its
+  settlement (EthVmRunner R-LOOP-3 and §7) remain open.
   The runner settlement producer proof (F11), D5 coupling, G1/G2–G7, resource
   and VM/guest readiness gates remain open.
 
@@ -1163,7 +1165,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   committed-spill-zero preservation, call/create settlement and snapshots,
   returned proof production and runner resume integration remain open.
   EthVmRunner §7 owns the adopted proof-carrying route. The settled executor
-  and generic Q83 effect bridge remain open.
+  and the Q138 precompile adapter (EthVmRunner R-LOOP-3) remain open.
 
 - **F8 address inheritance and SELFDESTRUCT:** The Q108 local CALL context
   and standalone SELFDESTRUCT emission are supplied. Connect runner integration,
@@ -1389,12 +1391,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   their runners remain open. EthVmInstructions §7 proves local CREATE progress
   through resume under the separately required child-return Φ bound (G2).
   F11 chooses the proof-carrying return. Wire the producer into the child
-  paths and prove the Q138 adapter handoff. For CALL, supply the
+  paths and prove the Q138 precompile adapter handoff. For CALL, supply the
   distinct F10 copied-window proof through the R-LOOP-2 handoff.
 
 - **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. End-to-end F11 and G2–G7 proofs remain open, including exhaustion unreachability.
 
-- **Certified precompile adapter (Q138).** Implement R-LOOP-3 and prove its
+- **Q138 precompile adapter.** Implement R-LOOP-3 and prove its
   lawful erasure (§7). The raw `runPrecompile` and Q83 Core carriers and
   laws are supplied. The installed table and provider proofs, actual routing,
   checked lift, message-entry and snapshot handoffs, and composed settlement
@@ -1575,8 +1577,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Configuration and precompile table handoff (F8 and Q83):** §§3–5 and 7
   supply the raw Block configuration and its exact runner projection
   under `Monad`. Selected Fork assembly, the installed table and its
-  producer proofs, and actual call, effect and settlement bridges
-  remain open.
+  producer proofs, actual call routing, the Q138 precompile adapter
+  (EthVmRunner R-LOOP-3) and settlement remain open.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
@@ -1618,8 +1620,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Precompile construction (Q83):** the supplied raw Core carriers (Core §3/§5/§7) and
   the Q83 predicate and Id law (EthVmCore §7) supply no installed table, adapter
-  equation, constructor law packaging or concrete effect bridge. Generic construction
-  remains open at the unchanged Monad/KeccakQuery sketch; stronger public assumptions
+  equation, constructor law packaging or the Q138 precompile adapter
+  (EthVmRunner R-LOOP-3). Generic construction remains open at the unchanged
+  Monad/KeccakQuery sketch; stronger public assumptions
   need a separate approved proposal. Preserve the same table through
   BlockConfig.runnerEnv; settlement remains Runner-owned.
 
