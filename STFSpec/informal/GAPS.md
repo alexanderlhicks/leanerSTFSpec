@@ -286,12 +286,15 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   strategy** in Mathlib (no point-counting or CM machinery). `r • G = ∞` for generators is
   checkable by computation (cryptography-specs `Proofs/Bls/G1Order.lean` does it for BLS12-381 G1
   [V]).
-- **SSWU and isogeny execution and proofs.** The 11-isogeny and
-  3-isogeny fixed data and SSWU settings are supplied (§3). Field
-  installation, homogeneous evaluation and its coefficient correspondence,
-  SSWU exception and sign correctness, and byte-exact mapping remain open.
-- **Effective cofactor clearing (R8).** The two constants are supplied
-  in §3. The concrete maps and clearing operations remain open. EELS
+- **SSWU and isogeny execution and proofs.** The fixed data are supplied, and
+  the private G1 reference executes its literal SSWU and isogeny (§3). G2
+  execution, field installation, public map interfaces, all-input homogeneous
+  coefficient correspondence, sign and exception proofs, and byte-exact
+  mapping remain open.
+- **Effective cofactor clearing (R8).** Both constants and the single
+  multiplication in the private G1 reference are supplied (§3). The public
+  operations, G2 execution, tracked subgroup proofs, wire and wrapper
+  composition and cost gates remain open. EELS
   and py-ecc multiply by `h_eff`. Cryptography-specs uses the ψ
   endomorphism (`HashToCurve.lean:224–245`) [V]. The equivalence of that
   G2 algorithm with multiplication by `h_eff` on `E'(Fq2)` remains
