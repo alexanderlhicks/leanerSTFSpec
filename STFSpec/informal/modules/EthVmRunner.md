@@ -1,6 +1,6 @@
 # `EthVmRunner`: message-call and create execution, child frames, precompile dispatch, termination
 
-*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, raw precompile adapter, top-level value-transfer charge, authorization fold, top-level frame preparation with the shared Q132 price, local checked preparation rollback (Q137), and checked post-dispatch output projection (R-TOP-3) supplied. Date: 2026-12-11. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, raw precompile adapter, private message selection, top-level value-transfer charge, authorization fold, top-level frame preparation with the shared Q132 price, local checked preparation rollback (Q137), and checked post-dispatch output projection (R-TOP-3) supplied. Date: 2026-12-11. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F3, F8, F10, F11, F12, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D13, D14, D17, D22, D23, D24, D26 · questions: B11/Q28, B12/Q4, B14, F11, Q6/Q20, Q83, Q91, Q108, Q121, Q129, Q137, Q138.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference not yet checked by proof or execution. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -44,6 +44,11 @@ Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm
   the frame output, distinct from its last child return data. On a
   non-fitting refund it returns the existing conversion diagnostic.
   O13 classification remains open.
+
+  The private message continuation supplies this projection for a
+  selected precompile completion, including a disabled hit. It takes
+  the bound on the opening baseline and transports it to that exact
+  result. The ordinary handoff has no selected output.
 - **R-TOP-4** `TransactionOutput` (`:86–116`) carries `gas_left`, `refund_counter`, `logs`, `accounts_to_delete`, `error`, `return_data` (= the frame's output), `state_gas_left`, `state_gas_used : Int`. System transactions (`fork.py:724–780`) use the same entry point with `execution_gas_grant = 30_000_000` and a reservoir of `16 · STORAGE_SET` [V].
 
 ### 2.2 Frame preparation (`create_evm`, `interpreter.py:133–232`)
@@ -133,6 +138,11 @@ In this order:
 
 - **R-CRE-1** Snapshot; `destroy_storage(target)`; `mark_account_created(target)` (not reverted by later rollbacks within the transaction, D23); `increment_nonce(target)`; run `processCall`.
 - **R-CRE-2** On success, with `c = output`, in this order: `c[0] = 0xEF` → `InvalidContractPrefix` (EIP-3541); `|c| > MAX_CODE_SIZE (0x10000, EIP-7954)` → `OutOfGasError`; charge `6 · ceil32(|c|)/32` execution gas; charge `1530 · |c|` state gas. Any failure: restore the **outer** snapshot, `restore_state_gas`, `forfeit_remaining_gas`, output := ∅, record the error. Otherwise `set_code(target, c)`. On an unsuccessful `processCall`, restore the outer snapshot (`:390–391`).
+
+The private stages in §7 supply nested creation preparation in R-CRE-1,
+code deposit in R-CRE-2 and resumption of the held parent after deposit.
+The composed caller still has to execute and settle init and pass its
+result with the reached preparation to the continuation.
 
 ### 2.6 Frame loop and children
 
@@ -259,11 +269,36 @@ execution/fuel/resource/readiness obligations remain open.
 |---|---|---|---|
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:450–469` and `vm/gas.py:493–517,650–663` at the pin | Internal `settleNonTop` in `STFSpec/Vm/Runner/Settlement.lean` | Consumes the caller's saved revertible state and a reached terminal frame with zero committed spill. Returns a proof of the F11 postcondition. Rules in §7. | Supplied, with `SettlementControls` (§4). Actual call and create wiring remains open. |
 
+### Supplied private nested creation preparation
+
+| Pinned EELS source | Lean declaration | Domain, effects and ordered failures |
+|---|---|---|
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:339–360,414–431` and `src/ethereum/forks/amsterdam/state_tracker.py:528–571,696–712,744–798` at `59c1473d` | Private `prepareCreationChild` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Use the supplied suspension and existing depth bound. Save the outer snapshot, clear storage, mark the target created and increment its nonce. Prepare the actual child frame with the existing inner snapshot and transfer action. Keep the same typed fault if a reached action fails (§7). |
+
+### Supplied private non-top code deposit
+
+| Pinned EELS source | Lean declaration | Domain, effects and ordered failures |
+|---|---|---|
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:361–392` and `src/ethereum/forks/amsterdam/state_tracker.py:715–738` at `59c1473d` | Private `finishCodeDeposit` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Consume a settled init result and a supplied outer snapshot. Check and pay in R-CRE-2 order. On success query the exact bytes once and give State the actual answer. Restore the supplied snapshot on ordinary failure. The action and certificate are local to the stage (§7). |
+
+### Supplied private CREATE parent resume
+
+| Pinned EELS source | Lean declaration | Domain, effects and ordered failures |
+|---|---|---|
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:361–392` and `src/ethereum/forks/amsterdam/vm/instructions/system.py:171–185,238–239,303–304` at `59c1473d` | Private `finishPreparedCreation` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Use the outer snapshot in the supplied preparation and an already settled init. Run deposit once. Pass an ordinarily returned child to `resumeAfterCreate`, preserve the reached world and retain a typed installation fault unchanged (§7). |
+
 ### Supplied raw precompile adapter
 
 | Source / operation | Lean declaration and type | Domain, effects and ordered failures | Client / status |
 |---|---|---|---|
 | `interpreter.py:432–436,450–459` and `gas.py:493–517,650–663` at `59c1473d` | `runPrecompile {m} [Monad m] : PrecompileFn m → Frame → Bytes → m FrameResult` in `STFSpec/Vm/Runner/RunPrecompile.lean`, supplied through `STFSpec.Vm.Runner` for internal runner use | All supplied actions, complete frames and inputs. One literal base bind passes the input and incoming meter. Successful results install the returned meter and output. A halt settles the entry meter by restoring state gas and then forfeiting execution gas, and returns empty output with the supplied halt error. | Private `RunPrecompileControls` equations and complete frame controls (§4/§7). `processCall` owns table routing and snapshot restoration. |
+
+### Supplied checked precompile hit
+
+| Source / operation | Lean declaration and type | Domain, effects and ordered failures | Client / status |
+|---|---|---|---|
+| `vm/interpreter.py:432–436,450–459,467–468` at `59c1473d` and Q138 | `Internal.runCertifiedPrecompile` in `STFSpec/Vm/Runner/RunCertifiedPrecompile.lean` (§5) | A supplied table hit, reached frame, input and saved snapshot with `Monad`. Invoke the selected base action once. Reconstruct the success meter as in R-LOOP-3. On halt preserve the cause, settle gas and restore the supplied snapshot through `liftState`. The restore is in the continuation after the selected base action. | Supplied local action and whole-action erasure under `LawfulMonad`. `RunCertifiedPrecompileControls` checks the complete result and effects (§§4 and 7). The private message selection below calls it on an enabled hit. The composed `processCall` remains open. |
+| Incorporation assertions at `vm/__init__.py:221,226–228` at `59c1473d`, with F11 and Q138 | `Internal.CertifiedPrecompileResult.toNonTop` and `.returned_le_grant` | The reached local return carries the unchanged baseline and committed spill, nonincreasing potential and the failure-reset fields. Zero entry committed spill supplies the existing F11 carrier. The opening bound separately gives the returned potential bound. | Supplied local proof transport. Actual CALL return and continuation wiring remain open. |
 
 ### Supplied mathematical budget vocabulary
 
@@ -381,6 +416,15 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 |---|---|---|
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:414–431` | `prepareMessageTransfer` (§5) | Snapshot the entry transaction. Transfer only when selected and nonzero. After successful transfer between distinct addresses, append the supplied-address log with the reached world's F20 topic. An existing `VmFault.state` is returned unchanged. |
 
+### Supplied private message selection
+
+| Pinned EELS source | Lean declaration | Domain, effects and ordered failures |
+|---|---|---|
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:432–448` | Private `dispatchPrepared` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Select by optional code address. Absence or a table miss leaves the reached frame, world and saved snapshot for ordinary execution. A disabled hit runs neither the provider nor ordinary code. Its success has empty output and no frame error. An enabled hit passes the selected action, reached frame, call bytes and saved snapshot to the local Q138 adapter. |
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:414–448` | Private `prepareAndDispatch` in the same module | Bind the actual `prepareMessageTransfer`. Its fault skips selection. On success use its reached frame and world and keep its entry snapshot. This is the local selection, not the loop or composed `processCall`. |
+| `vm/interpreter.py:414–448,450–468` and `vm/__init__.py:221,226–228` at the pin, with F11 and Q138 | Private `prepareMeteredDispatch` and `MeteredDispatch.nonTopReady?` in the same module | Prepare and select once, retaining the reached meter's equality to the opening meter before selection. Prove complete lawful-action erasure to `prepareAndDispatch`. Only a selected completion can supply the F11 carrier and separate return-grant bound. The two opening premises and the composed caller remain open. |
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:295–321,432–448,450–468` and `vm/gas.py:558–591` at the pin | Private `MeteredDispatch.projectSelectedTop?` in the same module | Use the exact selected result and a proof that the opening baseline fits the supplied transaction reservoir. An ordinary handoff returns `none`. A disabled or enabled completion uses `projectTopLevelOutput` without replaying any action. A reached refund conversion fault is a selected error inside `some`. |
+
 ## 4. Tests
 
 - **Message entry preparation.** `MessageEntryControls.lean` checks the
@@ -391,6 +435,67 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   controls cover sender and recipient witness failures, insufficient balance
   and recipient overflow. They retain exactly the effects reached before the
   failure. These are local preparation controls, not `processCall` execution.
+
+- **Private nested creation preparation.** Same-file controls check both
+  request shapes at nonzero endowment. The outer snapshot retains the pending
+  writes, including an explicit zero, and the inner snapshot records the
+  cleared storage and incremented nonce before transfer. The reached state
+  keeps the created mark and both slot reads. The controls compare the
+  provider order, all six child meter fields and the log count. Separate
+  cases check the zero-endowment bypass, a reset witness fault, an endowment
+  witness fault and insufficient balance. They stop before init execution.
+
+- **Private non-top code deposit.** Same-file guards cover prior revert,
+  prefix rejection before the size check, size and execution rejection, and
+  late state rejection after the hash debit. On deposit failure they check
+  empty output, the complete settled meter, restored writes and no provider
+  action. Successful installation checks all six meter fields, exact queried
+  bytes and digest, and the reached account. A typed account fault retains the
+  query and account-read trace but returns no child or world. The controls
+  supply a settled init result and do not run the create caller.
+
+- **Private CREATE parent resume.** Same-file controls supply settled init
+  results for installation, prior revert, prefix rejection and a state charge
+  denied after the hash gas debit. They check all six parent meter fields,
+  the result word and existing stack tail, the PC increment, return bytes,
+  held memory, log data and address observations. They also check restored
+  writes and retention of the created mark. The installation fault returns the
+  exact witness error with one query and the reached account read.
+
+- **Private message selection.** `MessageDispatch.lean` checks a supplied
+  table with an instrumented provider and arbitrary unused VM configuration.
+  An absent code address and a miss with the disabled flag both keep the
+  supplied entry snapshot and reached frame even when the transfer target is an
+  installed entry. A disabled hit on invalid ordinary code leaves the reached
+  frame and produces empty output without a provider call. Enabled payment and
+  denial check the single provider invocation, complete input and meter,
+  complete returned frame and separate output. Denial restores the supplied
+  transaction snapshot without discarding the rest of the world. The
+  preparation proof preserves the original snapshot, reached frame and world.
+  A concrete transfer fault skips the provider. The incoming PC
+  on the ordinary branch is not a post-STOP observation.
+
+- **Private checked message continuation.** The same module checks the
+  prepared action with traced account reads and provider calls. Both
+  ordinary cases retain the entry snapshot, reached frame and transferred
+  balances without a finished result. A disabled hit retains that frame
+  and empty success. Enabled success and denial use one provider call
+  after both account reads, with the original input and all six meter
+  fields. Denial restores the saved writes and keeps the local frame log.
+  An underfunded transfer stops after the sender read. Two disabled
+  frames distinguish the F11 postcondition from the return-grant bound.
+
+- **Private selected top output (R-TOP-3).** The same module checks every
+  output field on disabled success and enabled success and halt. The
+  reservoir differs from the opening baseline, and all three retain
+  positive committed spill. The controls compare complete frames, output
+  bytes, the retained or suppressed logs and deletions, and the ordered
+  read and provider trace. The halt restores the message snapshot.
+  An ordinary miss keeps its reached frame and snapshot and produces no
+  selected output, even with a negative opening refund. Separate raw
+  controls distinguish both selected refund faults from this absence
+  and check negative signed usage. They do not establish which raw
+  meters actual top preparation can produce.
 
 - **Signed STOP transaction.** `GoldenStopTransactionControls.lean` checks the
   Amsterdam EEST `test_existing_account_no_refund` transaction through sender
@@ -415,6 +520,19 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 
 - **Supplied terminal settlement controls.** `SettlementControls` proves all three observations at `StateT σ Id`, including the entire frames and world, and retains the effect state. Executable guards use different saved and current writes, a retained read and block write, and distinct output and frame return data. They distinguish successful return, revert, out of gas and an invalid opcode.
 - **Supplied precompile adapter controls.** `RunPrecompileControls` uses the actual Runner facade. Private ordinary proofs check the complete literal action and Id branches, the conditional settlement equality after an execution-only debit, the Q83 successful installed Id bound and an underlying `Option` failure. Complete frame controls check one stateful invocation with the incoming bytes and all meter fields, the returned meter and output, and three nominal halt payloads. The output and frame return data have distinct inputs. A pinned `process_call` comparison checks identity success and gas denial and BLAKE2F invalid-flag halts with and without an initial execution debit, in both source modes.
+
+- **Checked precompile hit.** `RunCertifiedPrecompileControls` checks the
+  complete raw-route and F14 action equations and the separate local F11 and
+  grant handoffs. A selected ECRECOVER entry returns all 32 output bytes with
+  one exact 64-byte key query. Paid signature rejection gives empty output
+  and no query. Gas denial keeps `outOfGas`, settles gas and restores the
+  distinct saved writes. The cases check all six meter fields, frame return
+  data, the reached observations, block fields and the effect trace. A lawful
+  `Option` provider with no result supplies no frame or world. A nonlawful
+  bind counter distinguishes the checked and raw action sequences. A separate
+  pinned `process_call` probe checks the same three ECRECOVER outcomes in
+  both source modes, including the reached value transfer and its rollback
+  on halt. This is not a composed Lean caller test.
 
 - **Supplied entry-kind clients:** `ExecKindCallerProofs` imports the public Runner
   facade and privately checks all three nullary constructor types, exhaustive
@@ -632,6 +750,10 @@ def reconstructPrecompile (entry : GasMeter) (r : PrecompileResult) :
 -- Planned identity law on certified values, used by the §7 erasure proof.
 theorem reconstructPrecompile_of_meterOk (entry : GasMeter) (r : PrecompileResult)
     (h : MeterOk entry r) : (reconstructPrecompile entry r).val = r
+-- Supplied local checked hit in Runner.Internal (Q138).
+def runCertifiedPrecompile {m} [Monad m] (table : PrecompileTable m) (address : Address)
+    (p : PrecompileFn m) (hit : table.lookup address = some p) (f : Frame) (input : Bytes)
+    (saved : TxRevertible) : VmM m (CertifiedPrecompileResult f)
 
 -- Top level (public, preparation supplied)
 def chargeValueTransferToNonAliveAccount (cfg : VmConfig) (g : GasMeter) (recipient : Address) (value : U256) : VmM m (Except ExceptionalHalt GasMeter)
@@ -720,11 +842,65 @@ restores the reservoir to its baseline. The producer must preserve zero
 committed spill through rollback as well. The CALL and CREATE snapshot,
 revert, halt and code deposit contracts still apply. Share the operation
 bodies wherever the top-level and child routes have the same semantics. The
-exact private recursion, producer proof and Q138 precompile adapter integration
-remain implementation work. The CALL copied-window proof uses the separate
-suspension handoff in R-LOOP-2, not the F11 settlement evidence.
+exact private recursion, wiring the local producers into CALL and CREATE,
+and the Q138 precompile adapter handoff remain implementation work. The CALL
+copied-window proof uses the separate suspension handoff in R-LOOP-2, not the
+F11 settlement evidence.
 The returned-child potential bound and strict parent-iteration progress are
 separate G2 obligations.
+
+**Private nested creation preparation (supplied).** The stage takes the held
+parent frame, the creation request and its existing depth proof. It saves the
+outer snapshot from the supplied world, which is the reached world of the
+suspension when used by a caller. The ordered reset uses the State operations
+for storage clear, the created-account observation and nonce increment. The
+ordinary entry action then saves the inner snapshot from the reset world and
+handles endowment. Its successful result keeps the complete reached frame and
+world, with an ordinary proof that the child meter is unchanged.
+
+A lawful-monad law erases the certificate to the complete action with the
+same resets and entry transfer. An `Id` success law identifies the worlds at
+each reset and both snapshot boundaries. Marking creation leaves the reversible
+record unchanged. An `Id` failure law identifies the same typed fault at the
+reset or the reached entry transfer. It does not return a world or synthesize a
+snapshot. Init execution, failure rollback, the caller's selection of the
+snapshots and the withheld-grant proof remain separate.
+
+**Private non-top code deposit (supplied).** The stage reads the code size
+limit, Keccak word price and state byte rate from the supplied config.
+A denied state charge returns the meter after the execution charge.
+The ordinary-failure action matches `settleNonTop` in `Id` on the complete
+returned child and world, using that cut-point meter and the supplied outer
+snapshot. A previously failed init keeps its already settled child and
+restores the outer snapshot without quoting. Failure preserves the frame's
+separate return data.
+
+On success the stage runs one Keccak query on the exact output bytes, then
+calls State `setCode` with the returned digest and those bytes. A reached
+typed State fault remains an outer fault. Both successful and ordinary
+failed returns preserve the init result's baseline and committed spill,
+and do not increase its potential. The result carries these facts along
+with its child settlement proof. The stage does not derive the init
+result's withheld-grant bound or select a snapshot, execution policy or
+top-level settlement route.
+
+**Private CREATE parent resume (supplied).** The complete action runs deposit
+on the supplied world using the outer snapshot in the preparation. An ordinary
+returned child, including a rejected child, reaches the existing pure resume.
+The resumed frame retains held memory, advances the PC once and records the
+result word and return data. A typed installation fault retains the reached
+base effects and ends the action in the VM fault layer. With a lawful base
+monad, erasing the returned proof gives the complete deposit-then-resume action
+with the same frame and reached world.
+
+The returned parent retains its held baseline and committed spill. Its
+potential is at most the held parent's potential plus the settled init's
+potential. An init bound by the requested grant also bounds the child after
+deposit. If the held potential plus the grant and CREATE access price fits
+within the opening potential, the returned parent's potential plus that price
+fits too. Positive selected access price gives strict decrease. The caller
+supplies the suspension, preparation and settled init for the same reached
+creation, and relates the held meter to the opening meter.
 
 **Supplied entry-kind carrier.** `ExecKind` has exactly the three nullary
 constructors specified in §5, with exhaustive dependent elimination and pairwise
@@ -836,20 +1012,58 @@ preparation-meter conditions for the actual call.
 
 **Raw precompile adapter (supplied).** `runPrecompile` binds `p input f.gasMeter` and returns the branch via `pure`. Success replaces the complete meter and sets the output with an empty error. Halt replaces the meter with `forfeitRemainingGas (restoreStateGas f.gasMeter)`, using the zero-pending-spill postcondition of the restore. The reservoir returns to its baseline, execution gas, pending spill and refund become zero, and the baseline and committed spill are retained. Output is empty and the error is `.halt e`. Both branches preserve every other frame field, including `returnData`. The halted result is equal for two entry meters related by changing only execution gas. At Id, Q83 bounds successful installed actions and shows that their returned meters differ only in execution gas. The arbitrary-monad equation retains underlying effects and failure. These checks are private Conformance clients.
 
-**Certified precompile dispatch (Q138)** [C]. Prove whole-action erasure
-at the actual lift and settlement boundary in R-LOOP-3. The table's
-`meter_law` identifies the selected action with erasure of a
-`MeterOk`-carrying action. On those certified values,
+**Checked precompile hit (Q138, supplied).** `runCertifiedPrecompile_erases`
+proves erasure to `runPrecompile` followed by the same lifted restore on
+halt, with the same supplied world and snapshot. The table's `meter_law`
+factors the selected action through `MeterOk` results. For those results,
 `MeterOk` makes the minimum equal to the reported execution gas and
-identifies every other meter field with the entry. Reconstruction is thus
-the identity after erasure on those values. Use the `LawfulMonad`
-map and bind laws to conclude equality of the complete actions, including
-the frame, bytes, original halt or outer failure, provider effects and
-world. On halt both actions use the same supplied snapshot and preserve
-the reached observations. This proof neither extracts an executable
-witness from the logical existential nor shows that an action returns.
-The lift, selected dispatch, snapshot handoff and caller composition are
-implementation obligations. See `interpreter.py:432–436,467–468`.
+identifies the other meter fields with the entry. Lawful map and bind
+then give equality of the complete actions. The law preserves the frame,
+output, original halt, underlying effects or absence, and returned world.
+A private client lifts the equality through `runVmChecked`. The executable
+action does not extract a witness from the logical existential. The law
+neither assumes nor proves that the underlying action returns.
+
+The local return retains the entry baseline for a top caller. For a non-top
+caller, zero entry committed spill gives `ChildSettled` for the exact
+returned frame and error. The opening bound gives the separate potential
+bound for that frame. These facts do not prove the reached premises. The
+private selector supplies the local entry handoff below. The composed caller
+proofs remain open. See `interpreter.py:432–436,467–468`.
+
+**Private message selection (supplied).** The four `Monad` branch equations
+cover an absent code address, a table miss and both hit branches. The
+ordinary handoff keeps the snapshot from before transfer, not a snapshot of
+the reached world. The disabled tag carries no result payload. Its
+certificate keeps the exact reached frame and separately supports the
+zero-spill non-top return and the opening grant bound. In the reached
+source constructors, output and error are initially empty. A disabled hit
+does not overwrite stale output or error on an arbitrary Python frame.
+
+The complete prepared-action erasure under `LawfulMonad` agrees with the
+raw selection after the same transfer. It preserves the world, original
+snapshot on an ordinary handoff, complete returned frame and output on
+precompile completion, and underlying effects or absence. An outer
+transfer fault is passed through unchanged. This law does not classify
+the corresponding Python exception. The frame transfer log can remain
+after a local halt. Top output and child incorporation discard failed
+logs at their respective boundaries. The selector neither executes the
+ordinary loop nor supplies the composed caller, reached F11 premises or
+whole-call progress.
+
+**Private checked message continuation (supplied).** Run the same transfer
+once. On success, rebuild only the reached frame's unchanged opening
+meter and retain its equality proof, the original snapshot and the
+reached world. The transfer-log equations preserve that field. Use the
+existing selector once on the reached frame. Under `LawfulMonad`, dropping
+the proof gives the complete `prepareAndDispatch` action, including nominal
+preparation faults and base-monad failures. This introduces no extra
+admission check. An ordinary handoff has no finished result. For a disabled
+or enabled completion, transport zero opening committed spill and the
+opening potential bound separately through the meter equality. Apply
+`toNonTop` for F11 and `returned_le_grant` for the additional bound, retaining
+the exact selected result. The reached premises and actual caller proofs
+remain open.
 
 **Authorization recovery (Q129, supplied).** The operation follows the
 R-AUTH-1 branches in `eoa_delegation.py:132–152` at `59c1473d`. The two
@@ -927,9 +1141,17 @@ fault. Only the fitting branch computes signed state usage.
 `projectTopLevelOutput_ok` gives all eight fields with both refund bounds
 and the returned baseline bound. Success keeps logs and deletions.
 Revert and halt clear both and still use the frame result's output,
-not the frame's last child return data. Dispatch, tracing, production
-of the baseline proof and the refund range after a successful return
-remain open (R-TOP-3).
+not the frame's last child return data.
+
+For the private selected message result, `MeteredDispatch.projectSelectedTop?`
+uses the preserved meter equality and the selected certificate's baseline
+equality to supply the projector's proof from the opening bound. It needs
+no F11 or return-grant premise. Its three equations preserve `none` for
+an ordinary handoff, project the complete reached disabled result and
+project the exact certified enabled result. Neither selected equation
+removes the refund check, and neither replays the message action.
+Composed dispatch and tracing, the reached opening bound and the refund
+range after a successful return remain open (R-TOP-3).
 
 **Authorization creation fault (Q121).** A reached creation entry to
 `setDelegation` fails through `VmM` on any raw meter. The supplied
@@ -1033,14 +1255,24 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   paths and prove the Q138 precompile adapter handoff. For CALL, supply the
   distinct F10 copied-window proof through the R-LOOP-2 handoff.
 
+- **Nested creation wiring (R-CRE-1/2).** The private stages in §7
+  prepare a supplied suspension and resume its parent after deposit on a
+  supplied settled init result. Run actual init, use the inner snapshot
+  for settlement and pass the reached preparation and child result to the
+  continuation. Discharge its grant and held-frame premises at the actual
+  caller. Top-level creation and composed source, oracle and resource proofs
+  remain open.
+
 - **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. End-to-end F11 and G2–G7 proofs remain open, including exhaustion unreachability.
 
-- **Q138 precompile adapter.** Implement R-LOOP-3 and prove its
-  lawful erasure (§7). The raw `runPrecompile` and Q83 Core carriers and
-  laws are supplied. The installed table and provider proofs, actual routing,
-  checked lift, message-entry and snapshot handoffs, and composed settlement
-  and returned-potential proofs remain open. F10, F11 and F14 caller proofs,
-  D5 coupling and G2–G7 remain separate.
+- **Q138 precompile adapter.** The local R-LOOP-3 action, lawful erasure
+  and local F11 and returned-potential facts are supplied (§7). The private
+  selector supplies the local message-entry and snapshot handoffs. Its
+  checked continuation transports the two separate opening premises to
+  selected non-top completions. Installed tables and provider proofs,
+  routing through the composed caller, reaching those premises and
+  composing settlement and returned-potential proofs remain open. F10,
+  F11 and F14 caller proofs, D5 coupling and G2–G7 remain separate.
 
 - **Output records and child outcome conversion are supplied.** §3/§4/§5/§7 own
   the records, proof-taking adapter and private facade clients. Actual
@@ -1065,12 +1297,14 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Termination is unproved.** The measure is a design; no recursive runner definition exists. §3 lists the supplied declarations. G2 (whole-iteration progress), G3 (structural termination), G4–G6 (soundness, completeness/monotonicity, sufficiency) and G7 (internal-error freedom) are all "planned". The Φ argument in §7 is an inference from reading `gas.py` and the handlers.
 - **Φ + 1 per frame is only a candidate.** It relies on "every continuing opcode costs ≥ 1 execution gas" and "a child returns ≤ the potential it was granted", neither proved; the stipend accounting (2300 returned through `restore_child_gas` on preflight failure, or inside `sub_call` to the child) is covered only by the inequality `transfer cost − stipend = 9000`.
 - **Top-level refund range.** The R-TOP-3 helper supplies the local
-  check and existing conversion fault. Prove the returned baseline at
-  the dispatcher. R-TOP-3 shows that a failed top frame reaches the
+  check and existing conversion fault. The private selected projection
+  transports the opening baseline bound. Prove that bound from actual
+  top preparation and supply the returned baseline proof for the other
+  dispatch routes. R-TOP-3 shows that a failed top frame reaches the
   projection with refund 0. Establish whether the fault is reachable
-  after an actual successful return (EthVmCore §10). The preparation cast at
-  `interpreter.py:279` still executes, but its failure is unreachable by
-  R-TOP-2's zero-refund argument.
+  after an actual successful return (EthVmCore §10). The preparation cast
+  at `interpreter.py:279` still executes, but its failure is unreachable as
+  R-TOP-2 explains.
 - **Host resources.** Gas and fuel do not bound Lean stack depth, allocation or zkVM cycles (ARCHITECTURE §4). 1025 nested runner activations in compiled Lean have not been measured. In the guest process the Python recursion limit is 100,000 (py_ecc raises it; `import ethereum` alone gives 12,288, `src/ethereum/__init__.py:28–30`); deeper host limits are DISC-001 territory (O12).
 - **`move_ether` preconditions**: the sender-balance assertion in EthState's `move_ether` is unreachable only because of preflight checks (CALL/CREATE) and transaction validation (top level). EthVmRunner owns the CALL/CREATE caller proof; EthBlock owns the top-level admission proof; both consume EthState's checked `moveEther` contract. Record both proofs before treating the assertion as unreachable.
 - **System transactions** (`fork.py:724–780`) run with 30 M execution gas and a 16-SSTORE reservoir; `phiBudget` gives ≈ 3·10⁷ fuel, which is fine as a bound but the error path (`fork.py:715–719` raises on a failed system call) belongs to EthBlock.

@@ -1,0 +1,1569 @@
+/-
+Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
+-/
+
+import STFSpec.Hash.KeccakQuery
+import STFSpec.State.AccountScalars
+import STFSpec.State.BlockInitialization
+import STFSpec.State.DestroyStorage
+import STFSpec.State.MarkAccountCreated
+import STFSpec.State.SetCode
+import STFSpec.State.TransactionInitialization
+import STFSpec.State.TransactionSnapshot
+import STFSpec.Vm.Core.Jumpdest
+import STFSpec.Vm.Instructions.ChildFrame
+import STFSpec.Vm.Instructions.CreateChildContext
+import STFSpec.Vm.Instructions.CreateResume
+import STFSpec.Vm.Runner.Environment
+import STFSpec.Vm.Runner.MessageEntry
+import STFSpec.Vm.Runner.RunCertifiedPrecompile
+import STFSpec.Vm.Runner.Settlement
+import STFSpec.Vm.Runner.TopOutput
+
+/-!
+# Private message dispatch
+
+Library `EthVmRunner`. Select a local precompile handoff after message entry.
+Prepare a nested creation child before init execution. Deposit an already
+settled init result and resume its held parent. The composed runner still
+supplies the init result.
+Spec guidance: `STFSpec/informal/modules/EthVmRunner.md` R-CALL-3, R-CRE-1/2, R-TOP-3 and §7.
+-/
+
+namespace STFSpec.Vm.Runner.Internal
+open STFSpec.Base STFSpec.Hash STFSpec.State STFSpec.Vm.Core STFSpec.Vm.Runner
+open STFSpec.Vm.Instructions (ChildOutcome CreateRequest childCtxOfCreate childFrame resumeAfterCreate)
+
+/-- The local handoff for a reached message frame. Ordinary execution keeps the
+pre-transfer snapshot. A disabled hit has no result payload. -/
+private inductive MessageBranch (f : Frame) where
+  | loop (snapshot : TxRevertible)
+  | disabled
+  | ran (result : CertifiedPrecompileResult f)
+
+private def disabledResult (f : Frame) : CertifiedPrecompileResult f :=
+  ⟨⟨f, Bytes.empty, none⟩, rfl, rfl, Nat.le_refl _, trivial⟩
+
+private theorem disabled_complete_frame (f : Frame) :
+    (disabledResult f).result = ⟨f, Bytes.empty, none⟩ := rfl
+
+private theorem disabled_non_top (f : Frame) (zero : f.gasMeter.stateGasCommittedSpill = 0) :
+    ((disabledResult f).toNonTop zero).val = ⟨f, Bytes.empty, none⟩ := rfl
+
+private theorem disabled_within_grant (f : Frame) (grant : Nat)
+    (opening : f.gasMeter.phi ≤ grant) :
+    (disabledResult f).result.frame.gasMeter.phi ≤ grant :=
+  (disabledResult f).returned_le_grant grant opening
+
+/-- Select by the optional code address. A miss bypasses disablement. A disabled
+hit does not run code or the provider. EELS
+`src/ethereum/forks/amsterdam/vm/interpreter.py:432–448`. -/
+private def dispatchPrepared {m : Type → Type} [Monad m] (env : RunnerEnv m)
+    (ctx : FrameCtx) (f : Frame) (snapshot : TxRevertible) : VmM m (MessageBranch f) :=
+  match ctx.codeAddress with
+  | none => pure (.loop snapshot)
+  | some address =>
+    match hit : env.precompiles.lookup address with
+    | none => pure (.loop snapshot)
+    | some action =>
+      if ctx.disablePrecompiles then
+        pure .disabled
+      else
+        MessageBranch.ran <$>
+          runCertifiedPrecompile env.precompiles address action hit f ctx.callData snapshot
+
+private theorem absent_code {m : Type → Type} [Monad m] (env : RunnerEnv m) (ctx : FrameCtx)
+    (f : Frame) (snap : TxRevertible) (absent : ctx.codeAddress = none) :
+    dispatchPrepared env ctx f snap = pure (.loop snap) := by
+  simp [dispatchPrepared, absent]
+
+private theorem miss_keeps_loop {m : Type → Type} [Monad m] (env : RunnerEnv m) (ctx : FrameCtx)
+    (f : Frame) (snap : TxRevertible) (a : Address)
+    (code : ctx.codeAddress = some a) (miss : env.precompiles.lookup a = none) :
+    dispatchPrepared env ctx f snap = pure (.loop snap) := by
+  simp only [dispatchPrepared, code]
+  split <;> simp_all
+
+private theorem disabled_hit_no_action {m : Type → Type} [Monad m] (env : RunnerEnv m) (ctx : FrameCtx)
+    (f : Frame) (snap : TxRevertible) (a : Address) (p : PrecompileFn m)
+    (code : ctx.codeAddress = some a) (hit : env.precompiles.lookup a = some p)
+    (disabled : ctx.disablePrecompiles = true) :
+    dispatchPrepared env ctx f snap = pure .disabled := by
+  simp only [dispatchPrepared, code, disabled]
+  split <;> simp_all
+
+private theorem enabled_hit_actual {m : Type → Type} [Monad m] (env : RunnerEnv m) (ctx : FrameCtx)
+    (f : Frame) (snap : TxRevertible) (a : Address) (p : PrecompileFn m)
+    (code : ctx.codeAddress = some a) (hit : env.precompiles.lookup a = some p)
+    (enabled : ctx.disablePrecompiles = false) :
+    dispatchPrepared env ctx f snap =
+      MessageBranch.ran <$> runCertifiedPrecompile env.precompiles a p hit f ctx.callData snap := by
+  simp only [dispatchPrepared, code, enabled]
+  split <;> simp_all
+  rename_i action reached
+  have same : action = p := Option.some.inj (reached.symm.trans hit)
+  cases same
+  rfl
+
+/-- Prepare the actual message transfer before selection. Keep the reached frame,
+its world and the original snapshot. A preparation fault skips the selector.
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:414–448`. -/
+private def prepareAndDispatch {m : Type → Type} [Monad m] (env : RunnerEnv m)
+    (ctx : FrameCtx) (entry : Frame) : VmM m (Sigma MessageBranch) := do
+  let (f, snapshot) ← prepareMessageTransfer ctx entry
+  let branch ← dispatchPrepared env ctx f snapshot
+  pure ⟨f, branch⟩
+
+private theorem transfer_fault_precedes_dispatch {m : Type → Type} [Monad m] [LawfulMonad m]
+    (env : RunnerEnv m) (ctx : FrameCtx) (entry : Frame) (world : VmWorld m) (fault : VmFault)
+    (blocked : ((prepareMessageTransfer ctx entry).run world).run = pure (.error fault)) :
+    ((prepareAndDispatch env ctx entry).run world).run = pure (.error fault) := by
+  unfold prepareAndDispatch
+  rw [StateT.run_bind, ExceptT.run_bind, blocked, pure_bind]
+
+private theorem reached_transfer_dispatch {m : Type → Type} [Monad m] [LawfulMonad m]
+    (env : RunnerEnv m) (ctx : FrameCtx) (entry f : Frame) (world reached : VmWorld m)
+    (snapshot : TxRevertible)
+    (prepared : ((prepareMessageTransfer ctx entry).run world).run = pure (.ok ((f, snapshot), reached))) :
+    ((prepareAndDispatch env ctx entry).run world).run =
+      (fun result : Except VmFault (MessageBranch f × VmWorld m) =>
+        result.map (fun v => (⟨f, v.1⟩, v.2))) <$>
+        ((dispatchPrepared env ctx f snapshot).run reached).run := by
+  unfold prepareAndDispatch
+  rw [StateT.run_bind, ExceptT.run_bind, prepared, pure_bind]
+  simp only [StateT.run_bind, ExceptT.run_bind, StateT.run_pure, ExceptT.run_pure, map_eq_pure_bind]
+  congr 1
+  funext result
+  cases result <;> rfl
+
+private inductive RawBranch where
+  | loop (snapshot : TxRevertible)
+  | disabled (result : FrameResult)
+  | ran (result : FrameResult)
+
+private def MessageBranch.erase {f : Frame} : MessageBranch f → RawBranch
+  | .loop snapshot => .loop snapshot
+  | .disabled => .disabled (disabledResult f).result
+  | .ran r => .ran r.result
+
+/-- The raw selected action, followed by the same restore on a returned error. -/
+private def rawRun {m : Type → Type} [Monad m] (f : Frame) (input : Bytes)
+    (p : PrecompileFn m) (snapshot : TxRevertible) (world : VmWorld m) :
+    m (Except VmFault (FrameResult × VmWorld m)) := do
+  let answer ← runPrecompile p f input
+  if answer.error.isSome then
+    let restored ← ((liftState (m := m) (restoreTxState snapshot)).run world).run
+    pure (restored.map fun returned => (answer, returned.2))
+  else pure (.ok (answer, world))
+
+private def rawDispatch {m : Type → Type} [Monad m] (env : RunnerEnv m)
+    (ctx : FrameCtx) (f : Frame) (snapshot : TxRevertible) (world : VmWorld m) :
+    m (Except VmFault (RawBranch × VmWorld m)) :=
+  match ctx.codeAddress with
+  | none => pure (.ok (.loop snapshot, world))
+  | some address =>
+    match env.precompiles.lookup address with
+    | none => pure (.ok (.loop snapshot, world))
+    | some p => if ctx.disablePrecompiles then
+        pure (.ok (.disabled ⟨f, Bytes.empty, none⟩, world))
+      else (fun r : Except VmFault (FrameResult × VmWorld m) =>
+        r.map fun v => (RawBranch.ran v.1, v.2)) <$> rawRun f ctx.callData p snapshot world
+
+private theorem dispatch_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (env : RunnerEnv m) (ctx : FrameCtx) (f : Frame) (snapshot : TxRevertible) (world : VmWorld m) :
+    (fun r : Except VmFault (MessageBranch f × VmWorld m) => r.map fun v => (v.1.erase, v.2)) <$>
+      ((dispatchPrepared env ctx f snapshot).run world).run = rawDispatch env ctx f snapshot world := by
+  cases code : ctx.codeAddress with
+  | none =>
+    simp [absent_code env ctx f snapshot code, rawDispatch, code, StateT.run_pure,
+      ExceptT.run_pure, Except.map, MessageBranch.erase]
+  | some address =>
+    cases hit : env.precompiles.lookup address with
+    | none =>
+      simp [miss_keeps_loop env ctx f snapshot address code hit, rawDispatch, code, hit,
+        StateT.run_pure, ExceptT.run_pure, Except.map, MessageBranch.erase]
+    | some p =>
+      cases off : ctx.disablePrecompiles with
+      | true =>
+        simp [disabled_hit_no_action env ctx f snapshot address p code hit off, rawDispatch,
+          code, hit, off, StateT.run_pure, ExceptT.run_pure, Except.map, MessageBranch.erase,
+          disabledResult]
+      | false =>
+        have localLaw :=
+          runCertifiedPrecompile_erases env.precompiles address p hit f ctx.callData snapshot world
+        simp only [enabled_hit_actual env ctx f snapshot address p code hit off, rawDispatch,
+          code, hit, off, StateT.run_map, ExceptT.run_map, Bool.false_eq_true, ite_false]
+        unfold rawRun
+        rw [← localLaw]
+        simp only [Functor.map_map]
+        congr 1
+        funext response
+        cases response <;> rfl
+
+private def rawPrepareAndDispatch {m : Type → Type} [Monad m] (env : RunnerEnv m)
+    (ctx : FrameCtx) (entry : Frame) (world : VmWorld m) :
+    m (Except VmFault ((Frame × RawBranch) × VmWorld m)) := do
+  let result ← ((prepareMessageTransfer ctx entry).run world).run
+  match result with
+  | .error fault => pure (.error fault)
+  | .ok ((reached, snapshot), next) =>
+    (fun r : Except VmFault (RawBranch × VmWorld m) => r.map fun v => ((reached, v.1), v.2)) <$>
+      rawDispatch env ctx reached snapshot next
+
+private theorem prepare_and_dispatch_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (env : RunnerEnv m) (ctx : FrameCtx) (entry : Frame) (world : VmWorld m) :
+    (fun r : Except VmFault (Sigma MessageBranch × VmWorld m) =>
+      r.map fun v => ((v.1.1, v.1.2.erase), v.2)) <$>
+      ((prepareAndDispatch env ctx entry).run world).run = rawPrepareAndDispatch env ctx entry world := by
+  simp only [prepareAndDispatch, rawPrepareAndDispatch, StateT.run_bind, ExceptT.run_bind,
+    map_eq_pure_bind, bind_assoc]
+  congr 1
+  funext result
+  cases result with
+  | error fault => simp only [pure_bind,Except.map]
+  | ok pair =>
+    rcases pair with ⟨⟨reached, snapshot⟩, next⟩
+    dsimp only
+    rw [← dispatch_erases env ctx reached snapshot next]
+    simp only [StateT.run_pure,ExceptT.run_pure,map_eq_pure_bind,bind_assoc]
+    congr 1
+    funext response
+    cases response <;> simp only [Except.map,pure_bind] <;> rfl
+
+private theorem reached_absent_keeps_snapshot {m : Type → Type} [Monad m] [LawfulMonad m]
+    (env : RunnerEnv m) (ctx : FrameCtx) (entry f : Frame) (world reached : VmWorld m)
+    (saved : TxRevertible)
+    (prepared : ((prepareMessageTransfer ctx entry).run world).run = pure (.ok ((f, saved), reached)))
+    (absent : ctx.codeAddress = none) :
+    ((prepareAndDispatch env ctx entry).run world).run =
+      pure (.ok ((⟨f, .loop saved⟩ : Sigma MessageBranch), reached)) := by
+  rw [reached_transfer_dispatch env ctx entry f world reached saved prepared,
+    absent_code env ctx f saved absent]
+  simp only [StateT.run_pure, ExceptT.run_pure, map_pure, Except.map]
+
+private theorem reached_miss_keeps_snapshot {m : Type → Type} [Monad m] [LawfulMonad m]
+    (env : RunnerEnv m) (ctx : FrameCtx) (entry f : Frame) (world reached : VmWorld m)
+    (saved : TxRevertible)
+    (prepared : ((prepareMessageTransfer ctx entry).run world).run = pure (.ok ((f, saved), reached)))
+    (address : Address) (code : ctx.codeAddress = some address)
+    (miss : env.precompiles.lookup address = none) :
+    ((prepareAndDispatch env ctx entry).run world).run =
+      pure (.ok ((⟨f, .loop saved⟩ : Sigma MessageBranch), reached)) := by
+  rw [reached_transfer_dispatch env ctx entry f world reached saved prepared,
+    miss_keeps_loop env ctx f saved address code miss]
+  simp only [StateT.run_pure, ExceptT.run_pure, map_pure, Except.map]
+
+private structure PreparedMessage (opening : Frame) where
+  frame : Frame
+  snapshot : TxRevertible
+  meter_eq : frame.gasMeter = opening.gasMeter
+
+private def PreparedMessage.erase {opening : Frame} (prepared : PreparedMessage opening) :
+    Frame × TxRevertible :=
+  (prepared.frame, prepared.snapshot)
+
+private def certifyPreparation (opening reached : Frame) (snapshot : TxRevertible) :
+    PreparedMessage opening :=
+  ⟨{reached with gasMeter := opening.gasMeter}, snapshot, rfl⟩
+
+private theorem certifyPreparation_erases (opening reached : Frame) (snapshot : TxRevertible)
+    (meter : reached.gasMeter = opening.gasMeter) :
+    (certifyPreparation opening reached snapshot).erase = (reached, snapshot) := by
+  cases reached
+  simp_all [certifyPreparation, PreparedMessage.erase]
+
+private theorem transferLog_meter (ctx : FrameCtx) (f : Frame) (topic : Hash32) :
+    (emitTransferLog f ctx.systemAddress topic ctx.caller ctx.currentTarget ctx.value).gasMeter =
+      f.gasMeter := by
+  by_cases zero : ctx.value = U256.zero
+  · rw [zero, emitTransferLog_zero]
+  · rw [emitTransferLog_of_ne_zero _ _ _ _ _ _ zero]
+
+/-- Run the existing preparation once and retain the opening meter as evidence
+on its reached frame. The erasure law checks that this field is unchanged. -/
+private def prepareCertified {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
+    VmM m (PreparedMessage opening) := fun world ↦ ExceptT.mk do
+  let prepared ← ((prepareMessageTransfer ctx opening).run world).run
+  pure (prepared.map fun ((reached, snapshot), next) =>
+    (certifyPreparation opening reached snapshot, next))
+
+private theorem prepareCertified_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening : Frame) (world : VmWorld m) :
+    (fun r : Except VmFault (PreparedMessage opening × VmWorld m) =>
+      r.map fun v => (v.1.erase, v.2)) <$> ((prepareCertified ctx opening).run world).run =
+      ((prepareMessageTransfer ctx opening).run world).run := by
+  unfold prepareCertified prepareMessageTransfer
+  simp only [StateT.run, ExceptT.run, ExceptT.mk, map_eq_pure_bind]
+  split
+  · simp only [bind_assoc]
+    congr 1
+    funext result
+    rcases result with fault | ⟨⟨⟩, reached⟩
+    · simp only [pure_bind, Except.map]
+    · simp only [pure_bind, Except.map]
+      split
+      · rw [certifyPreparation_erases opening opening _ rfl]
+      · rw [certifyPreparation_erases opening _ _ (transferLog_meter ctx opening _)]
+  · simp only [pure_bind, Except.map, certifyPreparation_erases opening opening _ rfl]
+
+private structure MeteredDispatch (opening : Frame) where
+  reached : Frame
+  meter_eq : reached.gasMeter = opening.gasMeter
+  branch : MessageBranch reached
+
+private def MeteredDispatch.erase {opening : Frame} (d : MeteredDispatch opening) :
+    Sigma MessageBranch :=
+  ⟨d.reached, d.branch⟩
+
+private def prepareMeteredDispatch {m : Type → Type} [Monad m] (env : RunnerEnv m)
+    (ctx : FrameCtx) (opening : Frame) : VmM m (MeteredDispatch opening) := do
+  let prepared ← prepareCertified ctx opening
+  let branch ← dispatchPrepared env ctx prepared.frame prepared.snapshot
+  pure ⟨prepared.frame, prepared.meter_eq, branch⟩
+
+private theorem prepareMeteredDispatch_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (env : RunnerEnv m) (ctx : FrameCtx) (opening : Frame) (world : VmWorld m) :
+    (fun r : Except VmFault (MeteredDispatch opening × VmWorld m) =>
+      r.map fun v => (v.1.erase, v.2)) <$> ((prepareMeteredDispatch env ctx opening).run world).run =
+      ((prepareAndDispatch env ctx opening).run world).run := by
+  simp only [prepareMeteredDispatch, prepareAndDispatch, StateT.run_bind, ExceptT.run_bind,
+    map_eq_pure_bind, bind_assoc]
+  rw [← prepareCertified_erases ctx opening world]
+  simp only [map_eq_pure_bind, bind_assoc]
+  congr 1
+  funext result
+  rcases result with fault | ⟨⟨reached, snapshot, meter⟩, next⟩
+  · simp only [pure_bind, Except.map]
+  · simp only [StateT.run_pure, ExceptT.run_pure, bind_assoc, pure_bind, Except.map,
+      MeteredDispatch.erase, PreparedMessage.erase]
+    apply congrArg (fun continuation => ((dispatchPrepared env ctx reached snapshot).run next).run >>=
+      continuation)
+    funext selected
+    cases selected <;> simp only [pure_bind] <;> rfl
+
+private def MeteredDispatch.selectedResult? {opening : Frame} (d : MeteredDispatch opening) :
+    Option (CertifiedPrecompileResult d.reached) :=
+  match d.branch with
+  | .loop _ => none
+  | .disabled => some (disabledResult d.reached)
+  | .ran result => some result
+
+/-- Only a selected precompile can finish here. The opening spill and grant
+premises establish different properties of its non-top return. -/
+private def MeteredDispatch.nonTopReady? {opening : Frame} (d : MeteredDispatch opening)
+    (zero : opening.gasMeter.stateGasCommittedSpill = 0) (grant : Nat)
+    (openingBound : opening.gasMeter.phi ≤ grant) :
+    Option {r : FrameResult // ChildSettled r.frame r.error.isSome ∧ r.frame.gasMeter.phi ≤ grant} := do
+  let result ← d.selectedResult?
+  have zeroReached : d.reached.gasMeter.stateGasCommittedSpill = 0 := d.meter_eq ▸ zero
+  have reachedBound : d.reached.gasMeter.phi ≤ grant := d.meter_eq ▸ openingBound
+  let nonTop := result.toNonTop zeroReached
+  pure ⟨nonTop.val, nonTop.property, result.returned_le_grant grant reachedBound⟩
+
+private theorem ordinary_does_not_finish {opening : Frame} (d : MeteredDispatch opening)
+    (snapshot : TxRevertible) (loop : d.branch = .loop snapshot)
+    (zero : opening.gasMeter.stateGasCommittedSpill = 0) (grant : Nat)
+    (openingBound : opening.gasMeter.phi ≤ grant) :
+    d.nonTopReady? zero grant openingBound = none := by
+  unfold MeteredDispatch.nonTopReady? MeteredDispatch.selectedResult?
+  rw [loop]
+  rfl
+
+private theorem disabled_finishes_exactly {opening : Frame} (d : MeteredDispatch opening)
+    (disabled : d.branch = .disabled)
+    (zero : opening.gasMeter.stateGasCommittedSpill = 0) (grant : Nat)
+    (openingBound : opening.gasMeter.phi ≤ grant) :
+    (d.nonTopReady? zero grant openingBound).map Subtype.val =
+      some ⟨d.reached, Bytes.empty, none⟩ := by
+  unfold MeteredDispatch.nonTopReady? MeteredDispatch.selectedResult?
+  rw [disabled]
+  rfl
+
+private theorem enabled_finishes_exactly {opening : Frame} (d : MeteredDispatch opening)
+    (chosen : CertifiedPrecompileResult d.reached) (ran : d.branch = .ran chosen)
+    (zero : opening.gasMeter.stateGasCommittedSpill = 0) (grant : Nat)
+    (openingBound : opening.gasMeter.phi ≤ grant) :
+    (d.nonTopReady? zero grant openingBound).map Subtype.val = some chosen.result := by
+  unfold MeteredDispatch.nonTopReady? MeteredDispatch.selectedResult?
+  rw [ran]
+  rfl
+
+/-- Project the selected completion, without running any part of the message
+again. An ordinary handoff has no output. A selected refund fault is still
+a selection. EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:295–321`. -/
+private def MeteredDispatch.projectSelectedTop? {opening : Frame} (d : MeteredDispatch opening)
+    (reservoir : Nat) (bound : opening.gasMeter.stateGasBaseline ≤ reservoir) :
+    Option (Except VmFault TransactionOutput) := do
+  let chosen ← d.selectedResult?
+  have reachedBound : d.reached.gasMeter.stateGasBaseline ≤ reservoir := d.meter_eq ▸ bound
+  pure (projectTopLevelOutput chosen.result reservoir (chosen.baseline ▸ reachedBound))
+
+private theorem ordinary_does_not_project_top {opening : Frame} (d : MeteredDispatch opening)
+    (snapshot : TxRevertible) (loop : d.branch = .loop snapshot)
+    (reservoir : Nat) (bound : opening.gasMeter.stateGasBaseline ≤ reservoir) :
+    d.projectSelectedTop? reservoir bound = none := by
+  unfold MeteredDispatch.projectSelectedTop? MeteredDispatch.selectedResult?
+  rw [loop]
+  rfl
+
+private theorem disabled_projects_exactly_top {opening : Frame} (d : MeteredDispatch opening)
+    (disabled : d.branch = .disabled)
+    (reservoir : Nat) (bound : opening.gasMeter.stateGasBaseline ≤ reservoir) :
+    d.projectSelectedTop? reservoir bound =
+      some (projectTopLevelOutput ⟨d.reached, Bytes.empty, none⟩ reservoir (d.meter_eq ▸ bound)) := by
+  unfold MeteredDispatch.projectSelectedTop? MeteredDispatch.selectedResult?
+  rw [disabled]
+  rfl
+
+private theorem enabled_projects_exactly_top {opening : Frame} (d : MeteredDispatch opening)
+    (chosen : CertifiedPrecompileResult d.reached) (ran : d.branch = .ran chosen)
+    (reservoir : Nat) (bound : opening.gasMeter.stateGasBaseline ≤ reservoir) :
+    d.projectSelectedTop? reservoir bound =
+      some (projectTopLevelOutput chosen.result reservoir (chosen.baseline ▸ d.meter_eq ▸ bound)) := by
+  unfold MeteredDispatch.projectSelectedTop? MeteredDispatch.selectedResult?
+  rw [ran]
+  rfl
+
+private structure PreparedCreation (opening : Frame) where
+  outer : TxRevertible
+  message : PreparedMessage opening
+
+private def resetCreationDestination {m : Type → Type} [Monad m] (target : Address) :
+    VmM m Unit := do
+  liftState (destroyStorage target)
+  liftState (markAccountCreated target)
+  liftState (incrementNonce target)
+
+/-- Save the outer creation snapshot, reset the destination, then prepare the
+actual child call. The transfer helper supplies the inner snapshot. -/
+private def prepareCreationChild {m : Type → Type} [Monad m]
+    (ctx : FrameCtx) (parent : Frame) (request : CreateRequest)
+    (depth : ctx.depth < STACK_DEPTH_LIMIT) :
+    VmM m (PreparedCreation (childFrame parent request.gas request.stateGasReservoir)) :=
+  fun world ↦
+    let outer := copyTxState world.tx
+    let action := resetCreationDestination request.contractAddress >>= fun _ =>
+      prepareCertified (childCtxOfCreate ctx request depth)
+        (childFrame parent request.gas request.stateGasReservoir) >>= fun message =>
+      pure (PreparedCreation.mk outer message)
+    action.run world
+
+private def runCreationAction {m : Type → Type} {α : Type} (action : VmM m α) (world : VmWorld m) :
+    m (Except VmFault (α × VmWorld m)) := (action.run world).run
+
+private theorem runCreationBind {m : Type → Type} [Monad m] [LawfulMonad m] {α β : Type}
+    (first : VmM m α) (next : α → VmM m β) (world : VmWorld m) :
+    runCreationAction (first >>= next) world =
+      (runCreationAction first world >>= fun
+        | .error fault => pure (.error fault)
+        | .ok (value, reached) => runCreationAction (next value) reached) := by
+  simp only [runCreationAction, StateT.run_bind, ExceptT.run_bind]
+  congr 1
+  funext result
+  cases result <;> rfl
+
+private abbrev RawCreation := TxRevertible × (Frame × TxRevertible)
+
+private def eraseCreationResult {m : Type → Type} {opening : Frame}
+    (result : Except VmFault (PreparedCreation opening × VmWorld m)) :
+    Except VmFault (RawCreation × VmWorld m) :=
+  result.map fun (p, reached) => ((p.outer, p.message.erase), reached)
+
+private def rawCreationChild {m : Type → Type} [Monad m]
+    (ctx : FrameCtx) (parent : Frame) (request : CreateRequest)
+    (depth : ctx.depth < STACK_DEPTH_LIMIT) : VmM m RawCreation := fun world ↦
+  let outer := copyTxState world.tx
+  let action := resetCreationDestination request.contractAddress >>= fun _ =>
+    prepareMessageTransfer (childCtxOfCreate ctx request depth)
+      (childFrame parent request.gas request.stateGasReservoir) >>= fun message =>
+    pure (outer, message)
+  action.run world
+
+private theorem prepareCreationChild_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (parent : Frame) (request : CreateRequest)
+    (depth : ctx.depth < STACK_DEPTH_LIMIT) (world : VmWorld m) :
+    eraseCreationResult <$> runCreationAction (prepareCreationChild ctx parent request depth) world =
+      runCreationAction (rawCreationChild ctx parent request depth) world := by
+  let childCtx := childCtxOfCreate ctx request depth
+  let entry := childFrame parent request.gas request.stateGasReservoir
+  let outer := copyTxState world.tx
+  change eraseCreationResult <$> runCreationAction
+      (resetCreationDestination request.contractAddress >>= fun _ =>
+        prepareCertified childCtx entry >>= fun msg => pure (PreparedCreation.mk outer msg)) world =
+    runCreationAction (resetCreationDestination request.contractAddress >>= fun _ =>
+      prepareMessageTransfer childCtx entry >>= fun msg => pure (outer, msg)) world
+  rw [runCreationBind, runCreationBind]
+  simp only [map_eq_pure_bind, bind_assoc]
+  congr 1
+  funext resetResult
+  rcases resetResult with failure | ⟨⟨⟩, reset⟩
+  · simp only [pure_bind, eraseCreationResult, Except.map]
+  · dsimp only
+    rw [runCreationBind, runCreationBind]
+    let eraseMessage := fun r : Except VmFault (PreparedMessage entry × VmWorld m) =>
+      r.map fun v => (v.1.erase, v.2)
+    have erased : eraseMessage <$> runCreationAction (prepareCertified childCtx entry) reset =
+        runCreationAction (prepareMessageTransfer childCtx entry) reset :=
+      prepareCertified_erases childCtx entry reset
+    rw [← erased]
+    simp only [map_eq_pure_bind, bind_assoc]
+    congr 1
+    funext transferResult
+    rcases transferResult with failure | ⟨prepared, reached⟩ <;>
+      simp only [eraseMessage, runCreationAction, StateT.run_pure, ExceptT.run_pure,
+        pure_bind, eraseCreationResult, Except.map]
+
+private theorem resetCreationDestination_receipts (target : Address) (before reset : VmWorld Id)
+    (ran : runCreationAction (resetCreationDestination target) before = .ok ((), reset)) :
+    ∃ cleared marked : VmWorld Id,
+      runCreationAction (liftState (destroyStorage target)) before = .ok ((), cleared) ∧
+      runCreationAction (liftState (markAccountCreated target)) cleared = .ok ((), marked) ∧
+      runCreationAction (liftState (incrementNonce target)) marked = .ok ((), reset) := by
+  unfold resetCreationDestination at ran
+  rw [runCreationBind] at ran
+  cases h₁ : runCreationAction (liftState (destroyStorage target)) before with
+  | error fault => rw [h₁] at ran; cases ran
+  | ok pair =>
+    obtain ⟨⟨⟩, cleared⟩ := pair
+    rw [h₁] at ran
+    change runCreationAction (liftState (markAccountCreated target) >>= fun _ =>
+      liftState (incrementNonce target)) cleared = .ok ((), reset) at ran
+    rw [runCreationBind] at ran
+    cases h₂ : runCreationAction (liftState (markAccountCreated target)) cleared with
+    | error fault => rw [h₂] at ran; cases ran
+    | ok pair =>
+      obtain ⟨⟨⟩, marked⟩ := pair
+      rw [h₂] at ran
+      exact ⟨cleared, marked, rfl, h₂, ran⟩
+
+private theorem creationTransfer_snapshot (ctx : FrameCtx) (entry prepared : Frame)
+    (before reached : VmWorld Id) (saved : TxRevertible)
+    (ran : runCreationAction (prepareMessageTransfer ctx entry) before =
+      .ok ((prepared, saved), reached)) : saved = copyTxState before.tx := by
+  unfold runCreationAction prepareMessageTransfer at ran
+  simp only [StateT.run, ExceptT.run, ExceptT.mk] at ran
+  split at ran
+  · have idBind {α β : Type} (value : Id α) (next : α → Id β) : (value >>= next) = next value := rfl
+    simp only [idBind] at ran
+    split at ran
+    · contradiction
+    · exact (Prod.mk.inj (Prod.mk.inj (Except.ok.inj ran)).1).2.symm
+  · have h := Prod.mk.inj (Except.ok.inj ran)
+    exact (Prod.mk.inj h.1).2.symm
+
+private theorem prepareCreationChild_observed (ctx : FrameCtx) (parent : Frame)
+    (request : CreateRequest) (depth : ctx.depth < STACK_DEPTH_LIMIT)
+    (before reached : VmWorld Id)
+    (p : PreparedCreation (childFrame parent request.gas request.stateGasReservoir))
+    (ran : runCreationAction (prepareCreationChild ctx parent request depth) before = .ok (p, reached)) :
+    ∃ cleared marked reset : VmWorld Id,
+      p.outer = copyTxState before.tx ∧ p.message.snapshot = copyTxState reset.tx ∧
+      runCreationAction (liftState (destroyStorage request.contractAddress)) before = .ok ((), cleared) ∧
+      runCreationAction (liftState (markAccountCreated request.contractAddress)) cleared = .ok ((), marked) ∧
+      runCreationAction (liftState (incrementNonce request.contractAddress)) marked = .ok ((), reset) ∧
+      runCreationAction (prepareMessageTransfer (childCtxOfCreate ctx request depth)
+        (childFrame parent request.gas request.stateGasReservoir)) reset =
+        .ok ((p.message.frame, p.message.snapshot), reached) := by
+  have erased := prepareCreationChild_erases (m := Id) ctx parent request depth before
+  rw [ran] at erased
+  change Except.ok ((p.outer, (p.message.frame, p.message.snapshot)), reached) = _ at erased
+  let childCtx := childCtxOfCreate ctx request depth
+  let entry := childFrame parent request.gas request.stateGasReservoir
+  change _ = runCreationAction (resetCreationDestination request.contractAddress >>= fun _ =>
+    prepareMessageTransfer childCtx entry >>= fun msg => pure (copyTxState before.tx, msg)) before at erased
+  rw [runCreationBind] at erased
+  cases hReset : runCreationAction (resetCreationDestination request.contractAddress) before with
+  | error fault => rw [hReset] at erased; cases erased
+  | ok pair =>
+    obtain ⟨⟨⟩, reset⟩ := pair
+    rw [hReset] at erased
+    change _ = runCreationAction (prepareMessageTransfer childCtx entry >>= fun msg =>
+      pure (copyTxState before.tx, msg)) reset at erased
+    rw [runCreationBind] at erased
+    cases hTransfer : runCreationAction (prepareMessageTransfer childCtx entry) reset with
+    | error fault => rw [hTransfer] at erased; cases erased
+    | ok pair =>
+      obtain ⟨⟨frame, inner⟩, after⟩ := pair
+      rw [hTransfer] at erased
+      change Except.ok ((p.outer, (p.message.frame, p.message.snapshot)), reached) =
+        Except.ok ((copyTxState before.tx, (frame, inner)), after) at erased
+      obtain ⟨same, rfl⟩ := Prod.mk.inj (Except.ok.inj erased)
+      obtain ⟨saved, same⟩ := Prod.mk.inj same
+      obtain ⟨sameFrame, sameInner⟩ := Prod.mk.inj same
+      obtain ⟨cleared, marked, first, second, third⟩ :=
+        resetCreationDestination_receipts _ _ _ hReset
+      exact ⟨cleared, marked, reset, saved,
+        sameInner.trans (creationTransfer_snapshot _ _ _ _ _ _ hTransfer), first, second, third,
+        by rw [sameFrame, sameInner]; exact hTransfer⟩
+
+private theorem creationMark_exact (target : Address) (before reached : VmWorld Id)
+    (marked : runCreationAction (liftState (markAccountCreated target)) before = .ok ((), reached)) :
+    reached.tx.obs.createdAccounts = before.tx.obs.createdAccounts.insert target ∧
+      copyTxState reached.tx = copyTxState before.tx := by
+  cases marked
+  exact ⟨rfl, rfl⟩
+
+private theorem prepareCreationChild_fault (ctx : FrameCtx) (parent : Frame)
+    (request : CreateRequest) (depth : ctx.depth < STACK_DEPTH_LIMIT) (before : VmWorld Id)
+    (fault : VmFault)
+    (reported : runCreationAction (prepareCreationChild ctx parent request depth) before = .error fault) :
+    runCreationAction (resetCreationDestination request.contractAddress) before = .error fault ∨
+    ∃ reset : VmWorld Id,
+      runCreationAction (resetCreationDestination request.contractAddress) before = .ok ((), reset) ∧
+      runCreationAction (prepareMessageTransfer (childCtxOfCreate ctx request depth)
+        (childFrame parent request.gas request.stateGasReservoir)) reset = .error fault := by
+  have erased := prepareCreationChild_erases (m := Id) ctx parent request depth before
+  rw [reported] at erased
+  let childCtx := childCtxOfCreate ctx request depth
+  let entry := childFrame parent request.gas request.stateGasReservoir
+  change Except.error fault = runCreationAction (resetCreationDestination request.contractAddress >>= fun _ =>
+    prepareMessageTransfer childCtx entry >>= fun msg => pure (copyTxState before.tx, msg)) before at erased
+  rw [runCreationBind] at erased
+  cases hReset : runCreationAction (resetCreationDestination request.contractAddress) before with
+  | error actual =>
+    rw [hReset] at erased
+    exact .inl (Except.error.inj erased.symm ▸ rfl)
+  | ok pair =>
+    obtain ⟨⟨⟩, reset⟩ := pair
+    rw [hReset] at erased
+    change _ = runCreationAction (prepareMessageTransfer childCtx entry >>= fun msg =>
+      pure (copyTxState before.tx, msg)) reset at erased
+    rw [runCreationBind] at erased
+    cases hTransfer : runCreationAction (prepareMessageTransfer childCtx entry) reset with
+    | error actual =>
+      rw [hTransfer] at erased
+      exact .inr ⟨reset, rfl, (Except.error.inj erased.symm) ▸ hTransfer⟩
+    | ok pair =>
+      obtain ⟨msg, after⟩ := pair
+      rw [hTransfer] at erased
+      cases erased
+
+
+private structure CodeDepositPrices where
+  maxCodeSize : Nat
+  hashPerWord : Nat
+  statePerByte : StateGasPerByte
+
+private def CodeDepositPrices.ofConfig (cfg : VmConfig) : CodeDepositPrices :=
+  ⟨cfg.limits.maxCodeSize, cfg.costs.opcodeKeccak256PerWord, ⟨cfg.stateCosts.costPerStateByte⟩⟩
+
+/-- Check the deployed code and pay its two charges in source order. A failure
+retains the meter at its own cut point.
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:361–379`. -/
+private def chargeCodeDeposit (prices : CodeDepositPrices) (output : Bytes) (meter : GasMeter) :
+    Except (ExceptionalHalt × GasMeter) GasMeter :=
+  if output[0]? = some 0xef then .error (.invalidContractPrefix, meter)
+  else if prices.maxCodeSize < output.size then .error (.outOfGas, meter)
+  else
+    match chargeGas meter (prices.hashPerWord * ceil32 output.size / 32) with
+    | .error error => .error (error, meter)
+    | .ok charged =>
+      match chargeStateGas charged (prices.statePerByte.charge output.size) with
+      | .error error => .error (error, charged)
+      | .ok paid => .ok paid
+
+private def depositMeter : Except (ExceptionalHalt × GasMeter) GasMeter → GasMeter
+  | .error (_, meter) | .ok meter => meter
+
+private def depositCoordinates (meter : GasMeter) : Nat × Nat :=
+  (meter.stateGasBaseline, meter.stateGasCommittedSpill)
+
+private theorem execution_charge_deposit_coordinates (entry paid : GasMeter) (amount : Nat)
+    (charged : chargeGas entry amount = .ok paid) :
+    depositCoordinates paid = depositCoordinates entry := by
+  unfold chargeGas at charged
+  split at charged
+  · contradiction
+  · cases charged
+    rfl
+
+private theorem state_charge_deposit_coordinates (entry paid : GasMeter) (amount : Nat)
+    (charged : chargeStateGas entry amount = .ok paid) :
+    depositCoordinates paid = depositCoordinates entry := by
+  unfold chargeStateGas at charged
+  split at charged
+  · cases charged
+    rfl
+  · split at charged
+    · cases charged
+      rfl
+    · contradiction
+
+private theorem charge_code_deposit_coordinates (prices : CodeDepositPrices) (output : Bytes) (meter : GasMeter) :
+    depositCoordinates (depositMeter (chargeCodeDeposit prices output meter)) =
+      depositCoordinates meter := by
+  unfold chargeCodeDeposit
+  split
+  · rfl
+  · split
+    · rfl
+    · split
+      · rfl
+      · rename_i charged paid
+        have same := execution_charge_deposit_coordinates _ _ _ paid
+        split
+        · exact same
+        · rename_i complete paidAgain
+          exact (state_charge_deposit_coordinates _ _ _ paidAgain).trans same
+
+private theorem charge_code_deposit_phi (prices : CodeDepositPrices) (output : Bytes) (meter : GasMeter) :
+    (depositMeter (chargeCodeDeposit prices output meter)).phi ≤ meter.phi := by
+  unfold chargeCodeDeposit
+  split
+  · exact Nat.le_refl _
+  · split
+    · exact Nat.le_refl _
+    · split
+      · exact Nat.le_refl _
+      · rename_i charged paid
+        have first := chargeGas_phi _ _ _ paid
+        have le : charged.phi ≤ meter.phi := by omega
+        split
+        · exact le
+        · rename_i complete paidAgain
+          exact Nat.le_trans (Nat.le_of_eq (chargeStateGas_phi _ _ _ paidAgain)) le
+
+private structure DepositMeterFacts (entry reached : GasMeter) : Prop where
+  baseline : reached.stateGasBaseline = entry.stateGasBaseline
+  committed : reached.stateGasCommittedSpill = entry.stateGasCommittedSpill
+  phi_le : reached.phi ≤ entry.phi
+
+private theorem charge_code_deposit_facts (prices : CodeDepositPrices) (output : Bytes) (meter : GasMeter) :
+    DepositMeterFacts meter (depositMeter (chargeCodeDeposit prices output meter)) :=
+  let same := charge_code_deposit_coordinates prices output meter
+  ⟨congrArg Prod.fst same, congrArg Prod.snd same, charge_code_deposit_phi prices output meter⟩
+
+private def rejectCodeDeposit (child : ChildOutcome) (failure : ExceptionalHalt) (meter : GasMeter)
+    (zero : meter.stateGasCommittedSpill = 0) : ChildOutcome :=
+  let restored := restoreStateGas meter
+  let settled := restoreStateGas_post meter
+  let forfeited := forfeitRemainingGas restored settled.1
+  ⟨{child.frame with gasMeter := forfeited}, Bytes.empty, some (.halt failure), ⟨zero, settled⟩⟩
+
+private theorem reject_code_deposit_phi (child : ChildOutcome) (failure : ExceptionalHalt)
+    (meter : GasMeter) (zero : meter.stateGasCommittedSpill = 0) :
+    (rejectCodeDeposit child failure meter zero).frame.gasMeter.phi ≤ meter.phi :=
+  Nat.le_trans (forfeitRemainingGas_phi (restoreStateGas meter) (restoreStateGas_post meter).1).2
+    (Nat.le_of_eq (restoreStateGas_phi meter))
+
+private abbrev DepositedChild (entry : ChildOutcome) :=
+  {reached : ChildOutcome // DepositMeterFacts entry.frame.gasMeter reached.frame.gasMeter}
+
+/-- Complete non-top code deposit from a settled init result and the outer
+snapshot. A typed installation fault stays in the VM fault layer.
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:361–392` and
+`src/ethereum/forks/amsterdam/state_tracker.py:715–738`. -/
+private def finishCodeDepositPriced {m : Type → Type} [Monad m] [KeccakQuery m] (prices : CodeDepositPrices)
+    (target : Address) (outer : TxRevertible) (child : ChildOutcome) :
+    VmM m (DepositedChild child) := do
+  match child.error with
+  | some _ =>
+    liftState (restoreTxState outer)
+    pure ⟨child, ⟨rfl, rfl, Nat.le_refl _⟩⟩
+  | none =>
+    match reached : chargeCodeDeposit prices child.output child.frame.gasMeter with
+    | .error (failure, meter) =>
+      let kept := reached ▸ charge_code_deposit_facts prices child.output child.frame.gasMeter
+      let zero := kept.committed.trans child.settled.1
+      liftState (restoreTxState outer)
+      pure ⟨rejectCodeDeposit child failure meter zero,
+        ⟨kept.baseline, kept.committed,
+          Nat.le_trans (reject_code_deposit_phi child failure meter zero) kept.phi_le⟩⟩
+    | .ok paid =>
+      let kept := reached ▸ charge_code_deposit_facts prices child.output child.frame.gasMeter
+      let code := child.output.toByteArray
+      let digest ← KeccakQuery.keccak (m := VmM m) code
+      liftState (setCode target code digest)
+      let after : ChildOutcome :=
+        ⟨{child.frame with gasMeter := paid}, child.output, none,
+          ⟨kept.committed.trans child.settled.1, trivial⟩⟩
+      pure ⟨after, kept⟩
+
+private def finishCodeDeposit {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig)
+    (target : Address) (outer : TxRevertible) (child : ChildOutcome) :
+    VmM m (DepositedChild child) :=
+  finishCodeDepositPriced (.ofConfig cfg) target outer child
+
+private theorem deposit_failure_matches_settlement (cfg : VmConfig) (target : Address)
+    (outer : TxRevertible) (child : ChildOutcome) (failure : ExceptionalHalt) (meter : GasMeter)
+    (reached : child.error = none)
+    (denied : chargeCodeDeposit (.ofConfig cfg) child.output child.frame.gasMeter = .error (failure, meter))
+    (zero : meter.stateGasCommittedSpill = 0) (world : VmWorld Id) :
+    (((finishCodeDeposit cfg target outer child).run world).run).map
+      (fun (result, next) => (result.val, next)) =
+      (((settleNonTop outer
+        ⟨{child.frame with gasMeter := meter}, child.output, some (.halt failure)⟩ zero).run
+          world).run).map (fun (result, next) => (result.val.toChildOutcome result.property, next)) := by
+  have returned : (((finishCodeDeposit cfg target outer child).run world).run).map
+      (fun (result, next) => (result.val, next)) =
+      .ok (rejectCodeDeposit child failure meter zero, {world with tx.rev := outer}) := by
+    rcases child with ⟨frame, output, error, settled⟩
+    dsimp only at reached denied
+    subst error
+    unfold finishCodeDeposit finishCodeDepositPriced
+    dsimp only
+    split
+    · rename_i actualFailure actualMeter quoted
+      cases Except.error.inj (quoted.symm.trans denied)
+      rfl
+    · rename_i paid quoted
+      cases quoted.symm.trans denied
+  refine returned.trans ?_
+  rfl
+
+section Controls
+
+/- The test table records the complete argument and entry meter. Its one fixture
+entry has a local price and does not stand for a configured precompile. -/
+private abbrev MeterFields := Nat × Nat × Nat × Int × Nat × Nat
+
+private def meterFields (g : GasMeter) : MeterFields :=
+  (g.gasLeft, g.stateGasLeft, g.stateGasBaseline, g.refundCounter,
+    g.stateGasSpilled, g.stateGasCommittedSpill)
+
+private abbrev Probe := _root_.StateM (List (List UInt8 × MeterFields))
+
+private def testEntry (input : Bytes) (g : GasMeter) : PrecompileResult :=
+  match chargeGas g 9 with
+  | .error cause => .halt cause
+  | .ok paid => .ok paid (Bytes.ofList (3 :: input.toList.reverse))
+
+private theorem testEntry_meter (input : Bytes) (g : GasMeter) :
+    MeterOk g (testEntry input g) := by
+  by_cases enough : 9 ≤ g.gasLeft
+  · rw [testEntry, chargeGas_of_le _ _ enough]
+    exact ⟨Nat.sub_le _ _, by cases g <;> rfl⟩
+  · rw [testEntry, (chargeGas_eq_error_iff g 9 .outOfGas).mpr ⟨Nat.lt_of_not_ge enough, rfl⟩]
+    trivial
+
+private def testAction : PrecompileFn Probe := fun input g trace =>
+  (testEntry input g, trace ++ [(input.toList, meterFields g)])
+
+private def testCaller := Address.ofNat 70
+private def testTarget := Address.ofNat 71
+private def testMissing := Address.ofNat 72
+private def testSystem := Address.ofNat 73
+private def testInput := Bytes.ofList [0xa0, 0, 0x19]
+
+private def testTable : PrecompileTable Probe where
+  lookup a := if a = testTarget then some testAction else none
+  addresses := (∅ : AddrSet).insert testTarget
+  lookup_iff a := by
+    by_cases same : a = testTarget
+    · subst a
+      simp
+    · simp [same, Ne.symm same]
+  meter_law a p input g hit := by
+    by_cases same : a = testTarget
+    · have eq : testAction = p := Option.some.inj (by simpa only [same, ite_true] using hit)
+      subst p
+      exact ⟨fun trace => (⟨testEntry input g, testEntry_meter input g⟩,
+        trace ++ [(input.toList, meterFields g)]), rfl⟩
+    · simp [same] at hit
+
+private def testInitial (balance : Nat) : VmWorld Probe :=
+  let preState : PreState Probe :=
+    ⟨fun _ => pure (.ok none), fun _ _ => pure (.ok U256.zero),
+      fun _ => pure (.ok ByteArray.empty), fun _ => pure (.ok HashConsts.literals.emptyCodeHash)⟩
+  let tx := TxState.new (BlockState.new preState HashConsts.literals)
+  let account (n : Nat) : Account := ⟨0, U256.ofNat n, HashConsts.literals.emptyCodeHash⟩
+  let entries := (tx.rev.accountWrites.insert testCaller (some (account balance))).insert
+    testTarget (some (account 15))
+  let order := (tx.rev.accountOrder.record testCaller).record testTarget
+  ⟨{tx with rev := {tx.rev with accountWrites := entries, accountOrder := order}}⟩
+
+private def testContext (cfg : VmConfig) (selected : Option Address) (disabled : Bool) : FrameCtx :=
+  let block : BlockEnvironment :=
+    ⟨U64.ofNat 19, 53, #[], Address.ofNat 47, 59, 61, U256.ofNat 67, FixedBytes.ofNat 71,
+      U64.ofNat 73, Hash32.ofBytes32 (FixedBytes.ofNat 79), U64.ofNat 83⟩
+  let tx : TransactionEnvironment :=
+    ⟨testCaller, testCaller, false, Bytes.empty, U256.zero, 0, 0, 0, 0, 0, ∅, ∅, #[],
+      #[], none, none⟩
+  let code := Bytes.ofList [0xfe]
+  ⟨cfg, block, tx, testCaller, testTarget, U256.ofNat 3, testInput, selected, code,
+    validJumpDestinations code, 0, Nat.zero_le _, true, false, disabled, testSystem⟩
+
+private def testFrame (gas : Nat) : Frame :=
+  ⟨17, Stack.empty, Memory.empty, ⟨gas, 31, 37, -3, 7, 11⟩, .empty, ∅,
+    Bytes.ofList [0x1b, 0x80], ∅, ∅⟩
+
+private def testSelected (cfg : VmConfig) (selected : Option Address) (disabled : Bool)
+    (gas : Nat) (saved : TxRevertible) (world : VmWorld Probe) :
+    Except VmFault (RawBranch × VmWorld Probe) × List (List UInt8 × MeterFields) :=
+  let env : RunnerEnv Probe := ⟨testTable, cfg, testSystem⟩
+  let action := dispatchPrepared env (testContext cfg selected disabled) (testFrame gas) saved
+  let (result, trace) := ((action.run world).run).run []
+  (result.map (fun v => (v.1.erase, v.2)), trace)
+
+-- The transfer target is an installed entry in both controls. Only code address selects it.
+private theorem absent_control (cfg : VmConfig) (saved : TxRevertible) (world : VmWorld Probe) :
+    testSelected cfg none true 19 saved world = (.ok (.loop saved, world), []) := rfl
+
+private theorem missing_disabled_control (cfg : VmConfig) (saved : TxRevertible)
+    (world : VmWorld Probe) :
+    testSelected cfg (some testMissing) true 19 saved world = (.ok (.loop saved, world), []) := rfl
+
+private theorem disabled_control (cfg : VmConfig) (saved : TxRevertible) (world : VmWorld Probe) :
+    testSelected cfg (some testTarget) true 19 saved world =
+      (.ok (.disabled ⟨testFrame 19, Bytes.empty, none⟩, world), []) := rfl
+
+private theorem enabled_control (cfg : VmConfig) (saved : TxRevertible) (world : VmWorld Probe) :
+    testSelected cfg (some testTarget) false 9 saved world =
+      (.ok (.ran ⟨{testFrame 9 with gasMeter.gasLeft := 0},
+        Bytes.ofList [3, 0x19, 0, 0xa0], none⟩, world),
+        [([0xa0, 0, 0x19], (9, 31, 37, -3, 7, 11))]) := rfl
+
+private theorem denial_control (cfg : VmConfig) (saved : TxRevertible) (world : VmWorld Probe) :
+    testSelected cfg (some testTarget) false 8 saved world =
+      (.ok (.ran ⟨{testFrame 8 with gasMeter := ⟨0, 37, 37, 0, 0, 11⟩},
+        Bytes.empty, some (.halt .outOfGas)⟩, {world with tx.rev := saved}),
+        [([0xa0, 0, 0x19], (8, 31, 37, -3, 7, 11))]) := rfl
+
+private theorem transfer_fault_control (cfg : VmConfig) :
+    let env : RunnerEnv Probe := ⟨testTable, cfg, testSystem⟩
+    let ctx := testContext cfg (some testTarget) false
+    ((((prepareAndDispatch env ctx (testFrame 19)).run (testInitial 2)).run).run []) =
+      (.error (.state .balanceUnderflow), []) := rfl
+
+private def openingFrame (gas : Nat) : Frame :=
+  {testFrame gas with gasMeter.stateGasCommittedSpill := 0}
+
+private def callerRead : List UInt8 × MeterFields := ([0x43], (0, 0, 0, 0, 0, 0))
+private def targetRead : List UInt8 × MeterFields := ([0x54], (0, 0, 0, 0, 0, 0))
+
+private def tracedWorld (balance : Nat) : VmWorld Probe :=
+  let account (n : Nat) : Account := ⟨0, U256.ofNat n, HashConsts.literals.emptyCodeHash⟩
+  let preState : PreState Probe :=
+    ⟨fun a trace =>
+      let isCaller := a = testCaller
+      (.ok (some (account (if isCaller then balance else 15))),
+        trace ++ [if isCaller then callerRead else targetRead]),
+      fun _ _ => pure (.ok U256.zero), fun _ => pure (.ok ByteArray.empty),
+      fun _ => pure (.ok HashConsts.literals.emptyCodeHash)⟩
+  ⟨TxState.new (BlockState.new preState HashConsts.literals)⟩
+
+private def observedWrite (world : VmWorld Probe) (a : Address) : Option Nat :=
+  (world.tx.rev.accountWrites[a]?).join.map (fun account => account.balance.toNat)
+
+private def loggedOpening (gas : Nat) : Frame :=
+  emitTransferLog (openingFrame gas) testSystem (tracedWorld 30).tx.block.consts.transferTopic
+    testCaller testTarget (U256.ofNat 3)
+
+private def testContinuation (cfg : VmConfig) (selected : Option Address) (disabled : Bool)
+    (gas balance : Nat) :
+    Except VmFault (Frame × RawBranch × Option FrameResult × Option Nat × Option Nat) ×
+      List (List UInt8 × MeterFields) :=
+  let env : RunnerEnv Probe := ⟨testTable, cfg, testSystem⟩
+  let ctx := testContext cfg selected disabled
+  let opening := openingFrame gas
+  let (result, trace) := (((prepareMeteredDispatch env ctx opening).run (tracedWorld balance)).run).run []
+  (result.map fun (d, world) =>
+    let ready := d.nonTopReady? rfl opening.gasMeter.phi (Nat.le_refl _)
+    (d.reached, d.branch.erase, ready.map Subtype.val, observedWrite world testCaller,
+      observedWrite world testTarget), trace)
+
+private theorem ordinary_continuation_controls (cfg : VmConfig) :
+    let expected := (.ok (loggedOpening 9, .loop (copyTxState (tracedWorld 30).tx), none,
+      some 27, some 18), [callerRead, targetRead])
+    testContinuation cfg none true 9 30 = expected ∧
+      testContinuation cfg (some testMissing) true 9 30 = expected :=
+  ⟨rfl, rfl⟩
+
+private theorem disabled_continuation_control (cfg : VmConfig) :
+    let returned : FrameResult := ⟨loggedOpening 9, Bytes.empty, none⟩
+    testContinuation cfg (some testTarget) true 9 30 =
+      (.ok (loggedOpening 9, .disabled returned, some returned, some 27, some 18),
+        [callerRead, targetRead]) := rfl
+
+private theorem enabled_continuation_control (cfg : VmConfig) :
+    let returned : FrameResult := ⟨{loggedOpening 9 with gasMeter.gasLeft := 0},
+      Bytes.ofList [3, 0x19, 0, 0xa0], none⟩
+    testContinuation cfg (some testTarget) false 9 30 =
+      (.ok (loggedOpening 9, .ran returned, some returned, some 27, some 18),
+        [callerRead, targetRead, ([0xa0, 0, 0x19], (9, 31, 37, -3, 7, 0))]) := rfl
+
+private theorem denied_continuation_control (cfg : VmConfig) :
+    let returned : FrameResult := ⟨{loggedOpening 8 with gasMeter := ⟨0, 37, 37, 0, 0, 0⟩},
+      Bytes.empty, some (.halt .outOfGas)⟩
+    testContinuation cfg (some testTarget) false 8 30 =
+      (.ok (loggedOpening 8, .ran returned, some returned, none, none),
+        [callerRead, targetRead, ([0xa0, 0, 0x19], (8, 31, 37, -3, 7, 0))]) := rfl
+
+private theorem faulted_continuation_control (cfg : VmConfig) :
+    testContinuation cfg (some testTarget) false 9 2 =
+      (.error (.state .balanceUnderflow), [callerRead]) := rfl
+
+private theorem spill_and_grant_independent :
+    let withSpill := (disabledResult (testFrame 19)).result
+    let overGrant := (disabledResult (openingFrame 19)).result
+    (withSpill.frame.gasMeter.phi ≤ 37 ∧ ¬ ChildSettled withSpill.frame withSpill.error.isSome) ∧
+      (ChildSettled overGrant.frame overGrant.error.isSome ∧ ¬ overGrant.frame.gasMeter.phi ≤ 25) := by
+  decide
+
+private def topOpening (gas : Nat) (refund : Int) : Frame :=
+  {testFrame gas with
+    gasMeter.refundCounter := refund
+    accountsToDelete := (∅ : AddrSet).insert testMissing}
+
+private def loggedTopOpening (gas : Nat) (refund : Int) : Frame :=
+  emitTransferLog (topOpening gas refund) testSystem (tracedWorld 30).tx.block.consts.transferTopic
+    testCaller testTarget (U256.ofNat 3)
+
+private def testTopProjection (cfg : VmConfig) (selected : Option Address) (disabled : Bool)
+    (gas : Nat) (refund : Int) :
+    Except VmFault (Frame × RawBranch × Option (Except VmFault TransactionOutput) ×
+      Option Nat × Option Nat) × List (List UInt8 × MeterFields) :=
+  let env : RunnerEnv Probe := ⟨testTable, cfg, testSystem⟩
+  let ctx := testContext cfg selected disabled
+  let opening := topOpening gas refund
+  let (result, trace) := (((prepareMeteredDispatch env ctx opening).run (tracedWorld 30)).run).run []
+  (result.map fun (d, world) =>
+    let output := d.projectSelectedTop? 48 (show 37 ≤ 48 from by decide)
+    (d.reached, d.branch.erase, output, observedWrite world testCaller, observedWrite world testTarget),
+    trace)
+
+private theorem ordinary_top_projection_control (cfg : VmConfig) :
+    testTopProjection cfg (some testMissing) true 19 (-1) =
+      (.ok (loggedTopOpening 19 (-1), .loop (copyTxState (tracedWorld 30).tx), none,
+        some 27, some 18), [callerRead, targetRead]) := rfl
+
+private theorem disabled_top_projection_control (cfg : VmConfig) :
+    let reached := loggedTopOpening 19 5
+    let output : TransactionOutput :=
+      ⟨19, 5, reached.logs, (∅ : AddrSet).insert testMissing, none, Bytes.empty, 31, 35⟩
+    testTopProjection cfg (some testTarget) true 19 5 =
+      (.ok (reached, .disabled ⟨reached, Bytes.empty, none⟩, some (.ok output), some 27, some 18),
+        [callerRead, targetRead]) := rfl
+
+private theorem enabled_top_projection_control (cfg : VmConfig) :
+    let reached := loggedTopOpening 20 5
+    let bytes := Bytes.ofList [3, 0x19, 0, 0xa0]
+    let returned : FrameResult := ⟨{reached with gasMeter.gasLeft := 11}, bytes, none⟩
+    let output : TransactionOutput :=
+      ⟨11, 5, reached.logs, (∅ : AddrSet).insert testMissing, none, bytes, 31, 35⟩
+    testTopProjection cfg (some testTarget) false 20 5 =
+      (.ok (reached, .ran returned, some (.ok output), some 27, some 18),
+        [callerRead, targetRead, ([0xa0, 0, 0x19], (20, 31, 37, 5, 7, 11))]) := rfl
+
+private theorem denied_top_projection_control (cfg : VmConfig) :
+    let reached := loggedTopOpening 8 5
+    let returned : FrameResult := ⟨{reached with gasMeter := ⟨0, 37, 37, 0, 0, 11⟩},
+      Bytes.empty, some (.halt .outOfGas)⟩
+    let output : TransactionOutput := ⟨0, 0, .empty, ∅, some (.halt .outOfGas), Bytes.empty, 37, 22⟩
+    testTopProjection cfg (some testTarget) false 8 5 =
+      (.ok (reached, .ran returned, some (.ok output), none, none),
+        [callerRead, targetRead, ([0xa0, 0, 0x19], (8, 31, 37, 5, 7, 11))]) := rfl
+
+private theorem negative_top_refund_control (cfg : VmConfig) :
+    let reached := loggedTopOpening 19 (-1)
+    testTopProjection cfg (some testTarget) true 19 (-1) =
+      (.ok (reached, .disabled ⟨reached, Bytes.empty, none⟩, some (.error (.u256Overflow .refundCounter)),
+        some 27, some 18), [callerRead, targetRead]) := rfl
+
+private theorem wide_top_refund_control (cfg : VmConfig) :
+    let refund : Int := 2 ^ 256
+    let reached := loggedTopOpening 20 refund
+    let returned : FrameResult := ⟨{reached with gasMeter.gasLeft := 11},
+      Bytes.ofList [3, 0x19, 0, 0xa0], none⟩
+    testTopProjection cfg (some testTarget) false 20 refund =
+      (.ok (reached, .ran returned, some (.error (.u256Overflow .refundCounter)), some 27, some 18),
+        [callerRead, targetRead, ([0xa0, 0, 0x19], (20, 31, 37, refund, 7, 11))]) := by
+  intro refund reached returned
+  have bound : returned.frame.gasMeter.stateGasBaseline ≤ 48 := show 37 ≤ 48 from by decide
+  have wide : 2 ^ 256 ≤ returned.frame.gasMeter.refundCounter.toNat := by
+    change 2 ^ 256 ≤ ((2 : Int) ^ 256).toNat
+    rw [Int.toNat_pow_of_nonneg (by decide : 0 ≤ (2 : Int))]
+    exact Nat.le_refl _
+  have fault := (projectTopLevelOutput_error_iff returned 48 bound).mpr (Or.inr wide)
+  calc
+    _ = (Except.ok (reached, RawBranch.ran returned, some (projectTopLevelOutput returned 48 bound),
+        some 27, some 18), [callerRead, targetRead, ([0xa0, 0, 0x19], (20, 31, 37, refund, 7, 11))]) :=
+      rfl
+    _ = _ := by rw [fault]
+
+private theorem negative_top_usage_control :
+    let reached := {loggedTopOpening 19 5 with gasMeter.stateGasLeft := 99}
+    let d : MeteredDispatch reached := ⟨reached, rfl, .disabled⟩
+    let output : TransactionOutput :=
+      ⟨19, 5, reached.logs, (∅ : AddrSet).insert testMissing, none, Bytes.empty, 99, -33⟩
+    d.projectSelectedTop? 48 (by decide) = some (.ok output) := rfl
+
+end Controls
+
+section DepositControls
+
+private inductive DepositEvent
+  | keccak (bytes : List UInt8)
+  | account (address : Address)
+
+private local instance : BEq DepositEvent where
+  beq
+    | .keccak a, .keccak b => a == b
+    | .account a, .account b => a == b
+    | _, _ => false
+
+private abbrev DepositProbe := _root_.StateM (List DepositEvent)
+
+private def depositHash (n : Nat) : Hash32 := Hash32.ofBytes32 (FixedBytes.ofNat n)
+private def returnedDigest := depositHash 89
+private def reservedDigest := depositHash 83
+private def depositTarget := Address.ofNat 17
+private def depositOther := Address.ofNat 19
+
+private local instance : KeccakQuery DepositProbe where
+  keccak bytes := do
+    modify (· ++ [.keccak bytes.toList])
+    pure returnedDigest
+
+private def depositTestPrices (maxCodeSize : Nat := 65536) : CodeDepositPrices :=
+  ⟨maxCodeSize, 6, ⟨1530⟩⟩
+
+private def missingDepositAccount := WitnessError.missing (.node (depositHash 37))
+
+private def depositWorld (deny : Bool) : VmWorld DepositProbe :=
+  let provider : PreState DepositProbe :=
+    ⟨fun address => do
+        modify (· ++ [.account address])
+        if deny then pure (.error missingDepositAccount)
+        else pure (.ok (some ⟨5, U256.ofNat 71, reservedDigest⟩)),
+      fun _ _ => pure (.error missingDepositAccount),
+      fun _ => pure (.error missingDepositAccount),
+      fun _ => pure (.error missingDepositAccount)⟩
+  let tx := TxState.new (BlockState.new provider ⟨reservedDigest, depositHash 3, depositHash 5,
+    depositHash 7⟩)
+  ⟨{tx with rev.storageClears := tx.rev.storageClears.insert depositOther}⟩
+
+private def depositFrame (g : GasMeter) : Frame :=
+  ⟨3, Stack.empty, Memory.empty, g, .empty, ∅, Bytes.ofList [0x73], ∅, ∅⟩
+
+private def successfulInit (gas : Nat) (code : List UInt8) : ChildOutcome :=
+  ⟨depositFrame ⟨gas, 0, 17, -3, 2, 0⟩, Bytes.ofList code, none, ⟨rfl, trivial⟩⟩
+
+private def revertedInit : ChildOutcome :=
+  ⟨depositFrame ⟨301, 17, 17, 0, 0, 0⟩, Bytes.ofList [0xef, 0x71], some .revert,
+    ⟨rfl, rfl, rfl, rfl⟩⟩
+
+private def runCodeDeposit (deny : Bool) (prices : CodeDepositPrices) (input : ChildOutcome) :=
+  let world := depositWorld deny
+  let reached := {world with
+    tx.obs.createdAccounts := world.tx.obs.createdAccounts.insert depositTarget,
+    tx.rev.storageClears := world.tx.rev.storageClears.insert depositTarget}
+  let action := finishCodeDepositPriced prices depositTarget (copyTxState world.tx) input
+  ((action.run reached).run).run []
+
+private def successfulDepositControl (prices : CodeDepositPrices) : Bool :=
+  match runCodeDeposit false prices (successfulInit 2000 [0x2a]) with
+  | (.ok (done, world), trace) =>
+    let g := done.val.frame.gasMeter
+    let account := (world.tx.rev.accountWrites[depositTarget]?).join
+    let code := world.tx.rev.codeWrites[returnedDigest]?
+    trace == [.keccak [0x2a], .account depositTarget] &&
+    done.val.error.isNone && done.val.output.toList == [0x2a] &&
+    done.val.frame.returnData.toList == [0x73] &&
+    g.gasLeft == 464 && g.stateGasLeft == 0 && g.stateGasBaseline == 17 &&
+    g.refundCounter == -3 && g.stateGasSpilled == 1532 && g.stateGasCommittedSpill == 0 &&
+    account.any (fun a => a.nonce == 5 && a.balance.toNat == 71 && a.codeHash == returnedDigest) &&
+    code.any (fun b => b.toList == [0x2a]) &&
+    decide (depositTarget ∈ world.tx.obs.createdAccounts) &&
+    decide (depositTarget ∈ world.tx.rev.storageClears) &&
+    decide (depositOther ∈ world.tx.rev.storageClears)
+  | _ => false
+
+private def typedDepositFaultControl (prices : CodeDepositPrices) : Bool :=
+  match runCodeDeposit true prices (successfulInit 2000 [0x2a]) with
+  | (.error (.state (.witness (.missing (.node missing)))), trace) =>
+    missing == depositHash 37 && trace == [.keccak [0x2a], .account depositTarget]
+  | _ => false
+
+private def rejectedDepositControl (prices : CodeDepositPrices) (input : ChildOutcome) (expected : FrameError)
+    (output : List UInt8) (left : Nat) : Bool :=
+  match runCodeDeposit true prices input with
+  | (.ok (done, world), trace) =>
+    let g := done.val.frame.gasMeter
+    let rightError := match done.val.error, expected with
+      | some .revert, .revert => true
+      | some (.halt .outOfGas), .halt .outOfGas => true
+      | some (.halt .invalidContractPrefix), .halt .invalidContractPrefix => true
+      | _, _ => false
+    trace.isEmpty && rightError && done.val.output.toList == output &&
+    done.val.frame.returnData.toList == [0x73] &&
+    g.gasLeft == left && g.stateGasBaseline == 17 && g.stateGasLeft == 17 &&
+    g.refundCounter == 0 && g.stateGasSpilled == 0 && g.stateGasCommittedSpill == 0 &&
+    decide (depositTarget ∈ world.tx.obs.createdAccounts) &&
+    !decide (depositTarget ∈ world.tx.rev.storageClears) &&
+    decide (depositOther ∈ world.tx.rev.storageClears) &&
+    (world.tx.rev.accountWrites[depositTarget]?).isNone && world.tx.rev.codeWrites.isEmpty
+  | _ => false
+
+private def depositHashDebitControl (prices : CodeDepositPrices) : Bool :=
+  let input := successfulInit 1535 [0x2a]
+  match chargeCodeDeposit prices input.output input.frame.gasMeter with
+  | .error (.outOfGas, g) =>
+    g.gasLeft == 1529 && g.stateGasLeft == 0 && g.stateGasBaseline == 17 &&
+    g.refundCounter == -3 && g.stateGasSpilled == 2 && g.stateGasCommittedSpill == 0
+  | _ => false
+
+#guard successfulDepositControl depositTestPrices
+#guard typedDepositFaultControl depositTestPrices
+#guard rejectedDepositControl depositTestPrices revertedInit .revert [0xef, 0x71] 301
+#guard rejectedDepositControl (depositTestPrices 0) (successfulInit 0 [0xef])
+  (.halt .invalidContractPrefix) [] 0
+#guard rejectedDepositControl (depositTestPrices 0) (successfulInit 2000 [0x2a])
+  (.halt .outOfGas) [] 0
+#guard rejectedDepositControl depositTestPrices (successfulInit 5 [0x2a]) (.halt .outOfGas) [] 0
+#guard rejectedDepositControl depositTestPrices (successfulInit 1535 [0x2a]) (.halt .outOfGas) [] 0
+#guard depositHashDebitControl depositTestPrices
+
+end DepositControls
+
+section CreationPreparationControls
+
+private abbrev PreparationProbe := _root_.StateM (List Nat)
+private def preparationSender := Address.ofNat 19
+private def preparationTarget (salted : Bool) : Address := Address.ofNat
+  (if salted then 41
+    else 37)
+private def preparationKey : Bytes32 := FixedBytes.ofNat 23
+private def preparationHash : Hash32 := Hash32.ofBytes32 (FixedBytes.ofNat 83)
+private def preparationWitness := WitnessError.missing (.node preparationHash)
+
+private def preparationWorld (salted targetFault senderFault : Bool) : VmWorld PreparationProbe :=
+  let target := preparationTarget salted
+  let preState : PreState PreparationProbe :=
+    ⟨fun a trace =>
+      (if a = target then
+        if targetFault then .error preparationWitness else .ok (some ⟨0, U256.ofNat 5,
+          HashConsts.literals.emptyCodeHash⟩)
+      else if a = preparationSender then
+        if senderFault then .error preparationWitness else .ok (some ⟨6, U256.ofNat 71,
+          HashConsts.literals.emptyCodeHash⟩)
+      else .ok none,
+      trace ++ [a.toNat]),
+      fun _ _ trace => (.error preparationWitness, trace ++ [1001]),
+      fun _ trace => (.error preparationWitness, trace ++ [1002]),
+      fun _ trace => (.error preparationWitness, trace ++ [1003])⟩
+  let tx := TxState.new (BlockState.new preState HashConsts.literals)
+  let patch := (∅ : Std.ExtTreeMap Bytes32 U256).insert preparationKey (U256.ofNat 91)
+  let patch := patch.insert (FixedBytes.ofNat 29 : Bytes32) U256.zero
+  let storageWrites := tx.rev.storageWrites.insert target patch
+  ⟨{tx with rev := {tx.rev with storageWrites}}⟩
+
+private def preparationCtx (cfg : VmConfig) : FrameCtx :=
+  { testContext cfg none false with depth := 7, depth_le := by decide }
+
+private def preparationReq (salted : Bool) (value : Nat) : CreateRequest :=
+  ⟨if salted then 97 else 101, 31, U256.ofNat value, preparationSender,
+    preparationTarget salted, Bytes.ofList [0x60, 0x2a, 0x5f, 0x53, 0x60, 0x01, 0x5f, 0xf3], true⟩
+
+private def preparationParent (salted : Bool) : Frame :=
+  { testFrame 101 with accessedAddresses := (∅ : AddrSet).insert (preparationTarget salted) }
+
+private def preparationRun (cfg : VmConfig) (salted targetFault senderFault : Bool) (value : Nat) :=
+  (runCreationAction (prepareCreationChild (preparationCtx cfg) (preparationParent salted)
+    (preparationReq salted value) (by change 7 < STACK_DEPTH_LIMIT; decide)) (preparationWorld salted targetFault senderFault)).run []
+
+private def preparationAccount (r : TxRevertible) (a : Address) : Option Account :=
+  (r.accountWrites[a]?).join
+
+private def preparationFields (cfg : VmConfig) (salted : Bool) : Option (List Nat) :=
+  match preparationRun cfg salted false false 2 with
+  | (.ok (prepared, reached), trace) => do
+    let target := preparationTarget salted
+    let inner := prepared.message.snapshot
+    let frame := prepared.message.frame
+    let innerAccount ← preparationAccount inner target
+    let finalAccount ← preparationAccount reached.tx.rev target
+    let sender ← preparationAccount reached.tx.rev preparationSender
+    let beforeSlot ← (prepared.outer.storageWrites[target]?).bind (·[preparationKey]?)
+    let beforeZero ← (prepared.outer.storageWrites[target]?).bind (·[(FixedBytes.ofNat 29 : Bytes32)]?)
+    let (gas, reserve, baseline, refund, spill, committed) := meterFields frame.gasMeter
+    if trace == [target.toNat, 19] && prepared.outer.accountWrites[target]?.isNone &&
+      !prepared.outer.storageClears.contains target &&
+      inner.storageWrites[target]?.isNone && reached.tx.rev.storageWrites[target]?.isNone &&
+      inner.storageClears.contains target && reached.tx.rev.storageClears.contains target &&
+      reached.tx.obs.createdAccounts.contains target &&
+      reached.tx.obs.storageReads.contains (target, preparationKey) &&
+      reached.tx.obs.storageReads.contains (target, (FixedBytes.ofNat 29 : Bytes32)) &&
+      beforeZero == U256.zero &&
+      frame.pc == 0 && frame.stack.size == 0 && frame.returnData.toList.isEmpty &&
+      frame.accessedAddresses.contains target && refund == 0 &&
+      frame.logs.toList.length == 1 then
+      pure [target.toNat, beforeSlot.toNat, innerAccount.nonce, innerAccount.balance.toNat,
+        finalAccount.nonce, finalAccount.balance.toNat, sender.nonce, sender.balance.toNat,
+        gas, reserve, baseline, refund.toNat, spill, committed, frame.logs.toList.length]
+    else none
+  | _ => none
+
+-- Preparation does not inspect the tariff. This raw fixture supplies a closed
+-- configuration for executable controls without importing a fork.
+private def preparationTestConfig : VmConfig where
+  costs := by
+    constructor <;> first | exact 0 | exact U64.zero | exact #[] | exact ⟨0, 0, 0, 0, 0⟩
+  stateCosts := ⟨0, 0, 0, 0⟩
+  limits := ⟨0, 0, 0⟩
+
+#guard preparationFields preparationTestConfig false ==
+  some [37, 91, 1, 5, 1, 7, 6, 69, 101, 31, 31, 0, 0, 0, 1]
+#guard preparationFields preparationTestConfig true ==
+  some [41, 91, 1, 5, 1, 7, 6, 69, 97, 31, 31, 0, 0, 0, 1]
+
+private theorem preparation_reset_fault_control (cfg : VmConfig) :
+    (preparationRun cfg false true true 2).1 = .error (.state (.witness preparationWitness)) ∧
+      (preparationRun cfg false true true 2).2 = [(preparationTarget false).toNat] := ⟨rfl, rfl⟩
+
+private theorem preparation_transfer_fault_control (cfg : VmConfig) :
+    (preparationRun cfg true false true 2).1 = .error (.state (.witness preparationWitness)) ∧
+      (preparationRun cfg true false true 2).2 = [(preparationTarget true).toNat, 19] := ⟨rfl, rfl⟩
+
+private theorem preparation_balance_fault_control (cfg : VmConfig) :
+    (preparationRun cfg false false false 72).1 = .error (.state .balanceUnderflow) ∧
+      (preparationRun cfg false false false 72).2 = [(preparationTarget false).toNat, 19] := ⟨rfl, rfl⟩
+
+#guard match preparationRun preparationTestConfig false false true 0 with
+  | (.ok (prepared, reached), [a]) =>
+    a == (preparationTarget false).toNat && prepared.message.frame.logs.toList.isEmpty &&
+    reached.tx.obs.createdAccounts.contains (preparationTarget false) &&
+    (preparationAccount prepared.message.snapshot (preparationTarget false)).any
+      (fun account => account.nonce == 1 && account.balance.toNat == 5)
+  | _ => false
+
+end CreationPreparationControls
+
+private theorem resumeDeposited_anchors (cfg : VmConfig) (held : Frame) (request : CreateRequest)
+    (child : ChildOutcome) (room : held.stack.size < STACK_DEPTH_LIMIT) :
+    let next := resumeAfterCreate cfg held request child room
+    next.gasMeter.stateGasBaseline = held.gasMeter.stateGasBaseline ∧
+      next.gasMeter.stateGasCommittedSpill = held.gasMeter.stateGasCommittedSpill := by
+  unfold resumeAfterCreate incorporateChild
+  dsimp only
+  cases failed : child.error.isSome <;> simp only [Bool.false_eq_true, Bool.true_and,
+    Bool.false_and, ite_false, ite_true]
+  · exact ⟨rfl, rfl⟩
+  · split <;> exact ⟨rfl, rfl⟩
+
+private theorem resumeDeposited_phi (cfg : VmConfig) (held : Frame) (request : CreateRequest)
+    (child : ChildOutcome) (room : held.stack.size < STACK_DEPTH_LIMIT) :
+    (resumeAfterCreate cfg held request child room).gasMeter.phi =
+      held.gasMeter.phi + child.frame.gasMeter.phi := by
+  unfold resumeAfterCreate
+  dsimp only
+  split
+  · rw [creditStateGasRefund_phi]
+    exact incorporateChild_phi held child.frame child.error.isSome child.settled
+  · exact incorporateChild_phi held child.frame child.error.isSome child.settled
+
+private abbrev ResumedCreation (held : Frame) (init : ChildOutcome) :=
+  {next : Frame // next.gasMeter.stateGasBaseline = held.gasMeter.stateGasBaseline ∧
+    next.gasMeter.stateGasCommittedSpill = held.gasMeter.stateGasCommittedSpill ∧
+    next.gasMeter.phi ≤ held.gasMeter.phi + init.frame.gasMeter.phi}
+
+private def certifyCreateResume (cfg : VmConfig) (held : Frame) (request : CreateRequest)
+    (room : held.stack.size < STACK_DEPTH_LIMIT) (init : ChildOutcome)
+    (deposited : DepositedChild init) : ResumedCreation held init :=
+  let after := resumeAfterCreate cfg held request deposited.val room
+  have anchors := resumeDeposited_anchors cfg held request deposited.val room
+  have returned := deposited.property.phi_le
+  ⟨after, anchors.1, anchors.2, by
+    change (resumeAfterCreate cfg held request deposited.val room).gasMeter.phi ≤ _
+    rw [resumeDeposited_phi]
+    exact Nat.add_le_add_left returned _⟩
+
+/-- Deposit an already settled init result against the reached outer snapshot,
+then resume the held parent. A typed installation fault propagates unchanged.
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:361–392` and
+`src/ethereum/forks/amsterdam/vm/instructions/system.py:171–185,238–239,303–304`. -/
+private def finishPreparedCreation {m : Type → Type} [Monad m] [KeccakQuery m]
+    (cfg : VmConfig) (held : Frame) (request : CreateRequest)
+    (room : held.stack.size < STACK_DEPTH_LIMIT)
+    (prepared : PreparedCreation (childFrame held request.gas request.stateGasReservoir))
+    (init : ChildOutcome) : VmM m (ResumedCreation held init) := fun world => ExceptT.mk do
+  let result ← runCreationAction (finishCodeDeposit cfg request.contractAddress prepared.outer init) world
+  pure (result.map fun (deposited, next) => (certifyCreateResume cfg held request room init deposited, next))
+
+private theorem finishPreparedCreation_run {m : Type → Type} [Monad m] [KeccakQuery m]
+    (cfg : VmConfig) (held : Frame) (request : CreateRequest)
+    (room : held.stack.size < STACK_DEPTH_LIMIT)
+    (prepared : PreparedCreation (childFrame held request.gas request.stateGasReservoir))
+    (init : ChildOutcome) (world : VmWorld m) :
+    runCreationAction (finishPreparedCreation cfg held request room prepared init) world =
+      (runCreationAction (finishCodeDeposit cfg request.contractAddress prepared.outer init) world >>= fun r =>
+        pure (r.map fun (deposited, next) => (certifyCreateResume cfg held request room init deposited, next))) := rfl
+
+private theorem finishPreparedCreation_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (cfg : VmConfig) (held : Frame) (request : CreateRequest)
+    (room : held.stack.size < STACK_DEPTH_LIMIT)
+    (prepared : PreparedCreation (childFrame held request.gas request.stateGasReservoir))
+    (init : ChildOutcome) (world : VmWorld m) :
+    (fun r : Except VmFault (ResumedCreation held init × VmWorld m) => r.map fun (f, w) => (f.val, w)) <$>
+        runCreationAction (finishPreparedCreation cfg held request room prepared init) world =
+      runCreationAction (finishCodeDeposit cfg request.contractAddress prepared.outer init >>= fun deposited =>
+        pure (resumeAfterCreate cfg held request deposited.val room)) world := by
+  rw [finishPreparedCreation_run, runCreationBind, map_eq_pure_bind, bind_assoc]
+  congr 1
+  funext result
+  rcases result with fault | ⟨deposited, next⟩
+  · rw [pure_bind] <;> rfl
+  · change (pure (Except.ok (certifyCreateResume cfg held request room init deposited, next)) >>= _) = _
+    rw [pure_bind] <;> rfl
+
+private theorem finishPreparedCreation_fault {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (cfg : VmConfig) (held : Frame) (request : CreateRequest)
+    (room : held.stack.size < STACK_DEPTH_LIMIT)
+    (prepared : PreparedCreation (childFrame held request.gas request.stateGasReservoir))
+    (init : ChildOutcome) (world : VmWorld m) (fault : VmFault)
+    (failed : runCreationAction (finishCodeDeposit cfg request.contractAddress prepared.outer init) world =
+      pure (.error fault)) :
+    runCreationAction (finishPreparedCreation cfg held request room prepared init) world =
+      pure (.error fault) := by
+  rw [finishPreparedCreation_run, failed, pure_bind]
+  rfl
+
+private theorem finishPreparedCreation_outer {m : Type → Type} [Monad m] [KeccakQuery m]
+    (cfg : VmConfig) (held : Frame) (request : CreateRequest)
+    (room : held.stack.size < STACK_DEPTH_LIMIT)
+    (left right : PreparedCreation (childFrame held request.gas request.stateGasReservoir))
+    (outer : left.outer = right.outer) (init : ChildOutcome) :
+    finishPreparedCreation (m := m) cfg held request room left init =
+      finishPreparedCreation (m := m) cfg held request room right init := by
+  unfold finishPreparedCreation
+  rw [outer]
+
+private theorem depositedChild_withinGrant (init : ChildOutcome) (request : CreateRequest)
+    (returned : init.frame.gasMeter.phi ≤ request.gas) (deposited : DepositedChild init) :
+    deposited.val.frame.gasMeter.phi ≤ request.gas :=
+  Nat.le_trans deposited.property.phi_le returned
+
+private theorem resumedCreation_parent (cfg : VmConfig) (opening held : Frame) (request : CreateRequest)
+    (init : ChildOutcome) (result : ResumedCreation held init)
+    (returned : init.frame.gasMeter.phi ≤ request.gas)
+    (paid : held.gasMeter.phi + request.gas + cfg.costs.createAccess ≤ opening.gasMeter.phi)
+    (baseline : held.gasMeter.stateGasBaseline = opening.gasMeter.stateGasBaseline)
+    (committed : held.gasMeter.stateGasCommittedSpill = opening.gasMeter.stateGasCommittedSpill) :
+    result.val.gasMeter.phi + cfg.costs.createAccess ≤ opening.gasMeter.phi ∧
+      result.val.gasMeter.stateGasBaseline = opening.gasMeter.stateGasBaseline ∧
+      result.val.gasMeter.stateGasCommittedSpill = opening.gasMeter.stateGasCommittedSpill := by
+  have bound := result.property.2.2
+  exact ⟨by omega, result.property.1.trans baseline, result.property.2.1.trans committed⟩
+
+private theorem resumedCreation_strict (cfg : VmConfig) (opening held : Frame) (request : CreateRequest)
+    (init : ChildOutcome) (result : ResumedCreation held init)
+    (returned : init.frame.gasMeter.phi ≤ request.gas)
+    (paid : held.gasMeter.phi + request.gas + cfg.costs.createAccess ≤ opening.gasMeter.phi)
+    (positive : 0 < cfg.costs.createAccess) :
+    result.val.gasMeter.phi + 1 ≤ opening.gasMeter.phi := by
+  have bound := result.property.2.2
+  omega
+
+section ResumeCompositionControls
+
+private local instance : KeccakQuery DepositProbe where
+  keccak bytes := do
+    modify (· ++ [.keccak bytes.toList])
+    pure returnedDigest
+
+private local instance : BEq DepositEvent where
+  beq
+    | .keccak a, .keccak b => a == b
+    | .account a, .account b => a == b
+    | _, _ => false
+
+private def ctlCfg : VmConfig :=
+  { preparationTestConfig with
+    costs.opcodeKeccak256PerWord := 6
+    stateCosts := ⟨1530,120,0,0⟩
+    limits.maxCodeSize := 65536 }
+private def ctlLog (f : Frame) (datum : Nat) : Frame :=
+  emitTransferLog f (Address.ofNat 31) (depositHash 41) (Address.ofNat 43) (Address.ofNat 47) (U256.ofNat datum)
+
+private def ctlHeld : Frame :=
+  let opening := ctlLog (depositFrame ⟨29,7,31,5,11,13⟩) 71
+  let memory := Memory.expand Memory.empty 32 (by decide)
+  let memory := Memory.write memory 0 (Bytes.ofList [0x99,0x33]) (by decide)
+  { opening with
+    pc := 7
+    memory := memory
+    stack := (Stack.empty.push (U256.ofNat 99)).toOption.getD Stack.empty
+    accessedAddresses := (∅ : AddrSet).insert depositOther,
+    accountsToDelete := (∅ : AddrSet).insert depositOther }
+
+private def ctlReq : CreateRequest := ⟨2000,17,U256.ofNat 7,depositOther,depositTarget,Bytes.ofList [0xfd],true⟩
+
+private def ctlChild (entry : ChildOutcome) : ChildOutcome :=
+  let f := ctlLog entry.frame 73
+  let marked := { f with
+    accessedAddresses := (∅ : AddrSet).insert depositTarget
+    accountsToDelete := (∅ : AddrSet).insert depositTarget }
+  ⟨marked,entry.output,entry.error,entry.settled⟩
+
+private def ctlEntered (start : VmWorld DepositProbe) : VmWorld DepositProbe :=
+  { start with
+    tx.obs.createdAccounts := start.tx.obs.createdAccounts.insert depositTarget,
+    tx.rev.storageClears := start.tx.rev.storageClears.insert depositTarget,
+    tx.rev.transient := start.tx.rev.transient.insert (depositTarget, FixedBytes.ofNat 23) (U256.ofNat 41) }
+
+private def ctlPrepared (deny : Bool) :
+    PreparedCreation (childFrame ctlHeld ctlReq.gas ctlReq.stateGasReservoir) :=
+  let start := depositWorld deny
+  let reached := ctlEntered start
+  let child := childFrame ctlHeld ctlReq.gas ctlReq.stateGasReservoir
+  ⟨copyTxState start.tx, ⟨child, copyTxState reached.tx, rfl⟩⟩
+
+private def ctlDrive (deny : Bool) (init : ChildOutcome) :=
+  let act := finishPreparedCreation ctlCfg ctlHeld ctlReq (by decide) (ctlPrepared deny) init
+  (runCreationAction act (ctlEntered (depositWorld deny))).run [.account depositOther]
+
+private def ctlWord (success : Bool) : U256 := if success then depositTarget.toU256 else U256.zero
+private def ctlEffects (parent : Frame) (success : Bool) : Bool :=
+  let logData := parent.logs.toList.map (fun entry => (entry.data.toList.getLast?).getD 0)
+  parent.pc == 8 && parent.memory.toBytes == ctlHeld.memory.toBytes &&
+    parent.stack.toList == [ctlWord success, U256.ofNat 99] &&
+    parent.accessedAddresses.contains depositOther && parent.accountsToDelete.contains depositOther &&
+    parent.accessedAddresses.contains depositTarget == success && parent.accountsToDelete.contains depositTarget == success &&
+    parent.accessedStorageKeys.toList.isEmpty && logData == (if success then [71,73] else [71])
+
+private def ctlWorld (w : VmWorld DepositProbe) (success : Bool) : Bool :=
+  let expectedCode := w.tx.rev.codeWrites[returnedDigest]?
+  let expectedAccount := (w.tx.rev.accountWrites[depositTarget]?).join
+  w.tx.obs.createdAccounts.contains depositTarget && w.tx.rev.storageClears.contains depositOther &&
+    w.tx.rev.storageClears.contains depositTarget == success &&
+    (w.tx.rev.transient[(depositTarget, (FixedBytes.ofNat 23 : Bytes32))]?).isSome == success &&
+    w.tx.rev.storageWrites.isEmpty && w.tx.obs.storageReads.toList.isEmpty &&
+    (if success then
+      w.tx.rev.accountWrites.size == 1 && w.tx.rev.codeWrites.size == 1 &&
+        expectedCode.any (·.toList == [0x2a]) &&
+        expectedAccount.any (fun a => a.nonce == 5 && a.balance == U256.ofNat 71 && a.codeHash == returnedDigest)
+    else w.tx.rev.accountWrites.isEmpty && w.tx.rev.codeWrites.isEmpty)
+
+private def ctlSuccess : Bool :=
+  match ctlDrive false (ctlChild (successfulInit 2000 [0x2a])) with
+  | (.ok (done, reached), trace) =>
+    trace == [.account depositOther, .keccak [0x2a], .account depositTarget] &&
+      meterFields done.val.gasMeter == (500,0,31,2,1536,13) &&
+      ctlEffects done.val true && ctlWorld reached true && done.val.returnData.toList.isEmpty
+  | _ => false
+
+private def ctlOrdinary (init : ChildOutcome) (expected : MeterFields) (buffer : List UInt8) : Bool :=
+  match ctlDrive true (ctlChild init) with
+  | (.ok (done, reached), trace) =>
+    trace == [.account depositOther] && meterFields done.val.gasMeter == expected &&
+      ctlEffects done.val false && ctlWorld reached false && done.val.returnData.toList == buffer
+  | _ => false
+
+private def ctlFault : Bool :=
+  match ctlDrive true (ctlChild (successfulInit 2000 [0x2a])) with
+  | (.error (.state (.witness (.missing (.node missing)))), trace) =>
+    missing == depositHash 37 && trace == [.account depositOther, .keccak [0x2a], .account depositTarget]
+  | _ => false
+
+#guard ctlSuccess
+#guard ctlOrdinary revertedInit (341,183613,31,5,0,13) [0xef,0x71]
+#guard ctlOrdinary (successfulInit 1535 [0x2a]) (40,183613,31,5,0,13) []
+#guard ctlOrdinary (successfulInit 2000 [0xef]) (40,183613,31,5,0,13) []
+#guard ctlFault
+#guard match chargeCodeDeposit (.ofConfig ctlCfg) (Bytes.ofList [0x2a]) (successfulInit 1535 [0x2a]).frame.gasMeter with
+  | .error (.outOfGas, atCut) => meterFields atCut == (1529,0,17,-3,2,0)
+  | _ => false
+
+end ResumeCompositionControls
+
+end STFSpec.Vm.Runner.Internal

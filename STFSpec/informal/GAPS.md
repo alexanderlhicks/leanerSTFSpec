@@ -1394,14 +1394,24 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   paths and prove the Q138 precompile adapter handoff. For CALL, supply the
   distinct F10 copied-window proof through the R-LOOP-2 handoff.
 
+- **Nested creation wiring (R-CRE-1/2).** The private stages in §7
+  prepare a supplied suspension and resume its parent after deposit on a
+  supplied settled init result. Run actual init, use the inner snapshot
+  for settlement and pass the reached preparation and child result to the
+  continuation. Discharge its grant and held-frame premises at the actual
+  caller. Top-level creation and composed source, oracle and resource proofs
+  remain open.
+
 - **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. End-to-end F11 and G2–G7 proofs remain open, including exhaustion unreachability.
 
-- **Q138 precompile adapter.** Implement R-LOOP-3 and prove its
-  lawful erasure (§7). The raw `runPrecompile` and Q83 Core carriers and
-  laws are supplied. The installed table and provider proofs, actual routing,
-  checked lift, message-entry and snapshot handoffs, and composed settlement
-  and returned-potential proofs remain open. F10, F11 and F14 caller proofs,
-  D5 coupling and G2–G7 remain separate.
+- **Q138 precompile adapter.** The local R-LOOP-3 action, lawful erasure
+  and local F11 and returned-potential facts are supplied (§7). The private
+  selector supplies the local message-entry and snapshot handoffs. Its
+  checked continuation transports the two separate opening premises to
+  selected non-top completions. Installed tables and provider proofs,
+  routing through the composed caller, reaching those premises and
+  composing settlement and returned-potential proofs remain open. F10,
+  F11 and F14 caller proofs, D5 coupling and G2–G7 remain separate.
 
 - **Output records and child outcome conversion are supplied.** §3/§4/§5/§7 own
   the records, proof-taking adapter and private facade clients. Actual
@@ -1426,12 +1436,14 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Termination is unproved.** The measure is a design; no recursive runner definition exists. §3 lists the supplied declarations. G2 (whole-iteration progress), G3 (structural termination), G4–G6 (soundness, completeness/monotonicity, sufficiency) and G7 (internal-error freedom) are all "planned". The Φ argument in §7 is an inference from reading `gas.py` and the handlers.
 - **Φ + 1 per frame is only a candidate.** It relies on "every continuing opcode costs ≥ 1 execution gas" and "a child returns ≤ the potential it was granted", neither proved; the stipend accounting (2300 returned through `restore_child_gas` on preflight failure, or inside `sub_call` to the child) is covered only by the inequality `transfer cost − stipend = 9000`.
 - **Top-level refund range.** The R-TOP-3 helper supplies the local
-  check and existing conversion fault. Prove the returned baseline at
-  the dispatcher. R-TOP-3 shows that a failed top frame reaches the
+  check and existing conversion fault. The private selected projection
+  transports the opening baseline bound. Prove that bound from actual
+  top preparation and supply the returned baseline proof for the other
+  dispatch routes. R-TOP-3 shows that a failed top frame reaches the
   projection with refund 0. Establish whether the fault is reachable
-  after an actual successful return (EthVmCore §10). The preparation cast at
-  `interpreter.py:279` still executes, but its failure is unreachable by
-  R-TOP-2's zero-refund argument.
+  after an actual successful return (EthVmCore §10). The preparation cast
+  at `interpreter.py:279` still executes, but its failure is unreachable as
+  R-TOP-2 explains.
 - **Host resources.** Gas and fuel do not bound Lean stack depth, allocation or zkVM cycles (ARCHITECTURE §4). 1025 nested runner activations in compiled Lean have not been measured. In the guest process the Python recursion limit is 100,000 (py_ecc raises it; `import ethereum` alone gives 12,288, `src/ethereum/__init__.py:28–30`); deeper host limits are DISC-001 territory (O12).
 - **`move_ether` preconditions**: the sender-balance assertion in EthState's `move_ether` is unreachable only because of preflight checks (CALL/CREATE) and transaction validation (top level). EthVmRunner owns the CALL/CREATE caller proof; EthBlock owns the top-level admission proof; both consume EthState's checked `moveEther` contract. Record both proofs before treating the assertion as unreachable.
 - **System transactions** (`fork.py:724–780`) run with 30 M execution gas and a 16-SSTORE reservoir; `phiBudget` gives ≈ 3·10⁷ fuel, which is fine as a bound but the error path (`fork.py:715–719` raises on a failed system call) belongs to EthBlock.
