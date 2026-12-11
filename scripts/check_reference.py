@@ -10,7 +10,7 @@ from collections import Counter
 import hashlib
 import pathlib
 import re
-from fixture_archive import archive_json, authenticated_source, paired_bytes
+from fixture_archive import ArchiveAuthenticationError, archive_json, authenticated_source, paired_bytes
 import sys
 import tarfile
 import tempfile
@@ -49,7 +49,8 @@ def fixture_stats(path, fx):
 def check_pin(root, m):
     rel, spec, fx = m["release"], m["release"]["spec"], m["release"]["fixtures"]
     errors = []
-    if m.get("schema") != 1:
+    schema = m.get("schema")
+    if type(schema) is not int or schema != 1:
         errors.append("unsupported reference schema (expected 1)")
     for label, value, pattern in (("release.commit", rel["commit"], r"[0-9a-f]{40}"),
                                   ("release.tag", rel["tag"], r"tests-zkevm@v\d+\.\d+\.\d+"),
@@ -59,7 +60,10 @@ def check_pin(root, m):
     for key in ("protocol_fork_index", "schema_revision"):
         if type(spec[key]) is not int or not 0 <= spec[key] <= 255:
             errors.append(f"{key} must fit one byte")
-    if spec["schema_id"] != (spec["protocol_fork_index"] << 8) | spec["schema_revision"]:
+    schema_id = spec["schema_id"]
+    if type(schema_id) is not int:
+        errors.append("schema_id must be an integer")
+    elif schema_id != (spec["protocol_fork_index"] << 8) | spec["schema_revision"]:
         errors.append("schema_id != protocol_fork_index << 8 | schema_revision")
     for key in ("size_bytes", "json_files", "guest_records", "distinct_guest_inputs"):
         if type(fx[key]) is not int or fx[key] <= 0:
@@ -103,12 +107,21 @@ def main():
                     tmp.replace(path)
                 finally:
                     tmp.unlink(missing_ok=True)
+            mismatch = None
             if path.stat().st_size != fx["size_bytes"]:
-                errors.append("archive size differs from reference.toml")
-            if digest(path) != fx["sha256"]:
-                errors.append("archive sha256 differs from reference.toml")
-            if not errors:
-                files, records, distinct, _ = fixture_stats(path, fx)
+                mismatch = (True, digest(path) != fx["sha256"])
+            else:
+                try:
+                    files, records, distinct, _ = fixture_stats(path, fx)
+                except ArchiveAuthenticationError as error:
+                    mismatch = (error.size_bytes != fx["size_bytes"], error.sha256 != fx["sha256"])
+            if mismatch is not None:
+                wrong_size, wrong_digest = mismatch
+                if wrong_size:
+                    errors.append("archive size differs from reference.toml")
+                if wrong_digest:
+                    errors.append("archive sha256 differs from reference.toml")
+            else:
                 for label, actual, expected in (("JSON files", files, fx["json_files"]),
                                                 ("guest records", records, fx["guest_records"]),
                                                 ("distinct inputs (SHA-256 fingerprints)", distinct, fx["distinct_guest_inputs"])):
