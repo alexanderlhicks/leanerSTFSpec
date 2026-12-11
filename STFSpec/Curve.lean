@@ -4,6 +4,7 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 
 import STFSpec.Curve.Point
 import STFSpec.Curve.Internal.MsmKernel
+import STFSpec.Curve.Internal.BlsMapConstants
 import STFSpec.Curve.SignatureError
 import STFSpec.Curve.Secp256k1Recovery
 import STFSpec.Curve.P256Verify
