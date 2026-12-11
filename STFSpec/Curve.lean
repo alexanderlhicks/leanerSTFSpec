@@ -7,6 +7,7 @@ import STFSpec.Curve.Internal.MsmKernel
 import STFSpec.Curve.SignatureError
 import STFSpec.Curve.Secp256k1Recovery
 import STFSpec.Curve.P256Verify
+import STFSpec.Curve.BlsEffectiveCofactors
 
 /-!
 # STFSpec.Curve
