@@ -81,7 +81,7 @@ The payload's BAL bytes are only hashed at this level; `execute_block` compares 
 | `forks/amsterdam/stateless_guest.py::deserialize_stateless_input` | 26–38 | `deserializeStatelessInput` (`STFSpec/Stateless/InputDecode.lean`) | R2 prefix diagnostics and selected typed body runtime; §4 complete controls and §7 canonicality in both directions |
 | `forks/amsterdam/stateless_guest.py::run_stateless_guest` | 53–64 | `runStatelessGuest{,Checked}` | open |
 | `forks/amsterdam/execution_engine/new_payload.py::is_valid_block_hash` | 23 | `isValidBlockHash` | |
-| `forks/amsterdam/execution_engine/new_payload.py::is_valid_versioned_hashes` | 45–67 | `isValidVersionedHashes` (`STFSpec/Stateless/VersionedHashes.lean`) | supplied R7 guard using the actual ordered EthBlock decoder and exact hash sequence comparison; §4 controls and §7 law |
+| `forks/amsterdam/execution_engine/new_payload.py::is_valid_versioned_hashes` | 45–67 | `isValidVersionedHashes` (`STFSpec/Stateless/VersionedHashes.lean`) | supplied R7 guard using the actual ordered EthBlock decoder and exact hash sequence comparison; §4 complete input and direct controls and §7 law |
 | `forks/amsterdam/execution_engine/new_payload.py::execute_new_payload_request` | 70 | `executeNewPayloadRequest` | backend-generic |
 | `forks/amsterdam/execution_engine/types.py::MAX_EXTRA_DATA_BYTES` | 33 | `maxExtraDataBytes : Nat` | supplied transparent alias of `Fork.Amsterdam.MAX_EXTRA_DATA_BYTES` (F8); payload SSZ limit |
 | `forks/amsterdam/execution_engine/types.py::ExecutionPayload` | 39–72 | `ExecutionPayload` (`STFSpec/Stateless/Payload.lean`) | supplied exact unrestricted nineteen-field carrier and actual progressive Q81 dictionary/certificates below |
@@ -579,6 +579,14 @@ with duplicate hashes, sequence mismatches and three local decode failures.
 Four cases use bounded transaction arrays and requested hashes from the
 pinned EEST inputs. The private collector evidence also checks the actual
 requested order, exact whole collected list and first reached decode error.
+
+Four additional cases bind the complete input length and SHA-256 before calling
+`deserializeStatelessInput`. They compare every transaction wire and requested
+hash in order, then check `isValidVersionedHashes` against the pinned source
+result. The archived body with a blob and a fee-market transaction and the
+archived body with two blob transactions both pass this guard. Two SSZ inputs
+derived from the second body fail it by reversing the distinct hashes or
+appending a repeated hash. These checks cover only input decoding and the versioned-hash guard.
 
 **Protocol fork metadata controls.**
 `STFSpec/Conformance/Stateless/ProtocolForkCallerProofs.lean` imports the public
