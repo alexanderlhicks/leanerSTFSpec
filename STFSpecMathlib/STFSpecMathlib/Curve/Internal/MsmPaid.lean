@@ -11,6 +11,9 @@ import STFSpecMathlib.Curve.Internal.MsmCoordinates
 The Array kernel and the source-shaped first-product fold agree after
 normalization on admitted points, for every positive window width.
 This proof observes complete affine points, not raw representatives.
+
+Library `EthCurveMathlib`.
+Spec guidance: `STFSpec/informal/modules/EthCurveMathlib.md`.
 -/
 
 namespace STFSpec.Curve.Internal.MsmMathlibObserver

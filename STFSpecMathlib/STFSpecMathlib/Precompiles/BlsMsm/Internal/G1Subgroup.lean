@@ -20,6 +20,9 @@ multiple exactly when the subgroup order kills the point. Interpret the
 projective cross products through the affine model. A certified generator
 and a curve cardinality bound suffice, without counting all curve points.
 This proof does not give a new raw-point operation.
+
+Library `EthPrecompilesMathlib`.
+Spec guidance: `STFSpec/informal/modules/EthPrecompilesMathlib.md`.
 -/
 
 namespace STFSpec.Curve.Proj
@@ -152,8 +155,7 @@ namespace STFSpecMathlib.Internal.BlsG1Subgroup.FiniteGroup
 
 private def x : Nat := 0xd201000000010000
 private def r : Nat := 0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001
-private def q : Nat :=
-  0x1a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaaab
+private def q : Nat := STFSpec.Field.Bls12381.q
 
 private theorem scalar_split : r + x^2 = (x^2)*(x^2) + 1 := by decide
 private theorem small_curve_bound : 2*q+1 < r*r := by decide
@@ -215,8 +217,8 @@ private theorem subgroup_exact_of_curve_bound {A : Type} [AddCommGroup A] [Finit
     (phi point = -((x^2) • point)) ↔ r • point = 0 := by
   refine ⟨sound_of_cyclotomic phi point cyclotomic, ?_⟩
   intro torsion
-  have member := torsion_generated_of_card_lt prime point gen (Nat.lt_of_le_of_lt card small_curve_bound)
-    genOrder torsion
+  have member := torsion_generated_of_card_lt prime point gen
+    (Nat.lt_of_le_of_lt card small_curve_bound) genOrder torsion
   obtain ⟨z,zEq⟩ := AddSubgroup.mem_zmultiples_iff.mp member
   rw [← zEq, map_zsmul, genImage]
   simp only [← natCast_zsmul, zsmul_neg]
@@ -336,7 +338,8 @@ private theorem scaledNonsingular (b β x y : F) (cube : β^3=1) (disc : (curve 
   rw [← Affine.equation_iff_nonsingular_of_Δ_ne_zero disc,equation,mul_pow,cube,one_mul]
   exact (equation b x y).mp valid.1
 
-private def act (b β : F) (cube : β^3=1) (disc : (curve b).Δ ≠ 0) : (curve b).Point → (curve b).Point
+private def act (b β : F) (cube : β^3=1) (disc : (curve b).Δ ≠ 0) :
+    (curve b).Point → (curve b).Point
   | .zero => .zero
   | .some x y valid => .some (β*x) y (scaledNonsingular b β x y cube disc valid)
 
@@ -432,7 +435,8 @@ private theorem sum_y_scale (b β x₁ x₂ y₁ y₂ : F) (cube : β^3=1) :
     _ = _ := by rw [check,one_mul]
 
 private theorem act_add (b β : F) (cube : β^3=1) (disc : (curve b).Δ ≠ 0)
-    (P Q : (curve b).Point) : act b β cube disc (P+Q) = act b β cube disc P + act b β cube disc Q := by
+    (P Q : (curve b).Point) :
+    act b β cube disc (P+Q) = act b β cube disc P + act b β cube disc Q := by
   cases P with
   | zero => rfl
   | some x₁ y₁ h₁ =>
@@ -470,10 +474,13 @@ private def model : WeierstrassCurve.Affine Fq :=
   (toMathlib (⟨0, 4⟩ : Weierstrass Fq)).toAffine
 private abbrev A := model.Point
 
-private def beta : Fq := 0x5f19672fdf76ce51ba69c6076a0f77eaddb3a93be6f89688de17d813620a00022e01fffffffefffe
+private def beta : Fq :=
+  0x5f19672fdf76ce51ba69c6076a0f77eaddb3a93be6f89688de17d813620a00022e01fffffffefffe
 private def absX : Nat := 0xd201000000010000
-private def gx : Fq := 0x17f1d3a73197d7942695638c4fa9ac0fc3688c4f9774b905a14e3a3f171bac586c55e83ff97a1aeffb3af00adb22c6bb
-private def gy : Fq := 0x08b3f481e3aaa0f1a09e30ed741d8ae4fcf5e095d5d00af600db18cb2c04b3edd03cc744a2888ae40caa232946c5e7e1
+private def gx : Fq :=
+  0x17f1d3a73197d7942695638c4fa9ac0fc3688c4f9774b905a14e3a3f171bac586c55e83ff97a1aeffb3af00adb22c6bb
+private def gy : Fq :=
+  0x08b3f481e3aaa0f1a09e30ed741d8ae4fcf5e095d5d00af600db18cb2c04b3edd03cc744a2888ae40caa232946c5e7e1
 
 private theorem betaCube : beta ^ 3 = 1 := by decide
 private theorem betaSum : beta ^ 2 + beta + 1 = 0 := by decide
@@ -599,7 +606,8 @@ private theorem generator_order : addOrderOf generator = Bls12381.r := by
 
 private theorem liftNeg (a : R) : liftZ (-a) = -liftZ a := by
   have subZero : 0 - a = -a := by
-    change PrimeFieldRef.ofNat ((PrimeFieldRef.zero (p := Bls12381.q)).toNat + Bls12381.q - a.toNat) =
+    change PrimeFieldRef.ofNat
+        ((PrimeFieldRef.zero (p := Bls12381.q)).toNat + Bls12381.q - a.toNat) =
       PrimeFieldRef.ofNat (Bls12381.q - a.toNat)
     rw [PrimeFieldRef.toNat_zero, zero_add]
   rw [← subZero, liftCompat.sub, liftCompat.zero, zero_sub]
@@ -622,7 +630,8 @@ private def zScalar : Proj Fq := Proj.mulNat zCurve zGen (absX ^ 2)
 
 private theorem liftedPhiGen : Projective.mapPoint liftZ rawPhiGen = zPhiGen := by
   have liftBeta : liftZ Generator.beta = beta := by
-    exact liftLiteral 0x5f19672fdf76ce51ba69c6076a0f77eaddb3a93be6f89688de17d813620a00022e01fffffffefffe
+    exact liftLiteral
+      0x5f19672fdf76ce51ba69c6076a0f77eaddb3a93be6f89688de17d813620a00022e01fffffffefffe
   have liftX : liftZ Generator.generator.x = gx := congrArg Proj.x liftedGen
   have liftY : liftZ Generator.generator.y = gy := congrArg Proj.y liftedGen
   change Proj.mk (liftZ (Generator.beta * Generator.generator.x))
@@ -657,7 +666,8 @@ private theorem generator_eigenvalue : phi generator = -(absX ^ 2 • generator)
   have scalarLaw := Proj.toPoint_mulNat zCurve zDisc zGen zGenValid (absX ^ 2)
   have negLaw := Proj.toPoint_neg zScalar zCurve zDisc scalarValid
   apply Proj.observeGroup_injective zCurve
-  have phiObs : Proj.observeGroup (curve := zCurve) (phi generator) = zPhiGen.toAffine Inv.inv := by
+  have phiObs :
+      Proj.observeGroup (curve := zCurve) (phi generator) = zPhiGen.toAffine Inv.inv := by
     change (.point (beta * gx) gy : Affine Fq) = zPhiGen.toAffine Inv.inv
     simp [zPhiGen, Proj.toAffine_eq]
   have scalarGroup : zScalar.toPoint zCurve zDisc scalarValid = (absX ^ 2) • generator :=
@@ -793,7 +803,8 @@ private local instance : FieldModulus Bls12381.q where
   sqrtExp? := none
 private local instance (n : Nat) : OfNat Criterion.R n := ⟨PrimeFieldRef.ofNat n⟩
 
--- This is the Core predicate on a point from the canonical G1 decoder.
+/-- On every on-curve BLS12-381 G1 point, the endomorphism subgroup test of the paid G1 MSM
+decoder equals the order-multiplication test `Proj.inSubgroup`. -/
 theorem agrees : Msm.Internal.G1SubgroupAgreement := by
   intro p valid
   exact Criterion.g1EigenTest_eq p valid

@@ -8,6 +8,9 @@
 `EthPrecompilesMathlib` checks the link from the curve model to actual
 precompile actions. It uses the existing Mathlib package and does not add
 an executable dependency. The root is `STFSpecMathlib.Precompiles.BlsMsm`.
+It imports the internal module
+`STFSpecMathlib.Precompiles.BlsMsm.Internal.G1Subgroup`, which proves the
+G1 subgroup premise of the executable decoder (EthPrecompiles §7).
 
 ## 2. Requirements
 

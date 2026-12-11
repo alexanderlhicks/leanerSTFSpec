@@ -1,6 +1,6 @@
 # `EthCurveMathlib`: curve operations are the elliptic-curve group law; ECDSA correctness
 
-*Status: informal specification, draft. The supplied-field point interpretation, negation, doubling, addition, natural scalar multiplication and raw subgroup test correspondence are proved. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. The supplied-field point interpretation, negation, doubling, addition, natural scalar multiplication and raw subgroup test correspondence are proved. Date: 2026-12-10. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: gate: [REVIEW §3](../REVIEW.md) · decisions: D7, D12, D15, D26, P4 · questions: Q44, Q45, Q127.*
 
 ## 1. Purpose
@@ -212,11 +212,15 @@ orders). Abstraction: `Proj.toPoint` under the public `Proj.isOnCurve` predicate
   (P256VERIFY) is stated in `EthSecurity` (DECISIONS Q44), over `Ecdsa.verifies`; the precompile
   spec does not depend on it.
 
-**BLS MSM observer support.** The internal field and point bridges use
-prime and quadratic coordinate maps for BLS12-381. They establish the full
-affine equality of the bounded kernel and the paid first-product fold.
+**BLS MSM observer support.** The internal field and point bridges in
+`STFSpecMathlib/STFSpecMathlib/Curve/Internal/MsmCoordinates.lean` use
+prime and quadratic coordinate maps for BLS12-381.
+`STFSpecMathlib/STFSpecMathlib/Curve/Internal/MsmPaid.lean` establishes the
+full affine equality of the bounded kernel and the paid first-product fold.
 EthPrecompilesMathlib uses that equation in the standalone byte-level proof.
-It does not supply a law for a public raw `Proj.msm` or a group-order proof.
+The G1 subgroup proof of that library also uses the prime coordinate
+map and the `affineCoordinates_toPoint` equation of §5. This library does
+not supply a law for a public raw `Proj.msm` or a group-order proof.
 
 ### Informal correctness argument
 

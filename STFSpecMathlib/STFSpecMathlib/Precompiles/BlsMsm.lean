@@ -11,6 +11,9 @@ import STFSpecMathlib.Precompiles.BlsMsm.Internal.G1Subgroup
 
 The complete executable results agree with the source-shaped reference folds.
 The equation retains payment, first paid rejection and each returned byte.
+
+Library `EthPrecompilesMathlib`.
+Spec guidance: `STFSpec/informal/modules/EthPrecompilesMathlib.md`.
 -/
 
 namespace STFSpecMathlib.Internal.MsmEntries

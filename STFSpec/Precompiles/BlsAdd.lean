@@ -18,7 +18,9 @@ import STFSpec.Vm.Core.Precompile
 
 Library `EthPrecompiles`. This module holds the G1ADD, G2ADD, G1MSM and
 G2MSM entries. Each entry admits and charges its input before visiting
-the points in order. See EthPrecompiles §§2–7.
+the points in order.
+
+Spec guidance: `STFSpec/informal/modules/EthPrecompiles.md` §§2–7.
 -/
 
 namespace STFSpec.Precompiles
@@ -1235,7 +1237,9 @@ private def sameG1Point (p q : Proj Fq) : Bool :=
 private def g1FastSubgroup (p : Proj Fq) : Bool :=
   sameG1Point ⟨g1Beta * p.x, p.y, p.z⟩ (Proj.mulNat g1Curve p (g1AbsX ^ 2)).neg
 
-/-- The only subgroup premise needed by the paid decoder after curve admission. -/
+/-- The premise of the paid G1 decoder after curve admission. On every on-curve point, the
+endomorphism comparison of the beta image with the negative multiple by the square of the BLS
+parameter equals the order-multiplication test `Proj.inSubgroup`. -/
 def G1SubgroupAgreement : Prop :=
   ∀ p : Proj Fq, Proj.isOnCurve g1Curve p = true →
     g1FastSubgroup p = Proj.inSubgroup g1Curve Bls12381.r p
@@ -1284,7 +1288,8 @@ private theorem g1FastPaidWords_eq (exact : G1SubgroupAgreement) (data : Bytes) 
   unfold g1FastPaidWords paidWordsG1
   rw [g1FastWord_eq exact]
 
-private def g1FastFinish (data : Bytes) (pairs : Pairs 160 data.size) (paid : GasMeter) : PrecompileResult :=
+private def g1FastFinish (data : Bytes) (pairs : Pairs 160 data.size) (paid : GasMeter) :
+    PrecompileResult :=
   finishPaid data pairs paid g1FastDecode (Proj.mulNat g1Curve) (Proj.add g1Curve) g1ToBytes
 
 private theorem g1FastFinish_eq (exact : G1SubgroupAgreement) (data : Bytes) :
@@ -1319,7 +1324,8 @@ private def msmWindow (count : Nat) : Option {bits : Nat // 0 < bits} :=
   else if count ≤ 64 then some ⟨4, by decide⟩
   else some ⟨6, by decide⟩
 
-/-- Admit and pay for a BLS12-381 G1 MSM before decoding its pairs.
+/-- Admit and pay for a BLS12-381 G1 MSM before decoding its pairs. After curve admission, each
+paid pair uses the endomorphism subgroup comparison of `Msm.Internal.G1SubgroupAgreement`.
 Pinned EELS `vm/precompiled_contracts/bls12_381/bls12_381_g1.py:70–118`. -/
 def bls12G1Msm {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig)
     (discountReady : 128 ≤ cfg.costs.blsG1KDiscount.size)
@@ -1337,7 +1343,8 @@ def bls12G2Msm {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig)
 
 namespace Msm.Internal
 
-/-- Lift the complete G1 wire law through `pure` with the selected internal width. -/
+/-- Lift the complete G1 wire law through `pure` with the selected internal width. The premises
+are the G1 subgroup agreement of the paid decoder and the normalized kernel agreement. -/
 theorem g1Standalone_eq_reference {m : Type → Type} [Monad m] [KeccakQuery m]
     (subgroup : G1SubgroupAgreement) (agreement : G1NormalizedAgreement) (cfg : VmConfig)
     (discountReady : 128 ≤ cfg.costs.blsG1KDiscount.size)
@@ -1346,8 +1353,10 @@ theorem g1Standalone_eq_reference {m : Type → Type} [Monad m] [KeccakQuery m]
       fun input entry => pure (g1ReferenceResult cfg discountReady divisorReady input entry) := by
   funext input entry
   exact congrArg (fun result : PrecompileResult => (pure result : m PrecompileResult))
-    ((g1AcceleratedResult_eq_selected subgroup msmWindow cfg discountReady divisorReady input entry).trans
-      (g1SelectedResult_eq_reference agreement msmWindow cfg discountReady divisorReady input entry))
+    ((g1AcceleratedResult_eq_selected subgroup msmWindow cfg discountReady divisorReady
+        input entry).trans
+      (g1SelectedResult_eq_reference agreement msmWindow cfg discountReady divisorReady
+        input entry))
 
 /-- Lift the complete G2 wire law through `pure` with the selected internal width. -/
 theorem g2Standalone_eq_reference {m : Type → Type} [Monad m] [KeccakQuery m]

@@ -349,13 +349,13 @@ a shared lower owner for the tag remains open.
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::G1_MAX_DISCOUNT` | 299 | field `GasCosts.blsG1MaxDiscount` (519) | value in `EthFork` (B8) |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::G2_MAX_DISCOUNT` | 300 | field `GasCosts.blsG2MaxDiscount` (524) | value in `EthFork` (B8) |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::MULTIPLIER` | 301 | field `GasCosts.blsMultiplier` (1000) | value in `EthFork` (B8) |
-| `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::_bytes_to_g1_cached` | 309 | folded into private `bytesToG1` in `STFSpec/Precompiles/BlsAdd.lean` | cache dropped (§7 of ARCHITECTURE) |
+| `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::_bytes_to_g1_cached` | 309 | folded into private `bytesToG1` in `STFSpec/Precompiles/BlsAdd.lean`, with the subgroup branch in the MSM pair decoder | cache dropped (§7 of ARCHITECTURE) |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::bytes_to_g1` | 341 | Private `bytesToG1` in `STFSpec/Precompiles/BlsAdd.lean` | The standalone G1ADD and G1MSM entries use the checked field decoder and the on-curve test. The subgroup test is in the MSM pair decoder. The public `Bls12.bytesToG1` adapter remains open. |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::g1_to_bytes` | 372 | `Bls12.g1ToBytes` | |
-| `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::decode_g1_scalar_pair` | 394 | Private `Msm.decodeG1Pair` in `STFSpec/Precompiles/BlsAdd.lean` | Subgroup-checked. The standalone G1MSM entry uses it after payment. The public `Bls12.decodeG1ScalarPair` adapter remains open. |
+| `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::decode_g1_scalar_pair` | 394 | Private `Msm.decodeG1Pair` in `STFSpec/Precompiles/BlsAdd.lean` | Subgroup-checked by order multiplication. The G1MSM reference fold uses it after payment. The executable entry uses an equal decoder with the projective subgroup comparison of §7. The public `Bls12.decodeG1ScalarPair` adapter remains open. |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::bytes_to_fq` | 426 | `Bls12.bytesToFq` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::bytes_to_fq2` | 457 | `Bls12.bytesToFq2` | `c0` first |
-| `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::_bytes_to_g2_cached` | 495 | folded into private `bytesToG2` in `STFSpec/Precompiles/BlsAdd.lean` | cache dropped |
+| `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::_bytes_to_g2_cached` | 495 | folded into private `bytesToG2` in `STFSpec/Precompiles/BlsAdd.lean`, with the subgroup branch in the MSM pair decoder | cache dropped |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::bytes_to_g2` | 523 | Private `bytesToG2` in `STFSpec/Precompiles/BlsAdd.lean` | The standalone G2ADD and G2MSM entries use the checked field decoder and the on-curve test. The subgroup test is in the MSM pair decoder. The public `Bls12.bytesToG2` adapter remains open. |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::fq2_to_bytes` | 554 | `Bls12.fq2ToBytes` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/__init__.py::g2_to_bytes` | 573 | `Bls12.g2ToBytes` | |
@@ -460,6 +460,8 @@ zero prices. The controls check length before payment, denial before
 point decoding and unchanged optional query counters. For G1 they reject
 an on-curve point outside the subgroup even with scalar zero, both alone
 and in a larger input. A valid preceding pair does not hide that rejection.
+For G2 they reject an on-curve point outside the subgroup at the exact
+two-pair price.
 Successful controls compare every byte and all six meter fields.
 The ordinary equality in §7 covers the first invalid paid pair.
 
@@ -872,10 +874,13 @@ equations identify the complete `PrecompileFn m` with its reference.
 For G1, successful point decoding supplies curve validity before the
 subgroup comparison. The executable compares the beta image with the
 negative multiple by the square of the BLS parameter. It compares
-projective cross products without normalizing either point. The proof
-equates this Boolean with the reference order multiplication on every
-on-curve point. It gives the same reached pair decoder for both paid paths
-without changing the raw `Proj.inSubgroup` contract.
+projective cross products without normalizing either point. The core
+premise `Msm.Internal.G1SubgroupAgreement` states that this Boolean equals
+the reference order multiplication on every on-curve point.
+`STFSpecMathlib/STFSpecMathlib/Precompiles/BlsMsm/Internal/G1Subgroup.lean`
+proves it as `STFSpecMathlib.Internal.BlsG1Subgroup.agrees`. With this
+premise, both paid paths use a pair decoder equal to the reference
+decoder, and the raw `Proj.inSubgroup` contract does not change.
 
 The Array kernel and the readable first-product fold agree after
 affine normalization, retaining the infinity tag and both coordinates.

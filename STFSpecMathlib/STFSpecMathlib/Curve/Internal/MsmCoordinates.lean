@@ -14,6 +14,9 @@ import STFSpecMathlib.Field
 
 Internal proof support for EthCurveMathlib. Transport the existing
 core field, projective operations and affine normalization.
+
+Library `EthCurveMathlib`.
+Spec guidance: `STFSpec/informal/modules/EthCurveMathlib.md`.
 -/
 
 namespace STFSpecMathlib.Internal.MsmTransport
