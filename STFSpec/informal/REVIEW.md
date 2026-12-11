@@ -1,6 +1,6 @@
 # Informal specification review and implementation gates
 
-*Status: live implementation gates. Dated findings retained. Date: 2026-12-10.*
+*Status: live implementation gates. Dated findings retained. Date: 2026-12-11.*
 
 **Structure.** §1–§2 are a dated record of the review of 2026-09-28; do not update them except to mark supersession. §3–§5 are **live**: the per-module gates and the implementation contract, kept current. §6 is a dated readiness assessment (2026-11-04); replace it, rather than patching it, when readiness changes. §7 (acceptance criteria) is **live**.
 
@@ -682,8 +682,9 @@ EthVmCore §3/§5/§7 supplies the raw ChildSettled assertion boundary and its
 constructive Decidable instance. Private facade clients cover all raw Frames and
 both flags, each clause and conditional whole-frame rollback/forfeit consequences;
 the complete committed-spill counterexample remains rejected after both operations.
-The runner must prove settlement at the non-top return (F11). The Q83 effect
-bridge, G1/G2–G7/S2 and resource/guest readiness remain open.
+The runner must prove settlement at the non-top return (F11). Q138 gives the
+checked adapter contract, not its implementation or proof. G1/G2–G7/S2 and
+resource/guest readiness remain open.
 
 F8's system-address guidance is supplied by EthVmCore/EthVmRunner/EthVmInstructions/
 EthBlock/EthFork §5/§7, with ownership in DECISIONS F8. The literal stays in Fork; the
@@ -826,8 +827,13 @@ EthVmRunner §3/§4/§5/§7 supplies `runPrecompile`, its complete local
 meter settlement and private facade clients. At Id, successful installed
 actions satisfy the bound from Core Q83. The separate law identifying
 entry and paid halt settlement assumes the intermediate debit changed
-only execution gas. `processCall` still owns value transfer, table
-routing, the checked-world lift and snapshot restoration.
+only execution gas. The Q138 adapter is not yet supplied. Prove erasure
+at the actual checked lift and settlement with the same snapshot under
+`LawfulMonad`, including Id. Check a selected effectful entry, underlying
+failure, exact halt and snapshot restoration, disabled hit and lookup miss.
+`processCall` still owns value transfer, table routing and the snapshot
+handoff. F10, F11, F14, installed-provider and composed progress proofs
+remain separate.
 
 EthStateWitness §§3–7 supplies the W1 code database with exactly the one-field
 `CodeDB` carrier, separate `Authentic` predicate and bare `Monad`/`KeccakQuery`

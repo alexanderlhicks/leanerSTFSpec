@@ -1,6 +1,6 @@
 # Spec architecture
 
-*Status: current (v2.6, 2026-12-10). Decision statuses and question dispositions are owned by [DECISIONS](DECISIONS.md); the acceptance criteria are in [REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks). Project status is in the README.*
+*Status: current (v2.6, 2026-12-11). Decision statuses and question dispositions are owned by [DECISIONS](DECISIONS.md); the acceptance criteria are in [REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks). Project status is in the README.*
 
 This document is the intended breakdown of the spec: the libraries, what each may depend on, the data structures each starts with, the *boundary* each must preserve when its implementation changes, and the properties to be proved. It follows [`CONTRIBUTING.md`](../../CONTRIBUTING.md): EEST zkevm conformance is mandatory and decisive, legibility is first-class, and performance comes from asymptotically good data structures. Everything here is a design contract, not a proved result; for example, the source-checked gas accounting in §5.5 is evidence for a proof obligation, not a termination theorem.
 
@@ -502,10 +502,22 @@ preserving the four-field Monad-only table shape (now supplied as a Core carrier
 existing routing. B alone supplies no arbitrary-monad result interpretation or table
 construction. A map-shaped adapter needs actual map-on-pure/composition equations;
 local `LawfulApplicative` suffices, while Monad alone does not, and bind-pure/map
-agreement needs its own law. These remain unselected constructor choices, as do
-erasure-first computation, concrete effect bridges and nominal-halt equivalence.
-Revisit with a concrete constructor/consumer proposal. The F11 producer proof,
-D5 coupling, fuel and resource obligations remain open.
+agreement needs its own law. Generic constructor choices and nominal-halt
+equivalence remain separate. Q138 addresses the checked runner consumer,
+not construction or installation of the table.
+
+**Checked runner adapter options (Q138).** DECISIONS Q138 owns the selection.
+EthVmRunner R-LOOP-3 owns the adapter contract. All options keep the supplied
+Q83 predicate and table and the raw `runPrecompile`.
+
+| Option | How the checked runner gets a certified result | Tradeoff |
+|---|---|---|
+| A. Proof-producing provider factories | Build entries with executable proof-carrying results. Erase them to the existing table and retain a matching private lookup for the runner. | No meter reconstruction. Requires matching factory and erasure evidence for each provider. A supplied raw table does not supply that factory. |
+| B. Reconstruct from the certified table | Use the selected table action once, retain its bytes or halt and reconstruct the successful meter (EthVmRunner R-LOOP-3). | No extra table field or runtime class. Complete erasure uses `LawfulMonad`. |
+| C. Prove the reached result at a supported base | Attach evidence to the exact raw result using a concrete observation law for that base. | No reconstruction or factory. Each supported base needs a separate bridge. Q83 alone supplies no generic observation. |
+
+The local adapter proof is separate from table construction, actual
+dispatch and caller proofs, F11, D5 coupling, fuel and resource obligations.
 
 **System-address transport options (F8).** A1 carries Fork's `SystemAddrs.systemAddress` through new `RunnerEnv` and immutable `FrameCtx` fields, with the explicit helper argument after Frame. It keeps fork policy separate from mutable state and header data while preserving the implemented three-field `VmConfig`. A2 would add one `VmWorld` field, requiring preservation by the specified VM transitions; arbitrary `StateT` actions cannot promise that preservation. A3 would add one immutable `BlockEnvironment` field, mixing fork policy with the header/chain abstraction and changing every environment constructor. B would retain a closed Core constant and broaden F8's literal exception, tying future address changes to Core. A `VmConfig` field would migrate its already implemented constructor/laws and Amsterdam values. A1 accepts two record-construction updates for immutable policy and modular fork changes; DECISIONS F8 owns the selection and authorization. Construction, child inheritance and both producer source refinements remain implementation obligations. The four-hash F20 record, request/handler/runner parameter lists and failure/effect order are unchanged. Revisit for changed source or consumer/context requirements.
 
