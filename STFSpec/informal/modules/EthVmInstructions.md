@@ -1,6 +1,6 @@
 # `EthVmInstructions`: one handler per opcode, `StepResult`, child requests and resume operations
 
-*Status: informal specification, draft. Section 3 records the supplied operations and local laws. Date: 2026-12-10. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Section 3 records the supplied operations and local laws. Date: 2026-12-11. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F8, F10, F11, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D13, D14, D17, D18, D26, D27 · questions: B7/Q24, B8/Q1, B14/Q23, Q91, Q92, Q93, Q94, Q95, Q102, Q107, Q108, Q109, Q130, Q131, Q132, Q134, F11.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise; `I/` abbreviates `instructions/`. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -4857,7 +4857,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   committed-spill-zero preservation, call/create settlement and snapshots,
   returned proof production and runner resume integration remain open.
   EthVmRunner §7 owns the adopted proof-carrying route. The settled executor
-  and generic Q83 effect bridge remain open.
+  and the Q138 precompile adapter (EthVmRunner R-LOOP-3) remain open.
 
 - **F8 address inheritance and SELFDESTRUCT:** The Q108 local CALL context
   and standalone SELFDESTRUCT emission are supplied. Connect runner integration,
