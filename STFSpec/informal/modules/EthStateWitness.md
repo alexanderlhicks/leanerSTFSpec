@@ -106,6 +106,15 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
   controls distinct from ordinary account reads during replay. Test that child
   rollback preserves the read memo without supplying EVM warmth.
 
+- **Archived storage reads (W3/W4).** `StorageArchiveGuards.lean` deserializes
+  three complete Amsterdam inputs and checks the ordered node database queries,
+  reached account leaf and complete secure read traces. For the matched absent
+  slot, the complete proof returns zero and the incomplete proof reaches an
+  unresolved child after the slot hash. A third input reports the missing root
+  before hashing the slot. A direct read of slot 24 using the complete proof
+  checks the present leaf and all 32 decoded bytes. These checks use fresh
+  calls to the shipped providers. The backend and memo controls above remain open.
+
 ## 5. Interface
 
 The displayed `WitnessBackend` and thunk contracts are historical concrete Id
