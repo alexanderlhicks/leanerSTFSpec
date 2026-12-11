@@ -2,6 +2,9 @@
 Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 -/
 
+import STFSpec.Conformance.StateWitness.CodeDBArchive
+import STFSpec.Hash.Sha256Digest
+import STFSpec.Stateless
 import STFSpec.StateWitness
 
 /-!
@@ -9,13 +12,14 @@ import STFSpec.StateWitness
 
 Library `EthConformance`. Compare complete tables against the pinned EELS
 `build_code_db` at `src/ethereum/forks/amsterdam/witness_state.py:33–35`.
-A stateful oracle checks query order and replacement on equal answers.
+A stateful oracle checks query order and replacement on equal answers. Two
+complete archived inputs also check the public input decoder and code lookup.
 Spec guidance: `STFSpec/informal/modules/EthStateWitness.md` §§3–4.
 -/
 
 namespace STFSpec.Conformance.StateWitness.CodeDBGuards
 
-open STFSpec.Base STFSpec.Hash STFSpec.StateWitness
+open STFSpec.Base STFSpec.Hash STFSpec.State STFSpec.Stateless STFSpec.StateWitness
 
 private def hash (n : Nat) : Hash32 := Hash32.ofBytes32 (FixedBytes.ofNat n)
 
@@ -70,5 +74,61 @@ private def observedEmpty : CodeDB × List (List UInt8) :=
 
 #guard tableMatches observedEmpty.1 []
 #guard observedEmpty.2 == [[255]]
+
+private def hexDigit? (c : Char) : Option Nat :=
+  if '0' ≤ c ∧ c ≤ '9' then some (c.toNat - '0'.toNat)
+  else if 'a' ≤ c ∧ c ≤ 'f' then some (c.toNat - 'a'.toNat + 10)
+  else none
+
+private def appendHex? (bytes : ByteArray) : List Char → Option ByteArray
+  | [] => some bytes
+  | a :: b :: rest => do
+    let high ← hexDigit? a
+    let low ← hexDigit? b
+    appendHex? (bytes.push (UInt8.ofNat (16 * high + low))) rest
+  | [_] => none
+
+private def bytesFromHex? (chunks : Array String) : Option ByteArray :=
+  chunks.foldlM (fun bytes chunk ↦ appendHex? bytes chunk.toList) ByteArray.empty
+
+private abbrev ArchiveTrace := StateM (List (Hash32 × ByteArray))
+
+private instance : KeccakQuery ArchiveTrace where
+  keccak code := fun observations ↦
+    let answer := keccak256 code
+    (answer, (answer, code) :: observations)
+
+private def readSelected (consts : HashConsts) (db : CodeDB) :
+    ArchiveTrace (Except WitnessError ByteArray) :=
+  pure (db.getCode consts (hash CodeDBArchive.targetDigest))
+
+private def matchesRead (expected : Option ByteArray)
+    (result : Except WitnessError ByteArray) : Bool :=
+  match expected, result with
+  | some code, .ok actual => actual == code
+  | none, .error (.missing (.code actual)) => actual == hash CodeDBArchive.targetDigest
+  | _, _ => false
+
+private def checkArchive (control : CodeDBArchive.Input)
+    (expectedRead : Option ByteArray) : Bool :=
+  ((do
+    let wire ← bytesFromHex? control.wireHex
+    if wire.size != control.size || sha256 wire != FixedBytes.ofNat control.digest then
+      return false
+    let input ← (deserializeStatelessInput wire).toOption
+    let expected ← control.codeQueries.mapM fun (code, digest) ↦ do
+      let raw ← bytesFromHex? code
+      return (hash digest, raw)
+    let codes := input.witness.codes
+    let (db, built) := (CodeDB.build (m := ArchiveTrace) codes).run []
+    let (read, afterRead) := (readSelected (Id.run HashConsts.query) db).run built
+    return codes == expected.map Prod.snd && built.reverse == expected.toList &&
+      tableMatches db expected.toList && matchesRead expectedRead read && afterRead == built
+  ) : Option Bool).getD false
+
+private def returnedCode : ByteArray := ⟨#[0x60, 0x42, 0x50, 0x00]⟩
+
+#guard checkArchive CodeDBArchive.hit (some returnedCode)
+#guard checkArchive CodeDBArchive.miss none
 
 end STFSpec.Conformance.StateWitness.CodeDBGuards

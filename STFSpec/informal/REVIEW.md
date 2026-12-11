@@ -871,7 +871,8 @@ whole W1/S2 gates remain open.
 
 | Operation | Source-to-Lean | Checks and remaining scope |
 |---|---|---|
-| Standalone witness code read | EELS `src/ethereum/forks/amsterdam/witness_state.py:129–137` at `59c1473d`. `CodeDB.getCode` in `STFSpec/StateWitness/CodeDB.lean` (W5, Q133). | EthStateWitness §4 owns the facade guards and bounded direct-source and archive comparisons. Actual provider binding, availability, witness agreement and guest classification remain open. |
+| Standalone witness code read | EELS `src/ethereum/forks/amsterdam/witness_state.py:129–137` at `59c1473d`. `CodeDB.getCode` in `STFSpec/StateWitness/CodeDB.lean` (W5, Q133). | EthStateWitness §4 owns the facade guards and source comparisons. Two complete archived inputs exercise the public decoder, ordered builder queries and a code read with the target hash supplied by the pinned trace. Actual provider binding, availability, witness agreement and guest classification remain open. |
+| Direct witness storage read | EELS `src/ethereum/forks/amsterdam/witness_state.py:83–127` at `59c1473d`. The caller tests in `STFSpec/Conformance/StateWitness/StorageArchiveGuards.lean` compose the shipped SSZ input decoder, `NodeDB.build`, secured `decodeWitnessToMpt`, pure `lookup` and strict leaf decoders. | EthStateWitness §4 owns the three complete archive cases and their query traces. The actual W3/W4 provider, memo refinement and guest classification remain open. |
 
 EthVmCore §3/§4/§5/§7 supplies exactly the raw VmWorld carrying one complete
 State.TxState m and the VmM StateT-over-ExceptT VmFault alias. Private facade

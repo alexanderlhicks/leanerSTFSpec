@@ -87,6 +87,13 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
 - **Historical corpus observation (recorded 2026-09-29).** A full `tests-zkevm@v21.0.0` corpus run found 234 inputs that reached an unresolved stub in `_trie_lookup` (`ws:73`) [executed at `e1a316a0`].
 - **Code database.** `STFSpec/Conformance/StateWitness/CodeDBCallerProofs.lean` checks complete map construction, reconstruction and replacement, the separate predicate and the bare `Monad`/`KeccakQuery` builder through the library facade. `CodeDBGuards.lean` checks six complete tables from the pinned EELS builder [executed at `59c1473d`]. The inputs include empty input, empty code, duplicate code and byte lengths of 136 and 137. A stateful oracle checks the complete query trace and the final table when distinct byte strings receive equal keys.
 - **Standalone code read (W5).** `CodeDBGetCodeControls.lean` checks the exact facade type and 10 guards. The guards cover complete hit bytes, a shadowed nonempty value at the reserved key, both effects of changing the supplied sentinel, and an empty hit versus absence at the same nonreserved key. They check all 32 bytes of the typed miss. `CodeDB.getCode` returns a plain `Except`, so its type rules out hash queries and query-history changes. Out-of-tree comparisons exercise the actual read on pinned EELS direct cases and the authenticated matched archive hit/miss under a standalone EXTCODECOPY handler. They do not execute the Lean guest or supply the real witness provider.
+- **Archived code read inputs.** `CodeDBGuards.lean` binds the length and SHA-256
+  of two complete matched Amsterdam fixture inputs before calling
+  `deserializeStatelessInput`. `CodeDB.build` receives the decoded code arrays.
+  The guards compare the complete ordered arrays and each input and answer in
+  the build query trace. The pinned EXTCODECOPY traces supply one target hash
+  per input for `CodeDB.getCode`. The read returns the complete `60425000` bytes
+  or the exact typed missing-code hash and leaves the query trace unchanged.
 - **`core` `#guard` cases:** a malformed storage trie never accessed (accepted); a malformed account-trie node off every path (rejected, even for a block that reads no account before root computation); a storage read of an account without storage (no decode); account-trie delete whose collapse needs a stub sibling, with the insertion ordered before and after it (W8 step 4); a pure storage clear of an untouched-account address (step 3); `getAccount?` failure surfacing first in `getStorage`; missing code; history condition: a root computation whose `accountChanges` address was never looked up (EELS uses `EMPTY_TRIE_ROOT`; documents why W7's precondition matters).
 - **Differential:** against `EthStateFull` on complete witnesses (identical roots); against EELS `WitnessState` on random pruned witnesses (bug-finding).
 
@@ -98,6 +105,15 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
   of available nodes with unresolved children retained. Keep W6's fresh replay
   controls distinct from ordinary account reads during replay. Test that child
   rollback preserves the read memo without supplying EVM warmth.
+
+- **Archived storage reads (W3/W4).** `StorageArchiveGuards.lean` deserializes
+  three complete Amsterdam inputs and checks the ordered node database queries,
+  reached account leaf and complete secure read traces. For the matched absent
+  slot, the complete proof returns zero and the incomplete proof reaches an
+  unresolved child after the slot hash. A third input reports the missing root
+  before hashing the slot. A direct read of slot 24 using the complete proof
+  checks the present leaf and all 32 decoded bytes. These checks use fresh
+  calls to the shipped providers. The backend and memo controls above remain open.
 
 ## 5. Interface
 
