@@ -25,7 +25,8 @@ private def entryMeter (te : TransactionEnvironment) : GasMeter :=
 private def haltMeter (te : TransactionEnvironment) : GasMeter :=
   let entry := entryMeter te
   let restored := restoreStateGasToEntry entry te.stateGasReservoir (Nat.le_refl _) rfl
-  forfeitRemainingGas restored (restoreStateGasToEntry_post entry te.stateGasReservoir (Nat.le_refl _) rfl).1
+  forfeitRemainingGas restored
+    (restoreStateGasToEntry_post entry te.stateGasReservoir (Nat.le_refl _) rfl).1
 
 private theorem haltMeter_eq (te : TransactionEnvironment) :
     haltMeter te = ⟨0,te.stateGasReservoir,te.stateGasReservoir,0,0,0⟩ := rfl
@@ -70,7 +71,8 @@ theorem prepareTopLevel_run {m : Type → Type} [Monad m] [LawfulMonad m] [Kecca
         (fun _ => Nat.le_refl _)).run entry).run with
       | .error fault => pure (.error fault)
       | .ok (.error err,reached) =>
-        pure (.ok (.error (⟨0,0,.empty,∅,some (.halt err),Bytes.empty,te.stateGasReservoir,0⟩,paid),
+        pure (.ok (.error
+          (⟨0,0,.empty,∅,some (.halt err),Bytes.empty,te.stateGasReservoir,0⟩,paid),
           {reached with tx.rev := copyTxState entry.tx}))
       | .ok (.ok prepared,reached) => pure (.ok (.ok prepared,reached))) := by
   simp only [prepareTopLevel,StateT.run_bind,ExceptT.run_bind,StateT.run_get,pure_bind]

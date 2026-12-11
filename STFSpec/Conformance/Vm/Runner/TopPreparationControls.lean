@@ -27,7 +27,8 @@ private def marker := a 0xa113
 private def block : BlockEnvironment :=
   ⟨U64.ofNat 19,30_000_000,#[],a 0xc017,201,83,U256.ofNat 250,
     FixedBytes.ofNat 0x1111111111111111111111111111111111111111111111111111111111111111,U64.zero,
-    Hash32.ofBytes32 (FixedBytes.ofNat 0x2222222222222222222222222222222222222222222222222222222222222222),
+    Hash32.ofBytes32
+      (FixedBytes.ofNat 0x2222222222222222222222222222222222222222222222222222222222222222),
     U64.ofNat 305⟩
 private def entryAuth : Authorization :=
   ⟨U256.ofNat 19,delegate,U64.zero,U8.ofNat 0,
@@ -40,7 +41,8 @@ private def emptyTable : PrecompileTable Trace where
   meter_law _ _ _ _ impossible := by contradiction
 private def config : RunnerEnv Trace := ⟨emptyTable,STFSpec.Fork.Amsterdam.vmConfig,a 0xca16⟩
 private def tx (gas : Nat) (create : Bool) : TransactionEnvironment :=
-  ⟨sender,authority,create,Bytes.empty,U256.zero,gas+100000,0,gas,100000,0,∅,∅,#[],#[entryAuth],none,none⟩
+  ⟨sender,authority,create,Bytes.empty,U256.zero,gas+100000,0,gas,100000,0,∅,∅,#[],
+    #[entryAuth],none,none⟩
 private def code := Bytes.ofList [0x0c]
 private def digest := (KeccakQuery.keccak (m := Id) code.toByteArray).run
 private def world : VmWorld Trace :=
@@ -55,12 +57,14 @@ private def world : VmWorld Trace :=
       stateRoot := fun _ => pure (.error (.missing .leaf)) }
   let t := TxState.new (BlockState.new pro HashConsts.literals)
   let rev : TxRevertible := {t.rev with
-    accountWrites := t.rev.accountWrites.insert marker (some ⟨8,U256.ofNat 37,HashConsts.literals.emptyCodeHash⟩)
+    accountWrites := t.rev.accountWrites.insert marker
+      (some ⟨8,U256.ofNat 37,HashConsts.literals.emptyCodeHash⟩)
     accountOrder := t.rev.accountOrder.record marker }
   let obs : TxObs := {t.obs with accountReads := t.obs.accountReads.insert (a 29)}
   ⟨{t with rev := rev, obs := obs}⟩
 private def fields (g : GasMeter) : Nat × Nat × Nat × Int × Nat × Nat :=
-  (g.gasLeft,g.stateGasLeft,g.stateGasBaseline,g.refundCounter,g.stateGasSpilled,g.stateGasCommittedSpill)
+  (g.gasLeft,g.stateGasLeft,g.stateGasBaseline,g.refundCounter,g.stateGasSpilled,
+    g.stateGasCommittedSpill)
 
 private def aEvent := (1,authority.toNat)
 private def dEvent := (1,delegate.toNat)
@@ -78,7 +82,8 @@ private def completeOog (output : TransactionOutput) : Bool :=
 
 private def writesPreserved (after : VmWorld Trace) : Bool :=
   !(after.tx.rev.accountWrites[authority]?.join).isSome &&
-    ((after.tx.rev.accountWrites[marker]?.join).map (fun account => account.balance.toNat)) == some 37 &&
+    ((after.tx.rev.accountWrites[marker]?.join).map (fun account => account.balance.toNat)) ==
+      some 37 &&
     after.tx.rev.accountOrder.next == 1 &&
     after.tx.rev.accountOrder.toList.map Address.toNat == [marker.toNat] &&
     (after.tx.rev.accountOrder.positions[marker]?) == some 0 &&

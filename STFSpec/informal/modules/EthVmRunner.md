@@ -29,11 +29,12 @@ Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm
   dispatched exceptional halt or revert (Q137).
 
   `Internal.projectTopLevelOutput` supplies the pure projection once
-  dispatch returns. Its only proof argument states that the returned baseline fits the
-  transaction's reservoir. The actual dispatcher must supply that bound. The projection preserves the signed
-  state usage and the frame output, distinct from its last child return
-  data. On a non-fitting refund it returns the existing conversion
-  diagnostic. Actual reachability and O13 classification remain open.
+  dispatch returns. Its only proof argument states that the returned
+  baseline fits the transaction's reservoir. The actual dispatcher must
+  supply that bound. The projection preserves the signed state usage and
+  the frame output, distinct from its last child return data. On a
+  non-fitting refund it returns the existing conversion diagnostic. Actual
+  reachability and O13 classification remain open.
 - **R-TOP-4** `TransactionOutput` (`:86–116`) carries `gas_left`, `refund_counter`, `logs`, `accounts_to_delete`, `error`, `return_data` (= the frame's output), `state_gas_left`, `state_gas_used : Int`. System transactions (`fork.py:724–780`) use the same entry point with `execution_gas_grant = 30_000_000` and a reservoir of `16 · STORAGE_SET` [V].
 
 ### 2.2 Frame preparation (`create_evm`, `interpreter.py:133–232`)
@@ -468,24 +469,25 @@ No fixture, opcode dispatch, rollback or emitted log is exercised here.
 `TopPreparationControls.lean` uses a nonempty entry set and an authority
 outside it. It checks account-write denial before insertion, a halt after
 insertion but before the authorization writes, and later preparation
-denial after commit. Each halt compares all eight output fields, the
-entry set, the restored writes and the retained provider trace.
-Pinned EELS in ordinary and optimized modes agrees on the three halt
-outputs, the restored State and the reached provider observations.
-The source's retained set differs in the two paths that already inserted
-the authority, as Q137 specifies. Separate cases check a successful
-preparation and an outer creation fault. The prepared invalid byte is not dispatched. The successful
-preparation set through a later dispatch halt or revert remains open.
+denial after commit. Each halt compares all eight output fields, the entry
+set, the restored writes and the retained provider trace. Pinned EELS in
+ordinary and optimized modes agrees on the three halt outputs, the
+restored State and the reached provider observations. The source's
+retained set differs in the two paths that already inserted the authority,
+as Q137 specifies. Separate cases check a successful preparation and an
+outer creation fault. The prepared invalid byte is not dispatched. The
+successful preparation set through a later dispatch halt or revert remains
+open.
 
 **Dispatched output projection controls (R-TOP-3).**
-`TopOutputControls.lean` checks all eight output fields on success,
-revert and halt. It covers the fitting maximum and both non-fitting
-refund boundaries, and checks signed state usage with distinct nonzero
-spill pools and a negative result in a separate case. A separate bounded comparison
-checks every output field on frames observed after actual pinned
-RETURN, REVERT and invalid-opcode dispatch. Four labelled raw
-perturbations check the refund bounds and negative usage. The
-Lean helper consumes those frames. It does not execute their bytecode.
+`TopOutputControls.lean` checks all eight output fields on success, revert
+and halt. It covers the fitting maximum and both non-fitting refund
+boundaries, and checks signed state usage with distinct nonzero spill
+pools and a negative result in a separate case. A separate bounded
+comparison checks every output field on frames observed after actual
+pinned RETURN, REVERT and invalid-opcode dispatch. Four labelled raw
+perturbations check the refund bounds and negative usage. The Lean helper
+consumes those frames. It does not execute their bytecode.
 
 **Open F8 producer controls.** Vary the supplied system address independently
 of the F20 topic and check complete logs through user and system entry, nested

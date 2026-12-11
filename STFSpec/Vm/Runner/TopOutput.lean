@@ -22,7 +22,8 @@ Failed frames contribute no logs or deletions. The output field is independent
 of the frame's last child return data.
 Pinned EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:295–321`. -/
 def projectTopLevelOutput (result : FrameResult) (reservoir : Nat)
-    (bounded : result.frame.gasMeter.stateGasBaseline ≤ reservoir) : Except VmFault TransactionOutput :=
+    (bounded : result.frame.gasMeter.stateGasBaseline ≤ reservoir) :
+    Except VmFault TransactionOutput :=
   let gas := result.frame.gasMeter
   if gas.refundCounter < 0 then .error (.u256Overflow .refundCounter)
   else match U256.ofNat? gas.refundCounter.toNat with
@@ -69,9 +70,11 @@ theorem projectTopLevelOutput_ok (result : FrameResult) (reservoir : Nat)
       returnData := result.output
       stateGasLeft := result.frame.gasMeter.stateGasLeft
       stateGasUsed := (reservoir : Int) - (result.frame.gasMeter.stateGasLeft : Int) +
-        (result.frame.gasMeter.stateGasSpilled : Int) + (result.frame.gasMeter.stateGasCommittedSpill : Int) } := by
+        (result.frame.gasMeter.stateGasSpilled : Int) +
+        (result.frame.gasMeter.stateGasCommittedSpill : Int) } := by
   have castEq := (U256.ofNat?_eq_some_iff _ _).2 ⟨fits, U256.toNat_ofNat_of_lt fits⟩
   cases errorEq : result.error <;>
-    simp [projectTopLevelOutput, Int.not_lt.mpr nonneg, castEq, U256.toNat_ofNat_of_lt fits, errorEq, txStateGasUsed_eq]
+    simp [projectTopLevelOutput, Int.not_lt.mpr nonneg, castEq, U256.toNat_ofNat_of_lt fits,
+      errorEq, txStateGasUsed_eq]
 
 end STFSpec.Vm.Runner.Internal

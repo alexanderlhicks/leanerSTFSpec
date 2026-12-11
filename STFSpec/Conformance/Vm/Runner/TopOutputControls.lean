@@ -23,10 +23,13 @@ private def frame (refund : Int) : Frame :=
     .leaf [⟨author,#[topic],Bytes.ofList [9,1]⟩],(∅ : AddrSet).insert deleted,
     Bytes.ofList [8],∅,∅⟩
 
-private def control (refund : Int) (fault : Option FrameError) : Except VmFault TransactionOutput :=
-  Internal.projectTopLevelOutput ⟨frame refund,Bytes.ofList [3,5],fault⟩ 100 (by change 90 ≤ 100; decide)
+private def control (refund : Int) (fault : Option FrameError) :
+    Except VmFault TransactionOutput :=
+  Internal.projectTopLevelOutput ⟨frame refund,Bytes.ofList [3,5],fault⟩ 100
+    (by change 90 ≤ 100; decide)
 
-private def commonFields (r : TransactionOutput) (stateGasLeft : Nat) (stateGasUsed : Int) : Bool :=
+private def commonFields (r : TransactionOutput) (stateGasLeft : Nat) (stateGasUsed : Int) :
+    Bool :=
   r.gasLeft == 17 && r.stateGasLeft == stateGasLeft && r.stateGasUsed == stateGasUsed &&
     r.returnData.toList == [3,5]
 
@@ -41,11 +44,13 @@ private def successFields (r : TransactionOutput) (refund : Nat) : Bool :=
   | .ok r => commonFields r 103 (-2) && successFields r 19
   | .error _ => false)
 #guard (match control 0 (some (.halt .outOfGas)) with
-  | .ok r => commonFields r 103 (-2) && r.logs.toList.isEmpty && r.accountsToDelete.toList.isEmpty &&
+  | .ok r => commonFields r 103 (-2) && r.logs.toList.isEmpty &&
+      r.accountsToDelete.toList.isEmpty &&
       (r.error matches some (.halt .outOfGas)) && r.refundCounter == 0
   | .error _ => false)
 #guard (match control 19 (some .revert) with
-  | .ok r => commonFields r 103 (-2) && r.logs.toList.isEmpty && r.accountsToDelete.toList.isEmpty &&
+  | .ok r => commonFields r 103 (-2) && r.logs.toList.isEmpty &&
+      r.accountsToDelete.toList.isEmpty &&
       (r.error matches some .revert) && r.refundCounter == 19
   | .error _ => false)
 #guard (match control (-1) none with
