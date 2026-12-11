@@ -139,6 +139,10 @@ In this order:
 - **R-CRE-1** Snapshot; `destroy_storage(target)`; `mark_account_created(target)` (not reverted by later rollbacks within the transaction, D23); `increment_nonce(target)`; run `processCall`.
 - **R-CRE-2** On success, with `c = output`, in this order: `c[0] = 0xEF` → `InvalidContractPrefix` (EIP-3541); `|c| > MAX_CODE_SIZE (0x10000, EIP-7954)` → `OutOfGasError`; charge `6 · ceil32(|c|)/32` execution gas; charge `1530 · |c|` state gas. Any failure: restore the **outer** snapshot, `restore_state_gas`, `forfeit_remaining_gas`, output := ∅, record the error. Otherwise `set_code(target, c)`. On an unsuccessful `processCall`, restore the outer snapshot (`:390–391`).
 
+The private deposit stage in §7 supplies R-CRE-2 for a settled non-top
+init result and a supplied outer snapshot. The composed create caller
+still has to supply that result and snapshot.
+
 ### 2.6 Frame loop and children
 
 - **R-LOOP-1** The loop calls `step` while the frame runs (`:438–446`). `.continue f'` iterates; `.stop`, `.revert`, `.halt` end the frame and go to settlement. `step` itself handles `pc ≥ |code|` and invalid opcodes (EthVmInstructions R-DSP-2).
@@ -262,6 +266,12 @@ execution/fuel/resource/readiness obligations remain open.
 | Source | Lean declaration | Domain, effects and ordered failures | Validation |
 |---|---|---|---|
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:450–469` and `vm/gas.py:493–517,650–663` at the pin | Internal `settleNonTop` in `STFSpec/Vm/Runner/Settlement.lean` | Consumes the caller's saved revertible state and a reached terminal frame with zero committed spill. Returns a proof of the F11 postcondition. Rules in §7. | Supplied, with `SettlementControls` (§4). Actual call and create wiring remains open. |
+
+### Supplied private non-top code deposit
+
+| Pinned EELS source | Lean declaration | Domain, effects and ordered failures |
+|---|---|---|
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:361–392` and `src/ethereum/forks/amsterdam/state_tracker.py:715–738` at `59c1473d` | Private `finishCodeDeposit` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Consume a settled init result and a supplied outer snapshot. Check and pay in R-CRE-2 order. On success query the exact bytes once and give State the actual answer. Restore the supplied snapshot on ordinary failure. The action and certificate are local to the stage (§7). |
 
 ### Supplied local precompile adapter
 
@@ -411,6 +421,15 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   controls cover sender and recipient witness failures, insufficient balance
   and recipient overflow. They retain exactly the effects reached before the
   failure. These are local preparation controls, not `processCall` execution.
+
+- **Private non-top code deposit.** Same-file guards cover prior revert,
+  prefix rejection before the size check, size and execution rejection, and
+  late state rejection after the hash debit. On deposit failure they check
+  empty output, the complete settled meter, restored writes and no provider
+  action. Successful installation checks all six meter fields, exact queried
+  bytes and digest, and the reached account. A typed account fault retains the
+  query and account-read trace but returns no child or world. The controls
+  supply a settled init result and do not run the create caller.
 
 - **Private message selection.** `MessageDispatch.lean` checks a supplied
   table with an instrumented provider and arbitrary unused VM configuration.
@@ -790,6 +809,24 @@ handoff in R-LOOP-2, not the F11 settlement evidence.
 The returned-child potential bound and strict parent-iteration progress are
 separate G2 obligations.
 
+**Private non-top code deposit (supplied).** The stage reads the code size
+limit, Keccak word price and state byte rate from the supplied config.
+A denied state charge returns the meter after the execution charge.
+The ordinary-failure action matches `settleNonTop` in `Id` on the complete
+returned child and world, using that cut-point meter and the supplied outer
+snapshot. A previously failed init keeps its already settled child and
+restores the outer snapshot without quoting. Failure preserves the frame's
+separate return data.
+
+On success the stage runs one Keccak query on the exact output bytes, then
+calls State `setCode` with the returned digest and those bytes. A reached
+typed State fault remains an outer fault. Both successful and ordinary
+failed returns preserve the init result's baseline and committed spill,
+and do not increase its potential. The result carries these facts along
+with its child settlement proof. The stage does not derive the init
+result's withheld-grant bound or select a snapshot, execution policy or
+top-level settlement route.
+
 **Supplied entry-kind carrier.** `ExecKind` has exactly the three nullary
 constructors specified in §5, with exhaustive dependent elimination and pairwise
 disjointness checked by private ordinary facade clients. There are no parameters
@@ -1142,6 +1179,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   F11 chooses the proof-carrying return. Wire the producer into the child
   paths and prove the Q138 adapter handoff. For CALL, supply the
   distinct F10 copied-window proof through the R-LOOP-2 handoff.
+
+- **Non-top creation code deposit (R-CRE-2).** The private stage in §7
+  consumes an already settled init result and an outer snapshot.
+  Compose the actual init execution, select the reached outer snapshot, and
+  carry the separate withheld-grant bound through deposit and parent resume.
+  Top-level creation and composed source, oracle and resource proofs remain open.
 
 - **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. End-to-end F11 and G2–G7 proofs remain open, including exhaustion unreachability.
 

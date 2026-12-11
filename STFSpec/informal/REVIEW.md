@@ -1671,8 +1671,9 @@ EthState §§3/4/5/7.5 supplies code installation through the State facade.
 The private equations cover the complete Monad action, the raw code-table
 lookup and frame, and R24 restoration. The focused comparisons check the
 pinned code-write order, account clearing, and provider failure. The source
-relation requires the caller's hash to equal the hash of the code. Runner
-code deposit and whole-State gates remain open.
+relation requires the caller's hash to equal the hash of the code. The
+private non-top deposit stage uses the reached query answer (EthVmRunner §7).
+The composed create caller and whole-State gates remain open.
 
 EthState §§3/4/5/7.5 supplies R20 balance and nonce updates through the
 State facade. Private equations cover the literal R18 actions, the exact

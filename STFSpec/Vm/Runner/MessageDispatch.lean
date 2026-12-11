@@ -2,24 +2,29 @@
 Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 -/
 
+import STFSpec.Hash.KeccakQuery
 import STFSpec.State.BlockInitialization
+import STFSpec.State.SetCode
 import STFSpec.State.TransactionInitialization
 import STFSpec.Vm.Core.Jumpdest
 import STFSpec.Vm.Runner.Environment
 import STFSpec.Vm.Runner.MessageEntry
 import STFSpec.Vm.Runner.RunCertifiedPrecompile
+import STFSpec.Vm.Runner.Settlement
 import STFSpec.Vm.Runner.TopOutput
 
 /-!
 # Private message dispatch
 
 Library `EthVmRunner`. Select a local precompile handoff after message entry.
-Ordinary execution and the composed caller are not supplied here.
-Spec guidance: `STFSpec/informal/modules/EthVmRunner.md` R-CALL-3, R-TOP-3 and §7.
+Supply a separate non-top code-deposit stage for a settled init result.
+Ordinary execution and the composed callers are not supplied here.
+Spec guidance: `STFSpec/informal/modules/EthVmRunner.md` R-CALL-3, R-CRE-2, R-TOP-3 and §7.
 -/
 
 namespace STFSpec.Vm.Runner.Internal
-open STFSpec.Base STFSpec.State STFSpec.Vm.Core STFSpec.Vm.Runner
+open STFSpec.Base STFSpec.Hash STFSpec.State STFSpec.Vm.Core STFSpec.Vm.Runner
+open STFSpec.Vm.Instructions (ChildOutcome)
 
 /-- The local handoff for a reached message frame. Ordinary execution keeps the
 pre-transfer snapshot. A disabled hit has no result payload. -/
@@ -411,6 +416,178 @@ private theorem enabled_projects_exactly_top {opening : Frame} (d : MeteredDispa
   rw [ran]
   rfl
 
+private structure CodeDepositPrices where
+  maxCodeSize : Nat
+  hashPerWord : Nat
+  statePerByte : StateGasPerByte
+
+private def CodeDepositPrices.ofConfig (cfg : VmConfig) : CodeDepositPrices :=
+  ⟨cfg.limits.maxCodeSize, cfg.costs.opcodeKeccak256PerWord, ⟨cfg.stateCosts.costPerStateByte⟩⟩
+
+/-- Check the deployed code and pay its two charges in source order. A failure
+retains the meter at its own cut point.
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:361–379`. -/
+private def chargeCodeDeposit (prices : CodeDepositPrices) (output : Bytes) (meter : GasMeter) :
+    Except (ExceptionalHalt × GasMeter) GasMeter :=
+  if output[0]? = some 0xef then .error (.invalidContractPrefix, meter)
+  else if prices.maxCodeSize < output.size then .error (.outOfGas, meter)
+  else
+    match chargeGas meter (prices.hashPerWord * ceil32 output.size / 32) with
+    | .error error => .error (error, meter)
+    | .ok charged =>
+      match chargeStateGas charged (prices.statePerByte.charge output.size) with
+      | .error error => .error (error, charged)
+      | .ok paid => .ok paid
+
+private def depositMeter : Except (ExceptionalHalt × GasMeter) GasMeter → GasMeter
+  | .error (_, meter) | .ok meter => meter
+
+private def depositCoordinates (meter : GasMeter) : Nat × Nat :=
+  (meter.stateGasBaseline, meter.stateGasCommittedSpill)
+
+private theorem execution_charge_deposit_coordinates (entry paid : GasMeter) (amount : Nat)
+    (charged : chargeGas entry amount = .ok paid) :
+    depositCoordinates paid = depositCoordinates entry := by
+  unfold chargeGas at charged
+  split at charged
+  · contradiction
+  · cases charged
+    rfl
+
+private theorem state_charge_deposit_coordinates (entry paid : GasMeter) (amount : Nat)
+    (charged : chargeStateGas entry amount = .ok paid) :
+    depositCoordinates paid = depositCoordinates entry := by
+  unfold chargeStateGas at charged
+  split at charged
+  · cases charged
+    rfl
+  · split at charged
+    · cases charged
+      rfl
+    · contradiction
+
+private theorem charge_code_deposit_coordinates (prices : CodeDepositPrices) (output : Bytes) (meter : GasMeter) :
+    depositCoordinates (depositMeter (chargeCodeDeposit prices output meter)) =
+      depositCoordinates meter := by
+  unfold chargeCodeDeposit
+  split
+  · rfl
+  · split
+    · rfl
+    · split
+      · rfl
+      · rename_i charged paid
+        have same := execution_charge_deposit_coordinates _ _ _ paid
+        split
+        · exact same
+        · rename_i complete paidAgain
+          exact (state_charge_deposit_coordinates _ _ _ paidAgain).trans same
+
+private theorem charge_code_deposit_phi (prices : CodeDepositPrices) (output : Bytes) (meter : GasMeter) :
+    (depositMeter (chargeCodeDeposit prices output meter)).phi ≤ meter.phi := by
+  unfold chargeCodeDeposit
+  split
+  · exact Nat.le_refl _
+  · split
+    · exact Nat.le_refl _
+    · split
+      · exact Nat.le_refl _
+      · rename_i charged paid
+        have first := chargeGas_phi _ _ _ paid
+        have le : charged.phi ≤ meter.phi := by omega
+        split
+        · exact le
+        · rename_i complete paidAgain
+          exact Nat.le_trans (Nat.le_of_eq (chargeStateGas_phi _ _ _ paidAgain)) le
+
+private structure DepositMeterFacts (entry reached : GasMeter) : Prop where
+  baseline : reached.stateGasBaseline = entry.stateGasBaseline
+  committed : reached.stateGasCommittedSpill = entry.stateGasCommittedSpill
+  phi_le : reached.phi ≤ entry.phi
+
+private theorem charge_code_deposit_facts (prices : CodeDepositPrices) (output : Bytes) (meter : GasMeter) :
+    DepositMeterFacts meter (depositMeter (chargeCodeDeposit prices output meter)) :=
+  let same := charge_code_deposit_coordinates prices output meter
+  ⟨congrArg Prod.fst same, congrArg Prod.snd same, charge_code_deposit_phi prices output meter⟩
+
+private def rejectCodeDeposit (child : ChildOutcome) (failure : ExceptionalHalt) (meter : GasMeter)
+    (zero : meter.stateGasCommittedSpill = 0) : ChildOutcome :=
+  let restored := restoreStateGas meter
+  let settled := restoreStateGas_post meter
+  let forfeited := forfeitRemainingGas restored settled.1
+  ⟨{child.frame with gasMeter := forfeited}, Bytes.empty, some (.halt failure), ⟨zero, settled⟩⟩
+
+private theorem reject_code_deposit_phi (child : ChildOutcome) (failure : ExceptionalHalt)
+    (meter : GasMeter) (zero : meter.stateGasCommittedSpill = 0) :
+    (rejectCodeDeposit child failure meter zero).frame.gasMeter.phi ≤ meter.phi :=
+  Nat.le_trans (forfeitRemainingGas_phi (restoreStateGas meter) (restoreStateGas_post meter).1).2
+    (Nat.le_of_eq (restoreStateGas_phi meter))
+
+private abbrev DepositedChild (entry : ChildOutcome) :=
+  {reached : ChildOutcome // DepositMeterFacts entry.frame.gasMeter reached.frame.gasMeter}
+
+/-- Complete non-top code deposit from a settled init result and the outer
+snapshot. A typed installation fault stays in the VM fault layer.
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:361–392` and
+`src/ethereum/forks/amsterdam/state_tracker.py:715–738`. -/
+private def finishCodeDepositPriced {m : Type → Type} [Monad m] [KeccakQuery m] (prices : CodeDepositPrices)
+    (target : Address) (outer : TxRevertible) (child : ChildOutcome) :
+    VmM m (DepositedChild child) := do
+  match child.error with
+  | some _ =>
+    liftState (restoreTxState outer)
+    pure ⟨child, ⟨rfl, rfl, Nat.le_refl _⟩⟩
+  | none =>
+    match reached : chargeCodeDeposit prices child.output child.frame.gasMeter with
+    | .error (failure, meter) =>
+      let kept := reached ▸ charge_code_deposit_facts prices child.output child.frame.gasMeter
+      let zero := kept.committed.trans child.settled.1
+      liftState (restoreTxState outer)
+      pure ⟨rejectCodeDeposit child failure meter zero,
+        ⟨kept.baseline, kept.committed,
+          Nat.le_trans (reject_code_deposit_phi child failure meter zero) kept.phi_le⟩⟩
+    | .ok paid =>
+      let kept := reached ▸ charge_code_deposit_facts prices child.output child.frame.gasMeter
+      let code := child.output.toByteArray
+      let digest ← KeccakQuery.keccak (m := VmM m) code
+      liftState (setCode target code digest)
+      let after : ChildOutcome :=
+        ⟨{child.frame with gasMeter := paid}, child.output, none,
+          ⟨kept.committed.trans child.settled.1, trivial⟩⟩
+      pure ⟨after, kept⟩
+
+private def finishCodeDeposit {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig)
+    (target : Address) (outer : TxRevertible) (child : ChildOutcome) :
+    VmM m (DepositedChild child) :=
+  finishCodeDepositPriced (.ofConfig cfg) target outer child
+
+private theorem deposit_failure_matches_settlement (cfg : VmConfig) (target : Address)
+    (outer : TxRevertible) (child : ChildOutcome) (failure : ExceptionalHalt) (meter : GasMeter)
+    (reached : child.error = none)
+    (denied : chargeCodeDeposit (.ofConfig cfg) child.output child.frame.gasMeter = .error (failure, meter))
+    (zero : meter.stateGasCommittedSpill = 0) (world : VmWorld Id) :
+    (((finishCodeDeposit cfg target outer child).run world).run).map
+      (fun (result, next) => (result.val, next)) =
+      (((settleNonTop outer
+        ⟨{child.frame with gasMeter := meter}, child.output, some (.halt failure)⟩ zero).run
+          world).run).map (fun (result, next) => (result.val.toChildOutcome result.property, next)) := by
+  have returned : (((finishCodeDeposit cfg target outer child).run world).run).map
+      (fun (result, next) => (result.val, next)) =
+      .ok (rejectCodeDeposit child failure meter zero, {world with tx.rev := outer}) := by
+    rcases child with ⟨frame, output, error, settled⟩
+    dsimp only at reached denied
+    subst error
+    unfold finishCodeDeposit finishCodeDepositPriced
+    dsimp only
+    split
+    · rename_i actualFailure actualMeter quoted
+      cases Except.error.inj (quoted.symm.trans denied)
+      rfl
+    · rename_i paid quoted
+      cases quoted.symm.trans denied
+  refine returned.trans ?_
+  rfl
+
 section Controls
 
 /- The test table records the complete argument and entry meter. Its one fixture
@@ -689,5 +866,131 @@ private theorem negative_top_usage_control :
     d.projectSelectedTop? 48 (by decide) = some (.ok output) := rfl
 
 end Controls
+
+section DepositControls
+
+private inductive DepositEvent
+  | keccak (bytes : List UInt8)
+  | account (address : Address)
+
+private local instance : BEq DepositEvent where
+  beq
+    | .keccak a, .keccak b => a == b
+    | .account a, .account b => a == b
+    | _, _ => false
+
+private abbrev DepositProbe := _root_.StateM (List DepositEvent)
+
+private def depositHash (n : Nat) : Hash32 := Hash32.ofBytes32 (FixedBytes.ofNat n)
+private def returnedDigest := depositHash 89
+private def reservedDigest := depositHash 83
+private def depositTarget := Address.ofNat 17
+private def depositOther := Address.ofNat 19
+
+private local instance : KeccakQuery DepositProbe where
+  keccak bytes := do
+    modify (· ++ [.keccak bytes.toList])
+    pure returnedDigest
+
+private def depositTestPrices (maxCodeSize : Nat := 65536) : CodeDepositPrices :=
+  ⟨maxCodeSize, 6, ⟨1530⟩⟩
+
+private def missingDepositAccount := WitnessError.missing (.node (depositHash 37))
+
+private def depositWorld (deny : Bool) : VmWorld DepositProbe :=
+  let provider : PreState DepositProbe :=
+    ⟨fun address => do
+        modify (· ++ [.account address])
+        if deny then pure (.error missingDepositAccount)
+        else pure (.ok (some ⟨5, U256.ofNat 71, reservedDigest⟩)),
+      fun _ _ => pure (.error missingDepositAccount),
+      fun _ => pure (.error missingDepositAccount),
+      fun _ => pure (.error missingDepositAccount)⟩
+  let tx := TxState.new (BlockState.new provider ⟨reservedDigest, depositHash 3, depositHash 5,
+    depositHash 7⟩)
+  ⟨{tx with rev.storageClears := tx.rev.storageClears.insert depositOther}⟩
+
+private def depositFrame (g : GasMeter) : Frame :=
+  ⟨3, Stack.empty, Memory.empty, g, .empty, ∅, Bytes.ofList [0x73], ∅, ∅⟩
+
+private def successfulInit (gas : Nat) (code : List UInt8) : ChildOutcome :=
+  ⟨depositFrame ⟨gas, 0, 17, -3, 2, 0⟩, Bytes.ofList code, none, ⟨rfl, trivial⟩⟩
+
+private def revertedInit : ChildOutcome :=
+  ⟨depositFrame ⟨301, 17, 17, 0, 0, 0⟩, Bytes.ofList [0xef, 0x71], some .revert,
+    ⟨rfl, rfl, rfl, rfl⟩⟩
+
+private def runCodeDeposit (deny : Bool) (prices : CodeDepositPrices) (input : ChildOutcome) :=
+  let world := depositWorld deny
+  let reached := {world with
+    tx.obs.createdAccounts := world.tx.obs.createdAccounts.insert depositTarget,
+    tx.rev.storageClears := world.tx.rev.storageClears.insert depositTarget}
+  let action := finishCodeDepositPriced prices depositTarget (copyTxState world.tx) input
+  ((action.run reached).run).run []
+
+private def successfulDepositControl (prices : CodeDepositPrices) : Bool :=
+  match runCodeDeposit false prices (successfulInit 2000 [0x2a]) with
+  | (.ok (done, world), trace) =>
+    let g := done.val.frame.gasMeter
+    let account := (world.tx.rev.accountWrites[depositTarget]?).join
+    let code := world.tx.rev.codeWrites[returnedDigest]?
+    trace == [.keccak [0x2a], .account depositTarget] &&
+    done.val.error.isNone && done.val.output.toList == [0x2a] &&
+    done.val.frame.returnData.toList == [0x73] &&
+    g.gasLeft == 464 && g.stateGasLeft == 0 && g.stateGasBaseline == 17 &&
+    g.refundCounter == -3 && g.stateGasSpilled == 1532 && g.stateGasCommittedSpill == 0 &&
+    account.any (fun a => a.nonce == 5 && a.balance.toNat == 71 && a.codeHash == returnedDigest) &&
+    code.any (fun b => b.toList == [0x2a]) &&
+    decide (depositTarget ∈ world.tx.obs.createdAccounts) &&
+    decide (depositTarget ∈ world.tx.rev.storageClears) &&
+    decide (depositOther ∈ world.tx.rev.storageClears)
+  | _ => false
+
+private def typedDepositFaultControl (prices : CodeDepositPrices) : Bool :=
+  match runCodeDeposit true prices (successfulInit 2000 [0x2a]) with
+  | (.error (.state (.witness (.missing (.node missing)))), trace) =>
+    missing == depositHash 37 && trace == [.keccak [0x2a], .account depositTarget]
+  | _ => false
+
+private def rejectedDepositControl (prices : CodeDepositPrices) (input : ChildOutcome) (expected : FrameError)
+    (output : List UInt8) (left : Nat) : Bool :=
+  match runCodeDeposit true prices input with
+  | (.ok (done, world), trace) =>
+    let g := done.val.frame.gasMeter
+    let rightError := match done.val.error, expected with
+      | some .revert, .revert => true
+      | some (.halt .outOfGas), .halt .outOfGas => true
+      | some (.halt .invalidContractPrefix), .halt .invalidContractPrefix => true
+      | _, _ => false
+    trace.isEmpty && rightError && done.val.output.toList == output &&
+    done.val.frame.returnData.toList == [0x73] &&
+    g.gasLeft == left && g.stateGasBaseline == 17 && g.stateGasLeft == 17 &&
+    g.refundCounter == 0 && g.stateGasSpilled == 0 && g.stateGasCommittedSpill == 0 &&
+    decide (depositTarget ∈ world.tx.obs.createdAccounts) &&
+    !decide (depositTarget ∈ world.tx.rev.storageClears) &&
+    decide (depositOther ∈ world.tx.rev.storageClears) &&
+    (world.tx.rev.accountWrites[depositTarget]?).isNone && world.tx.rev.codeWrites.isEmpty
+  | _ => false
+
+private def depositHashDebitControl (prices : CodeDepositPrices) : Bool :=
+  let input := successfulInit 1535 [0x2a]
+  match chargeCodeDeposit prices input.output input.frame.gasMeter with
+  | .error (.outOfGas, g) =>
+    g.gasLeft == 1529 && g.stateGasLeft == 0 && g.stateGasBaseline == 17 &&
+    g.refundCounter == -3 && g.stateGasSpilled == 2 && g.stateGasCommittedSpill == 0
+  | _ => false
+
+#guard successfulDepositControl depositTestPrices
+#guard typedDepositFaultControl depositTestPrices
+#guard rejectedDepositControl depositTestPrices revertedInit .revert [0xef, 0x71] 301
+#guard rejectedDepositControl (depositTestPrices 0) (successfulInit 0 [0xef])
+  (.halt .invalidContractPrefix) [] 0
+#guard rejectedDepositControl (depositTestPrices 0) (successfulInit 2000 [0x2a])
+  (.halt .outOfGas) [] 0
+#guard rejectedDepositControl depositTestPrices (successfulInit 5 [0x2a]) (.halt .outOfGas) [] 0
+#guard rejectedDepositControl depositTestPrices (successfulInit 1535 [0x2a]) (.halt .outOfGas) [] 0
+#guard depositHashDebitControl depositTestPrices
+
+end DepositControls
 
 end STFSpec.Vm.Runner.Internal
