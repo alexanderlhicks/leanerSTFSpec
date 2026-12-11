@@ -287,14 +287,14 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   checkable by computation (cryptography-specs `Proofs/Bls/G1Order.lean` does it for BLS12-381 G1
   [V]).
 - **SSWU and isogeny execution and proofs.** The fixed data are supplied, and
-  the private G1 reference executes its literal SSWU and isogeny (§3). G2
-  execution, field installation, public map interfaces, all-input homogeneous
-  coefficient correspondence, sign and exception proofs, and byte-exact
+  both private references execute their literal SSWU and isogeny (§3).
+  Field installation, public map interfaces, all-input correspondence of
+  the homogeneous coefficients, sign and exception proofs, and byte-exact
   mapping remain open.
 - **Effective cofactor clearing (R8).** Both constants and the single
-  multiplication in the private G1 reference are supplied (§3). The public
-  operations, G2 execution, tracked subgroup proofs, wire and wrapper
-  composition and cost gates remain open. EELS
+  multiplication in each private reference are supplied (§3). The public
+  operations, tracked subgroup proofs, wire and wrapper composition and
+  cost gates remain open. EELS
   and py-ecc multiply by `h_eff`. Cryptography-specs uses the ψ
   endomorphism (`HashToCurve.lean:224–245`) [V]. The equivalence of that
   G2 algorithm with multiplication by `h_eff` on `E'(Fq2)` remains
