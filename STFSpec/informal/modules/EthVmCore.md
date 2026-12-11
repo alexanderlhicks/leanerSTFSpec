@@ -466,9 +466,10 @@ and retaining all Frame fields. The complete `(3,10,1,-2,4,7)` meter restores to
 EthVmInstructions §7 supplies the committed-spill clause at child entry.
 EthVmCore supplies local incorporation, and EthVmInstructions supplies CREATE
 resume. The runner must establish preservation through execution, settlement
-and snapshots to produce the return proof (F11). Runner integration, the Q138
-precompile adapter (EthVmRunner R-LOOP-3 and §7), G1/G2–G7, S2, resources and
-guest/readiness remain open.
+and snapshots to produce the return proof (F11). The local Q138 precompile
+adapter (EthVmRunner R-LOOP-3 and §7) supplies this proof for a selected
+precompile from zero entry committed spill. Runner integration, G1/G2–G7, S2,
+resources and guest/readiness remain open.
 
 ### Supplied incorporation of a settled child
 
@@ -2479,10 +2480,10 @@ observation or guarantee of a result. An ordinary Except error can factor even
 through an uninhabited result predicate. Conversely, a nonlawful Monad can reject
 even safe pure 7: CountMap map adds a tick and cannot erase to zero-tick pure.
 Map-on-pure/composition and bind-pure/map agreement require their actual local laws.
-EthVmRunner R-LOOP-3 uses this unchanged factorization for the separate Q138
-adapter proof under `LawfulMonad`. Core supplies no arbitrary-monad observer,
-table constructor, transformer bridge or settlement proof here. Halts remain
-unconstrained by the supplied MeterOk branch.
+EthVmRunner R-LOOP-3 and §7 use this unchanged factorization for the separate
+erasure proof of the Q138 precompile adapter under `LawfulMonad`. Core supplies
+no arbitrary-monad observer, table constructor, transformer bridge or settlement
+proof here. Halts remain unconstrained by the supplied MeterOk branch.
 
 **Shared precompile carriers (supplied).** The exact transparent `MeterOk`
 definition in §5 is the contract, without additional public equations or laws.
@@ -2499,13 +2500,14 @@ witness; the existing Id law yields the successful reset-record relation at Id.
 A generic empty table is vacuous; an Id singleton proves its exact finite domain
 and supplies the actual witness through the existing Id law.
 **Open obligations.** These inhabitants do not construct the installed table.
-Actual entry/source/normal-form proofs, generic construction assumptions and
-adapter equations, arbitrary-monad observation and transformer bridges remain
-open. The Q138 precompile adapter, with its dispatch and halt settlement,
-remains open under EthVmRunner R-LOOP-3 and §7. CountMap's Q83 limitation still
-applies; True on halt asserts no gas, progress, error or settlement policy. The
-F11 producer proof, D5 coupling and all resource/fuel/VM/guest readiness gates
-remain separate.
+Proofs for actual installed entries, including source correspondence and normal
+forms, remain open. Generic producer construction assumptions and adapter
+equations also remain open. Arbitrary-monad observations are not supplied.
+CountMap's Q83 limitation still applies. `True` on halt asserts no gas,
+progress, error or settlement policy. The effect, transformer, dispatch and
+halt-settlement bridges for actual callers remain separate from the local Q138
+precompile adapter law (EthVmRunner R-LOOP-3 and §7). The F11 producer proof,
+D5 coupling and all resource/fuel/VM/guest readiness gates remain open.
 
 **Raw Frame carrier controls are supplied.** §3/§5 own the two persistent-set
 aliases and exact nine-field mutable record. Private generic clients verify all
@@ -3656,9 +3658,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   validation are separate caller obligations, not global meter invariants.
 
 - **Q83:** DECISIONS owns the bounded predicate disposition; §5/§7 supply exactly
-  action factorization and its Id law. Generic construction assumptions, adapter
-  equations, transformer bridges and nominal-halt equivalence remain open. The
-  checked runner needs the Q138 precompile adapter (EthVmRunner R-LOOP-3).
+  action factorization and its Id law. Generic producer construction assumptions
+  and adapter equations remain open. Effect and transformer bridges for actual
+  callers and nominal-halt equivalence for installed entries remain open. The
+  checked runner must use the Q138 precompile adapter (EthVmRunner R-LOOP-3),
+  and its composition into the checked caller remains open.
 
 - **Q109** owns the two raw block-field conversion sites (§§2.6/5).
   EthVmInstructions §§2 and 7 specify the handlers.
@@ -3707,9 +3711,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   cover the predicate boundary. EthVmInstructions §7 supplies zero committed spill at child entry.
   EthVmRunner §3 supplies the proof-taking result adapter. The runner still
   needs to prove preservation through execution, settlement and snapshots,
-  produce the return proof and integrate resume (F11). The Q138 precompile
-  adapter (EthVmRunner R-LOOP-3), G1/G2–G7, S2, resources and
-  VM/guest/EEST/readiness remain open.
+  produce the return proof and integrate resume (F11). The local Q138
+  precompile adapter (EthVmRunner R-LOOP-3 and §7) supplies this proof for a
+  selected precompile from zero entry committed spill. Its composition,
+  G1/G2–G7, S2, resources and VM/guest/EEST/readiness remain open.
 
 - **Nominal non-frame fault vocabulary is supplied:** §3/§4/§5/§7 own exactly
   OverflowSite and VmFault with private complete facade clients/controls. Actual
@@ -3741,9 +3746,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   MeterOk and PrecompileTable are supplied separately in §3/§5/§7, with private
   complete payload/meter/table clients and logical controls. Actual generic
   producer construction needs an actual witness/erasure proof and
-  separately selected local laws or equations; adapter/normal-form/halt equivalence,
-  concrete effect observations and the Q138 precompile adapter with its
-  settlement (EthVmRunner R-LOOP-3 and §7) remain open.
+  separately selected local laws or equations; adapter/normal-form/halt equivalence
+  and concrete effect observations remain open. EthVmRunner R-LOOP-3 and §7
+  supply the local Q138 precompile adapter with its halt settlement. Its
+  composition into the checked caller remains open.
   The runner settlement producer proof (F11), D5 coupling, G1/G2–G7, resource
   and VM/guest readiness gates remain open.
 

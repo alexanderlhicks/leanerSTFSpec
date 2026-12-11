@@ -1837,7 +1837,8 @@ def BlockConfig.runnerEnv {m : Type → Type} [Monad m] (cfg : BlockConfig m) : 
     systemAddress := cfg.system.systemAddress }
 
 -- Q83: transport the same Monad-only table through runnerEnv, without an observer parameter.
--- Generic table construction and the Q138 precompile adapter (EthVmRunner R-LOOP-3) remain open.
+-- Generic table construction remains open. EthVmRunner §7 supplies the local Q138 precompile
+-- adapter (R-LOOP-3). Its composition into the checked caller remains open.
 
 -- types (§2.1)
 structure Withdrawal where
@@ -3327,8 +3328,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Configuration and precompile table handoff (F8 and Q83):** §§3–5 and 7
   supply the raw Block configuration and its exact runner projection
   under `Monad`. Selected Fork assembly, the installed table and its
-  producer proofs, actual call routing, the Q138 precompile adapter
-  (EthVmRunner R-LOOP-3) and settlement remain open.
+  producer proofs, composed call routing, wiring the local Q138 precompile
+  adapter (EthVmRunner R-LOOP-3 and §7) into the checked caller and
+  settlement remain open.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
