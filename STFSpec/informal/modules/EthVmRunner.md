@@ -43,8 +43,7 @@ Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm
   supply that bound. The projection preserves the signed state usage and
   the frame output, distinct from its last child return data. On a
   non-fitting refund it returns the existing conversion diagnostic.
-  Reachability after a successful return and O13 classification remain
-  open.
+  O13 classification remains open.
 - **R-TOP-4** `TransactionOutput` (`:86–116`) carries `gas_left`, `refund_counter`, `logs`, `accounts_to_delete`, `error`, `return_data` (= the frame's output), `state_gas_left`, `state_gas_used : Int`. System transactions (`fork.py:724–780`) use the same entry point with `execution_gas_grant = 30_000_000` and a reservoir of `16 · STORAGE_SET` [V].
 
 ### 2.2 Frame preparation (`create_evm`, `interpreter.py:133–232`)
@@ -492,16 +491,16 @@ open.
 **Dispatched output projection controls (R-TOP-3).**
 `TopOutputControls.lean` checks all eight output fields on success, revert
 and halt. It covers the fitting maximum and both non-fitting refund
-boundaries. The main cases have a spill of 1 and no committed spill, and
-they check the negative signed state usage −2. A separate case checks
-distinct nonzero spill pools (5 and 11) and the positive usage 13. The
-revert with refund 19 and the revert with refund `2^256` are perturbations
-of a supplied frame. EELS cannot reach them, because a reverted top frame
-has refund 0 (R-TOP-3). A separate bounded
-comparison checks every output field on frames observed after actual
-pinned RETURN, REVERT and invalid-opcode dispatch. Four labelled raw
-perturbations check the refund bounds and negative usage. The Lean helper
-consumes those frames. It does not execute their bytecode.
+boundaries. The four fitting cases have a spill of 1 and no committed
+spill, and they check the negative signed state usage −2. A separate case
+checks distinct nonzero spill pools (5 and 11) and the positive usage 13.
+The revert with refund 19 and the revert with refund `2^256` are
+perturbations of a supplied frame. EELS cannot reach them, because a
+reverted top frame has refund 0 (R-TOP-3). A separate bounded comparison
+checks every output field on frames observed after actual pinned RETURN,
+REVERT and invalid-opcode dispatch. Four labelled raw perturbations check
+the refund bounds and negative usage. The Lean helper consumes those
+frames. It does not execute their bytecode.
 
 **Open F8 producer controls.** Vary the supplied system address independently
 of the F20 topic and check complete logs through user and system entry, nested
@@ -544,7 +543,7 @@ suppression and discard after child success and outer revert or halt.
 
 ## 5. Interface
 
-Core §3/§4/§5/§7 supplies nominal OverflowSite and VmFault values, including `.u256Overflow .refundCounter`. The supplied R-TOP-2 result has zero refund. The R-TOP-3 local projection checks the signed refund bounds before computing signed usage. Actual dispatched refund reachability, checked propagation, the F11 producer proof and G2–G7 remain open.
+Core §3/§4/§5/§7 supplies nominal OverflowSite and VmFault values, including `.u256Overflow .refundCounter`. The supplied R-TOP-2 result has zero refund. The R-TOP-3 local projection checks the signed refund bounds before computing signed usage. Actual dispatched refund reachability after a successful return, checked propagation, the F11 producer proof and G2–G7 remain open.
 
 ```lean
 -- PrecompileResult, PrecompileFn, PrecompileTable and VmConfig are imported from EthVmCore.
