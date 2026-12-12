@@ -894,7 +894,7 @@ refinement remain conditional under B3/NEW-COMMIT-1; this is no full gate closur
 
 | Exact pinned EELS source | Lean declaration/public type and domain | Success/effects | Ordered failures | Laws and conformance |
 |---|---|---|---|---|
-| `src/ethereum/forks/amsterdam/incremental_mpt.py:885–984,1046–1054` | `decodeRoot` with `Monad m`, `KeccakQuery m`, supplied `emptyRoot`, arbitrary `NodeDB` and root key; returns `m (Except TrieError Ref)` | Empty-root bypass; complete eager recursive fields and actual occurrence caches; inline lists encode and actually reparse; repeated siblings/DAG occurrences query independently | Missing root before query; actual-key current-path cycle before entry query; eligible raw query before strict RLP, then original C14/C15 depth-first first error; underlying query failures forward unchanged | Public `decodeRoot_empty`, `decodeRoot_missing` require plain Monad; private threshold, raw-entry/path, inline Encodable/subterm, leaf fields, cycle, ordered-children and underlying-failure laws; complete `DecoderGuards` and authenticated acyclic source comparisons |
+| `src/ethereum/forks/amsterdam/incremental_mpt.py:885–984,1046–1054` | `decodeRoot` with `Monad m`, `KeccakQuery m`, supplied `emptyRoot`, arbitrary `NodeDB` and root key; returns `m (Except TrieError Ref)` | Empty-root bypass; complete eager recursive fields and actual occurrence caches; inline lists encode and actually reparse; repeated siblings/DAG occurrences query independently | Missing root before query; actual-key current-path cycle before entry query; eligible raw query before strict RLP, then original C14/C15 depth-first first error; underlying query failures forward unchanged | Public `decodeRoot_empty`, `decodeRoot_missing` require plain Monad; private threshold, raw-entry/path, inline Encodable/subterm, leaf fields, cycle, ordered-children and underlying-failure laws; complete `DecoderGuards` and authenticated acyclic source comparisons. Generated canonical child references are compared in §4. |
 | `src/ethereum/forks/amsterdam/incremental_mpt.py:1016–1065` | `decodeWitnessToMpt`, same generic classes/arguments plus supplied `secured`; returns `m (Except TrieError IncrementalMPT)` | Packages the successful complete root with the exact flag; retains decoder effects and failures. With `secured`, a complete root failing `securedPathsOk root securedTrieKeyNibbles` instead returns `.malformed .securedPathLength` (Q90), adding no query | Typed and underlying failures of the decode come first and map unchanged; the path check runs only on a complete decoded root | Public `decodeWitnessToMpt_eq` exposes the literal bind tree with plain Monad; `decodeWitnessToMpt_unsecured` (the pre-Q90 wrapper) and `decodeWitnessToMpt_secured` (errors kept, then exactly the failing roots rejected); private public-import clients use explicit LawfulMonad for the accepted, rejected and error cases and test full fields, states and both flags |
 | `src/ethereum/forks/amsterdam/incremental_mpt.py:47,987–1013` | `securedTrieKeyNibbles : Nat` (64); `securedPathsOk : Ref → Nat → Bool`, every finite bare root and remaining count | Pure Boolean over every decoded occurrence: absence and hashed stubs pass; a leaf needs `path.size = remaining`; an extension needs `path.size < remaining`, its child checked at `remaining - path.size`; a branch needs `0 < remaining`, each child checked at `remaining - 1` | None; which check fails, and traversal order, are not observable (Q90) | Public `securedPathsOk_none/_hashed/_leaf/_ext/_branch` equations; `DecoderGuards` secured controls; complete source comparison below |
 
@@ -1600,6 +1600,16 @@ uv run --no-project --python 3.12 python -B -O STFSpec/Conformance/Commit/leaf_d
 ```
 
 ## 4. Tests
+
+**Generated canonical child references (C6–C7, C13–C14, C18).** `DecoderGuards`
+constructs a branch and its children from finite nibble maps with `patricialize`.
+It checks the complete parent encoding, inline child reference, long child preimage
+and hash reference against pinned EELS. The genuine branch at slot 3 resolves inline.
+The leaf at slot 11 resolves to a stub when its preimage is absent and to the leaf
+when an authenticated database supplies the preimage. `childRef` returns the complete
+mathematical reference bytes for each reached child in both cases. EELS
+`src/ethereum/merkle_patricia_trie.py:213–249,507–581` and
+`src/ethereum/forks/amsterdam/incremental_mpt.py:260–316,885–984,1046–1054` at `59c1473d`.
 
 **Local reached-branch controls (Q60; supplied).** BranchCallerProofs/BranchGuards
 and branch_differential.py cover actual census/terminal dispatch, complete every-slot

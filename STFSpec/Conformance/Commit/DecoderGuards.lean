@@ -430,4 +430,64 @@ private def observeAddedState (db : NodeDB) (failAt : Nat) : List Nat × List (L
   let raw := bytes (List.replicate 32 0xff)
   observeAddedState (database [(1, raw)]) 1 = ([2, 1], expectedTrace [raw])
 
+-- Mathematical construction and concrete resolution preserve the complete child references.
+private def generatedNode (entries : List (List (Fin 16) × ByteArray)) : Option InternalNode :=
+  let obj := entries.foldl (fun map (path, value) => map.insert (Nibbles.ofList path) value)
+    (∅ : Std.ExtTreeMap Nibbles ByteArray)
+  Id.run (patricialize (m := Id) obj 0 (PatricializeDomain.zero obj))
+
+private def generatedLongValue : ByteArray :=
+  bytes ((List.range 40).map UInt8.ofNat)
+
+private def checkGeneratedChildRefs (withLong : Bool) : Bool :=
+  let parent := generatedNode [([3, 1], bytes [0x12]), ([3, 2], bytes [0x34]),
+    ([11, 4], generatedLongValue)]
+  let short := generatedNode [([1], bytes [0x12]), ([2], bytes [0x34])]
+  let long := generatedNode [([4], generatedLongValue)]
+  let parentRaw := Rlp.encode (assembleInternalNode parent)
+  let longRaw := Rlp.encode (assembleInternalNode long)
+  let shortWire := Rlp.encode (Id.run (encodeInternalNode (m := Id) short))
+  let longWire := Rlp.encode (Id.run (encodeInternalNode (m := Id) long))
+  let expectedParent :=
+    bytes [0xf8, 0x46, 0x80, 0x80, 0x80, 0xd5, 0x80, 0xc2, 0x20, 0x12, 0xc2, 0x20,
+      0x34, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
+      0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0xa0, 0x94,
+      0xf1, 0x98, 0x47, 0xc7, 0xd6, 0x4b, 0xf1, 0x63, 0x65, 0x5b, 0x0e, 0x09,
+      0xad, 0xfe, 0xa3, 0x29, 0x4d, 0x92, 0x81, 0x06, 0xbf, 0x12, 0xfe, 0xe8,
+      0x39, 0xbe, 0x3c, 0x3f, 0xb6, 0xc1, 0xf6, 0x80, 0x80, 0x80, 0x80, 0x80]
+  let expectedShort :=
+    bytes [0xd5, 0x80, 0xc2, 0x20, 0x12, 0xc2, 0x20, 0x34, 0x80, 0x80, 0x80, 0x80,
+      0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]
+  let expectedLong :=
+    bytes [0xa0, 0x94, 0xf1, 0x98, 0x47, 0xc7, 0xd6, 0x4b, 0xf1, 0x63, 0x65, 0x5b,
+      0x0e, 0x09, 0xad, 0xfe, 0xa3, 0x29, 0x4d, 0x92, 0x81, 0x06, 0xbf, 0x12,
+      0xfe, 0xe8, 0x39, 0xbe, 0x3c, 0x3f, 0xb6, 0xc1, 0xf6]
+  let expectedLongRaw :=
+    bytes [0xea, 0x34, 0xa8, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+      0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13, 0x14,
+      0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x20,
+      0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27]
+  let consts := Id.run (HashConsts.query (m := Id))
+  let root := Id.run (KeccakQuery.keccak (m := Id) parentRaw)
+  let preimages := if withLong then #[parentRaw, longRaw] else #[parentRaw]
+  let db := Id.run (NodeDB.build (m := Id) preimages)
+  parentRaw == expectedParent && shortWire == expectedShort && longWire == expectedLong &&
+    longRaw == expectedLongRaw &&
+    match Id.run (decodeRoot (m := Id) consts.emptyTrieRoot db root) with
+    | .ok (some (.branch children _ _)) =>
+      match children[3]?, children[11]? with
+      | some (some shortChild), some (some longChild) =>
+        Rlp.encode (childRef (some shortChild)) == expectedShort &&
+          Rlp.encode (childRef (some longChild)) == expectedLong &&
+          match shortChild, withLong, longChild with
+          | .branch .., false, .hashed _ => true
+          | .branch .., true, .leaf path value enc =>
+            path.toList == [4] && value == generatedLongValue && enc.rlp == expectedLongRaw
+          | _, _, _ => false
+      | _, _ => false
+    | _ => false
+
+#guard checkGeneratedChildRefs false
+#guard checkGeneratedChildRefs true
+
 end STFSpec.Conformance.Commit.DecoderGuards
