@@ -333,6 +333,10 @@ remains an obligation of §7.2.
 | `src/ethereum/state_mpt.py:113–118`, `src/ethereum/merkle_patricia_trie.py:407–448` | `accountTrieMap (consts : HashConsts) (σ : MathState) : m (Std.ExtTreeMap Nibbles ByteArray)`, implemented | Visit the present accounts in ascending raw order. Compute the chosen storage root before querying the full address bytes. Replace the complete contextual account leaf at a repeated path. | Under short-circuiting bind, a failed storage action skips the account query, and a failed address query skips its insertion and later traversal. The observing control checks these positions, the whole leaf using the returned storage root and the later collision winner. |
 | `src/ethereum/state_mpt.py:82–120`, `src/ethereum/merkle_patricia_trie.py:478–504` | `mathStateRoot (consts : HashConsts) (σ : MathState) : m Hash32`, implemented | Bind prepared accounts to `mathRoot consts.emptyTrieRoot`. Account traversal visits only their corresponding storage and uses the account's code hash. | The final trie queries are in the continuation of account preparation. Controls compare eight whole roots with pinned source observations and check the complete successful trace and all reached `ExceptT` failure prefixes on a synthetic collision path. |
 
+| Source at the pin | Private Lean proof | Domain and evidence |
+|---|---|---|
+| `src/ethereum/state_mpt.py:133–161`, `src/ethereum/merkle_patricia_trie.py:325–338,407–475` | `preparedStorage_apply_one_write`, `preparedStorage_apply_one_delete` and their `storageRoot` corollaries | Use the actual raw `MathState.apply` slot effects and strict ascending slot order. The proof gives equality of the entire prepared map and rewrites the canonical root in `Id` under the local premises in §7.2. Away from the edited digest, both ordered contributor lists have the same entries. |
+
 ## 4. Tests
 
 - **Mathematical roots (SC4):** `MathStateRootGuards.lean` compares eight
@@ -342,7 +346,9 @@ remains an obligation of §7.2.
   and storage digest paths. `MathStateRootEffects.lean` compares complete
   prepared maps, the supplied empty root, the successful query preimages and
   all six failure prefixes of its observed root call. Its ordinary code-field
-  equality applies to the complete action.
+  equality applies to the complete action. The private ordinary proofs in
+  §7.2 check the prepared-map update and canonical storage root for one
+  explicit write or zero deletion.
 
 - **Code agreement (SC7):** `CodeAgreementCallerProofs.lean` checks all three
   field contracts, preservation under raw diff application, and agreement from
@@ -465,6 +471,14 @@ open. A direct ordered-tree fold is a separate optimization under
 
 ### 7.2 Root and apply [C], [R]
 
+- **One selected storage write.** Assume an explicit write at one slot,
+  with no other slot writes and no storage clear at that address. In the
+  concrete `Id` interpretation, the prepared map inserts the complete
+  encoded nonzero value if no later raw slot with a nonzero value has the
+  same digest path. A zero write erases the path if no other raw slot with
+  a nonzero value has that path. Every other prepared lookup is unchanged.
+  Each equality gives the canonical storage root of the edited prepared
+  map, using the supplied empty trie root.
 - **Source root agreement (open).** The full backend must prove the commuting
   equation for `mathStateRoot (σ.apply d)`, the root after
   `apply_changes_to_state` (`state_mpt.py:133–161`) or
@@ -559,9 +573,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   proof and the collision, history and generic coupling obligations.
 
 - **Mathematical root agreement (SC4, Q100):** §3 supplies all four §5
-  actions with the ordered-list reference. Prove source preparation
-  agreement, generic query order, `ModelsRoot` and collision extraction
-  (§7.2). EthStateFull §3 supplies the local provider and standalone root.
+  actions with the ordered-list reference. Section 7.2 supplies the private
+  selected-slot preparation and canonical storage root laws. Prove source
+  preparation agreement, generic query order, `ModelsRoot` and collision
+  extraction (§7.2). EthStateFull §3 supplies the local provider and standalone root.
   Caller integration and cost checks remain open.
 
 - **Leaf decoding integration:** local lenient account SC5, strict storage SC6 and conditional account/nonzero storage SC10 are discharged in §3. Complete RLP-first order, storage typed admission, statically sequential account-field order, coarse `.malformed .leaf` results and malformed-wire regressions are supplied; account bounded/reference proofs remain separate. Triggered backend lookup/root contexts, authentication/progress, collision-guarded agreement, shared error adaptation/granularity and the remaining X1 failure ledger are open.

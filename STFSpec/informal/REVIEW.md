@@ -1526,8 +1526,12 @@ remain open.
 EthStateCommit §3 supplies SC4 mathematical root actions with ordered-list
 traversal, explicit zero omission and complete leaf replacement at shared
 digest paths. Root and preimage controls exercise the reached calculations.
-Source preparation, generic action correspondence, backend promises,
-collision extraction and full-state cost remain open.
+EthStateCommit §7.2 also supplies private ordinary prepared-map and canonical
+storage-root laws for a single explicit write at an uncleared address. The
+local alias premise excludes later nonzero aliases for insertion and all
+other nonzero aliases for deletion. Source preparation, generic action
+correspondence, backend promises, collision extraction and full-state cost
+remain open.
 
 SC7 code agreement is supplied in EthStateCommit §3/§7.3. Private full-field
 clients and raw application preservation use the existing EthState lookup

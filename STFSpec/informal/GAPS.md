@@ -797,9 +797,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   proof and the collision, history and generic coupling obligations.
 
 - **Mathematical root agreement (SC4, Q100):** §3 supplies all four §5
-  actions with the ordered-list reference. Prove source preparation
-  agreement, generic query order, `ModelsRoot` and collision extraction
-  (§7.2). EthStateFull §3 supplies the local provider and standalone root.
+  actions with the ordered-list reference. Section 7.2 supplies the private
+  selected-slot preparation and canonical storage root laws. Prove source
+  preparation agreement, generic query order, `ModelsRoot` and collision
+  extraction (§7.2). EthStateFull §3 supplies the local provider and standalone root.
   Caller integration and cost checks remain open.
 
 - **Leaf decoding integration:** local lenient account SC5, strict storage SC6 and conditional account/nonzero storage SC10 are discharged in §3. Complete RLP-first order, storage typed admission, statically sequential account-field order, coarse `.malformed .leaf` results and malformed-wire regressions are supplied; account bounded/reference proofs remain separate. Triggered backend lookup/root contexts, authentication/progress, collision-guarded agreement, shared error adaptation/granularity and the remaining X1 failure ledger are open.
