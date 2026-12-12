@@ -95,6 +95,10 @@ The payload's BAL bytes are only hashed at this level; `execute_block` compares 
 | `forks/amsterdam/execution_engine/requests.py::ExecutionRequests` | 99 | `ExecutionRequests` (`STFSpec/Stateless/ExecutionRequests.lean`) | supplied unrestricted five-array carrier; actual Q81 dictionary and certificates below |
 | `forks/amsterdam/execution_engine/requests.py::encode_execution_requests` | 148–170 | `encodeExecutionRequests` (supplied) | One tag followed by the complete fixed SSZ items in each nonempty group, in ascending tag order. |
 
+The transaction root in `execution_engine/validation_helpers.py:31–40` has
+private controls in §4. They exercise the released mathematical trie root
+with positional RLP keys and the captured transaction wires.
+
 **Supplied nominal payload errors.** `STFSpec/Stateless/PayloadError.lean`
 defines the four §5 constructors and exports them through `STFSpec.Stateless`.
 EthBlock owns the complete `Block.TxDecodeError` carried by the two decode diagnostics.
@@ -571,6 +575,16 @@ and support for the embedded request root. Source serialization agreement and
 the decoded-value bridge remain open (§10).
 
 ## 4. Tests
+
+**Payload transaction root controls.** `PayloadTransactionsRootControls.lean`
+checks the complete roots of seven captured payloads from the pinned EEST
+archive. The captures cover the empty list, a legacy envelope, all four typed
+envelopes and a mixed list. The controls compare the positional RLP keys and
+eight complete ordered nonempty Keccak query pairs. The empty list returns
+the caller's F20 root with zero local queries. RLP byte wrapping changes every
+nonempty commitment. A legacy decode also reproduces the captured wire through
+the released transaction dictionary. These controls start at the transaction
+lists and cover the transaction root field.
 
 **Versioned-hash guard controls.** `VersionedHashesControls.lean` checks the
 public Stateless facade on fourteen complete guard inputs. Ten cases cover the
