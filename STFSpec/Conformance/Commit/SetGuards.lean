@@ -2,6 +2,9 @@
 Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 -/
 import STFSpec.Commit.Set
+import STFSpec.Commit.Decoder
+import STFSpec.Commit.IncrementalRoot
+import STFSpec.Commit.Root
 
 /-!
 # Encoded setter complete public-composition controls
@@ -13,7 +16,7 @@ an absent failed StateT state. Count observes literal nonlawful bind syntax.
 Spec guidance: `STFSpec/informal/modules/EthCommit.md` C22/§7.0.10.
 -/
 namespace STFSpec.Conformance.Commit.SetGuards
-open STFSpec.Base STFSpec.Hash STFSpec.Commit
+open STFSpec.Base STFSpec.Codec STFSpec.Hash STFSpec.Commit
 
 -- BEGIN complete structural observers
 private def bytes (xs : List UInt8) : ByteArray := xs.toByteArray
@@ -1380,5 +1383,53 @@ set_option maxHeartbeats 4000000 in
 example : True := by
   fail_if_success have _ : Monad (fun α : Type => α × Nat) := inferInstance
   trivial
+
+-- A generated secure top branch can replace a reached leaf while its sibling stays a stub.
+private def checkSecureReplacement (withLeaf : Bool) : Bool := Id.run do
+  let raw := bytes [0x00]
+  let keyHash ← KeccakQuery.keccak raw
+  let siblingHash ← KeccakQuery.keccak (bytes [0x01])
+  let key := bytesToNibbleList keyHash.toBytes.toByteArray
+  let sibling := bytesToNibbleList siblingHash.toBytes.toByteArray
+  let old := bytes [0x21, 0x22]
+  let replacement := bytes [0x31, 0x32, 0x33]
+  let values : Std.ExtTreeMap Nibbles ByteArray :=
+    (∅ : Std.ExtTreeMap Nibbles ByteArray).insert key old |>.insert sibling (bytes [0x45])
+  let some (.branch children terminal) ← patricialize values 0 (PatricializeDomain.zero values)
+    | return false
+  let parent := Rlp.encode (assembleInternalNode (some (.branch children terminal)))
+  let leaf := Rlp.encode (assembleInternalNode (some (.leaf (key.drop 1) (.bytes old))))
+  let consts ← HashConsts.query
+  let root ← KeccakQuery.keccak parent
+  let expectedBefore := answer 0xa2bfd670e7b43b2c93a69b89e74fb6fa38f0c4b43e5c511b1d32fd171de2d22f
+  if root != expectedBefore then return false
+  let db ← NodeDB.build (if withLeaf then #[parent, leaf] else #[parent])
+  let .ok trie ← decodeWitnessToMpt consts.emptyTrieRoot db root true | return false
+  let result ← mptSet trie raw (some replacement)
+  match withLeaf, result with
+  | false, .error (.unresolved missing) =>
+    return missing == answer 0xc8d581dcfc374a64c8d0c4950279f2a6c6900a0620865fb21e0004c3bd11b5c2
+  | true, .ok updated =>
+    let actual ← mptRoot consts.emptyTrieRoot updated
+    let mathematical ← mathRoot consts.emptyTrieRoot (values.insert key replacement)
+    let some (.branch nodes _ enc) := updated.root | return false
+    let some (some (Node.hashed preserved)) := nodes[5]? | return false
+    let expectedRlp :=
+      bytes [0xf8, 0x51, 0x80, 0x80, 0x80, 0x80, 0x80, 0xa0, 0x2b, 0xa3, 0xe6, 0x0f,
+        0x46, 0x79, 0x00, 0xb7, 0xc6, 0x98, 0x8b, 0x06, 0x27, 0x03, 0xf4, 0x62,
+        0xa0, 0x0d, 0x84, 0x06, 0x7f, 0xc7, 0x15, 0xf4, 0x47, 0x3b, 0x84, 0x79,
+        0xb6, 0x8c, 0x4f, 0x60, 0x80, 0x80, 0x80, 0x80, 0x80, 0xa0, 0x45, 0x8e,
+        0x7a, 0x1a, 0x27, 0xb3, 0x9d, 0xd1, 0xfb, 0x1c, 0xc7, 0x59, 0xca, 0xb4,
+        0xb0, 0xc2, 0x80, 0x63, 0xe1, 0x35, 0x11, 0xbe, 0x2c, 0x58, 0xee, 0xc2,
+        0xa9, 0x8b, 0x83, 0xeb, 0xc5, 0xd7, 0x80, 0x80, 0x80, 0x80, 0x80]
+    return updated.secured && preserved ==
+      answer 0x2ba3e60f467900b7c6988b062703f462a00d84067fc715f4473b8479b68c4f60 &&
+      actual == mathematical &&
+      actual == answer 0x711edfa0187fbea58d65f2a745de2be800b33d39d7e59ae132a124c2f80006ea &&
+      enc.rlp == expectedRlp
+  | _, _ => return false
+
+#guard checkSecureReplacement false
+#guard checkSecureReplacement true
 
 end STFSpec.Conformance.Commit.SetGuards
