@@ -514,6 +514,7 @@ import STFSpec.Conformance.Block.RequestsHashCallerProofs
 import STFSpec.Conformance.Block.RequestsHashGuards
 import STFSpec.Conformance.Block.DepositDataCallerProofs
 import STFSpec.Conformance.Block.DepositDataGuards
+import STFSpec.Conformance.Block.DepositCommitmentControls
 import STFSpec.Conformance.Block.CalldataTokensCallerProofs
 import STFSpec.Conformance.Block.CalldataTokensGuards
 import STFSpec.Conformance.Block.IntrinsicGasCostChecks
