@@ -204,6 +204,14 @@ class FreshFinder(importlib.abc.MetaPathFinder):
         return spec
 
 
+def _source_byte_annotation(ssz, descriptor):
+    # Pinned EELS `src/ethereum/utils/ssz.py:180–189` accepts this marker for bytes.
+    marker = {'byteVector': lambda: ssz._ByteVector(descriptor[1]),
+              'byteList': lambda: ssz.byte_list(descriptor[1]),
+              'progressiveByteList': ssz.progressive_byte_list}[descriptor[0]]()
+    return Annotated[bytes, marker]
+
+
 def source_replay(root, rows):
     require(sys.flags.isolated and sys.flags.dont_write_bytecode, 'source replay requires -I -B')
     prefixes = ('ethereum', 'ethereum_types', 'remerkleable')
@@ -227,10 +235,7 @@ def source_replay(root, rows):
         if tag == 'bool':
             return bool
         if tag in ('byteVector', 'byteList', 'progressiveByteList'):
-            marker = {'byteVector': lambda: ssz.byte_vector(t[1]),
-                      'byteList': lambda: ssz.byte_list(t[1]),
-                      'progressiveByteList': ssz.progressive_byte_list}[tag]()
-            return Annotated[bytes, marker]
+            return _source_byte_annotation(ssz, t)
         if tag in ('list', 'progressiveList'):
             marker = ssz.ssz_list(t[2]) if tag == 'list' else ssz.progressive_list()
             return Annotated[Tuple[annotation(t[1]), ...], marker]
