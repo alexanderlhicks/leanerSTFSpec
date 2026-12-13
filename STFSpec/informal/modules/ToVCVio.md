@@ -27,9 +27,14 @@ Local logical support rows (not EELS operation ownership):
 
 | Support | Lean owner/exports | Test clients | Domain |
 |---|---|---|---|
-| Complete scalar/HP/list/digest widths | PatriciaRlpDomain: three width definitions/laws | singleton/flags/prefix/threshold and arbitrary-h clients | conditional actual interpretations; separate HP flags |
+| Complete scalar/HP/list/digest widths | PatriciaRlpDomain width definitions and interpretation laws | singleton/flags/prefix/threshold and arbitrary-h clients | conditional actual interpretations |
+| HP packing and its RLP byte width | PatriciaRlpDomain private `hp_packed_size_even`, `hp_packed_size_odd` and `hp_encoded_size` use `EthCommit` HP packing and `EthCodec` byte-size laws | universal Lean proofs for both flags and both parities | every finite nibble path |
 | Structural payload/optional widths | PatriciaRlpDomain: full numeric folds | all 16 repeated/distinct slots, full terminals/nested observations | arbitrary finite FullTree; hypothetical widths outside domain |
 | Noncircular C/D and inhabitation | PatriciaRlpDomain: two predicates/three iff laws | huge/invalid-child/joined/extent/noncanonical omissions, both symbolic directions | D bare node; C node+Fits/reference; Prop only |
+
+The HP flag and parity cases come from `src/ethereum/merkle_patricia_trie.py:360–392`
+at `59c1473d`. The width proof combines the `EthCommit` packing laws with the
+`EthCodec` RLP byte-size law.
 
 ## 4. Tests
 
@@ -216,10 +221,12 @@ theorem completeRlpDomain_iff_refInterprets (h : ByteArray → Hash32) (tree : F
 Let M=2^64, H(n)=1 for n<56 and otherwise one plus the complete minimal big-endian
 natural byte count. Byte width B(b) is its size only for an actual singleton byte
 below 128; otherwise it is H(size)+size. List width L(P)=H(P)+P is unconditional.
-The private leaf HP width is the exact public encodedSize of HP(p,true); extension
-HP width retains HP(p,false) separately. General flag-independent simplification
-is unproved. Raw HP size is p.size/2+1. Terminal absence has width 1; presence uses
-the complete value B(v.val), preserving its tag even when widths agree.
+Both HP flags pack a path of length 2n or 2n+1 into n+1 bytes. Write m=p.size/2+1
+for this packed size. The first HP byte is below 64. The complete RLP encoding of
+the packed path therefore has width 1 when m=1 and H(m)+m otherwise. The private
+leaf and extension width expressions denote this same width. Terminal absence has
+width 1. Presence uses the complete value B(v.val), preserving its tag even when
+widths agree.
 
 The logical payload fold uses HPleaf+B(value) at leaves, HPextension+W(L(childP))
 at extensions, and the sum over **all original `Fin 16` occurrences** plus terminal
@@ -318,12 +325,13 @@ The prefix inverse and constructor equations prove exact lookup. Complete indexe
 ### Logical RLP-domain and width laws
 
 **Claim.** Structural payload/node/reference widths are exact for actual
-interpretations. D is exactly bare-node inhabitation; C is exactly node-plus-Fits
-or present-reference inhabitation, for every fixed pure h.
+interpretations. The HP contribution to leaf and extension payload widths is
+determined by path length. D is exactly bare-node inhabitation. C is exactly
+node-plus-Fits or present-reference inhabitation, for every fixed pure h.
 
 **Premises.** The actual public FullTree, NodeInterprets/RefInterprets, complete
 FitsRlp, all original Fin16 positions, full nonempty values and terminal tags;
-public total RLP size/Encodable, assembly, separate HP and reference threshold laws.
+public total RLP size/Encodable, assembly, HP packing and reference threshold laws.
 Neither canonicality nor hash injectivity is required. Top Fits remains separate
 from a bare node derivation.
 
@@ -336,11 +344,16 @@ all indexed children through finite vector choice. Own bounds then distinguish
 node, node-plus-Fits and reference existence. The list header is always present,
 while the singleton-byte exception depends on the actual complete byte.
 
-**Open obligations.** Executable scalar/tree width extraction, general HP flag-width
-simplification and runtime witness construction remain unproved/unclaimed. These
-logical laws supply no C7 map/partition/value-encoding bridge, effect/order/failure
-comparison, C8/top-root/empty-root agreement, F20 coherence, D5 oracle coupling,
-witness/admission/binding/security/budget/nonvacuity/cost or whole-guest result.
+The private HP proofs use the public compact size and flag-nibble laws. The flag
+nibble bounds the first byte, establishing the RLP singleton case for both flags.
+The leaf and extension equations rewrite only the HP contribution. They retain the
+complete value width and optional child reference width, respectively.
+
+**Open obligations.** Executable scalar/tree width extraction and runtime witness
+construction remain open. These logical laws supply no C7 map/partition/value-encoding
+bridge, effect/order/failure comparison, C8/top-root/empty-root agreement, F20 coherence,
+D5 oracle coupling, witness/admission/binding/security/budget/nonvacuity/cost or
+whole-guest result.
 
 ### Informal correctness argument
 
@@ -366,6 +379,6 @@ P4 fixes security-only placement. D5 retains the shared-oracle requirement; D26 
 ## 10. Gaps
 
 - **Installed VCV-io adapter:** Q14/D26 pin/dependency adoption, complete imported declaration audit, Hash32/range adapter and exact QueryHom preservation remain open.
-- **Whole trie support:** one-shell injection, finite resolved shape, total resolved lookup, one-step prefix preservation, canonical complete-key/branch two-key witnesses and canonical resolved-tree observational extensionality and finite resolved-map existence for maps satisfying `NonemptyValues`, including the empty map, and conditional structural reference derivations/admissibility/occupancy/local-shell laws plus logical RLP widths and exact complete/descendant inhabitation domains are supplied above; executable finite-map construction, a public resolved-map uniqueness corollary, executable scalar/tree width extraction and certificate/derivation construction, general HP flag-width simplification, actual C7/C6 reference/effect realization and top C8 agreement, whole-map binding, lenient witness provenance and secure-key folding remain open. Arbitrary certified RLP lists do not prove Patricia child kind.
+- **Whole trie support:** one-shell injection, finite resolved shape, total resolved lookup, one-step prefix preservation, canonical complete-key/branch two-key witnesses and canonical resolved-tree observational extensionality and finite resolved-map existence for maps satisfying `NonemptyValues`, including the empty map, and conditional structural reference derivations/admissibility/occupancy/local-shell laws plus logical RLP widths and exact complete/descendant inhabitation domains are supplied above; executable finite-map construction, a public resolved-map uniqueness corollary, executable scalar/tree width extraction and certificate/derivation construction, actual C7/C6 reference/effect realization and top C8 agreement, whole-map binding, lenient witness provenance and secure-key folding remain open. Arbitrary certified RLP lists do not prove Patricia child kind.
 - **Oracle/security composition:** X7 generic Models/Progress/provider coherence and whole direct-style kernel interpretation, complete preimage sets, budgets and S2/W1 remain owned by EthSecurity/REVIEW; local transport and raw extraction do not discharge them.
 - **Cost and consumers:** actual security consumers and C1–C4 measurements remain open. Native helper checks validate execution/provenance for this scope only.
