@@ -337,6 +337,7 @@ remains an obligation of §7.2.
 |---|---|---|
 | `src/ethereum/merkle_patricia_trie.py:325–338,407–475` | `preparedStorage_lookup_winner`, `preparedStorage_lookup_widths`, `preparedStorage_lookup_wire_size_le` | A successful concrete `Id` prepared-storage lookup comes from the last contributing raw slot in Lean's ascending order. The proof identifies its exact slot lookup, nonzero value, concrete digest path and complete wire. The path has 64 nibbles and the wire is nonempty. The wire cap follows from the U256 payload width (§7.2). |
 | `src/ethereum/state_mpt.py:113–118`, `src/ethereum/merkle_patricia_trie.py:325–338,407–475` | `preparedAccounts_lookup_winner`, `preparedAccounts_lookup_widths`, `preparedAccounts_lookup_wire_size_le` | A successful concrete `Id` prepared-account lookup comes from the last matching raw address in Lean's ascending order. The proof identifies the present account, its concrete digest path and its complete wire with the storage root computed for that address. The path has 64 nibbles and the wire is nonempty. The wire cap uses only that account's nonce (§7.2). |
+| `src/ethereum/state_mpt.py:113–118`, `src/ethereum/merkle_patricia_trie.py:193–210,252–269,407–475` | `preparedStorage_bounds`, `preparedAccounts_bounds`, `retainedAccountNoncesFit_of_present` | In concrete `Id`, every stored entry of a prepared storage map has a 64-nibble digest path and a nonempty wire of at most 33 bytes. Every stored entry of the prepared account map has a 64-nibble digest path and a nonempty wire of at most 134 bytes if, at each stored path, the account of the last matching raw address has nonce `< 2^256`. A nonce bound on every present raw account implies that premise (§7.2). |
 | `src/ethereum/state_mpt.py:133–161`, `src/ethereum/merkle_patricia_trie.py:325–338,407–475` | `preparedStorage_apply_one_write`, `preparedStorage_apply_one_delete` and their `storageRoot` corollaries | Use the actual raw `MathState.apply` slot effects and strict ascending slot order. The proof gives equality of the entire prepared map and rewrites the canonical root in `Id` under the local premises in §7.2. Away from the edited digest, both ordered contributor lists have the same entries. |
 
 ## 4. Tests
@@ -509,6 +510,16 @@ open. A direct ordered-tree fold is a separate optimization under
   If the account of the last matching raw address has nonce `< 2^256`, the
   stored account wire has at most 134 bytes. Each of its four encoded fields
   has at most 33 bytes, and the complete list prefix has at most two bytes.
+- **SC4 prepared map bounds (proved in `Id`).** Every entry in a prepared
+  storage map pairs a 64-nibble digest path with a nonempty wire of at most
+  33 bytes. Every entry in the prepared account map pairs a 64-nibble digest
+  path with a nonempty wire of at most 134 bytes if, at each stored path,
+  the account of the last matching raw address has nonce `< 2^256`. That
+  account is present in the raw account map, so the same bound on every
+  present raw account implies the premise. No proof uses these bounds yet.
+  They describe the prepared maps that `mathStateRoot` and `storageRoot`
+  pass to `mathRoot` (EthCommit C8), which runs C7 only when the map is
+  nonempty.
 - **One selected storage write.** Assume an explicit write at one slot,
   with no other slot writes and no storage clear at that address. In the
   concrete `Id` interpretation, the prepared map inserts the complete
