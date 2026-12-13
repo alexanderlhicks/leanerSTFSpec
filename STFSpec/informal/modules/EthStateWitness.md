@@ -115,6 +115,19 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
   checks the present leaf and all 32 decoded bytes. These checks use fresh
   calls to the shipped providers. The backend and memo controls above remain open.
 
+- **Singleton storage replay (W6).** Seven derived writes use the three
+  archived inputs. Each write targets one slot of a present account with
+  empty account changes and storage clears. The supplied original account
+  and storage root come from the fixture's checked read. Successful cases
+  compare the complete storage and account roots with pinned EELS and check
+  the rewritten account leaf. They include insertion with an off-path
+  unresolved leaf and deletion of a proved-absent slot. After the storage
+  commitment, the test decodes a fresh account mutation trie before rewriting
+  the account. A selected missing leaf stops after its sole mutation query,
+  and a missing root stops before the slot-key query. Both failure modes
+  skip the fresh account mutation trie and rewrite. These direct calls leave
+  witness replay integration, read memo behavior, F7 and S2 open.
+
 ## 5. Interface
 
 The displayed `WitnessBackend` and thunk contracts are historical concrete Id

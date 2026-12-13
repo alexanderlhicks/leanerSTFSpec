@@ -463,6 +463,16 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   writes and retention of the created mark. The installation fault returns the
   exact witness error with one query and the reached account read.
 
+- **Fetched CREATE deployment.** One same-file control fetches six
+  instructions from the prepared child. They are `PUSH1`, `PUSH0` and
+  `TSTORE`, then `PUSH1`, `PUSH0` and `RETURN`. The child's one-byte output
+  passes through settlement, code installation and parent resume. The control
+  checks the child memory and both complete meters, the result address and PC,
+  the held stack tail and memory, the empty return buffer, and the installed
+  account and code. The transient write appears in the reached child world and
+  in the final world, so settlement must start from the reached world. The
+  sender keeps nonce 5 and pays the endowment of 2.
+
 - **Private message selection.** `MessageDispatch.lean` checks a supplied
   table with an instrumented provider and arbitrary unused VM configuration.
   An absent code address and a miss with the disabled flag both keep the

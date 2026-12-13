@@ -14,6 +14,7 @@ import STFSpec.Vm.Core.Jumpdest
 import STFSpec.Vm.Instructions.ChildFrame
 import STFSpec.Vm.Instructions.CreateChildContext
 import STFSpec.Vm.Instructions.CreateResume
+import STFSpec.Vm.Instructions.Dispatch
 import STFSpec.Vm.Runner.Environment
 import STFSpec.Vm.Runner.MessageEntry
 import STFSpec.Vm.Runner.RunCertifiedPrecompile
@@ -1633,5 +1634,96 @@ private def ctlFault : Bool :=
   | _ => false
 
 end ResumeCompositionControls
+
+section FetchedCreationControl
+open STFSpec.Vm.Instructions (step)
+
+private def fetchedRequest : CreateRequest :=
+  { ctlReq with
+    caller := preparationSender
+    contractAddress := Address.ofNat 1426081652064123429646479080186789620780447627904
+    endowment := U256.ofNat 2
+    initCode := Bytes.ofList [0x60, 0x01, 0x5f, 0x5d, 0x60, 0x01, 0x5f, 0xf3]
+    newAccountCharged := false }
+
+private def fetchedHeld : Frame :=
+  let memory := Memory.expand Memory.empty 32 (by decide)
+  { ctlHeld with
+    pc := 0
+    memory := Memory.write memory 0 fetchedRequest.initCode (by decide)
+    gasMeter := ⟨31, 0, 31, 5, 11, 13⟩
+    logs := .empty
+    returnData := Bytes.empty
+    accountsToDelete := ∅
+    accessedAddresses := ctlHeld.accessedAddresses.insert fetchedRequest.contractAddress }
+
+private def fetchedWorld : VmWorld Id :=
+  let provider : PreState Id :=
+    ⟨fun _ ↦ .error missingDepositAccount, fun _ _ ↦ .error missingDepositAccount,
+      fun _ ↦ .error missingDepositAccount, fun _ ↦ .error missingDepositAccount⟩
+  let tx := TxState.new (BlockState.new provider HashConsts.literals)
+  let sender := fetchedRequest.caller
+  let target := fetchedRequest.contractAddress
+  let account (n b : Nat) : Account := ⟨n, U256.ofNat b, HashConsts.literals.emptyCodeHash⟩
+  let writes := tx.rev.accountWrites.insert sender (some (account 5 20))
+  ⟨{ tx with
+    rev.accountWrites := writes.insert target (some (account 0 1))
+    rev.accountOrder := (tx.rev.accountOrder.record sender).record target
+    obs.accountReads := (tx.obs.accountReads.insert sender).insert target }⟩
+
+private def runFetchedChild (child : FrameCtx) :
+    Nat → Frame → VmWorld Id → Option (Frame × Bytes × VmWorld Id)
+  | 0, _, _ => none
+  | fuel + 1, frame, world =>
+    match (runCreationAction (m := Id) (step child frame) world).toOption with
+    | some (.continue next, after) => runFetchedChild child fuel next after
+    | some (.stop terminal bytes, after) => some (terminal, bytes, after)
+    | _ => none
+
+private def driveFetchedCreation :
+    Option (FrameResult × VmWorld Id × Frame × VmWorld Id) := do
+  let cfg := { ctlCfg with
+    costs.opcodePush := 3, costs.opcodePush0 := 2,
+    costs.memoryPerWord := 3, costs.opcodeTstore := 100 }
+  let ctx := { testContext cfg none false with
+    systemAddress := Address.ofNat 0xfffffffffffffffffffffffffffffffffffffffe }
+  let child := childCtxOfCreate ctx fetchedRequest (by decide)
+  let (prepared, opened) ← (runCreationAction (m := Id)
+    (prepareCreationChild ctx fetchedHeld fetchedRequest (by decide)) fetchedWorld).toOption
+  let (terminal, bytes, reached) ← runFetchedChild child 6 prepared.message.frame opened
+  let output : FrameResult := ⟨terminal, bytes, none⟩
+  if spill : terminal.gasMeter.stateGasCommittedSpill = 0 then
+    let (settled, world) ← (runCreationAction (m := Id)
+      (settleNonTop prepared.message.snapshot output spill) reached).toOption
+    let (done, final) ← (runCreationAction (m := Id)
+      (finishPreparedCreation cfg fetchedHeld fetchedRequest (by decide) prepared
+        (settled.val.toChildOutcome settled.property)) world).toOption
+    return (output, reached, done.val, final)
+  else
+    none
+
+#guard match driveFetchedCreation with
+  | some (terminal, reached, parent, final) =>
+    let target := fetchedRequest.contractAddress
+    let slot : Bytes32 := FixedBytes.ofNat 0
+    let digest := Hash32.ofBytes32
+      (FixedBytes.ofNat 0xbc36789e7a1e281436464229828f817d6612f7b477d66591ff96a9e064bcc98a)
+    terminal.frame.pc == 7 && terminal.output.toList == [0] &&
+      terminal.frame.memory.toBytes == List.replicate 32 0 && reached.tx.rev.codeWrites.isEmpty &&
+      meterFields terminal.frame.gasMeter == (1887, 17, 17, 0, 0, 0) &&
+      reached.tx.rev.transient[(target, slot)]? == some (U256.ofNat 1) &&
+      parent.pc == 1 && meterFields parent.gasMeter == (399, 0, 31, 5, 1524, 13) &&
+      parent.memory.toBytes == fetchedHeld.memory.toBytes &&
+      parent.stack.toList == [target.toU256, U256.ofNat 99] &&
+      parent.returnData.toList.isEmpty &&
+      final.tx.rev.transient[(target, slot)]? == some (U256.ofNat 1) &&
+      (final.tx.rev.codeWrites[digest]?).any (·.toList == [0]) &&
+      (final.tx.rev.accountWrites[target]?).join.any (fun account ↦
+        account.nonce == 1 && account.balance == U256.ofNat 3 && account.codeHash == digest) &&
+      (final.tx.rev.accountWrites[fetchedRequest.caller]?).join.any (fun account ↦
+        account.nonce == 5 && account.balance == U256.ofNat 18)
+  | none => false
+
+end FetchedCreationControl
 
 end STFSpec.Vm.Runner.Internal
