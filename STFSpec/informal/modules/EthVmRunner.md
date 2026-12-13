@@ -462,6 +462,11 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   held memory, log data and address observations. They also check restored
   writes and retention of the created mark. The installation fault returns the
   exact witness error with one query and the reached account read.
+  One same-file control fetches `PUSH1`, `PUSH0` and `RETURN` from the prepared
+  child. Its one-byte output passes through settlement, code installation and
+  parent resume. The control checks the child memory and both complete meters,
+  the result address and PC, the held stack tail and memory, the empty return
+  buffer, and the installed account and code.
 
 - **Private message selection.** `MessageDispatch.lean` checks a supplied
   table with an instrumented provider and arbitrary unused VM configuration.
