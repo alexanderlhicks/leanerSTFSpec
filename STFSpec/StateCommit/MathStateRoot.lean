@@ -78,12 +78,13 @@ private def securedSlot (key : Bytes32) : Nibbles :=
 private def lastSlotEncoding (q : Nibbles) : List (Bytes32 × U256) → Option ByteArray
   | [] => none
   | (key, value) :: tail =>
-      (lastSlotEncoding q tail).orElse fun _ =>
+      (lastSlotEncoding q tail).orElse fun _ ↦
         if value = U256.zero ∨ securedSlot key ≠ q then none else some (encodeStorage value)
 
-private theorem prepareSlotsLookup (q : Nibbles) (slots : List (Bytes32 × U256)) (initial : Prepared) :
+private theorem prepareSlotsLookup (q : Nibbles) (slots : List (Bytes32 × U256))
+    (initial : Prepared) :
     (Id.run (prepareSlots (m := Id) slots initial))[q]? =
-      (lastSlotEncoding q slots).orElse (fun _ => initial[q]?) := by
+      (lastSlotEncoding q slots).orElse (fun _ ↦ initial[q]?) := by
   induction slots generalizing initial with
   | nil => rfl
   | cons pair tail ih =>
@@ -96,12 +97,13 @@ private theorem prepareSlotsLookup (q : Nibbles) (slots : List (Bytes32 × U256)
         change (Id.run (prepareSlots (m := Id) tail
           (initial.insert (securedSlot key) (encodeStorage value))))[q]? = _
         rw [ih]
-        simp only [lastSlotEncoding, zero, false_or, Std.ExtTreeMap.getElem?_insert, Std.compare_eq_iff_eq]
+        simp only [lastSlotEncoding, zero, false_or, Std.ExtTreeMap.getElem?_insert,
+          Std.compare_eq_iff_eq]
         cases lastSlotEncoding q tail <;> by_cases hit : securedSlot key = q <;> simp [hit]
 
 private theorem lastSlotEncodingAppend (q : Nibbles) (head suffix : List (Bytes32 × U256)) :
     lastSlotEncoding q (head ++ suffix) =
-      (lastSlotEncoding q suffix).orElse (fun _ => lastSlotEncoding q head) := by
+      (lastSlotEncoding q suffix).orElse (fun _ ↦ lastSlotEncoding q head) := by
   induction head with
   | nil =>
       rw [List.nil_append]
@@ -118,7 +120,7 @@ private theorem lastSlotEncodingNone (q : Nibbles) (slots : List (Bytes32 × U25
   | nil => rfl
   | cons pair tail ih =>
       rcases pair with ⟨key, value⟩
-      rw [lastSlotEncoding, ih (fun k v mem => unselected k v (List.mem_cons_of_mem _ mem))]
+      rw [lastSlotEncoding, ih (fun k v mem ↦ unselected k v (List.mem_cons_of_mem _ mem))]
       change (if value = U256.zero ∨ securedSlot key ≠ q then none else
         some (encodeStorage value)) = none
       exact ite_eq_left (unselected key value (List.mem_cons_self ..))
@@ -166,8 +168,8 @@ private theorem lastSlotEncodingFilter (q : Nibbles) (slots : List (Bytes32 × U
         · simp [contributes, hit, ih, lastSlotEncoding]
 
 private theorem rawSlotsOrdered (slots : RawSlots) :
-    slots.toList.Pairwise (fun a b => a.1.toNat < b.1.toNat) :=
-  (Std.ExtTreeMap.ordered_keys_toList (t := slots)).imp fun h =>
+    slots.toList.Pairwise (fun a b ↦ a.1.toNat < b.1.toNat) :=
+  (Std.ExtTreeMap.ordered_keys_toList (t := slots)).imp fun h ↦
     Nat.compare_eq_lt.mp ((FixedBytes.compare_toNat _ _) ▸ h)
 
 private theorem retainedSlotsOther (before after : RawSlots) (key : Bytes32) (q : Nibbles)
@@ -177,11 +179,11 @@ private theorem retainedSlotsOther (before after : RawSlots) (key : Bytes32) (q 
   have orderedBefore := (rawSlotsOrdered before).filter (contributes q)
   have orderedAfter := (rawSlotsOrdered after).filter (contributes q)
   have distinctBefore : (before.toList.filter (contributes q)).Nodup :=
-    orderedBefore.imp (S := fun a b => a ≠ b) fun h eq => (Nat.lt_irrefl _) (eq ▸ h)
+    orderedBefore.imp (S := fun a b ↦ a ≠ b) fun h eq ↦ (Nat.lt_irrefl _) (eq ▸ h)
   have distinctAfter : (after.toList.filter (contributes q)).Nodup :=
-    orderedAfter.imp (S := fun a b => a ≠ b) fun h eq => (Nat.lt_irrefl _) (eq ▸ h)
-  apply List.Perm.eq_of_pairwise (le := fun (a b : Bytes32 × U256) => a.1.toNat < b.1.toNat)
-    (fun _ _ _ _ ab ba => (Nat.lt_asymm ab ba).elim) orderedBefore orderedAfter
+    orderedAfter.imp (S := fun a b ↦ a ≠ b) fun h eq ↦ (Nat.lt_irrefl _) (eq ▸ h)
+  apply List.Perm.eq_of_pairwise (le := fun (a b : Bytes32 × U256) ↦ a.1.toNat < b.1.toNat)
+    (fun _ _ _ _ ab ba ↦ (Nat.lt_asymm ab ba).elim) orderedBefore orderedAfter
   apply (List.perm_ext_iff_of_nodup distinctBefore distinctAfter).2
   rintro ⟨k, v⟩
   simp only [List.mem_filter, Std.ExtTreeMap.mem_toList_iff_getElem?_eq_some]
@@ -218,7 +220,8 @@ private theorem preparedStorage_insert_at_sole_later_key (σ τ : MathState)
     (noLaterAlias : ∀ k v, ((σ.storage[addr]?).getD ∅)[k]? = some v →
       key.toNat < k.toNat → v = U256.zero ∨ securedSlot k ≠ securedSlot key) :
     Id.run (storageTrieMap (m := Id) τ addr) =
-      (Id.run (storageTrieMap (m := Id) σ addr)).insert (securedSlot key) (encodeStorage value) := by
+      (Id.run (storageTrieMap (m := Id) σ addr)).insert (securedSlot key)
+        (encodeStorage value) := by
   apply Std.ExtTreeMap.ext_getElem?
   intro q
   simp only [Std.ExtTreeMap.getElem?_insert, Std.compare_eq_iff_eq,
@@ -227,8 +230,8 @@ private theorem preparedStorage_insert_at_sole_later_key (σ τ : MathState)
   · subst q
     rw [ite_eq_left rfl]
     have h := preparedAfterWriteAt ((τ.storage[addr]?).getD ∅) key value selected nonzero
-      (fun k v lookup later => noLaterAlias k v
-        ((others k (fun eq => (Nat.lt_irrefl _) (eq ▸ later))).trans lookup) later)
+      (fun k v lookup later ↦ noLaterAlias k v
+        ((others k (fun eq ↦ (Nat.lt_irrefl _) (eq ▸ later))).trans lookup) later)
     rw [prepareSlotsLookup] at h
     cases result : lastSlotEncoding (securedSlot key) ((τ.storage[addr]?).getD ∅).toList
     · simp [result, Option.orElse] at h
@@ -238,7 +241,8 @@ private theorem preparedStorage_insert_at_sole_later_key (σ τ : MathState)
       ← lastSlotEncodingFilter q ((τ.storage[addr]?).getD ∅).toList,
       retainedSlotsOther _ _ key q hit others]
 
-private theorem preparedStorage_erase_at_sole_key (σ τ : MathState) (addr : Address) (key : Bytes32)
+private theorem preparedStorage_erase_at_sole_key (σ τ : MathState) (addr : Address)
+    (key : Bytes32)
     (selected : ((τ.storage[addr]?).getD ∅)[key]? = none)
     (others : ∀ k : Bytes32, k ≠ key →
       ((σ.storage[addr]?).getD ∅)[k]? = ((τ.storage[addr]?).getD ∅)[k]?)
@@ -248,14 +252,15 @@ private theorem preparedStorage_erase_at_sole_key (σ τ : MathState) (addr : Ad
       (Id.run (storageTrieMap (m := Id) σ addr)).erase (securedSlot key) := by
   apply Std.ExtTreeMap.ext_getElem?
   intro q
-  simp only [Std.ExtTreeMap.getElem?_erase, Std.compare_eq_iff_eq, preparedStorageLookup_last_contribution]
+  simp only [Std.ExtTreeMap.getElem?_erase, Std.compare_eq_iff_eq,
+    preparedStorageLookup_last_contribution]
   by_cases hit : securedSlot key = q
   · subst q
     rw [ite_eq_left rfl]
     apply lastSlotEncodingNone
     intro k v h
     have lookup := Std.ExtTreeMap.mem_toList_iff_getElem?_eq_some.mp h
-    have other : k ≠ key := fun eq => by
+    have other : k ≠ key := fun eq ↦ by
       subst k
       rw [selected] at lookup
       contradiction
@@ -266,39 +271,50 @@ private theorem preparedStorage_erase_at_sole_key (σ τ : MathState) (addr : Ad
       retainedSlotsOther _ _ key q hit others]
 
 private theorem slotLookup_eq_bind (σ : MathState) (addr : Address) (key : Bytes32) :
-    ((σ.storage[addr]?).getD ∅)[key]? = (σ.storage[addr]?).bind (fun slots => slots[key]?) := by
+    ((σ.storage[addr]?).getD ∅)[key]? = (σ.storage[addr]?).bind (fun slots ↦ slots[key]?) := by
   cases h : σ.storage[addr]? <;> simp
 
 private theorem rawStorage_apply_other (σ : MathState) (d : BlockDiff)
     (addr : Address) (key : Bytes32) (uncleared : addr ∉ d.storageClears)
     (single : ∀ k : Bytes32, k ≠ key →
-      (d.storageChanges[addr]?).bind (fun writes => writes[k]?) = none) :
+      (d.storageChanges[addr]?).bind (fun writes ↦ writes[k]?) = none) :
     ∀ k : Bytes32, k ≠ key →
       ((σ.storage[addr]?).getD ∅)[k]? = (((σ.apply d).storage[addr]?).getD ∅)[k]? := by
   intro k other
   simpa only [slotLookup_eq_bind, ite_eq_right uncleared] using
     (MathState.apply_storage_slot_of_no_write σ d addr k (single k other)).symm
 
+/-- One explicit nonzero write at an uncleared address inserts its encoded value at
+the secured slot path of the prepared storage map. No other slot of the address may
+be written, and no later raw slot with a nonzero value may share that path. Source:
+`src/ethereum/state_mpt.py:133–161` and
+`src/ethereum/merkle_patricia_trie.py:407–475` at `59c1473d`. -/
 private theorem preparedStorage_apply_one_write (σ : MathState) (d : BlockDiff)
     (addr : Address) (key : Bytes32) (value : U256) (nonzero : value ≠ U256.zero)
     (uncleared : addr ∉ d.storageClears)
-    (write : (d.storageChanges[addr]?).bind (fun writes => writes[key]?) = some value)
+    (write : (d.storageChanges[addr]?).bind (fun writes ↦ writes[key]?) = some value)
     (single : ∀ k : Bytes32, k ≠ key →
-      (d.storageChanges[addr]?).bind (fun writes => writes[k]?) = none)
+      (d.storageChanges[addr]?).bind (fun writes ↦ writes[k]?) = none)
     (noLaterAlias : ∀ k v, ((σ.storage[addr]?).getD ∅)[k]? = some v →
       key.toNat < k.toNat → v = U256.zero ∨ securedSlot k ≠ securedSlot key) :
     Id.run (storageTrieMap (m := Id) (σ.apply d) addr) =
-      (Id.run (storageTrieMap (m := Id) σ addr)).insert (securedSlot key) (encodeStorage value) := by
+      (Id.run (storageTrieMap (m := Id) σ addr)).insert (securedSlot key)
+        (encodeStorage value) := by
   apply preparedStorage_insert_at_sole_later_key σ (σ.apply d) addr key value nonzero _
     (rawStorage_apply_other σ d addr key uncleared single) noLaterAlias
   rw [slotLookup_eq_bind]
   exact MathState.apply_storage_slot_of_write_ne_zero σ d addr key value write nonzero
 
+/-- One explicit zero write at an uncleared address erases the secured slot path of
+the prepared storage map. No other slot of the address may be written, and no other
+raw slot with a nonzero value may share that path. Source:
+`src/ethereum/state_mpt.py:133–161` and
+`src/ethereum/merkle_patricia_trie.py:407–475` at `59c1473d`. -/
 private theorem preparedStorage_apply_one_delete (σ : MathState) (d : BlockDiff)
     (addr : Address) (key : Bytes32) (uncleared : addr ∉ d.storageClears)
-    (write : (d.storageChanges[addr]?).bind (fun writes => writes[key]?) = some U256.zero)
+    (write : (d.storageChanges[addr]?).bind (fun writes ↦ writes[key]?) = some U256.zero)
     (single : ∀ k : Bytes32, k ≠ key →
-      (d.storageChanges[addr]?).bind (fun writes => writes[k]?) = none)
+      (d.storageChanges[addr]?).bind (fun writes ↦ writes[k]?) = none)
     (noOtherAlias : ∀ k v, ((σ.storage[addr]?).getD ∅)[k]? = some v → k ≠ key →
       v = U256.zero ∨ securedSlot k ≠ securedSlot key) :
     Id.run (storageTrieMap (m := Id) (σ.apply d) addr) =
@@ -308,33 +324,40 @@ private theorem preparedStorage_apply_one_delete (σ : MathState) (d : BlockDiff
   rw [slotLookup_eq_bind]
   exact MathState.apply_storage_slot_of_write_zero σ d addr key write
 
-private theorem canonicalStorageRoot_congr_prepared (consts : HashConsts) (σ : MathState) (addr : Address)
-    (prepared : Prepared) (h : Id.run (storageTrieMap (m := Id) σ addr) = prepared) :
+private theorem canonicalStorageRoot_congr_prepared (consts : HashConsts) (σ : MathState)
+    (addr : Address) (prepared : Prepared)
+    (h : Id.run (storageTrieMap (m := Id) σ addr) = prepared) :
     Id.run (storageRoot (m := Id) consts σ addr) =
       Id.run (mathRoot (m := Id) consts.emptyTrieRoot prepared) := by
   change Id.run (mathRoot (m := Id) consts.emptyTrieRoot
     (Id.run (storageTrieMap (m := Id) σ addr))) = _
   rw [h]
 
+/-- Under the premises of `preparedStorage_apply_one_write`, the canonical storage root
+after the write is the root of the prepared map with the encoded value inserted. -/
 private theorem storageRoot_apply_one_write (consts : HashConsts) (σ : MathState) (d : BlockDiff)
     (addr : Address) (key : Bytes32) (value : U256) (nonzero : value ≠ U256.zero)
     (uncleared : addr ∉ d.storageClears)
-    (write : (d.storageChanges[addr]?).bind (fun writes => writes[key]?) = some value)
+    (write : (d.storageChanges[addr]?).bind (fun writes ↦ writes[key]?) = some value)
     (single : ∀ k : Bytes32, k ≠ key →
-      (d.storageChanges[addr]?).bind (fun writes => writes[k]?) = none)
+      (d.storageChanges[addr]?).bind (fun writes ↦ writes[k]?) = none)
     (noLaterAlias : ∀ k v, ((σ.storage[addr]?).getD ∅)[k]? = some v →
       key.toNat < k.toNat → v = U256.zero ∨ securedSlot k ≠ securedSlot key) :
     Id.run (storageRoot (m := Id) consts (σ.apply d) addr) =
       Id.run (mathRoot (m := Id) consts.emptyTrieRoot
-        ((Id.run (storageTrieMap (m := Id) σ addr)).insert (securedSlot key) (encodeStorage value))) :=
+        ((Id.run (storageTrieMap (m := Id) σ addr)).insert (securedSlot key)
+          (encodeStorage value))) :=
   canonicalStorageRoot_congr_prepared consts (σ.apply d) addr _
-    (preparedStorage_apply_one_write σ d addr key value nonzero uncleared write single noLaterAlias)
+    (preparedStorage_apply_one_write σ d addr key value nonzero uncleared write single
+      noLaterAlias)
 
+/-- Under the premises of `preparedStorage_apply_one_delete`, the canonical storage root
+after the deletion is the root of the prepared map with the secured slot path erased. -/
 private theorem storageRoot_apply_one_delete (consts : HashConsts) (σ : MathState) (d : BlockDiff)
     (addr : Address) (key : Bytes32) (uncleared : addr ∉ d.storageClears)
-    (write : (d.storageChanges[addr]?).bind (fun writes => writes[key]?) = some U256.zero)
+    (write : (d.storageChanges[addr]?).bind (fun writes ↦ writes[key]?) = some U256.zero)
     (single : ∀ k : Bytes32, k ≠ key →
-      (d.storageChanges[addr]?).bind (fun writes => writes[k]?) = none)
+      (d.storageChanges[addr]?).bind (fun writes ↦ writes[k]?) = none)
     (noOtherAlias : ∀ k v, ((σ.storage[addr]?).getD ∅)[k]? = some v → k ≠ key →
       v = U256.zero ∨ securedSlot k ≠ securedSlot key) :
     Id.run (storageRoot (m := Id) consts (σ.apply d) addr) =

@@ -478,7 +478,8 @@ open. A direct ordered-tree fold is a separate optimization under
   same digest path. A zero write erases the path if no other raw slot with
   a nonzero value has that path. Every other prepared lookup is unchanged.
   Each equality gives the canonical storage root of the edited prepared
-  map, using the supplied empty trie root.
+  map, using the supplied empty trie root. These laws stay private until the
+  source root agreement proof below uses them.
 - **Source root agreement (open).** The full backend must prove the commuting
   equation for `mathStateRoot (σ.apply d)`, the root after
   `apply_changes_to_state` (`state_mpt.py:133–161`) or
