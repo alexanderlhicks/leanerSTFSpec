@@ -64,8 +64,8 @@ private def entryRecord (container : String) (id : FixtureId) (value : Lean.Json
 entry-index order within each test. The file label selects `blocks[]` in
 `blockchain_tests/` files or `engineNewPayloads[]` in `blockchain_tests_engine/`
 files. `FixtureId.blockIndex` is the entry's zero-based position in that
-container. The projection validates the format, metadata and relevant
-container shapes. -/
+container. This is not the future `parseBlockchainFile`/`parseEngineFile` API.
+Only the format, metadata and relevant container shapes are validated here. -/
 def extractGuestRecords (file : String) (value : Lean.Json) :
     Except FixtureError (Array GuestRecord) := do
   let shape ← fixtureShape file
@@ -185,13 +185,14 @@ private theorem entryRecord_width {container : String} {id : FixtureId} {entry :
     subst record
     simpa using length
 
-private def allExpectedWidth (records : Array GuestRecord) : Prop :=
+/-- Every record has a 43-byte expected output. -/
+private def AllExpectedWidth (records : Array GuestRecord) : Prop :=
   ∀ record ∈ records, record.expected.size = 43
 
 /-- Every record of a successful extraction has a 43-byte expected output. -/
 private theorem extractGuestRecords_width {file : String} {value : Lean.Json}
     {records : Array GuestRecord} (returned : extractGuestRecords file value = .ok records) :
-    allExpectedWidth records := by
+    AllExpectedWidth records := by
   unfold extractGuestRecords at returned
   simp only [bind_pure] at returned
   cases shapeObserved : fixtureShape file with
@@ -205,7 +206,7 @@ private theorem extractGuestRecords_width {file : String} {value : Lean.Json}
       contradiction
     | ok tests =>
       simp only [shapeObserved, testsObserved, bind, Except.bind] at returned
-      refine array_forIn_preserves _ _ records _ allExpectedWidth (by simp [allExpectedWidth]) ?_
+      refine array_forIn_preserves _ _ records _ AllExpectedWidth (by simp [AllExpectedWidth]) ?_
         returned
       rintro ⟨testId, test⟩ _ prior step priorWidth found
       simp only [pure, Except.pure, throw] at found
@@ -214,7 +215,7 @@ private theorem extractGuestRecords_width {file : String} {value : Lean.Json}
         | split at found
       simp only [Except.ok.injEq] at found
       subst step
-      refine range_forIn'_preserves _ _ _ _ allExpectedWidth priorWidth ?_ (by assumption)
+      refine range_forIn'_preserves _ _ _ _ AllExpectedWidth priorWidth ?_ (by assumption)
       intro index member before next beforeWidth observed
       repeat first
         | contradiction
@@ -231,7 +232,7 @@ private theorem extractGuestRecords_width {file : String} {value : Lean.Json}
 
 /-- Every record of a successful text parse has a 43-byte expected output. -/
 private theorem parseGuestRecords_width {file text : String} {records : Array GuestRecord}
-    (returned : parseGuestRecords file text = .ok records) : allExpectedWidth records := by
+    (returned : parseGuestRecords file text = .ok records) : AllExpectedWidth records := by
   unfold parseGuestRecords at returned
   simp only [bind, Except.bind] at returned
   split at returned
@@ -240,7 +241,7 @@ private theorem parseGuestRecords_width {file text : String} {records : Array Gu
 
 /-- The entry is an object whose two guest strings decode to the record's exact input and
 expected bytes. -/
-private def pairedEntryBytes (container : String) (id : FixtureId) (entry : Lean.Json)
+private def PairedEntryBytes (container : String) (id : FixtureId) (entry : Lean.Json)
     (record : GuestRecord) : Prop :=
   let location := s!"{id.file}:{id.testId}:{container}[{id.blockIndex}]"
   ∃ (fields : Std.TreeMap.Raw String Lean.Json compare) (rawInput rawExpected : Lean.Json)
@@ -255,7 +256,7 @@ private def pairedEntryBytes (container : String) (id : FixtureId) (entry : Lean
 
 private theorem entryRecord_projected {container : String} {id : FixtureId} {entry : Lean.Json}
     {record : GuestRecord} (emitted : entryRecord container id entry = .ok (some record)) :
-    record.id = id ∧ pairedEntryBytes container id entry record := by
+    record.id = id ∧ PairedEntryBytes container id entry record := by
   unfold entryRecord at emitted
   obtain ⟨fields, entries, emitted⟩ := successful_bind emitted
   cases inputFound : fields.get? "statelessInputBytes" <;>
@@ -282,7 +283,7 @@ private theorem entryRecord_projected {container : String} {id : FixtureId} {ent
 /-- The record comes from a test row of the file's object map. Its identity carries the file
 label, test ID, `_info.hash` and zero-based container index, and its bytes are the decoded
 paired guest fields of that entry. -/
-private def recordSource (file : String) (value : Lean.Json) (record : GuestRecord) : Prop :=
+private def RecordSource (file : String) (value : Lean.Json) (record : GuestRecord) : Prop :=
   ∃ (shape : FixtureShape) (tests : Std.TreeMap.Raw String Lean.Json compare) (testId : String)
     (test info rawHash rawEntries : Lean.Json) (infoHash : String)
     (entries : Array Lean.Json) (index : Nat) (inBounds : index < entries.size),
@@ -296,18 +297,18 @@ private def recordSource (file : String) (value : Lean.Json) (record : GuestReco
     array (file ++ ":" ++ testId ++ "." ++ shape.container) rawEntries = .ok entries ∧
     record.id = { file, testId, blockIndex := index, infoHash } ∧
     entryRecord shape.container record.id entries[index] = .ok (some record) ∧
-    pairedEntryBytes shape.container record.id entries[index] record
+    PairedEntryBytes shape.container record.id entries[index] record
 
-/-- Every record of a successful extraction has a `recordSource` witness. -/
+/-- Every record of a successful extraction has a `RecordSource` witness. -/
 private theorem extractGuestRecords_source {file : String} {value : Lean.Json}
     {records : Array GuestRecord} (returned : extractGuestRecords file value = .ok records) :
-    ∀ record ∈ records, recordSource file value record := by
+    ∀ record ∈ records, RecordSource file value record := by
   unfold extractGuestRecords at returned
   simp only [bind_pure] at returned
   obtain ⟨shape, shapeObserved, returned⟩ := successful_bind returned
   obtain ⟨tests, testsObserved, returned⟩ := successful_bind returned
   let invariant := fun records : Array GuestRecord ↦
-    ∀ record ∈ records, recordSource file value record
+    ∀ record ∈ records, RecordSource file value record
   refine array_forIn_preserves tests.toArray #[] records _ invariant (by simp [invariant]) ?_
     returned
   rintro ⟨testId, test⟩ testMember prior step priorValid found
@@ -355,12 +356,12 @@ private theorem extractGuestRecords_source {file : String} {value : Lean.Json}
       rw [idMatches]
       exact ⟨projected, bytes⟩
 
-/-- Every record of a successful text parse has a `recordSource` witness in the JSON value
+/-- Every record of a successful text parse has a `RecordSource` witness in the JSON value
 that `Lean.Json.parse` returns. -/
 private theorem parseGuestRecords_source {file text : String} {records : Array GuestRecord}
     (returned : parseGuestRecords file text = .ok records) :
     ∃ value, Lean.Json.parse text = .ok value ∧
-      ∀ record ∈ records, recordSource file value record := by
+      ∀ record ∈ records, RecordSource file value record := by
   unfold parseGuestRecords at returned
   cases parsed : Lean.Json.parse text with
   | error err =>
@@ -372,7 +373,7 @@ private theorem parseGuestRecords_source {file text : String} {records : Array G
 
 end STFSpec.Conformance.Internal
 
-/-! ## Extraction completeness and traversal order -/
+/-! ### Extraction completeness and traversal order -/
 
 namespace STFSpec.Conformance.Internal
 
@@ -452,12 +453,12 @@ private theorem ascending_range_visits {β : Type}
   · intro index member before done
     exact yielded index (Std.Legacy.Range.mem_of_mem_range' member) before done
 
-/-- A successful extraction contains every record with a `recordSource` witness, so the
-witness characterizes membership exactly. -/
-private theorem extractor_contains_source {file : String} {value : Lean.Json}
+/-- A successful extraction contains every record with a `RecordSource` witness. Together
+with `extractGuestRecords_source`, the witness characterizes membership exactly. -/
+private theorem extractGuestRecords_mem_of_source {file : String} {value : Lean.Json}
     {records : Array GuestRecord} {record : GuestRecord}
     (returned : extractGuestRecords file value = .ok records)
-    (source : recordSource file value record) :
+    (source : RecordSource file value record) :
     record ∈ records := by
   obtain ⟨shape, tests, testId, test, info, rawHash, rawEntries, infoHash, entries, index,
     inBounds, shapeOk, testsOk, member, infoOk, rawHashOk, hashOk, rawEntriesOk, entriesOk, idOk,
@@ -588,17 +589,18 @@ private theorem extractor_contains_source {file : String} {value : Lean.Json}
     obtain ⟨accumulated, accumulatedObserved, seen⟩ := successful_bind seen
     cases seen
 
-/-- A successful text parse contains every record with a `recordSource` witness in the
+/-- A successful text parse contains every record with a `RecordSource` witness in the
 parsed JSON value. -/
-private theorem parser_contains_source {file text : String} {value : Lean.Json}
+private theorem parseGuestRecords_mem_of_source {file text : String} {value : Lean.Json}
     {records : Array GuestRecord} {record : GuestRecord}
     (returned : parseGuestRecords file text = .ok records)
-    (parsed : Lean.Json.parse text = .ok value) (source : recordSource file value record) :
+    (parsed : Lean.Json.parse text = .ok value) (source : RecordSource file value record) :
     record ∈ records := by
   unfold parseGuestRecords at returned
   rw [parsed] at returned
-  exact extractor_contains_source returned source
+  exact extractGuestRecords_mem_of_source returned source
 
+/-- The list of pieces pairs each item, in order, with one piece that `emits` allows. -/
 private inductive Pieces {α β : Type} (emits : α → List β → Prop) :
     List α → List (List β) → Prop where
   | nil : Pieces emits [] []
@@ -708,7 +710,7 @@ private def TestPiece (file : String) (shape : FixtureShape)
 
 /-- A successful extraction is the concatenation of one piece per row in the raw object map's
 `toArray.toList` order. -/
-private theorem extractor_respects_traversal {file : String} {value : Lean.Json}
+private theorem extractGuestRecords_traversal {file : String} {value : Lean.Json}
     {records : Array GuestRecord} (returned : extractGuestRecords file value = .ok records) :
     ∃ (shape : FixtureShape) (tests : Std.TreeMap.Raw String Lean.Json compare)
         (pieces : List (List GuestRecord)),
@@ -764,7 +766,7 @@ private theorem extractor_respects_traversal {file : String} {value : Lean.Json}
 
 /-- A successful text parse is the concatenation of one piece per row in the parsed raw
 object map's `toArray.toList` order. -/
-private theorem parser_respects_traversal {file text : String} {records : Array GuestRecord}
+private theorem parseGuestRecords_traversal {file text : String} {records : Array GuestRecord}
     (returned : parseGuestRecords file text = .ok records) :
     ∃ (value : Lean.Json) (shape : FixtureShape) (tests : Std.TreeMap.Raw String Lean.Json compare)
         (pieces : List (List GuestRecord)),
@@ -780,7 +782,7 @@ private theorem parser_respects_traversal {file text : String} {records : Array 
   | ok value =>
     simp only [parsed, Except.mapError, bind, Except.bind] at returned
     obtain ⟨shape, tests, pieces, format, objectRead, ordered, collapsed⟩ :=
-      extractor_respects_traversal returned
+      extractGuestRecords_traversal returned
     exact ⟨value, shape, tests, pieces, rfl, format, objectRead, ordered, collapsed⟩
 
 end STFSpec.Conformance.Internal

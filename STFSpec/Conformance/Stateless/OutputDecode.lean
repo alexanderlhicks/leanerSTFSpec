@@ -112,6 +112,8 @@ theorem deserializeStatelessOutput_serializeStatelessOutput (result : StatelessV
 
 end STFSpec.Conformance
 
+/-! ### Exact re-encoding of accepted outputs -/
+
 namespace STFSpec.Conformance
 
 open STFSpec.Base STFSpec.Stateless
@@ -216,8 +218,8 @@ private theorem reencode_fields (wire : ByteArray) (width : wire.size = 43)
   exact output_parts bytes.toList listFlag
 
 /-- Serializing a decoded output reproduces the accepted wire bytes exactly. -/
-private theorem serialize_successful_output {wire : ByteArray} {result : StatelessValidationResult}
-    (success : deserializeStatelessOutput wire = .ok result) :
+private theorem serializeStatelessOutput_of_deserializeStatelessOutput_eq_ok {wire : ByteArray}
+    {result : StatelessValidationResult} (success : deserializeStatelessOutput wire = .ok result) :
     serializeStatelessOutput result = wire := by
   by_cases width : wire.size = 43
   · have inBounds : 32 < wire.size := by omega
@@ -225,17 +227,19 @@ private theorem serialize_successful_output {wire : ByteArray} {result : Statele
     have flagAt : wire[32]? = some flag := getElem?_pos wire 32 inBounds
     rw [deserializeStatelessOutput, ite_eq_left width, flagAt] at success
     cases flagRead : decodeFlag flag with
-    | error error => simp [flagRead, bind, Except.bind] at success
-    | ok ok =>
+    | error failure => simp [flagRead, bind, Except.bind] at success
+    | ok decoded =>
       cases rootRead : Hash32.ofBytes? ((Bytes.ofByteArray wire).extract 0 32) with
       | none => simp [flagRead, rootRead, bind, Except.bind] at success
       | some root =>
         cases chainRead : U64.ofLeBytes? ((Bytes.ofByteArray wire).extract 33 41) with
         | none => simp [flagRead, rootRead, chainRead, bind, Except.bind] at success
         | some chain =>
-          simp [flagRead, rootRead, chainRead, bind, Except.bind, pure, Except.pure] at success
+          simp only [flagRead, rootRead, chainRead, bind, Except.bind, pure, Except.pure,
+            Except.ok.injEq] at success
           subst result
-          exact reencode_fields wire width flag flagAt ok flagRead root rootRead chain chainRead
+          exact reencode_fields wire width flag flagAt decoded flagRead root rootRead chain
+            chainRead
   · simp [deserializeStatelessOutput, width] at success
 
 end STFSpec.Conformance

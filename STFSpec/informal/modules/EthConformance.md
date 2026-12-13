@@ -68,7 +68,7 @@ empty request arrays.
 | EELS item | Line | Spec declaration | Notes |
 |---|---|---|---|
 | `forks/amsterdam/stateless_host.py::serialize_stateless_input` | 32–38 at `59c1473d` | `serializeStatelessInput` | schema-prefixed SSZ input bytes |
-| `forks/amsterdam/stateless_host.py::deserialize_stateless_output` | 41–43 at `59c1473d` | `deserializeStatelessOutput` | implemented below, with both output directions of L-host-inverse (§7) and exact byte checks (§4) |
+| `forks/amsterdam/stateless_host.py::deserialize_stateless_output` | 41–43 at `59c1473d` | `deserializeStatelessOutput` | implemented below, with both output directions of L-host-inverse (§7) and complete field and byte checks (§4) |
 | `forks/amsterdam/stateless_host.py::build_stateless_input` | 46–120 at `59c1473d` | `buildStatelessInput` | host assembly from block data and supplied witness, requests, BAL and chain ID (L-build) |
 | `forks/amsterdam/execution_engine/requests.py::decode_execution_requests` | 173 | `decodeExecutionRequests` | engine wire form → typed; outside the guest call closure (a name-based static call-graph pass from `run_stateless_guest`) |
 | `forks/amsterdam/execution_engine/requests.py::REQUEST_ITEM_TYPES` | 119 at `59c1473d` | request-type table in `decodeExecutionRequests` (internal) | type byte → (item container, item size, name); replaces the five per-type decoders removed at v21.0.6 |
@@ -96,10 +96,10 @@ The following local operations implement R2/R9 fixture handling. Field provenanc
 |---|---|---|---|
 | `FixtureId`, `GuestRecord` | §5 fields, unchanged; raw byte pairs with the zero-based entry index in the file format's container (`blocks[]` or `engineNewPayloads[]`) | extraction checks expected length; no guest errors are represented | **implemented but unproved**; `STFSpec/Conformance/Fixtures/Types.lean`, field and byte guards in `Fixtures/Tests.lean` |
 | `Internal.decodeHex : String → String → Except FixtureError ByteArray` | exact `0x`, even ASCII hex digits, including empty bytes; UTF-8 byte offsets in errors | prefix, odd length, first invalid nibble | **implemented but unproved**; upper/lower case, empty, odd/nonhex/whitespace/Unicode and dual-invalid guards |
-| `Internal.extractGuestRecords : String → Json → Except FixtureError (Array GuestRecord)` | archive-relative blockchain/engine file label selecting the container (`blocks` or `engineNewPayloads`); tests in the raw object map's `toArray` order; relevant `_info`/container shapes; paired bytes at increasing original indices within each test; an entry with neither field is recordless; ignores validity labels, debug witness and `executionWitnessMutated` | file format, file/test object, `_info`/hash/string/hex/32-byte width, fixture-format, conflicting container shape, container array, entry object, paired presence, input string/hex, output string/hex/43-byte width | **expected width, exact record membership and traversal order proved** by `extractGuestRecords_width`, `extractGuestRecords_source`, `extractor_contains_source` and `extractor_respects_traversal` in `STFSpec/Conformance/Fixtures/Extract.lean`. Guards cover direct bytes/identity in both formats, missing pairs, recordless payloads, malformed fields/containers/payloads, cross-format identity, mutated-witness and label independence |
-| `Internal.parseGuestRecords : String → String → Except FixtureError (Array GuestRecord)` | Lean standard JSON parser followed by the projection above; duplicate-key rejection is host-owned | JSON syntax, then projection failures | **expected width, exact record membership and traversal order proved** by `parseGuestRecords_width`, `parseGuestRecords_source`, `parser_contains_source` and `parser_respects_traversal` in `STFSpec/Conformance/Fixtures/Extract.lean`. Guards cover malformed/trailing JSON. The `scripts/FixtureRecordsMain.lean` batch executable checks original authenticated JSON files; its ordinary mode checks counts, while requested content mode emits actual identities/input/expected hex for host byte comparison |
-| `Internal.sortedIndex` | lexicographic order on file, test ID, natural entry index and information hash | first adjacent repeated complete identity after sorting | **exact result and error, permutation, pairwise order and duplicate-free success proved** by `sortedIndex_firstAdjacentRepeat`, `sortedIndex_success_perm`, `sortedIndex_success_pairwise`, `sortedIndex_success_nodup` and `sortedIndex_success_iff_input_nodup` in `STFSpec/Conformance/Fixtures/Index.lean`; guards compare the complete payload for multiple repeats |
-| `Internal.boundedIndex` | a sorted identity is kept if fewer than the caller-supplied bound of earlier identities have the same containing directory, or its path has an `eip8025_optional_proofs` component | propagates the exact sort error before selection | **exact projection, sublist, exception retention and error propagation proved** by `bounded_index_projection`, `bounded_index_result_sublist`, `bounded_index_keeps_guest_proofs` and `bounded_index_propagates_error` in `Index.lean`; existing guards cover bounds, unsorted input and the path exception |
+| `Internal.extractGuestRecords : String → Json → Except FixtureError (Array GuestRecord)` | archive-relative blockchain/engine file label selecting the container (`blocks` or `engineNewPayloads`); tests in the raw object map's `toArray` order; relevant `_info`/container shapes; paired bytes at increasing original indices within each test; an entry with neither field is recordless; ignores validity labels, debug witness and `executionWitnessMutated` | file format, file/test object, `_info`/hash/string/hex/32-byte width, fixture-format, conflicting container shape, container array, entry object, paired presence, input string/hex, output string/hex/43-byte width | **discharged** for expected width, exact record membership and traversal order (L-extract-membership, L-extract-traversal) by `extractGuestRecords_width`, `extractGuestRecords_source`, `extractGuestRecords_mem_of_source` and `extractGuestRecords_traversal` in `STFSpec/Conformance/Fixtures/Extract.lean`. The order of test IDs stays open (§10). Guards cover direct bytes/identity in both formats, missing pairs, recordless payloads, malformed fields/containers/payloads, cross-format identity, mutated-witness and label independence |
+| `Internal.parseGuestRecords : String → String → Except FixtureError (Array GuestRecord)` | Lean standard JSON parser followed by the projection above; duplicate-key rejection is host-owned | JSON syntax, then projection failures | **discharged** for expected width, exact record membership and traversal order by `parseGuestRecords_width`, `parseGuestRecords_source`, `parseGuestRecords_mem_of_source` and `parseGuestRecords_traversal` in `STFSpec/Conformance/Fixtures/Extract.lean`. Guards cover malformed/trailing JSON. The `scripts/FixtureRecordsMain.lean` batch executable checks original authenticated JSON files; its ordinary mode checks counts, while requested content mode emits actual identities/input/expected hex for host byte comparison |
+| `Internal.sortedIndex` | lexicographic order on file, test ID, natural entry index and `_info.hash` | first adjacent repeated complete identity after sorting | **discharged** (L-sorted-index): the exact result and error, permutation, pairwise order and duplicate-free success are proved by `sortedIndex_firstAdjacentRepeat`, `sortedIndex_success_perm`, `sortedIndex_success_pairwise`, `sortedIndex_success_nodup` and `sortedIndex_success_iff_input_nodup` in `STFSpec/Conformance/Fixtures/Index.lean`. A guard compares the complete reported identity for multiple repeats |
+| `Internal.boundedIndex` | a sorted identity is kept if fewer than the caller-supplied bound of earlier identities have the same containing directory, or its path has an `eip8025_optional_proofs` component | propagates the exact sort error before selection | **discharged** (L-bounded-index): the exact projection, sublist, exception retention and error propagation are proved by `boundedIndex_eq_boundedProjection`, `boundedIndex_sublist`, `boundedIndex_mem_of_isGuestProofPath` and `boundedIndex_error_of_sortedIndex_error` in `Index.lean`. Existing guards cover bounds, unsorted input and the path exception. These helpers do not implement `selectSlice` and execute no guest |
 | `scripts/verify_fixture_archive.py` | authenticates a private snapshot size/SHA-256 before tar/JSON; strict JSON; safe unique JSON paths; full metadata test-count/hash/format/fork bijection; strict guest pairs; sorted index; optional Lean count checks and selected or full identity/byte-content comparisons; report identifies tracked source snapshot, selected parser artifact and requested/selected archive paths | authentication, archive/path/JSON, metadata/container/guest fields, metadata linkage, pinned file/record/distinct counts; optional Lean parse/count/content mismatch | **implemented but unproved**; `scripts/test_fixture_archive.py` regression cases, including dirty source/parser/selection provenance; archive counts and metadata links are tooling evidence only, semantic executions = 0 |
 
 For a raw object map with `Raw.WF`, Lean's TreeMap ordering law gives strictly increasing decoded `String` keys in `toArray.toList`. The pinned standard parser builds its object table by inserting decoded keys into an empty map. That parser source argument links the result to `Raw.WF` informally. The parser's recursive definitions are kernel-opaque, so the link is not proved (§10).
@@ -298,8 +298,9 @@ Large inputs (up to 8.4 MB) must be read into a `ByteArray` once and passed by o
 - [C] **L-verdict**: `runGuestRecord r = .pass ↔ runStatelessGuestChecked r.input = .ok r.expected`. In particular a `specBug` verdict never counts as a pass, and the public `runStatelessGuest` is not used.
 - [C] **L-host-inverse**: `deserializeStatelessInput (serializeStatelessInput x) = .ok x` for `x.WF`; `deserializeStatelessOutput (serializeStatelessOutput r) = .ok r`. `deserializeStatelessOutput_serializeStatelessOutput` proves the output clause for every raw result.
   Conversely, `deserializeStatelessOutput w = .ok r` implies
-  `serializeStatelessOutput r = w`. The private `serialize_successful_output`
-  theorem proves exact re-encoding for every accepted wire input.
+  `serializeStatelessOutput r = w`. The private theorem
+  `serializeStatelessOutput_of_deserializeStatelessOutput_eq_ok` proves exact
+  re-encoding for every accepted wire input.
 - [C] **L-requests-roundtrip**: `decodeExecutionRequests (encodeExecutionRequests rq) = .ok rq`.
   The exact accepted-wire inverse obligation is
   `decodeExecutionRequests w = .ok rq → encodeExecutionRequests rq = w`.
@@ -330,22 +331,23 @@ Large inputs (up to 8.4 MB) must be read into a `ByteArray` once and passed by o
   execute these laws with a synthetic oracle. The engine implementation, ordinary
   equations and checked result/error adapter (§10) remain open; this sketch does not
   fix the adapter's type or claim a compiled theorem. Generic coherence remains D5/X7.
-- [C] **Exact extracted record membership (proved).** For successful extraction,
-  a record is present exactly when `recordSource` witnesses its file label,
+- [C] **L-extract-membership** (proved). For successful extraction,
+  a record is present exactly when `RecordSource` witnesses its file label,
   test ID, `_info.hash` and zero-based index in the format's container, and
   decoding that entry's paired guest fields gives the complete recorded input
   and expected byte arrays. The text-wrapper laws refer to the exact JSON
   value returned by `Lean.Json.parse`.
-- [C] **Extraction traversal (proved).** The successful output is the
+- [C] **L-extract-traversal** (proved). The successful output is the
   concatenation of one piece for each row in the raw object map's
   `toArray.toList` order. Each record in a piece carries that row's test ID and
   hash. The piece's entry indices form a sublist of the original ascending range.
   The text-wrapper law identifies the same traversal for the parsed JSON value.
-- [C] **Sorted index (proved).** The comparison follows file, test ID, natural
-  entry index and information hash. The returned array is an ordered, distinct
-  permutation of the exact input. Every distinct input succeeds. The exact
-  error is the first identity that repeats adjacently after sorting.
-- [C] **Bounded index (proved).** Selection retains the sorted order. The
+- [C] **L-sorted-index** (proved). The comparison follows file, test ID,
+  natural entry index and `_info.hash`. The returned array is an ordered,
+  distinct permutation of the exact input. Every input without a repeated
+  identity succeeds. The exact error is the first identity that repeats
+  adjacently after sorting.
+- [C] **L-bounded-index** (proved). Selection retains the sorted order. The
   count for a directory is the number of earlier sorted identities in that
   directory, including earlier identities retained by the path exception.
   Every identity with the `eip8025_optional_proofs` path component is retained.
@@ -422,7 +424,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **EELS host environment.** The oracle's `hashlib`/OpenSSL (RIPEMD-160 availability, keccak source) and recursion limit are host-dependent and not pinned; each oracle run must record them (R7).
 - **Public tier inputs.** R5 `core` membership requires a committed registry of sentinel/O-row/unit/adversarial inputs: `FixtureId` alone has no outcome or registry-membership field. R5 `ci` leaves *k* unspecified, and the granularity of "fixture directory" needs a policy before freezing `selectSlice`. The implemented internal helper takes an explicit bound and uses the file’s containing directory; it does not choose a tier or alter the public signature. Guest-only registries and the agreed CI time-budget policy remain outstanding.
 - **Dependent runners and replay.** `BlockchainFixture`, `EngineFixture`, `Verdict`, `FailureRecord`, `runGuestRecord`, `verifyPin`, `runTier` and `replay` remain unimplemented pending their actual provider types and checked guest path. The internal host report/index is extraction evidence and provenance, not a replay record or a conformance report.
-- **Extraction refinement.** A kernel proof of well-formedness for the standard JSON parser's successful object result remains open.
+- **Extraction refinement.** `Lean.Json.parse` is built from partial definitions, which the kernel cannot unfold. No Lean proof can therefore show that its successful object result satisfies `Raw.WF`, which would make the extracted test IDs strictly increasing and distinct. Closing this needs a total parser or a host-side argument.
 - **Performance of the runner itself.** Parsing 6,905 JSON files (inputs up to 8.4 MB of hex) with `Lean.Json` is unmeasured; there is no Lean gzip, so extraction is scripted and must be covered by the pin check.
 - **Witness generator** excluded: fuzzing new blocks depends on the Python host; there is no Lean statement that the fixtures' witnesses are *minimal* or *sufficient* beyond the recorded outputs.
 - **Exception-name mapping** is warning-only (DECISIONS Q9); the table itself is unwritten, so the stateful runner currently checks only validity.

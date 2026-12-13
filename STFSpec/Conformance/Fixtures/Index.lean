@@ -48,6 +48,8 @@ def boundedIndex (bound : Nat) (index : Array FixtureId) :
 
 end STFSpec.Conformance.Internal
 
+/-! ### Sorted and bounded index laws -/
+
 namespace STFSpec.Conformance.Internal
 
 attribute [local instance] lexOrd
@@ -305,57 +307,6 @@ private theorem sortedIndex_firstAdjacentRepeat (index : Array FixtureId) :
     rw [scanned]
     rfl
 
-private theorem sortedIndex_error_firstAdjacentRepeat (index : Array FixtureId)
-    (reported : FixtureId) :
-    sortedIndex index = .error (.duplicateIdentity reported) ↔
-      firstAdjacentRepeat none (index.toList.mergeSort (fun a b ↦ identityCompare a b != .gt)) =
-        some reported := by
-  rw [sortedIndex_firstAdjacentRepeat]
-  cases found : firstAdjacentRepeat none
-      (index.toList.mergeSort (fun a b ↦ identityCompare a b != .gt)) with
-  | none => simp
-  | some repeated => simp
-
-private theorem sortedIndex_scan_pairwise (index : Array FixtureId) :
-    (index.toList.mergeSort (fun a b ↦ identityCompare a b != .gt)).Pairwise
-      (fun a b ↦ identityCompare a b != .gt) :=
-  List.pairwise_mergeSort identity_trans identity_total _
-
-private theorem firstAdjacentRepeat_prefix (ids : List FixtureId)
-    (previous : Option FixtureId) (reported : FixtureId)
-    (found : firstAdjacentRepeat previous ids = some reported) :
-    (previous = some reported ∧ ∃ suffix, ids = reported :: suffix) ∨
-    ∃ earlierIds suffix, ids = earlierIds ++ reported :: reported :: suffix ∧
-      firstAdjacentRepeat previous (earlierIds ++ [reported]) = none := by
-  induction ids generalizing previous with
-  | nil => simp [firstAdjacentRepeat] at found
-  | cons id rest ih =>
-    rw [firstAdjacentRepeat] at found
-    by_cases same : previous = some id
-    · rw [ite_eq_left same] at found
-      obtain rfl := Option.some.inj found
-      exact .inl ⟨same, rest, rfl⟩
-    · rw [ite_eq_right same] at found
-      rcases ih (some id) found with
-        ⟨sameId, suffix, restEq⟩ | ⟨earlierIds, suffix, restEq, earlier⟩
-      · obtain rfl := Option.some.inj sameId
-        exact .inr ⟨[], suffix, congrArg (List.cons id) restEq,
-          by simp [firstAdjacentRepeat, same]⟩
-      · exact .inr ⟨id :: earlierIds, suffix, congrArg (List.cons id) restEq,
-          by simp [firstAdjacentRepeat, same, earlier]⟩
-
-private theorem sortedIndex_duplicate_starts_at_first_pair (index : Array FixtureId)
-    (reported : FixtureId)
-    (returned : sortedIndex index = .error (.duplicateIdentity reported)) :
-    ∃ earlierIds suffix,
-      index.toList.mergeSort (fun a b ↦ identityCompare a b != .gt) =
-        earlierIds ++ reported :: reported :: suffix ∧
-      firstAdjacentRepeat none (earlierIds ++ [reported]) = none := by
-  have found := (sortedIndex_error_firstAdjacentRepeat index reported).mp returned
-  rcases firstAdjacentRepeat_prefix _ none reported found with ⟨impossible, _⟩ | witness
-  · contradiction
-  · exact witness
-
 private def precedingDirectoryCount (earlier : List FixtureId) (dir : String) : Nat :=
   earlier.countP fun id ↦ directory id.file == dir
 
@@ -438,7 +389,7 @@ private theorem bounded_scan_projection (bound : Nat) (rest earlier : List Fixtu
       simpa only [count, keep, Bool.false_eq_true, ite_false] using result
 
 /-- After a successful sort, `boundedIndex` equals `boundedProjection` of the sorted order. -/
-private theorem bounded_index_projection (bound : Nat) (input ordered : Array FixtureId)
+private theorem boundedIndex_eq_boundedProjection (bound : Nat) (input ordered : Array FixtureId)
     (sorted : sortedIndex input = .ok ordered) :
     boundedIndex bound input = .ok (boundedProjection bound ordered.toList []).toArray := by
   unfold boundedIndex
@@ -492,7 +443,7 @@ private theorem bounded_projection_keeps_guest_proofs (bound : Nat) (rest earlie
       · exact kept
 
 /-- `boundedIndex` returns the exact sort error. -/
-private theorem bounded_index_propagates_error (bound : Nat) (index : Array FixtureId)
+private theorem boundedIndex_error_of_sortedIndex_error (bound : Nat) (index : Array FixtureId)
     (error : FixtureError) (failed : sortedIndex index = .error error) :
     boundedIndex bound index = .error error := by
   unfold boundedIndex
@@ -500,24 +451,26 @@ private theorem bounded_index_propagates_error (bound : Nat) (index : Array Fixt
   rfl
 
 /-- A bounded selection is a sublist of the sorted order. -/
-private theorem bounded_index_result_sublist (bound : Nat)
+private theorem boundedIndex_sublist (bound : Nat)
     (input ordered selected : Array FixtureId)
     (sorted : sortedIndex input = .ok ordered)
     (bounded : boundedIndex bound input = .ok selected) :
     selected.toList.Sublist ordered.toList := by
   obtain rfl :=
-    Except.ok.inj ((bounded_index_projection bound input ordered sorted).symm.trans bounded)
+    Except.ok.inj
+      ((boundedIndex_eq_boundedProjection bound input ordered sorted).symm.trans bounded)
   rw [List.toList_toArray]
   exact bounded_projection_sublist bound ordered.toList []
 
 /-- A bounded selection keeps every sorted identity with a guest proof path. -/
-private theorem bounded_index_keeps_guest_proofs (bound : Nat)
+private theorem boundedIndex_mem_of_isGuestProofPath (bound : Nat)
     (input ordered selected : Array FixtureId)
     (sorted : sortedIndex input = .ok ordered) (bounded : boundedIndex bound input = .ok selected)
     (id : FixtureId) (member : id ∈ ordered.toList) (guest : isGuestProofPath id = true) :
     id ∈ selected.toList := by
   obtain rfl :=
-    Except.ok.inj ((bounded_index_projection bound input ordered sorted).symm.trans bounded)
+    Except.ok.inj
+      ((boundedIndex_eq_boundedProjection bound input ordered sorted).symm.trans bounded)
   rw [List.toList_toArray]
   exact bounded_projection_keeps_guest_proofs bound ordered.toList [] id member guest
 
