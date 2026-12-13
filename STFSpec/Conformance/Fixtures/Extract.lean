@@ -125,7 +125,8 @@ private theorem list_forIn'_preserves {α β : Type}
         exact finished ▸ inv
       | yield result =>
         simp only [observed, bind, Except.bind] at finished
-        exact ih result _ inv (fun a mem before next => preserved a (List.mem_cons_of_mem item mem) before next)
+        exact ih result _ inv
+          (fun a mem before next ↦ preserved a (List.mem_cons_of_mem item mem) before next)
           finished
 
 private theorem array_forIn_preserves {α β : Type}
@@ -137,8 +138,8 @@ private theorem array_forIn_preserves {α β : Type}
     (finished : forIn items initial action = .ok final) : invariant final := by
   rcases items with ⟨items⟩
   simp only [List.forIn_toArray] at finished
-  exact list_forIn'_preserves items initial final (fun item _ => action item) invariant start
-    (fun item member => preserved item (List.mem_toArray.mpr member)) finished
+  exact list_forIn'_preserves items initial final (fun item _ ↦ action item) invariant start
+    (fun item member ↦ preserved item (List.mem_toArray.mpr member)) finished
 
 private theorem range_forIn'_preserves {β : Type}
     (range : Std.Legacy.Range) (initial final : β)
@@ -149,7 +150,7 @@ private theorem range_forIn'_preserves {β : Type}
     (finished : forIn' range initial action = .ok final) : invariant final := by
   rw [Std.Legacy.Range.forIn'_eq_forIn'_range'] at finished
   exact list_forIn'_preserves _ initial final _ invariant start
-    (fun item member => preserved item (Std.Legacy.Range.mem_of_mem_range' member)) finished
+    (fun item member ↦ preserved item (Std.Legacy.Range.mem_of_mem_range' member)) finished
 
 private theorem successful_bind {α β : Type} {first : Except FixtureError α}
     {rest : α → Except FixtureError β} {result : β} (returned : first >>= rest = .ok result) :
@@ -203,7 +204,8 @@ private theorem extractGuestRecords_width {file : String} {value : Lean.Json}
       contradiction
     | ok tests =>
       simp only [shapeObserved, testsObserved, bind, Except.bind] at returned
-      refine array_forIn_preserves _ _ records _ allExpectedWidth (by simp [allExpectedWidth]) ?_ returned
+      refine array_forIn_preserves _ _ records _ allExpectedWidth (by simp [allExpectedWidth]) ?_
+        returned
       rintro ⟨testId, test⟩ _ prior step priorWidth found
       simp only [pure, Except.pure, throw] at found
       repeat first
@@ -296,8 +298,10 @@ private theorem extractGuestRecords_source {file : String} {value : Lean.Json}
   simp only [bind_pure] at returned
   obtain ⟨shape, shapeObserved, returned⟩ := successful_bind returned
   obtain ⟨tests, testsObserved, returned⟩ := successful_bind returned
-  let invariant := fun records : Array GuestRecord => ∀ record ∈ records, recordSource file value record
-  refine array_forIn_preserves tests.toArray #[] records _ invariant (by simp [invariant]) ?_ returned
+  let invariant := fun records : Array GuestRecord ↦
+    ∀ record ∈ records, recordSource file value record
+  refine array_forIn_preserves tests.toArray #[] records _ invariant (by simp [invariant]) ?_
+    returned
   rintro ⟨testId, test⟩ testMember prior step priorValid found
   obtain ⟨_, _, found⟩ := successful_bind found
   obtain ⟨info, infoObserved, found⟩ := successful_bind found
@@ -389,13 +393,15 @@ private theorem list_forIn'_visits {α β : Type}
         · subst wanted
           have set := wantedSets (List.mem_cons_self ..) initial (.yield result) observed
           exact list_forIn'_preserves rest result final _ condition set
-            (fun remaining member before next old seen =>
+            (fun remaining member before next old seen ↦
               kept remaining (List.mem_cons_of_mem item member) before next old seen) finished
         · exact ih result _ later
-            (fun remaining member before next old seen =>
+            (fun remaining member before next old seen ↦
               kept remaining (List.mem_cons_of_mem item member) before next old seen)
-            (fun member before next seen => wantedSets (List.mem_cons_of_mem item member) before next seen)
-            (fun remaining member before done => yielded remaining (List.mem_cons_of_mem item member) before done)
+            (fun member before next seen ↦
+              wantedSets (List.mem_cons_of_mem item member) before next seen)
+            (fun remaining member before done ↦
+              yielded remaining (List.mem_cons_of_mem item member) before done)
             finished
 
 private theorem array_forIn_visits {α β : Type}
@@ -409,20 +415,23 @@ private theorem array_forIn_visits {α β : Type}
     (finished : forIn items initial action = .ok final) : condition final := by
   rcases items with ⟨items⟩
   simp only [List.forIn_toArray] at finished
-  exact list_forIn'_visits items initial final (fun item _ => action item) wanted
+  exact list_forIn'_visits items initial final (fun item _ ↦ action item) wanted
     (List.mem_toArray.mp included) condition
-    (fun item member => kept item (List.mem_toArray.mpr member))
-    (fun _ => wantedSets) (fun item member => yielded item (List.mem_toArray.mpr member)) finished
+    (fun item member ↦ kept item (List.mem_toArray.mpr member))
+    (fun _ ↦ wantedSets) (fun item member ↦ yielded item (List.mem_toArray.mpr member)) finished
 
 private theorem ascending_range_visits {β : Type}
     (limit : Nat) (initial final : β) (wanted : Nat) (inBounds : wanted < limit)
-    (action : (index : Nat) → index ∈ ([:limit] : Std.Legacy.Range) → β → Except FixtureError (ForInStep β))
+    (action : (index : Nat) → index ∈ ([:limit] : Std.Legacy.Range) → β →
+      Except FixtureError (ForInStep β))
     (condition : β → Prop)
     (kept : ∀ index member before next,
       condition before → action index member before = .ok next → condition next.value)
-    (wantedSets : ∀ member before next, action wanted member before = .ok next → condition next.value)
+    (wantedSets : ∀ member before next,
+      action wanted member before = .ok next → condition next.value)
     (yielded : ∀ index member before done, action index member before ≠ .ok (.done done))
-    (finished : forIn' ([:limit] : Std.Legacy.Range) initial action = .ok final) : condition final := by
+    (finished : forIn' ([:limit] : Std.Legacy.Range) initial action = .ok final) :
+    condition final := by
   rw [Std.Legacy.Range.forIn'_eq_forIn'_range'] at finished
   refine list_forIn'_visits _ initial final _ wanted ?_ condition ?_ ?_ ?_ finished
   · simp [List.mem_range', inBounds]
@@ -435,14 +444,17 @@ private theorem ascending_range_visits {β : Type}
 
 private theorem extractor_contains_source {file : String} {value : Lean.Json}
     {records : Array GuestRecord} {record : GuestRecord}
-    (returned : extractGuestRecords file value = .ok records) (source : recordSource file value record) :
+    (returned : extractGuestRecords file value = .ok records)
+    (source : recordSource file value record) :
     record ∈ records := by
-  obtain ⟨shape, tests, testId, test, info, rawHash, rawEntries, infoHash, entries, index, inBounds,
-    shapeOk, testsOk, member, infoOk, rawHashOk, hashOk, rawEntriesOk, entriesOk, idOk, projected, _⟩ := source
+  obtain ⟨shape, tests, testId, test, info, rawHash, rawEntries, infoHash, entries, index,
+    inBounds, shapeOk, testsOk, member, infoOk, rawHashOk, hashOk, rawEntriesOk, entriesOk, idOk,
+    projected, _⟩ := source
   unfold extractGuestRecords at returned
   simp only [bind_pure, shapeOk, testsOk] at returned
-  let contains := fun rows : Array GuestRecord => record ∈ rows
-  refine array_forIn_visits tests.toArray #[] records _ (testId, test) member contains ?_ ?_ ?_ returned
+  let contains := fun rows : Array GuestRecord ↦ record ∈ rows
+  refine array_forIn_visits tests.toArray #[] records _ (testId, test) member contains ?_ ?_ ?_
+    returned
   · rintro ⟨otherId, otherTest⟩ _ prior step priorContains seen
     obtain ⟨_, _, seen⟩ := successful_bind seen
     obtain ⟨readInfo, infoObserved, seen⟩ := successful_bind seen
@@ -573,7 +585,8 @@ private theorem parser_contains_source {file text : String} {value : Lean.Json}
   rw [parsed] at returned
   exact extractor_contains_source returned source
 
-private inductive Pieces {α β : Type} (emits : α → List β → Prop) : List α → List (List β) → Prop where
+private inductive Pieces {α β : Type} (emits : α → List β → Prop) :
+    List α → List (List β) → Prop where
   | nil : Pieces emits [] []
   | cons {item : α} {items : List α} {piece : List β} {pieces : List (List β)} :
     emits item piece → Pieces emits items pieces → Pieces emits (item :: items) (piece :: pieces)
@@ -603,7 +616,7 @@ private theorem list_forIn'_pieces {α β : Type}
         advance item (List.mem_cons_self ..) initial next observed
       simp only [observed, bind, Except.bind] at finished
       obtain ⟨restPieces, matching, last⟩ := ih after _
-        (fun remaining member before result received =>
+        (fun remaining member before result received ↦
           advance remaining (List.mem_cons_of_mem item member) before result received) finished
       refine ⟨piece :: restPieces, .cons out matching, ?_⟩
       rw [last, appended, List.flatten_cons, List.append_assoc]
@@ -616,11 +629,12 @@ private theorem array_forIn_pieces {α β : Type}
       ∃ (piece : List β) (after : Array β), emits item piece ∧
         next = .yield after ∧ after.toList = before.toList ++ piece)
     (finished : forIn items initial action = .ok final) :
-    ∃ pieces, Pieces emits items.toList pieces ∧ final.toList = initial.toList ++ pieces.flatten := by
+    ∃ pieces, Pieces emits items.toList pieces ∧
+      final.toList = initial.toList ++ pieces.flatten := by
   rcases items with ⟨items⟩
   simp only [List.forIn_toArray] at finished
-  exact list_forIn'_pieces items initial final (fun item _ => action item) emits
-    (fun item member => advance item (List.mem_toArray.mpr member)) finished
+  exact list_forIn'_pieces items initial final (fun item _ ↦ action item) emits
+    (fun item member ↦ advance item (List.mem_toArray.mpr member)) finished
 
 private theorem ascending_range_pieces {β : Type}
     (limit : Nat) (initial final : Array β)
@@ -631,20 +645,24 @@ private theorem ascending_range_pieces {β : Type}
       ∃ (piece : List β) (after : Array β), emits item piece ∧
         next = .yield after ∧ after.toList = before.toList ++ piece)
     (finished : forIn' ([:limit] : Std.Legacy.Range) initial action = .ok final) :
-    ∃ pieces, Pieces emits (List.range limit) pieces ∧ final.toList = initial.toList ++ pieces.flatten := by
+    ∃ pieces, Pieces emits (List.range limit) pieces ∧
+      final.toList = initial.toList ++ pieces.flatten := by
   rw [Std.Legacy.Range.forIn'_eq_forIn'_range'] at finished
   obtain ⟨pieces, paired, same⟩ := list_forIn'_pieces _ initial final _ emits
-    (fun item member => advance item (Std.Legacy.Range.mem_of_mem_range' member)) finished
+    (fun item member ↦ advance item (Std.Legacy.Range.mem_of_mem_range' member)) finished
   exact ⟨pieces, by simpa [List.range_eq_range'] using paired, same⟩
 
-private def EntryPiece (file testId infoHash : String) (index : Nat) (piece : List GuestRecord) : Prop :=
-  piece = [] ∨ ∃ record, piece = [record] ∧ record.id = { file, testId, blockIndex := index, infoHash }
+private def EntryPiece (file testId infoHash : String) (index : Nat)
+    (piece : List GuestRecord) : Prop :=
+  piece = [] ∨
+    ∃ record, piece = [record] ∧ record.id = { file, testId, blockIndex := index, infoHash }
 
 private theorem entry_pieces_order (file testId infoHash : String)
     {indices : List Nat} {pieces : List (List GuestRecord)}
     (chunked : Pieces (EntryPiece file testId infoHash) indices pieces) :
-    (pieces.flatten.map fun record => record.id.blockIndex).Sublist indices ∧
-      ∀ record ∈ pieces.flatten, record.id.file = file ∧ record.id.testId = testId ∧ record.id.infoHash = infoHash := by
+    (pieces.flatten.map fun record ↦ record.id.blockIndex).Sublist indices ∧
+      ∀ record ∈ pieces.flatten,
+        record.id.file = file ∧ record.id.testId = testId ∧ record.id.infoHash = infoHash := by
   induction chunked with
   | nil => exact ⟨.slnil, by simp⟩
   | @cons index indices piece pieces emitted later ih =>
@@ -667,14 +685,17 @@ private def TestPiece (file : String) (shape : FixtureShape)
     string (file ++ ":" ++ test.1 ++ "._info.hash") rawHash = .ok infoHash ∧
     field (file ++ ":" ++ test.1) test.2 shape.container = .ok rawEntries ∧
     array (file ++ ":" ++ test.1 ++ "." ++ shape.container) rawEntries = .ok entries ∧
-    (piece.map fun record => record.id.blockIndex).Sublist (List.range entries.size) ∧
-    ∀ record ∈ piece, record.id.file = file ∧ record.id.testId = test.1 ∧ record.id.infoHash = infoHash
+    (piece.map fun record ↦ record.id.blockIndex).Sublist (List.range entries.size) ∧
+    ∀ record ∈ piece,
+      record.id.file = file ∧ record.id.testId = test.1 ∧ record.id.infoHash = infoHash
 
 private theorem extractor_respects_traversal {file : String} {value : Lean.Json}
     {records : Array GuestRecord} (returned : extractGuestRecords file value = .ok records) :
-    ∃ (shape : FixtureShape) (tests : Std.TreeMap.Raw String Lean.Json compare) (pieces : List (List GuestRecord)),
+    ∃ (shape : FixtureShape) (tests : Std.TreeMap.Raw String Lean.Json compare)
+        (pieces : List (List GuestRecord)),
       fixtureShape file = .ok shape ∧ object file value = .ok tests ∧
-      Pieces (TestPiece file shape) tests.toArray.toList pieces ∧ records.toList = pieces.flatten := by
+      Pieces (TestPiece file shape) tests.toArray.toList pieces ∧
+      records.toList = pieces.flatten := by
   unfold extractGuestRecords at returned
   simp only [bind_pure] at returned
   obtain ⟨shape, shapeObserved, returned⟩ := successful_bind returned
@@ -704,28 +725,32 @@ private theorem extractor_respects_traversal {file : String} {value : Lean.Json}
     obtain ⟨entries, entriesObserved, seen⟩ := successful_bind seen
     obtain ⟨accumulated, accumulatedObserved, seen⟩ := successful_bind seen
     have result : step = ForInStep.yield accumulated := (Except.ok.inj seen).symm
-    have inside := ascending_range_pieces entries.size prior accumulated _ (EntryPiece file testId infoHash)
-      ?_ accumulatedObserved
+    have inside := ascending_range_pieces entries.size prior accumulated _
+      (EntryPiece file testId infoHash) ?_ accumulatedObserved
     · obtain ⟨pieces, paired, output⟩ := inside
       obtain ⟨indices, identities⟩ := entry_pieces_order file testId infoHash paired
       exact ⟨pieces.flatten, accumulated,
-        ⟨info, rawHash, rawEntries, infoHash, entries, infoObserved, rawHashObserved, infoHashObserved,
-          rawEntriesObserved, entriesObserved, indices, identities⟩, result, output⟩
+        ⟨info, rawHash, rawEntries, infoHash, entries, infoObserved, rawHashObserved,
+          infoHashObserved, rawEntriesObserved, entriesObserved, indices, identities⟩, result,
+          output⟩
     · intro index _ before after observed
       obtain ⟨maybe, projected, observed⟩ := successful_bind observed
       cases maybe with
       | none =>
         exact ⟨[], before, .inl rfl, (Except.ok.inj observed).symm, by simp⟩
       | some record =>
-        exact ⟨[record], before.push record, .inr ⟨record, rfl, (entryRecord_projected projected).1⟩,
+        exact ⟨[record], before.push record,
+          .inr ⟨record, rfl, (entryRecord_projected projected).1⟩,
           (Except.ok.inj observed).symm, by simp⟩
 
 private theorem parser_respects_traversal {file text : String} {records : Array GuestRecord}
     (returned : parseGuestRecords file text = .ok records) :
     ∃ (value : Lean.Json) (shape : FixtureShape) (tests : Std.TreeMap.Raw String Lean.Json compare)
         (pieces : List (List GuestRecord)),
-      Lean.Json.parse text = .ok value ∧ fixtureShape file = .ok shape ∧ object file value = .ok tests ∧
-      Pieces (TestPiece file shape) tests.toArray.toList pieces ∧ records.toList = pieces.flatten := by
+      Lean.Json.parse text = .ok value ∧ fixtureShape file = .ok shape ∧
+      object file value = .ok tests ∧
+      Pieces (TestPiece file shape) tests.toArray.toList pieces ∧
+      records.toList = pieces.flatten := by
   unfold parseGuestRecords at returned
   cases parsed : Lean.Json.parse text with
   | error err =>
@@ -733,7 +758,8 @@ private theorem parser_respects_traversal {file text : String} {records : Array 
     contradiction
   | ok value =>
     simp only [parsed, Except.mapError, bind, Except.bind] at returned
-    obtain ⟨shape, tests, pieces, format, objectRead, ordered, collapsed⟩ := extractor_respects_traversal returned
+    obtain ⟨shape, tests, pieces, format, objectRead, ordered, collapsed⟩ :=
+      extractor_respects_traversal returned
     exact ⟨value, shape, tests, pieces, rfl, format, objectRead, ordered, collapsed⟩
 
 end STFSpec.Conformance.Internal

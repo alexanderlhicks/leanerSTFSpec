@@ -127,11 +127,11 @@ private theorem digits_div (width value : Nat) :
   simp only [Function.comp_apply, Nat.div_div_eq_div_mul, Nat.pow_succ']
 
 private theorem digits_le_fold (xs : List UInt8) :
-    digits xs.length (xs.foldr (fun byte acc => 256 * acc + byte.toNat) 0) = xs := by
+    digits xs.length (xs.foldr (fun byte acc ↦ 256 * acc + byte.toNat) 0) = xs := by
   induction xs with
   | nil => rfl
   | cons byte tail ih =>
-    let tailValue := tail.foldr (fun b acc => 256 * acc + b.toNat) 0
+    let tailValue := tail.foldr (fun b acc ↦ 256 * acc + b.toNat) 0
     change digits (tail.length + 1) (256 * tailValue + byte.toNat) = byte :: tail
     have byteBound := byte.toNat_lt
     have low : (256 * tailValue + byte.toNat) % 256 = byte.toNat := by omega
@@ -165,9 +165,12 @@ private theorem output_parts (xs : List UInt8) {flag : UInt8} (flagAt : xs[32]? 
   rw [← hflag, ← List.drop_eq_getElem_cons index, List.take_append_drop]
 
 private theorem reencode_fields (wire : ByteArray) (width : wire.size = 43)
-    (flag : UInt8) (flagAt : wire[32]? = some flag) (ok : Bool) (flagRead : decodeFlag flag = .ok ok)
-    (root : Hash32) (rootRead : Hash32.ofBytes? ((Bytes.ofByteArray wire).extract 0 32) = some root)
-    (chain : U64) (chainRead : U64.ofLeBytes? ((Bytes.ofByteArray wire).extract 33 41) = some chain) :
+    (flag : UInt8) (flagAt : wire[32]? = some flag)
+    (ok : Bool) (flagRead : decodeFlag flag = .ok ok)
+    (root : Hash32)
+    (rootRead : Hash32.ofBytes? ((Bytes.ofByteArray wire).extract 0 32) = some root)
+    (chain : U64)
+    (chainRead : U64.ofLeBytes? ((Bytes.ofByteArray wire).extract 33 41) = some chain) :
     serializeStatelessOutput ⟨root, ok, chain,
       UInt16.ofNat (Uint.ofLeBytes ((Bytes.ofByteArray wire).extract 41 43))⟩ = wire := by
   let bytes := Bytes.ofByteArray wire
@@ -202,8 +205,8 @@ private theorem reencode_fields (wire : ByteArray) (width : wire.size = 43)
   apply ByteArray.ext
   apply Array.toList_inj.mp
   rw [serializeStatelessOutput_eq]
-  change root.toBytes.toList ++ [(if ok then 1 else 0 : UInt8)] ++
-    digits 8 chain.toNat ++ digits 2 (UInt16.ofNat (Uint.ofLeBytes (bytes.extract 41 43))).toNat = bytes.toList
+  change root.toBytes.toList ++ [(if ok then 1 else 0 : UInt8)] ++ digits 8 chain.toNat ++
+    digits 2 (UInt16.ofNat (Uint.ofLeBytes (bytes.extract 41 43))).toNat = bytes.toList
   rw [rootBytes, success_flag flagRead, chainDigits, schemaDigits]
   simp only [Bytes.toList_extract, Nat.sub_zero, List.drop_zero]
   rw [show 41 - 33 = 8 by decide, show 43 - 41 = 2 by decide]
@@ -213,7 +216,8 @@ private theorem reencode_fields (wire : ByteArray) (width : wire.size = 43)
   exact output_parts bytes.toList listFlag
 
 private theorem serialize_successful_output {wire : ByteArray} {result : StatelessValidationResult}
-    (success : deserializeStatelessOutput wire = .ok result) : serializeStatelessOutput result = wire := by
+    (success : deserializeStatelessOutput wire = .ok result) :
+    serializeStatelessOutput result = wire := by
   by_cases width : wire.size = 43
   · have inBounds : 32 < wire.size := by omega
     let flag := wire[32]'inBounds
