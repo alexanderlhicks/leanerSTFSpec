@@ -68,7 +68,7 @@ empty request arrays.
 | EELS item | Line | Spec declaration | Notes |
 |---|---|---|---|
 | `forks/amsterdam/stateless_host.py::serialize_stateless_input` | 32–38 at `59c1473d` | `serializeStatelessInput` | schema-prefixed SSZ input bytes |
-| `forks/amsterdam/stateless_host.py::deserialize_stateless_output` | 41–43 at `59c1473d` | `deserializeStatelessOutput` | implemented below, with the output clause of L-host-inverse (§7) and complete field checks (§4) |
+| `forks/amsterdam/stateless_host.py::deserialize_stateless_output` | 41–43 at `59c1473d` | `deserializeStatelessOutput` | implemented below, with both output directions of L-host-inverse (§7) and exact byte checks (§4) |
 | `forks/amsterdam/stateless_host.py::build_stateless_input` | 46–120 at `59c1473d` | `buildStatelessInput` | host assembly from block data and supplied witness, requests, BAL and chain ID (L-build) |
 | `forks/amsterdam/execution_engine/requests.py::decode_execution_requests` | 173 | `decodeExecutionRequests` | engine wire form → typed; outside the guest call closure (a name-based static call-graph pass from `run_stateless_guest`) |
 | `forks/amsterdam/execution_engine/requests.py::REQUEST_ITEM_TYPES` | 119 at `59c1473d` | request-type table in `decodeExecutionRequests` (internal) | type byte → (item container, item size, name); replaces the five per-type decoders removed at v21.0.6 |
@@ -216,7 +216,11 @@ powMod, field hierarchy and guest conformance remain open.
   It covers every Boolean byte at width 43, 46 other widths and three inputs
   with both defects. The separate 373-case work-item run checks 3,010
   re-encoded bytes and the exact failure branches, including length precedence.
-  The Lean guard for an input with both defects expects `.length`.
+  The Lean guard for an input with both defects expects `.length`. The output
+  codec was also checked on all 29,155 distinct outputs from the 67,685
+  records in the pinned archive. Lean and pinned EELS in normal and
+  optimized Python agreed on every field and all 43 re-encoded bytes.
+  The codec comparison executed no guest.
 - **Property checks.** `deserializeStatelessInput (serializeStatelessInput x) = .ok x` for generated well-formed `x`; `deserializeStatelessOutput (serializeStatelessOutput r) = .ok r`; `decodeExecutionRequests (encodeExecutionRequests rq) = .ok rq`.
 - **Differential.** Run the R7 oracles on the `ci` slice and on fuzzed inputs. For the stateful-vs-stateless cross-check on engine fixtures, assemble an input from `params`, `executionWitness` and the fixture's chain ID. Compare `successful_validation` with `¬ validationError`. Report this as bug-finding only, since R2 shows that guest records and block validity can differ.
 
@@ -293,6 +297,9 @@ Large inputs (up to 8.4 MB) must be read into a `ByteArray` once and passed by o
 - [R] **L-golden**: for every `GuestRecord r` of the pinned corpus, `runGuestRecord r = .pass`. This is the conformance statement; it is checked by execution (`local` tier), not proved.
 - [C] **L-verdict**: `runGuestRecord r = .pass ↔ runStatelessGuestChecked r.input = .ok r.expected`. In particular a `specBug` verdict never counts as a pass, and the public `runStatelessGuest` is not used.
 - [C] **L-host-inverse**: `deserializeStatelessInput (serializeStatelessInput x) = .ok x` for `x.WF`; `deserializeStatelessOutput (serializeStatelessOutput r) = .ok r`. `deserializeStatelessOutput_serializeStatelessOutput` proves the output clause for every raw result.
+  Conversely, `deserializeStatelessOutput w = .ok r` implies
+  `serializeStatelessOutput r = w`. The private `serialize_successful_output`
+  theorem proves exact re-encoding for every accepted wire input.
 - [C] **L-requests-roundtrip**: `decodeExecutionRequests (encodeExecutionRequests rq) = .ok rq`.
   The exact accepted-wire inverse obligation is
   `decodeExecutionRequests w = .ok rq → encodeExecutionRequests rq = w`.
