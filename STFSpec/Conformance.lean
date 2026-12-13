@@ -64,6 +64,7 @@ import STFSpec.Conformance.Stateless.OutputDecodeGuards
 import STFSpec.Conformance.Stateless.OutputGuards
 import STFSpec.Conformance.Stateless.PayloadCallerProofs
 import STFSpec.Conformance.Stateless.PayloadErrorControls
+import STFSpec.Conformance.Stateless.PayloadTransactionsRootControls
 import STFSpec.Conformance.Stateless.PayloadGuards
 import STFSpec.Conformance.Stateless.ProtocolForkCallerProofs
 import STFSpec.Conformance.Stateless.ProtocolForkGuards
