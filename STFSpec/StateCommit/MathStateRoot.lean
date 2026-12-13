@@ -413,3 +413,64 @@ private theorem preparedStorage_lookup_widths (σ : MathState) (addr : Address) 
   rw [← key, securedSlot, size_bytesToNibbleList, Bytes.size_toByteArray, Hash32.size_toBytes]
 
 end STFSpec.StateCommit
+
+namespace STFSpec.StateCommit
+
+open STFSpec.Base STFSpec.Commit STFSpec.Hash STFSpec.State
+
+private theorem prepareAccounts_lookup (oracle : ByteArray → Hash32) (storage : Address → Hash32)
+    (q : Nibbles) (rows : List (Address × Account)) (initial : Prepared) :
+    letI : KeccakQuery Id := ⟨oracle⟩
+    (Id.run (prepareAccounts (m := Id) storage rows initial))[q]? =
+      (((rows.filter (fun row =>
+        decide (bytesToNibbleList (oracle row.1.toBytes.toByteArray).toBytes.toByteArray = q))).getLast?).map
+        (fun row => encodeAccount row.2 (storage row.1))).orElse (fun _ => initial[q]?) := by
+  induction rows generalizing initial with
+  | nil => rfl
+  | cons row rest ih =>
+    obtain ⟨address, account⟩ := row
+    letI : KeccakQuery Id := ⟨oracle⟩
+    show (Id.run (prepareAccounts (m := Id) storage rest
+      (initial.insert (bytesToNibbleList (oracle address.toBytes.toByteArray).toBytes.toByteArray)
+        (encodeAccount account (storage address)))))[q]? = _
+    rw [ih]
+    by_cases found : bytesToNibbleList (oracle address.toBytes.toByteArray).toBytes.toByteArray = q
+    · simp only [List.filter_cons, found, decide_true, ite_true, List.getLast?_cons,
+        Std.ExtTreeMap.getElem?_insert, Std.compare_eq_iff_eq]
+      cases (rest.filter (fun row =>
+        decide (bytesToNibbleList (oracle row.1.toBytes.toByteArray).toBytes.toByteArray = q))).getLast? <;> rfl
+    · simp only [List.filter_cons, found, decide_false, Bool.false_eq_true, ite_false,
+        Std.ExtTreeMap.getElem?_insert, Std.compare_eq_iff_eq]
+
+private theorem accountTrieMap_lookup_last (consts : HashConsts) (σ : MathState) (q : Nibbles) :
+    (Id.run (accountTrieMap (m := Id) consts σ))[q]? =
+      ((σ.accounts.toList.filter (fun row => decide (bytesToNibbleList
+        (keccak256 row.1.toBytes.toByteArray).toBytes.toByteArray = q))).getLast?).map
+        (fun row => encodeAccount row.2 (Id.run (storageRoot (m := Id) consts σ row.1))) := by
+  change (Id.run (prepareAccounts (m := Id) (storageRoot consts σ) σ.accounts.toList ∅))[q]? = _
+  rw [prepareAccounts_lookup keccak256 (storageRoot (m := Id) consts σ)]
+  cases (σ.accounts.toList.filter (fun row => decide (bytesToNibbleList
+    (keccak256 row.1.toBytes.toByteArray).toBytes.toByteArray = q))).getLast? <;> rfl
+
+private theorem preparedAccounts_lookup_winner (consts : HashConsts) (σ : MathState) (q : Nibbles)
+    (wire : ByteArray) (present : (Id.run (accountTrieMap (m := Id) consts σ))[q]? = some wire) :
+    ∃ (address : Address) (account : Account),
+      (σ.accounts.toList.filter (fun row => decide (bytesToNibbleList
+        (keccak256 row.1.toBytes.toByteArray).toBytes.toByteArray = q))).getLast? = some (address, account) ∧
+      σ.accounts[address]? = some account ∧
+      bytesToNibbleList (keccak256 address.toBytes.toByteArray).toBytes.toByteArray = q ∧
+      wire = encodeAccount account (Id.run (storageRoot (m := Id) consts σ address)) := by
+  rw [accountTrieMap_lookup_last] at present
+  obtain ⟨⟨address, account⟩, last, exactWire⟩ := Option.map_eq_some_iff.mp present
+  have found := List.mem_filter.mp (List.mem_of_getLast? last)
+  exact ⟨address, account, last, Std.ExtTreeMap.mem_toList_iff_getElem?_eq_some.mp found.1,
+    by simpa only [decide_eq_true_eq] using found.2, exactWire.symm⟩
+
+private theorem preparedAccounts_lookup_widths (consts : HashConsts) (σ : MathState) (q : Nibbles)
+    (wire : ByteArray) (present : (Id.run (accountTrieMap (m := Id) consts σ))[q]? = some wire) :
+    q.size = 64 ∧ wire ≠ ByteArray.empty := by
+  obtain ⟨address, account, _, _, key, exactWire⟩ := preparedAccounts_lookup_winner consts σ q wire present
+  refine ⟨?_, exactWire.symm ▸ encodeAccount_ne_empty account _⟩
+  rw [← key, size_bytesToNibbleList, Bytes.size_toByteArray, Hash32.size_toBytes]
+
+end STFSpec.StateCommit
