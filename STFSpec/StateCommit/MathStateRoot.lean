@@ -70,7 +70,7 @@ def mathStateRoot (consts : HashConsts) (σ : MathState) : m Hash32 := do
 end STFSpec.StateCommit
 
 namespace STFSpec.StateCommit
-open STFSpec.Base STFSpec.Commit STFSpec.Hash STFSpec.State
+open STFSpec.Base STFSpec.Codec STFSpec.Commit STFSpec.Hash STFSpec.State
 
 private def securedSlot (key : Bytes32) : Nibbles :=
   bytesToNibbleList ((KeccakQuery.keccak (m := Id) key.toBytes.toByteArray).toBytes.toByteArray)
@@ -285,7 +285,7 @@ private theorem rawStorage_apply_other (σ : MathState) (d : BlockDiff)
     (MathState.apply_storage_slot_of_no_write σ d addr k (single k other)).symm
 
 /-- One explicit nonzero write at an uncleared address inserts its encoded value at
-the secured slot path of the prepared storage map. No other slot of the address may
+the slot's digest path in the prepared storage map. No other slot of the address may
 be written, and no later raw slot with a nonzero value may share that path. Source:
 `src/ethereum/state_mpt.py:133–161` and
 `src/ethereum/merkle_patricia_trie.py:407–475` at `59c1473d`. -/
@@ -305,7 +305,7 @@ private theorem preparedStorage_apply_one_write (σ : MathState) (d : BlockDiff)
   rw [slotLookup_eq_bind]
   exact MathState.apply_storage_slot_of_write_ne_zero σ d addr key value write nonzero
 
-/-- One explicit zero write at an uncleared address erases the secured slot path of
+/-- One explicit zero write at an uncleared address erases the slot's digest path in
 the prepared storage map. No other slot of the address may be written, and no other
 raw slot with a nonzero value may share that path. Source:
 `src/ethereum/state_mpt.py:133–161` and
@@ -352,7 +352,7 @@ private theorem storageRoot_apply_one_write (consts : HashConsts) (σ : MathStat
       noLaterAlias)
 
 /-- Under the premises of `preparedStorage_apply_one_delete`, the canonical storage root
-after the deletion is the root of the prepared map with the secured slot path erased. -/
+after the deletion is the root of the prepared map with the slot's digest path erased. -/
 private theorem storageRoot_apply_one_delete (consts : HashConsts) (σ : MathState) (d : BlockDiff)
     (addr : Address) (key : Bytes32) (uncleared : addr ∉ d.storageClears)
     (write : (d.storageChanges[addr]?).bind (fun writes ↦ writes[key]?) = some U256.zero)
@@ -366,14 +366,9 @@ private theorem storageRoot_apply_one_delete (consts : HashConsts) (σ : MathSta
   canonicalStorageRoot_congr_prepared consts (σ.apply d) addr _
     (preparedStorage_apply_one_delete σ d addr key uncleared write single noOtherAlias)
 
-end STFSpec.StateCommit
-
-namespace STFSpec.StateCommit
-
-open STFSpec.Base STFSpec.Commit STFSpec.State
-
 private theorem lastSlotEncoding_eq_lastFiltered (q : Nibbles) (slots : List (Bytes32 × U256)) :
-    lastSlotEncoding q slots = ((slots.filter (contributes q)).getLast?).map (fun row => encodeStorage row.2) := by
+    lastSlotEncoding q slots =
+      (List.getLast? (slots.filter (contributes q))).map (fun row ↦ encodeStorage row.2) := by
   induction slots with
   | nil => rfl
   | cons pair tail ih =>
@@ -382,19 +377,25 @@ private theorem lastSlotEncoding_eq_lastFiltered (q : Nibbles) (slots : List (By
     by_cases ignored : value = U256.zero ∨ securedSlot key ≠ q
     · have excluded : contributes q (key, value) = false := by
         simp only [contributes, decide_eq_false_iff_not]
-        exact fun ⟨nonzero, atKey⟩ => ignored.elim nonzero (fun different => different atKey)
+        exact fun ⟨nonzero, atKey⟩ ↦ ignored.elim nonzero (fun different ↦ different atKey)
       simp only [ignored, ite_true, List.filter_cons, excluded, Bool.false_eq_true, ite_false]
-      cases (tail.filter (contributes q)).getLast? <;> rfl
+      cases List.getLast? (tail.filter (contributes q)) <;> rfl
     · have included : contributes q (key, value) = true := by
         simp only [contributes, decide_eq_true_eq]
-        exact ⟨fun zero => ignored (Or.inl zero), Classical.byContradiction fun other => ignored (Or.inr other)⟩
+        exact ⟨fun zero ↦ ignored (Or.inl zero),
+          Decidable.of_not_not fun other ↦ ignored (Or.inr other)⟩
       simp only [ite_eq_right ignored, List.filter_cons, included, ite_true, List.getLast?_cons]
-      cases (tail.filter (contributes q)).getLast? <;> rfl
+      cases List.getLast? (tail.filter (contributes q)) <;> rfl
 
+/-- A present prepared storage path holds the encoded value of the last contributing raw
+slot in ascending order (Q100). That slot has a nonzero raw value, and the path is its
+digest path. Source:
+`src/ethereum/merkle_patricia_trie.py:325–338,407–475` at `59c1473d`. -/
 private theorem preparedStorage_lookup_winner (σ : MathState) (addr : Address) (q : Nibbles)
     (wire : ByteArray) (present : (Id.run (storageTrieMap (m := Id) σ addr))[q]? = some wire) :
     ∃ (slot : Bytes32) (value : U256),
-      ((((σ.storage[addr]?).getD ∅).toList.filter (contributes q)).getLast? = some (slot, value)) ∧
+      List.getLast? (((σ.storage[addr]?).getD ∅).toList.filter (contributes q)) =
+        some (slot, value) ∧
       ((σ.storage[addr]?).getD ∅)[slot]? = some value ∧ value ≠ U256.zero ∧
       securedSlot slot = q ∧ wire = encodeStorage value := by
   rw [preparedStorageLookup_last_contribution, lastSlotEncoding_eq_lastFiltered] at present
@@ -405,26 +406,23 @@ private theorem preparedStorage_lookup_winner (σ : MathState) (addr : Address) 
   exact ⟨slot, value, last, Std.ExtTreeMap.mem_toList_iff_getElem?_eq_some.mp member.1,
     contributesHere.1, contributesHere.2, wireEq.symm⟩
 
+/-- A present prepared storage path has 64 nibbles, and its wire is nonempty. Source:
+`src/ethereum/merkle_patricia_trie.py:438–446` at `59c1473d`. -/
 private theorem preparedStorage_lookup_widths (σ : MathState) (addr : Address) (q : Nibbles)
     (wire : ByteArray) (present : (Id.run (storageTrieMap (m := Id) σ addr))[q]? = some wire) :
     q.size = 64 ∧ wire ≠ ByteArray.empty := by
-  obtain ⟨slot, value, _, _, _, key, exactWire⟩ := preparedStorage_lookup_winner σ addr q wire present
+  obtain ⟨slot, value, _, _, _, key, exactWire⟩ :=
+    preparedStorage_lookup_winner σ addr q wire present
   refine ⟨?_, exactWire.symm ▸ encodeStorage_ne_empty value⟩
   rw [← key, securedSlot, size_bytesToNibbleList, Bytes.size_toByteArray, Hash32.size_toBytes]
-
-end STFSpec.StateCommit
-
-namespace STFSpec.StateCommit
-
-open STFSpec.Base STFSpec.Commit STFSpec.Hash STFSpec.State
 
 private theorem prepareAccounts_lookup (oracle : ByteArray → Hash32) (storage : Address → Hash32)
     (q : Nibbles) (rows : List (Address × Account)) (initial : Prepared) :
     letI : KeccakQuery Id := ⟨oracle⟩
     (Id.run (prepareAccounts (m := Id) storage rows initial))[q]? =
-      (((rows.filter (fun row =>
-        decide (bytesToNibbleList (oracle row.1.toBytes.toByteArray).toBytes.toByteArray = q))).getLast?).map
-        (fun row => encodeAccount row.2 (storage row.1))).orElse (fun _ => initial[q]?) := by
+      ((List.getLast? (rows.filter (fun row ↦ decide
+        (bytesToNibbleList (oracle row.1.toBytes.toByteArray).toBytes.toByteArray = q)))).map
+        (fun row ↦ encodeAccount row.2 (storage row.1))).orElse (fun _ ↦ initial[q]?) := by
   induction rows generalizing initial with
   | nil => rfl
   | cons row rest ih =>
@@ -434,29 +432,36 @@ private theorem prepareAccounts_lookup (oracle : ByteArray → Hash32) (storage 
       (initial.insert (bytesToNibbleList (oracle address.toBytes.toByteArray).toBytes.toByteArray)
         (encodeAccount account (storage address)))))[q]? = _
     rw [ih]
-    by_cases found : bytesToNibbleList (oracle address.toBytes.toByteArray).toBytes.toByteArray = q
+    by_cases found :
+      bytesToNibbleList (oracle address.toBytes.toByteArray).toBytes.toByteArray = q
     · simp only [List.filter_cons, found, decide_true, ite_true, List.getLast?_cons,
         Std.ExtTreeMap.getElem?_insert, Std.compare_eq_iff_eq]
-      cases (rest.filter (fun row =>
-        decide (bytesToNibbleList (oracle row.1.toBytes.toByteArray).toBytes.toByteArray = q))).getLast? <;> rfl
+      cases List.getLast? (rest.filter (fun row ↦ decide
+        (bytesToNibbleList (oracle row.1.toBytes.toByteArray).toBytes.toByteArray = q))) <;> rfl
     · simp only [List.filter_cons, found, decide_false, Bool.false_eq_true, ite_false,
         Std.ExtTreeMap.getElem?_insert, Std.compare_eq_iff_eq]
 
 private theorem accountTrieMap_lookup_last (consts : HashConsts) (σ : MathState) (q : Nibbles) :
     (Id.run (accountTrieMap (m := Id) consts σ))[q]? =
-      ((σ.accounts.toList.filter (fun row => decide (bytesToNibbleList
-        (keccak256 row.1.toBytes.toByteArray).toBytes.toByteArray = q))).getLast?).map
-        (fun row => encodeAccount row.2 (Id.run (storageRoot (m := Id) consts σ row.1))) := by
+      (List.getLast? (σ.accounts.toList.filter (fun row ↦ decide (bytesToNibbleList
+        (keccak256 row.1.toBytes.toByteArray).toBytes.toByteArray = q)))).map
+        (fun row ↦ encodeAccount row.2 (Id.run (storageRoot (m := Id) consts σ row.1))) := by
   change (Id.run (prepareAccounts (m := Id) (storageRoot consts σ) σ.accounts.toList ∅))[q]? = _
   rw [prepareAccounts_lookup keccak256 (storageRoot (m := Id) consts σ)]
-  cases (σ.accounts.toList.filter (fun row => decide (bytesToNibbleList
-    (keccak256 row.1.toBytes.toByteArray).toBytes.toByteArray = q))).getLast? <;> rfl
+  cases List.getLast? (σ.accounts.toList.filter (fun row ↦ decide (bytesToNibbleList
+    (keccak256 row.1.toBytes.toByteArray).toBytes.toByteArray = q))) <;> rfl
 
+/-- A present prepared account path holds the encoded account of the last matching raw
+address in ascending order (Q100), with its concrete storage root. The path is the
+address's digest path. Source:
+`src/ethereum/state_mpt.py:113–118` and
+`src/ethereum/merkle_patricia_trie.py:325–338,407–475` at `59c1473d`. -/
 private theorem preparedAccounts_lookup_winner (consts : HashConsts) (σ : MathState) (q : Nibbles)
     (wire : ByteArray) (present : (Id.run (accountTrieMap (m := Id) consts σ))[q]? = some wire) :
     ∃ (address : Address) (account : Account),
-      (σ.accounts.toList.filter (fun row => decide (bytesToNibbleList
-        (keccak256 row.1.toBytes.toByteArray).toBytes.toByteArray = q))).getLast? = some (address, account) ∧
+      List.getLast? (σ.accounts.toList.filter (fun row ↦ decide (bytesToNibbleList
+        (keccak256 row.1.toBytes.toByteArray).toBytes.toByteArray = q))) =
+          some (address, account) ∧
       σ.accounts[address]? = some account ∧
       bytesToNibbleList (keccak256 address.toBytes.toByteArray).toBytes.toByteArray = q ∧
       wire = encodeAccount account (Id.run (storageRoot (m := Id) consts σ address)) := by
@@ -466,18 +471,15 @@ private theorem preparedAccounts_lookup_winner (consts : HashConsts) (σ : MathS
   exact ⟨address, account, last, Std.ExtTreeMap.mem_toList_iff_getElem?_eq_some.mp found.1,
     by simpa only [decide_eq_true_eq] using found.2, exactWire.symm⟩
 
+/-- A present prepared account path has 64 nibbles, and its wire is nonempty. Source:
+`src/ethereum/merkle_patricia_trie.py:438–446` at `59c1473d`. -/
 private theorem preparedAccounts_lookup_widths (consts : HashConsts) (σ : MathState) (q : Nibbles)
     (wire : ByteArray) (present : (Id.run (accountTrieMap (m := Id) consts σ))[q]? = some wire) :
     q.size = 64 ∧ wire ≠ ByteArray.empty := by
-  obtain ⟨address, account, _, _, key, exactWire⟩ := preparedAccounts_lookup_winner consts σ q wire present
+  obtain ⟨address, account, _, _, key, exactWire⟩ :=
+    preparedAccounts_lookup_winner consts σ q wire present
   refine ⟨?_, exactWire.symm ▸ encodeAccount_ne_empty account _⟩
   rw [← key, size_bytesToNibbleList, Bytes.size_toByteArray, Hash32.size_toBytes]
-
-end STFSpec.StateCommit
-
-namespace STFSpec.StateCommit
-
-open STFSpec.Base STFSpec.Codec STFSpec.Commit STFSpec.Hash STFSpec.State
 
 private theorem shortByteWire_size_le (bytes : ByteArray) (bound : bytes.size ≤ 32) :
     Rlp.encodedSize (.bytes bytes) ≤ 33 := by
@@ -521,21 +523,30 @@ private theorem accountWire_size_le (account : Account) (root : Hash32)
     (Uint.size_toBeBytes_le_iff _ 1).mpr (by omega)
   split <;> omega
 
+/-- A present prepared storage wire has at most 33 bytes. Source:
+`src/ethereum/merkle_patricia_trie.py:252–269` at `59c1473d`. -/
 private theorem preparedStorage_lookup_wire_size_le (σ : MathState) (addr : Address) (q : Nibbles)
     (wire : ByteArray) (present : (Id.run (storageTrieMap (m := Id) σ addr))[q]? = some wire) :
     wire.size ≤ 33 := by
-  obtain ⟨_, value, _, _, _, _, exactWire⟩ := preparedStorage_lookup_winner σ addr q wire present
+  obtain ⟨_, value, _, _, _, _, exactWire⟩ :=
+    preparedStorage_lookup_winner σ addr q wire present
   rw [exactWire]
   exact storageWire_size_le value
 
+/-- A present prepared account wire has at most 134 bytes when the account of the last
+matching raw address has a nonce below `2 ^ 256`. Source:
+`src/ethereum/merkle_patricia_trie.py:193–210` at `59c1473d`. -/
 private theorem preparedAccounts_lookup_wire_size_le (consts : HashConsts) (σ : MathState)
-    (q : Nibbles) (wire : ByteArray) (present : (Id.run (accountTrieMap (m := Id) consts σ))[q]? = some wire)
+    (q : Nibbles) (wire : ByteArray)
+    (present : (Id.run (accountTrieMap (m := Id) consts σ))[q]? = some wire)
     (nonceFits : ∀ (address : Address) (account : Account),
-      (σ.accounts.toList.filter (fun row => decide (bytesToNibbleList
-        (keccak256 row.1.toBytes.toByteArray).toBytes.toByteArray = q))).getLast? = some (address, account) →
+      List.getLast? (σ.accounts.toList.filter (fun row ↦ decide (bytesToNibbleList
+        (keccak256 row.1.toBytes.toByteArray).toBytes.toByteArray = q))) =
+          some (address, account) →
       account.nonce < 2 ^ 256) :
     wire.size ≤ 134 := by
-  obtain ⟨address, account, last, _, _, exactWire⟩ := preparedAccounts_lookup_winner consts σ q wire present
+  obtain ⟨address, account, last, _, _, exactWire⟩ :=
+    preparedAccounts_lookup_winner consts σ q wire present
   rw [exactWire]
   exact accountWire_size_le _ _ (nonceFits address account last)
 

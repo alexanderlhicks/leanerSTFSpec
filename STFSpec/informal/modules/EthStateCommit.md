@@ -335,8 +335,8 @@ remains an obligation of §7.2.
 
 | Source at the pin | Private Lean proof | Domain and evidence |
 |---|---|---|
-| `src/ethereum/state_mpt.py:113–118`, `src/ethereum/merkle_patricia_trie.py:325–338,407–475` | `preparedAccounts_lookup_winner`, `preparedAccounts_lookup_widths`, `preparedAccounts_lookup_wire_size_le` | A successful concrete `Id` prepared-account lookup identifies the last contributing raw address, the present account, its concrete digest path and its full leaf with the storage root computed for that address. The path has 64 nibbles and the wire is nonempty. The wire cap uses only the winning account’s nonce (§7.2). |
-| `src/ethereum/merkle_patricia_trie.py:325–338,407–475` | `preparedStorage_lookup_winner`, `preparedStorage_lookup_widths`, `preparedStorage_lookup_wire_size_le` | A successful concrete `Id` prepared-storage lookup comes from the last contributing raw slot in Lean's ascending order. The proof identifies its exact slot lookup, nonzero value, concrete secure path and complete encoded wire. The path has 64 nibbles and the wire is nonempty. The wire cap follows from the U256 payload width (§7.2). |
+| `src/ethereum/merkle_patricia_trie.py:325–338,407–475` | `preparedStorage_lookup_winner`, `preparedStorage_lookup_widths`, `preparedStorage_lookup_wire_size_le` | A successful concrete `Id` prepared-storage lookup comes from the last contributing raw slot in Lean's ascending order. The proof identifies its exact slot lookup, nonzero value, concrete digest path and complete wire. The path has 64 nibbles and the wire is nonempty. The wire cap follows from the U256 payload width (§7.2). |
+| `src/ethereum/state_mpt.py:113–118`, `src/ethereum/merkle_patricia_trie.py:325–338,407–475` | `preparedAccounts_lookup_winner`, `preparedAccounts_lookup_widths`, `preparedAccounts_lookup_wire_size_le` | A successful concrete `Id` prepared-account lookup comes from the last matching raw address in Lean's ascending order. The proof identifies the present account, its concrete digest path and its complete wire with the storage root computed for that address. The path has 64 nibbles and the wire is nonempty. The wire cap uses only that account's nonce (§7.2). |
 | `src/ethereum/state_mpt.py:133–161`, `src/ethereum/merkle_patricia_trie.py:325–338,407–475` | `preparedStorage_apply_one_write`, `preparedStorage_apply_one_delete` and their `storageRoot` corollaries | Use the actual raw `MathState.apply` slot effects and strict ascending slot order. The proof gives equality of the entire prepared map and rewrites the canonical root in `Id` under the local premises in §7.2. Away from the edited digest, both ordered contributor lists have the same entries. |
 
 ## 4. Tests
@@ -350,13 +350,20 @@ remains an obligation of §7.2.
   all six failure prefixes of its observed root call. Its ordinary code-field
   equality applies to the complete action. The private ordinary proofs in
   §7.2 check the prepared-map update and canonical storage root for one
-  explicit write or zero deletion. The SC4 provenance proof identifies the
-  last contributing source slot for every successful concrete prepared
-  storage lookup. The account proof identifies the last matching raw
-  address and its complete leaf, including its computed storage root.
-  Focused width controls compare the full storage and account wires with
-  pinned EELS. They cover an omitted zero slot, short and maximal storage
-  words, and accounts with nonce zero and `2^256 - 1`.
+  explicit write or zero deletion. The SC4 storage provenance proof
+  identifies the last contributing raw slot in ascending order for every
+  successful concrete prepared storage lookup. The SC4 account provenance
+  proof identifies the last matching raw address in ascending order and its
+  complete wire, including its computed storage root.
+  `STFSpec/Conformance/StateCommit/StorageGuards.lean` and
+  `STFSpec/Conformance/StateCommit/AccountGuards.lean` compare complete
+  storage and account wires with independent RLP models. They include the
+  maximal storage word and accounts with nonce and balance `2^256 - 1`. A
+  one-off check with pinned EELS in both Python modes gave 33-byte storage
+  wires for `2^255` and `2^256 - 1`. With maximal balance and 32-byte roots,
+  it gave a 134-byte account wire at nonce `2^256 - 1` and a 135-byte wire
+  at nonce `2^256`. Both caps in §7.2 are therefore tight, and the account
+  cap needs its nonce premise.
 
 - **Code agreement (SC7):** `CodeAgreementCallerProofs.lean` checks all three
   field contracts, preservation under raw diff application, and agreement from
@@ -481,25 +488,27 @@ open. A direct ordered-tree fold is a separate optimization under
 
 - **SC4 prepared storage provenance (proved in `Id`).** For every successful
   lookup in `Id.run (storageTrieMap (m := Id) σ addr)`, the last contributing
-  row in the selected raw slot map's ascending traversal gives the stored
-  bytes. The raw lookup at that slot returns the same nonzero value. Concrete
-  Keccak over the slot's full 32 bytes gives the observed nibble path, which
+  raw slot in the ascending traversal of the selected raw slot map gives the
+  stored wire. The raw lookup at that slot returns the same nonzero value.
+  Concrete Keccak over the slot's full 32 bytes gives its digest path, which
   has size 64. The stored wire is exactly `encodeStorage` of that value and
   is nonempty. These private laws concern the prepared map. Generic oracle
   coupling and canonical source root agreement remain separate.
 - **SC4 prepared account provenance (proved in `Id`).** For every successful
-  lookup in `Id.run (accountTrieMap (m := Id) consts σ)`, take the last row
-  at the selected digest path in the ascending traversal of present raw
-  accounts. The raw lookup at its address returns the same account.
-  Concrete Keccak over the full 20-byte address gives the path of size 64.
-  The stored bytes are exactly `encodeAccount` of that account with its
-  concrete `storageRoot` under the supplied constants, and are nonempty.
-  These private laws supply prepared-map provenance (§3).
+  lookup in `Id.run (accountTrieMap (m := Id) consts σ)`, take the last row in
+  the ascending traversal of present raw accounts whose address has the
+  selected digest path. Its address is the last matching raw address, and
+  the raw lookup at that address returns the row's account. Concrete Keccak
+  over the full 20-byte address gives the digest path, of size 64. The
+  stored wire is exactly `encodeAccount` of that account with its concrete
+  `storageRoot` under the supplied constants, and the wire is nonempty. These
+  private laws concern the prepared map. Generic oracle coupling and
+  canonical source root agreement remain separate.
 - **SC4 prepared leaf wire caps (proved in `Id`).** A stored storage wire
   has at most 33 bytes because its minimal U256 payload has at most 32 bytes.
-  If the winning raw account for the selected path has nonce `< 2^256`, its
-  wire has at most 134 bytes. Each of its four encoded fields has at most
-  33 bytes, and the complete list prefix has at most two bytes.
+  If the account of the last matching raw address has nonce `< 2^256`, the
+  stored account wire has at most 134 bytes. Each of its four encoded fields
+  has at most 33 bytes, and the complete list prefix has at most two bytes.
 - **One selected storage write.** Assume an explicit write at one slot,
   with no other slot writes and no storage clear at that address. In the
   concrete `Id` interpretation, the prepared map inserts the complete
