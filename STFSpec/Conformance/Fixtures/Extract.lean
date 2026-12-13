@@ -100,4 +100,138 @@ def parseGuestRecords (file text : String) : Except FixtureError (Array GuestRec
   let value ← Lean.Json.parse text |>.mapError FixtureError.jsonSyntax
   extractGuestRecords file value
 
+private theorem list_forIn'_preserves {α β : Type}
+    (items : List α) (initial final : β)
+    (action : (item : α) → item ∈ items → β → Except FixtureError (ForInStep β))
+    (invariant : β → Prop) (start : invariant initial)
+    (preserved : ∀ item member before next, invariant before →
+      action item member before = .ok next → invariant next.value)
+    (finished : forIn' items initial action = .ok final) : invariant final := by
+  induction items generalizing initial with
+  | nil =>
+    simp only [List.forIn'_nil, pure, Except.pure, Except.ok.injEq] at finished
+    exact finished ▸ start
+  | cons item rest ih =>
+    rw [List.forIn'_cons] at finished
+    cases observed : action item (List.mem_cons_self ..) initial with
+    | error err =>
+      simp only [observed, bind, Except.bind] at finished
+      contradiction
+    | ok next =>
+      have inv := preserved item (List.mem_cons_self ..) initial next start observed
+      cases next with
+      | done result =>
+        simp only [observed, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at finished
+        exact finished ▸ inv
+      | yield result =>
+        simp only [observed, bind, Except.bind] at finished
+        exact ih result _ inv (fun a mem before next => preserved a (List.mem_cons_of_mem item mem) before next)
+          finished
+
+private theorem array_forIn_preserves {α β : Type}
+    (items : Array α) (initial final : β)
+    (action : α → β → Except FixtureError (ForInStep β))
+    (invariant : β → Prop) (start : invariant initial)
+    (preserved : ∀ item, item ∈ items → ∀ before next, invariant before →
+      action item before = .ok next → invariant next.value)
+    (finished : forIn items initial action = .ok final) : invariant final := by
+  rcases items with ⟨items⟩
+  simp only [List.forIn_toArray] at finished
+  exact list_forIn'_preserves items initial final (fun item _ => action item) invariant start
+    (fun item member => preserved item (List.mem_toArray.mpr member)) finished
+
+private theorem range_forIn'_preserves {β : Type}
+    (range : Std.Legacy.Range) (initial final : β)
+    (action : (item : Nat) → item ∈ range → β → Except FixtureError (ForInStep β))
+    (invariant : β → Prop) (start : invariant initial)
+    (preserved : ∀ item member before next, invariant before →
+      action item member before = .ok next → invariant next.value)
+    (finished : forIn' range initial action = .ok final) : invariant final := by
+  rw [Std.Legacy.Range.forIn'_eq_forIn'_range'] at finished
+  exact list_forIn'_preserves _ initial final _ invariant start
+    (fun item member => preserved item (Std.Legacy.Range.mem_of_mem_range' member)) finished
+
+private theorem successful_bind {α β : Type} {first : Except FixtureError α}
+    {rest : α → Except FixtureError β} {result : β} (returned : first >>= rest = .ok result) :
+    ∃ value, first = .ok value ∧ rest value = .ok result := by
+  cases first with
+  | error err => contradiction
+  | ok value => exact ⟨value, rfl, returned⟩
+
+private theorem entryRecord_width {container : String} {id : FixtureId} {entry : Lean.Json}
+    {record : GuestRecord} (emitted : entryRecord container id entry = .ok (some record)) :
+    record.expected.size = 43 := by
+  unfold entryRecord at emitted
+  obtain ⟨fields, _, emitted⟩ := successful_bind emitted
+  cases inputFound : fields.get? "statelessInputBytes" <;>
+    cases expectedFound : fields.get? "statelessOutputBytes" <;>
+    simp only [inputFound, expectedFound] at emitted
+  all_goals first
+    | change Except.ok none = .ok (some record) at emitted
+      simp only [Except.ok.injEq, reduceCtorEq] at emitted
+    | change Except.error _ = .ok (some record) at emitted
+      contradiction
+    | skip
+  obtain ⟨_, _, emitted⟩ := successful_bind emitted
+  obtain ⟨_, _, emitted⟩ := successful_bind emitted
+  obtain ⟨_, _, emitted⟩ := successful_bind emitted
+  obtain ⟨expected, _, emitted⟩ := successful_bind emitted
+  split at emitted
+  · change Except.error _ = .ok (some record) at emitted
+    contradiction
+  · rename_i length
+    have same := Option.some.inj (Except.ok.inj emitted)
+    subst record
+    simpa using length
+
+private def allExpectedWidth (records : Array GuestRecord) : Prop :=
+  ∀ record ∈ records, record.expected.size = 43
+
+private theorem extractGuestRecords_width {file : String} {value : Lean.Json}
+    {records : Array GuestRecord} (returned : extractGuestRecords file value = .ok records) :
+    allExpectedWidth records := by
+  unfold extractGuestRecords at returned
+  simp only [bind_pure] at returned
+  cases shapeObserved : fixtureShape file with
+  | error err =>
+    simp only [shapeObserved, bind, Except.bind] at returned
+    contradiction
+  | ok shape =>
+    cases testsObserved : object file value with
+    | error err =>
+      simp only [shapeObserved, testsObserved, bind, Except.bind] at returned
+      contradiction
+    | ok tests =>
+      simp only [shapeObserved, testsObserved, bind, Except.bind] at returned
+      refine array_forIn_preserves _ _ records _ allExpectedWidth (by simp [allExpectedWidth]) ?_ returned
+      rintro ⟨testId, test⟩ _ prior step priorWidth found
+      simp only [pure, Except.pure, throw] at found
+      repeat first
+        | contradiction
+        | split at found
+      simp only [Except.ok.injEq] at found
+      subst step
+      refine range_forIn'_preserves _ _ _ _ allExpectedWidth priorWidth ?_ (by assumption)
+      intro index member before next beforeWidth observed
+      repeat first
+        | contradiction
+        | split at observed
+      all_goals
+        simp only [Except.ok.injEq] at observed
+        subst next
+      all_goals first
+        | exact beforeWidth
+        | intro record member
+          rcases Array.mem_push.mp member with member | rfl
+          · exact beforeWidth record member
+          · exact entryRecord_width (by assumption)
+
+private theorem parseGuestRecords_width {file text : String} {records : Array GuestRecord}
+    (returned : parseGuestRecords file text = .ok records) : allExpectedWidth records := by
+  unfold parseGuestRecords at returned
+  simp only [bind, Except.bind] at returned
+  split at returned
+  · contradiction
+  · exact extractGuestRecords_width returned
+
 end STFSpec.Conformance.Internal
