@@ -432,7 +432,7 @@ private def observeAddedState (db : NodeDB) (failAt : Nat) : List Nat × List (L
 
 -- Mathematical construction and concrete resolution preserve the complete child references.
 private def generatedNode (entries : List (List (Fin 16) × ByteArray)) : Option InternalNode :=
-  let obj := entries.foldl (fun map (path, value) => map.insert (Nibbles.ofList path) value)
+  let obj := entries.foldl (fun map (path, value) ↦ map.insert (Nibbles.ofList path) value)
     (∅ : Std.ExtTreeMap Nibbles ByteArray)
   Id.run (patricialize (m := Id) obj 0 (PatricializeDomain.zero obj))
 
