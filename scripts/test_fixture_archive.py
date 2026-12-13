@@ -769,6 +769,7 @@ class ArchiveTests(unittest.TestCase):
             f"    print({json.dumps(self.content_reply())!r}, flush=True)\n"
         )
         artifact_identity = fixtures.artifact_identity
+        authenticated_source = fixtures.authenticated_source
 
         def replace_before_parser(path, root=None):
             if path == parser:
@@ -776,7 +777,7 @@ class ArchiveTests(unittest.TestCase):
             return artifact_identity(path, root)
 
         with patch.object(fixtures, "artifact_identity", side_effect=replace_before_parser), \
-                patch.object(fixtures, "authenticated_source", wraps=fixtures.authenticated_source) as auth:
+                patch.object(fixtures, "authenticated_source", wraps=authenticated_source) as auth:
             report = self.cli_report(root, "--lean-parser", parser, "--lean-content-file", FILE)
 
         auth.assert_called_once()
