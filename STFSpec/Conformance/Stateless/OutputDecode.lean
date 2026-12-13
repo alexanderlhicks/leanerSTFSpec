@@ -85,7 +85,8 @@ theorem deserializeStatelessOutput_serializeStatelessOutput (result : StatelessV
       simp only [getElem?_def, ByteArray.size, ByteArray.getElem_eq_getElem_data]
     rw [packedToList, layout, List.getElem?_append_right (show root.length ≤ 32 by omega),
       rootLength, Nat.sub_self, List.getElem?_cons_zero]
-  have rootBytes : (Bytes.ofByteArray input).extract 0 32 = result.newPayloadRequestRoot.toBytes := by
+  have rootBytes :
+      (Bytes.ofByteArray input).extract 0 32 = result.newPayloadRequestRoot.toBytes := by
     change bytes.extract 0 32 = _
     apply Bytes.ext
     rw [Bytes.toList_extract, layout, List.drop_zero, Nat.sub_zero, List.take_left' rootLength]
@@ -227,7 +228,7 @@ private theorem serializeStatelessOutput_of_deserializeStatelessOutput_eq_ok {wi
     have flagAt : wire[32]? = some flag := getElem?_pos wire 32 inBounds
     rw [deserializeStatelessOutput, ite_eq_left width, flagAt] at success
     cases flagRead : decodeFlag flag with
-    | error failure => simp [flagRead, bind, Except.bind] at success
+    | error _ => simp [flagRead, bind, Except.bind] at success
     | ok decoded =>
       cases rootRead : Hash32.ofBytes? ((Bytes.ofByteArray wire).extract 0 32) with
       | none => simp [flagRead, rootRead, bind, Except.bind] at success

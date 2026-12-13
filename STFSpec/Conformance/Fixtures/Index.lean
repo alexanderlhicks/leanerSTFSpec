@@ -101,12 +101,11 @@ private theorem sortedIndex_success_pairwise (index result : Array FixtureId)
   rw [sortedIndex_success_result index result returned, List.toList_toArray]
   exact List.pairwise_mergeSort identity_trans identity_total _
 
-private theorem identity_key_injective {a b : FixtureId}
+private theorem identityKey_injective {a b : FixtureId}
     (equal : identityKey a = identityKey b) : a = b := by
   cases a
   cases b
-  simp [identityKey, Prod.mk.injEq, FixtureId.mk.injEq] at equal ⊢
-  exact equal
+  simpa [identityKey, Prod.mk.injEq, FixtureId.mk.injEq] using equal
 
 private theorem identity_antisymm {a b : FixtureId}
     (forward : identityCompare a b != .gt) (backward : identityCompare b a != .gt) : a = b := by
@@ -114,7 +113,7 @@ private theorem identity_antisymm {a b : FixtureId}
   rw [Std.OrientedCmp.eq_swap (cmp := identityCompare) (a := b) (b := a)] at backward
   have cmpEq := Ordering.eq_eq_of_isLE_of_isLE_swap forward backward
   rw [identityCompare_eq_key] at cmpEq
-  exact identity_key_injective (Std.compare_eq_iff_eq.mp cmpEq)
+  exact identityKey_injective (Std.compare_eq_iff_eq.mp cmpEq)
 
 private theorem identity_beq_iff (a b : FixtureId) : (a == b) = true ↔ a = b := by
   cases a
@@ -351,15 +350,16 @@ private theorem selection_counts_insert (counts : Std.TreeMap String Nat) (id : 
     have unequal : (directory id.file == dir) = false := by simp [same]
     simp [compared, unequal, agrees, precedingDirectoryCount]
 
-private theorem bounded_scan_projection (bound : Nat) (rest earlier : List FixtureId)
-    (selected : Array FixtureId) (counts : Std.TreeMap String Nat)
+private theorem forIn_selectionVisit_eq_boundedProjection (bound : Nat)
+    (rest earlier : List FixtureId) (selected : Array FixtureId)
+    (counts : Std.TreeMap String Nat)
     (agrees : ∀ dir, counts.getD dir 0 = precedingDirectoryCount earlier dir) :
     ∃ updated : Std.TreeMap String Nat,
       forIn rest (counts, selected) (selectionVisit bound) =
         Except.ok
           (updated, (selected.toList ++ boundedProjection bound rest earlier).toArray) := by
   induction rest generalizing earlier selected counts with
-  | nil => exact ⟨counts, by simp [boundedProjection]; rfl⟩
+  | nil => exact ⟨counts, by simp only [boundedProjection, List.append_nil]; rfl⟩
   | cons id tail ih =>
     let nextCounts := counts.insert (directory id.file) (counts.getD (directory id.file) 0 + 1)
     have preserved : ∀ dir, nextCounts.getD dir 0 = precedingDirectoryCount (id :: earlier) dir :=
@@ -399,7 +399,7 @@ private theorem boundedIndex_eq_boundedProjection (bound : Nat) (input ordered :
   have empty_agrees : ∀ dir, empty.getD dir 0 = precedingDirectoryCount [] dir :=
     fun dir ↦ by simp [empty, precedingDirectoryCount]
   obtain ⟨updated, scanned⟩ :=
-    bounded_scan_projection bound ordered.toList [] #[] empty empty_agrees
+    forIn_selectionVisit_eq_boundedProjection bound ordered.toList [] #[] empty empty_agrees
   have body : (fun (id : FixtureId) (acc : Std.TreeMap String Nat × Array FixtureId) ↦
       if (id.file.splitOn "/").contains "eip8025_optional_proofs" ||
           decide (acc.1.getD (directory id.file) 0 < bound) then
@@ -417,7 +417,7 @@ private theorem boundedIndex_eq_boundedProjection (bound : Nat) (input ordered :
   rw [body, ← Array.forIn_toList, scanned]
   rfl
 
-private theorem bounded_projection_sublist (bound : Nat) (rest earlier : List FixtureId) :
+private theorem boundedProjection_sublist (bound : Nat) (rest earlier : List FixtureId) :
     (boundedProjection bound rest earlier).Sublist rest := by
   induction rest generalizing earlier with
   | nil => exact List.Sublist.slnil
@@ -427,8 +427,9 @@ private theorem bounded_projection_sublist (bound : Nat) (rest earlier : List Fi
     · exact (ih (id :: earlier)).cons_cons id
     · exact (ih (id :: earlier)).cons id
 
-private theorem bounded_projection_keeps_guest_proofs (bound : Nat) (rest earlier : List FixtureId)
-    (id : FixtureId) (member : id ∈ rest) (guest : isGuestProofPath id = true) :
+private theorem mem_boundedProjection_of_isGuestProofPath (bound : Nat)
+    (rest earlier : List FixtureId) (id : FixtureId) (member : id ∈ rest)
+    (guest : isGuestProofPath id = true) :
     id ∈ boundedProjection bound rest earlier := by
   induction rest generalizing earlier with
   | nil => simp at member
@@ -460,7 +461,7 @@ private theorem boundedIndex_sublist (bound : Nat)
     Except.ok.inj
       ((boundedIndex_eq_boundedProjection bound input ordered sorted).symm.trans bounded)
   rw [List.toList_toArray]
-  exact bounded_projection_sublist bound ordered.toList []
+  exact boundedProjection_sublist bound ordered.toList []
 
 /-- A bounded selection keeps every sorted identity with a guest proof path. -/
 private theorem boundedIndex_mem_of_isGuestProofPath (bound : Nat)
@@ -472,6 +473,6 @@ private theorem boundedIndex_mem_of_isGuestProofPath (bound : Nat)
     Except.ok.inj
       ((boundedIndex_eq_boundedProjection bound input ordered sorted).symm.trans bounded)
   rw [List.toList_toArray]
-  exact bounded_projection_keeps_guest_proofs bound ordered.toList [] id member guest
+  exact mem_boundedProjection_of_isGuestProofPath bound ordered.toList [] id member guest
 
 end STFSpec.Conformance.Internal
