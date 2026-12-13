@@ -474,3 +474,69 @@ private theorem preparedAccounts_lookup_widths (consts : HashConsts) (σ : MathS
   rw [← key, size_bytesToNibbleList, Bytes.size_toByteArray, Hash32.size_toBytes]
 
 end STFSpec.StateCommit
+
+namespace STFSpec.StateCommit
+
+open STFSpec.Base STFSpec.Codec STFSpec.Commit STFSpec.Hash STFSpec.State
+
+private theorem shortByteWire_size_le (bytes : ByteArray) (bound : bytes.size ≤ 32) :
+    Rlp.encodedSize (.bytes bytes) ≤ 33 := by
+  rw [← Rlp.size_encode, Rlp.encode_bytes, Rlp.size_encodeBytes]
+  have short : bytes.size < 56 := by omega
+  rw [ite_eq_left short]
+  split <;> omega
+
+private theorem storageWire_size_le (value : U256) : (encodeStorage value).size ≤ 33 := by
+  have raw : value.toBeBytes.toByteArray.size ≤ 32 := by
+    simpa only [Bytes.size_toByteArray] using U256.size_toBeBytes_le value
+  rw [encodeStorage, ← Rlp.encode_bytes, Rlp.size_encode]
+  exact shortByteWire_size_le _ raw
+
+private theorem accountWire_size_le (account : Account) (root : Hash32)
+    (nonceFits : account.nonce < 2 ^ 256) : (encodeAccount account root).size ≤ 134 := by
+  have nonceWidth : (Uint.toBeBytes account.nonce).toByteArray.size ≤ 32 := by
+    rw [Bytes.size_toByteArray]
+    exact (Uint.size_toBeBytes_le_iff account.nonce 32).mpr nonceFits
+  have balanceWidth : account.balance.toBeBytes.toByteArray.size ≤ 32 := by
+    simpa only [Bytes.size_toByteArray] using U256.size_toBeBytes_le account.balance
+  have rootWidth : root.toBytes.toByteArray.size ≤ 32 := by
+    simp only [Bytes.size_toByteArray, Hash32.size_toBytes, Nat.le_refl]
+  have hashWidth : account.codeHash.toBytes.toByteArray.size ≤ 32 := by
+    simp only [Bytes.size_toByteArray, Hash32.size_toBytes, Nat.le_refl]
+  let fields := [Rlp.ofNat account.nonce, .bytes account.balance.toBeBytes.toByteArray,
+    .bytes root.toBytes.toByteArray, .bytes account.codeHash.toBytes.toByteArray]
+  have payload : (Rlp.encodePayloadModel fields).length ≤ 132 := by
+    rw [Rlp.length_encodePayloadModel]
+    have nonce := shortByteWire_size_le _ nonceWidth
+    change Rlp.encodedSize (Rlp.ofNat account.nonce) ≤ 33 at nonce
+    have balance := shortByteWire_size_le _ balanceWidth
+    have rootSize := shortByteWire_size_le _ rootWidth
+    have code := shortByteWire_size_le _ hashWidth
+    simp only [fields, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
+    omega
+  rw [encodeAccount_eq]
+  change (Rlp.encode (.list fields)).size ≤ 134
+  rw [Rlp.size_encode_list]
+  have digits : (Uint.toBeBytes (Rlp.encodePayloadModel fields).length).size ≤ 1 :=
+    (Uint.size_toBeBytes_le_iff _ 1).mpr (by omega)
+  split <;> omega
+
+private theorem preparedStorage_lookup_wire_size_le (σ : MathState) (addr : Address) (q : Nibbles)
+    (wire : ByteArray) (present : (Id.run (storageTrieMap (m := Id) σ addr))[q]? = some wire) :
+    wire.size ≤ 33 := by
+  obtain ⟨_, value, _, _, _, _, exactWire⟩ := preparedStorage_lookup_winner σ addr q wire present
+  rw [exactWire]
+  exact storageWire_size_le value
+
+private theorem preparedAccounts_lookup_wire_size_le (consts : HashConsts) (σ : MathState)
+    (q : Nibbles) (wire : ByteArray) (present : (Id.run (accountTrieMap (m := Id) consts σ))[q]? = some wire)
+    (nonceFits : ∀ (address : Address) (account : Account),
+      (σ.accounts.toList.filter (fun row => decide (bytesToNibbleList
+        (keccak256 row.1.toBytes.toByteArray).toBytes.toByteArray = q))).getLast? = some (address, account) →
+      account.nonce < 2 ^ 256) :
+    wire.size ≤ 134 := by
+  obtain ⟨address, account, last, _, _, exactWire⟩ := preparedAccounts_lookup_winner consts σ q wire present
+  rw [exactWire]
+  exact accountWire_size_le _ _ (nonceFits address account last)
+
+end STFSpec.StateCommit
