@@ -367,3 +367,49 @@ private theorem storageRoot_apply_one_delete (consts : HashConsts) (σ : MathSta
     (preparedStorage_apply_one_delete σ d addr key uncleared write single noOtherAlias)
 
 end STFSpec.StateCommit
+
+namespace STFSpec.StateCommit
+
+open STFSpec.Base STFSpec.Commit STFSpec.State
+
+private theorem lastSlotEncoding_eq_lastFiltered (q : Nibbles) (slots : List (Bytes32 × U256)) :
+    lastSlotEncoding q slots = ((slots.filter (contributes q)).getLast?).map (fun row => encodeStorage row.2) := by
+  induction slots with
+  | nil => rfl
+  | cons pair tail ih =>
+    obtain ⟨key, value⟩ := pair
+    rw [lastSlotEncoding, ih]
+    by_cases ignored : value = U256.zero ∨ securedSlot key ≠ q
+    · have excluded : contributes q (key, value) = false := by
+        simp only [contributes, decide_eq_false_iff_not]
+        exact fun ⟨nonzero, atKey⟩ => ignored.elim nonzero (fun different => different atKey)
+      simp only [ignored, ite_true, List.filter_cons, excluded, Bool.false_eq_true, ite_false]
+      cases (tail.filter (contributes q)).getLast? <;> rfl
+    · have included : contributes q (key, value) = true := by
+        simp only [contributes, decide_eq_true_eq]
+        exact ⟨fun zero => ignored (Or.inl zero), Classical.byContradiction fun other => ignored (Or.inr other)⟩
+      simp only [ite_eq_right ignored, List.filter_cons, included, ite_true, List.getLast?_cons]
+      cases (tail.filter (contributes q)).getLast? <;> rfl
+
+private theorem preparedStorage_lookup_winner (σ : MathState) (addr : Address) (q : Nibbles)
+    (wire : ByteArray) (present : (Id.run (storageTrieMap (m := Id) σ addr))[q]? = some wire) :
+    ∃ (slot : Bytes32) (value : U256),
+      ((((σ.storage[addr]?).getD ∅).toList.filter (contributes q)).getLast? = some (slot, value)) ∧
+      ((σ.storage[addr]?).getD ∅)[slot]? = some value ∧ value ≠ U256.zero ∧
+      securedSlot slot = q ∧ wire = encodeStorage value := by
+  rw [preparedStorageLookup_last_contribution, lastSlotEncoding_eq_lastFiltered] at present
+  obtain ⟨⟨slot, value⟩, last, wireEq⟩ := Option.map_eq_some_iff.mp present
+  have member := List.mem_filter.mp (List.mem_of_getLast? last)
+  have contributesHere : value ≠ U256.zero ∧ securedSlot slot = q := by
+    simpa only [contributes, decide_eq_true_eq] using member.2
+  exact ⟨slot, value, last, Std.ExtTreeMap.mem_toList_iff_getElem?_eq_some.mp member.1,
+    contributesHere.1, contributesHere.2, wireEq.symm⟩
+
+private theorem preparedStorage_lookup_widths (σ : MathState) (addr : Address) (q : Nibbles)
+    (wire : ByteArray) (present : (Id.run (storageTrieMap (m := Id) σ addr))[q]? = some wire) :
+    q.size = 64 ∧ wire ≠ ByteArray.empty := by
+  obtain ⟨slot, value, _, _, _, key, exactWire⟩ := preparedStorage_lookup_winner σ addr q wire present
+  refine ⟨?_, exactWire.symm ▸ encodeStorage_ne_empty value⟩
+  rw [← key, securedSlot, size_bytesToNibbleList, Bytes.size_toByteArray, Hash32.size_toBytes]
+
+end STFSpec.StateCommit
