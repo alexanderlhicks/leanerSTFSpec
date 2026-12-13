@@ -234,4 +234,126 @@ private theorem parseGuestRecords_width {file text : String} {records : Array Gu
   · contradiction
   · exact extractGuestRecords_width returned
 
+private def pairedEntryBytes (container : String) (id : FixtureId) (entry : Lean.Json)
+    (record : GuestRecord) : Prop :=
+  let location := s!"{id.file}:{id.testId}:{container}[{id.blockIndex}]"
+  ∃ (fields : Std.TreeMap.Raw String Lean.Json compare) (rawInput rawExpected : Lean.Json)
+    (inputHex expectedHex : String),
+    object location entry = .ok fields ∧
+    fields.get? "statelessInputBytes" = some rawInput ∧
+    fields.get? "statelessOutputBytes" = some rawExpected ∧
+    string (location ++ ".statelessInputBytes") rawInput = .ok inputHex ∧
+    string (location ++ ".statelessOutputBytes") rawExpected = .ok expectedHex ∧
+    decodeHex (location ++ ".statelessInputBytes") inputHex = .ok record.input ∧
+    decodeHex (location ++ ".statelessOutputBytes") expectedHex = .ok record.expected
+
+private theorem entryRecord_projected {container : String} {id : FixtureId} {entry : Lean.Json}
+    {record : GuestRecord} (emitted : entryRecord container id entry = .ok (some record)) :
+    record.id = id ∧ pairedEntryBytes container id entry record := by
+  unfold entryRecord at emitted
+  obtain ⟨fields, entries, emitted⟩ := successful_bind emitted
+  cases inputFound : fields.get? "statelessInputBytes" <;>
+    cases expectedFound : fields.get? "statelessOutputBytes" <;>
+    simp only [inputFound, expectedFound] at emitted
+  all_goals first
+    | change Except.ok none = .ok (some record) at emitted
+      simp only [Except.ok.injEq, reduceCtorEq] at emitted
+    | change Except.error _ = .ok (some record) at emitted
+      contradiction
+    | skip
+  obtain ⟨inputHex, inputString, emitted⟩ := successful_bind emitted
+  obtain ⟨input, inputBytes, emitted⟩ := successful_bind emitted
+  obtain ⟨expectedHex, expectedString, emitted⟩ := successful_bind emitted
+  obtain ⟨expected, expectedBytes, emitted⟩ := successful_bind emitted
+  split at emitted
+  · change Except.error _ = .ok (some record) at emitted
+    contradiction
+  · have same := Option.some.inj (Except.ok.inj emitted)
+    subst record
+    exact ⟨rfl, fields, _, _, inputHex, expectedHex, entries, inputFound, expectedFound,
+      inputString, expectedString, inputBytes, expectedBytes⟩
+
+private def recordSource (file : String) (value : Lean.Json) (record : GuestRecord) : Prop :=
+  ∃ (shape : FixtureShape) (tests : Std.TreeMap.Raw String Lean.Json compare) (testId : String)
+    (test info rawHash rawEntries : Lean.Json) (infoHash : String)
+    (entries : Array Lean.Json) (index : Nat) (inBounds : index < entries.size),
+    fixtureShape file = .ok shape ∧
+    object file value = .ok tests ∧
+    (testId, test) ∈ tests.toArray ∧
+    field (file ++ ":" ++ testId) test "_info" = .ok info ∧
+    field (file ++ ":" ++ testId ++ "._info") info "hash" = .ok rawHash ∧
+    string (file ++ ":" ++ testId ++ "._info.hash") rawHash = .ok infoHash ∧
+    field (file ++ ":" ++ testId) test shape.container = .ok rawEntries ∧
+    array (file ++ ":" ++ testId ++ "." ++ shape.container) rawEntries = .ok entries ∧
+    record.id = { file, testId, blockIndex := index, infoHash } ∧
+    entryRecord shape.container record.id entries[index] = .ok (some record) ∧
+    pairedEntryBytes shape.container record.id entries[index] record
+
+private theorem extractGuestRecords_source {file : String} {value : Lean.Json}
+    {records : Array GuestRecord} (returned : extractGuestRecords file value = .ok records) :
+    ∀ record ∈ records, recordSource file value record := by
+  unfold extractGuestRecords at returned
+  simp only [bind_pure] at returned
+  obtain ⟨shape, shapeObserved, returned⟩ := successful_bind returned
+  obtain ⟨tests, testsObserved, returned⟩ := successful_bind returned
+  let invariant := fun records : Array GuestRecord => ∀ record ∈ records, recordSource file value record
+  refine array_forIn_preserves tests.toArray #[] records _ invariant (by simp [invariant]) ?_ returned
+  rintro ⟨testId, test⟩ testMember prior step priorValid found
+  obtain ⟨_, _, found⟩ := successful_bind found
+  obtain ⟨info, infoObserved, found⟩ := successful_bind found
+  obtain ⟨_, _, found⟩ := successful_bind found
+  obtain ⟨rawHash, rawHashObserved, found⟩ := successful_bind found
+  obtain ⟨infoHash, infoHashObserved, found⟩ := successful_bind found
+  obtain ⟨_, _, found⟩ := successful_bind found
+  split at found
+  · change Except.error _ = .ok step at found
+    contradiction
+  obtain ⟨_, _, found⟩ := successful_bind found
+  obtain ⟨_, _, found⟩ := successful_bind found
+  split at found
+  · change Except.error _ = .ok step at found
+    contradiction
+  split at found
+  · change Except.error _ = .ok step at found
+    contradiction
+  obtain ⟨rawEntries, rawEntriesObserved, found⟩ := successful_bind found
+  obtain ⟨entries, entriesObserved, found⟩ := successful_bind found
+  obtain ⟨accumulated, accumulatedObserved, found⟩ := successful_bind found
+  have equalStep : ForInStep.yield accumulated = step := Except.ok.inj found
+  subst step
+  refine range_forIn'_preserves ([:entries.size] : Std.Legacy.Range) prior accumulated _
+    invariant priorValid ?_ accumulatedObserved
+  intro index indexMember before after beforeValid observed
+  obtain ⟨maybeRecord, projected, observed⟩ := successful_bind observed
+  cases maybeRecord with
+  | none =>
+    have equalStep : ForInStep.yield before = after := Except.ok.inj observed
+    exact equalStep ▸ beforeValid
+  | some record =>
+    have equalStep : ForInStep.yield (before.push record) = after := Except.ok.inj observed
+    subst after
+    intro memberRecord present
+    rcases Array.mem_push.mp present with priorMember | rfl
+    · exact beforeValid memberRecord priorMember
+    · have inBounds : index < entries.size := indexMember.upper
+      obtain ⟨idMatches, bytes⟩ := entryRecord_projected projected
+      refine ⟨shape, tests, testId, test, info, rawHash, rawEntries, infoHash, entries, index,
+        inBounds, shapeObserved, testsObserved, testMember, infoObserved, rawHashObserved,
+        infoHashObserved, rawEntriesObserved, entriesObserved, idMatches, ?_⟩
+      rw [idMatches]
+      exact ⟨projected, bytes⟩
+
+private theorem parseGuestRecords_source {file text : String} {records : Array GuestRecord}
+    (returned : parseGuestRecords file text = .ok records) :
+    ∃ value, Lean.Json.parse text = .ok value ∧
+      ∀ record ∈ records, recordSource file value record := by
+  unfold parseGuestRecords at returned
+  cases parsed : Lean.Json.parse text with
+  | error err =>
+    simp only [parsed, Except.mapError, bind, Except.bind] at returned
+    contradiction
+  | ok value =>
+    simp only [parsed, Except.mapError, bind, Except.bind] at returned
+    exact ⟨value, rfl, extractGuestRecords_source returned⟩
+
 end STFSpec.Conformance.Internal
