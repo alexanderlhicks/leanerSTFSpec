@@ -2153,8 +2153,8 @@ private def archivedBloomOnly (logs : Array LogText) : Option String :=
   archivedBloomQueries)
 
 -- Bloom bytes alone: omitting a receipt changes them, and reversing the receipts does not.
-#guard archivedBloomOnly archivedFirstReceiptLogs != some archivedHeaderBloom
-#guard archivedBloomOnly archivedSecondReceiptLogs != some archivedHeaderBloom
+#guard (archivedBloomOnly archivedFirstReceiptLogs).any (fun bloom ↦ bloom != archivedHeaderBloom)
+#guard (archivedBloomOnly archivedSecondReceiptLogs).any (fun bloom ↦ bloom != archivedHeaderBloom)
 #guard archivedBloomOnly (archivedSecondReceiptLogs ++ archivedFirstReceiptLogs) ==
   some archivedHeaderBloom
 
