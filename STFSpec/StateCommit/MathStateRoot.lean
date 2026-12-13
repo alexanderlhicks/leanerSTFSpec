@@ -540,3 +540,47 @@ private theorem preparedAccounts_lookup_wire_size_le (consts : HashConsts) (σ :
   exact accountWire_size_le _ _ (nonceFits address account last)
 
 end STFSpec.StateCommit
+
+namespace STFSpec.StateCommit
+
+open STFSpec.Base STFSpec.Commit STFSpec.Hash STFSpec.State
+
+private abbrev PreparedMapBounds (entries : Prepared) (maxWireSize : Nat) : Prop :=
+  ∀ (path : Nibbles) (wire : ByteArray), entries[path]? = some wire →
+    path.size = 64 ∧ wire.size ≤ maxWireSize ∧ wire ≠ ByteArray.empty
+
+private abbrev RetainedAccountNoncesFit (consts : HashConsts) (σ : MathState) : Prop :=
+  ∀ (path : Nibbles) (wire : ByteArray),
+    (Id.run (accountTrieMap (m := Id) consts σ))[path]? = some wire →
+    ∀ (address : Address) (account : Account),
+      (σ.accounts.toList.filter (fun row => decide (bytesToNibbleList
+        (keccak256 row.1.toBytes.toByteArray).toBytes.toByteArray = path))).getLast? =
+        some (address, account) →
+      account.nonce < 2 ^ 256
+
+private theorem preparedStorage_bounds (σ : MathState) (addr : Address) :
+    PreparedMapBounds (Id.run (storageTrieMap (m := Id) σ addr)) 33 := by
+  intro path wire present
+  obtain ⟨width, nonempty⟩ := preparedStorage_lookup_widths σ addr path wire present
+  exact ⟨width, preparedStorage_lookup_wire_size_le σ addr path wire present, nonempty⟩
+
+private theorem preparedAccounts_bounds (consts : HashConsts) (σ : MathState)
+    (nonceFits : RetainedAccountNoncesFit consts σ) :
+    PreparedMapBounds (Id.run (accountTrieMap (m := Id) consts σ)) 134 := by
+  intro path wire present
+  obtain ⟨width, nonempty⟩ := preparedAccounts_lookup_widths consts σ path wire present
+  exact ⟨width,
+    preparedAccounts_lookup_wire_size_le consts σ path wire present (nonceFits path wire present),
+    nonempty⟩
+
+private theorem retainedAccountNoncesFit_of_present (consts : HashConsts) (σ : MathState)
+    (nonceFits : ∀ (address : Address) (account : Account), σ.accounts[address]? = some account →
+      account.nonce < 2 ^ 256) : RetainedAccountNoncesFit consts σ := by
+  intro path wire present address account last
+  obtain ⟨_, _, winner, stored, _, _⟩ :=
+    preparedAccounts_lookup_winner consts σ path wire present
+  rw [winner] at last
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj last)
+  exact nonceFits _ _ stored
+
+end STFSpec.StateCommit
