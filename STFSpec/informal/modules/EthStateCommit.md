@@ -335,6 +335,7 @@ remains an obligation of §7.2.
 
 | Source at the pin | Private Lean proof | Domain and evidence |
 |---|---|---|
+| `src/ethereum/state_mpt.py:113–118`, `src/ethereum/merkle_patricia_trie.py:325–338,407–475` | `preparedAccounts_lookup_winner` and `preparedAccounts_lookup_widths` | A successful concrete `Id` prepared-account lookup identifies the last contributing raw address, the present account, its concrete digest path and its full leaf with the storage root computed for that address. The path has 64 nibbles and the wire is nonempty (§7.2). |
 | `src/ethereum/merkle_patricia_trie.py:325–338,407–475` | `preparedStorage_lookup_winner` and `preparedStorage_lookup_widths` | A successful concrete `Id` prepared-storage lookup comes from the last contributing raw slot in Lean's ascending order. The proof identifies its exact slot lookup, nonzero value, concrete secure path and complete encoded wire. The path has 64 nibbles and the wire is nonempty (§7.2). |
 | `src/ethereum/state_mpt.py:133–161`, `src/ethereum/merkle_patricia_trie.py:325–338,407–475` | `preparedStorage_apply_one_write`, `preparedStorage_apply_one_delete` and their `storageRoot` corollaries | Use the actual raw `MathState.apply` slot effects and strict ascending slot order. The proof gives equality of the entire prepared map and rewrites the canonical root in `Id` under the local premises in §7.2. Away from the edited digest, both ordered contributor lists have the same entries. |
 
@@ -350,7 +351,9 @@ remains an obligation of §7.2.
   equality applies to the complete action. The private ordinary proofs in
   §7.2 check the prepared-map update and canonical storage root for one
   explicit write or zero deletion. The SC4 provenance proof identifies the
-  last contributing source slot for every successful concrete prepared lookup.
+  last contributing source slot for every successful concrete prepared
+  storage lookup. The account proof identifies the last matching raw
+  address and its complete leaf, including its computed storage root.
 
 - **Code agreement (SC7):** `CodeAgreementCallerProofs.lean` checks all three
   field contracts, preservation under raw diff application, and agreement from
@@ -481,6 +484,14 @@ open. A direct ordered-tree fold is a separate optimization under
   has size 64. The stored wire is exactly `encodeStorage` of that value and
   is nonempty. These private laws concern the prepared map. Generic oracle
   coupling and canonical source root agreement remain separate.
+- **SC4 prepared account provenance (proved in `Id`).** For every successful
+  lookup in `Id.run (accountTrieMap (m := Id) consts σ)`, take the last row
+  at the selected digest path in the ascending traversal of present raw
+  accounts. The raw lookup at its address returns the same account.
+  Concrete Keccak over the full 20-byte address gives the path of size 64.
+  The stored bytes are exactly `encodeAccount` of that account with its
+  concrete `storageRoot` under the supplied constants, and are nonempty.
+  These private laws supply prepared-map provenance (§3).
 - **One selected storage write.** Assume an explicit write at one slot,
   with no other slot writes and no storage clear at that address. In the
   concrete `Id` interpretation, the prepared map inserts the complete
