@@ -1675,7 +1675,9 @@ support, layout, count and finite control facts remain private; no extra API is 
 **Supplied output laws.** `STFSpec/Stateless/Output.lean` supplies the ordinary
 `serializeStatelessOutput_eq` complete byte-list equation, `serializeStatelessOutput_size`
 for every carrier value, and `serializeStatelessOutput_inj` (equal bytes iff equal records).
-EthConformance §7 supplies the host decoder left inverse in L-output-codec.
+EthConformance §7 supplies the host decoder left inverse in L-output-codec. A private
+proof under EthConformance's L-host-inverse also gives exact re-encoding of every
+accepted output wire.
 `zeroSentinel_fields` specifies all four fields and `serializeStatelessOutput_zeroSentinel`
 specifies all 43 zero bytes. The private concrete Q80 schema/value/support and child
 certificates consume `Ssz.serializable_iff`, `Ssz.encode_eq`, structural classifier laws
