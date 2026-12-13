@@ -550,31 +550,36 @@ private theorem preparedAccounts_lookup_wire_size_le (consts : HashConsts) (σ :
   rw [exactWire]
   exact accountWire_size_le _ _ (nonceFits address account last)
 
-end STFSpec.StateCommit
-
-namespace STFSpec.StateCommit
-
-open STFSpec.Base STFSpec.Commit STFSpec.Hash STFSpec.State
-
+/-- Every stored entry of a prepared map has a 64-nibble path and a nonempty wire of at
+most `maxWireSize` bytes. -/
 private abbrev PreparedMapBounds (entries : Prepared) (maxWireSize : Nat) : Prop :=
   ∀ (path : Nibbles) (wire : ByteArray), entries[path]? = some wire →
     path.size = 64 ∧ wire.size ≤ maxWireSize ∧ wire ≠ ByteArray.empty
 
+/-- At every stored path of the prepared account map, the retained account has a nonce
+below `2 ^ 256`. The retained account is the account of the last matching raw address in
+ascending order (Q100). -/
 private abbrev RetainedAccountNoncesFit (consts : HashConsts) (σ : MathState) : Prop :=
   ∀ (path : Nibbles) (wire : ByteArray),
     (Id.run (accountTrieMap (m := Id) consts σ))[path]? = some wire →
     ∀ (address : Address) (account : Account),
-      (σ.accounts.toList.filter (fun row => decide (bytesToNibbleList
-        (keccak256 row.1.toBytes.toByteArray).toBytes.toByteArray = path))).getLast? =
-        some (address, account) →
+      List.getLast? (σ.accounts.toList.filter (fun row ↦ decide (bytesToNibbleList
+        (keccak256 row.1.toBytes.toByteArray).toBytes.toByteArray = path))) =
+          some (address, account) →
       account.nonce < 2 ^ 256
 
+/-- Every stored entry of a prepared storage map has a 64-nibble path and a nonempty wire
+of at most 33 bytes. Source: `src/ethereum/merkle_patricia_trie.py:252–269,438–446` at
+`59c1473d`. -/
 private theorem preparedStorage_bounds (σ : MathState) (addr : Address) :
     PreparedMapBounds (Id.run (storageTrieMap (m := Id) σ addr)) 33 := by
   intro path wire present
   obtain ⟨width, nonempty⟩ := preparedStorage_lookup_widths σ addr path wire present
   exact ⟨width, preparedStorage_lookup_wire_size_le σ addr path wire present, nonempty⟩
 
+/-- Every stored entry of the prepared account map has a 64-nibble path and a nonempty wire
+of at most 134 bytes when every retained account nonce is below `2 ^ 256`. Source:
+`src/ethereum/merkle_patricia_trie.py:193–210,438–446` at `59c1473d`. -/
 private theorem preparedAccounts_bounds (consts : HashConsts) (σ : MathState)
     (nonceFits : RetainedAccountNoncesFit consts σ) :
     PreparedMapBounds (Id.run (accountTrieMap (m := Id) consts σ)) 134 := by
@@ -584,6 +589,8 @@ private theorem preparedAccounts_bounds (consts : HashConsts) (σ : MathState)
     preparedAccounts_lookup_wire_size_le consts σ path wire present (nonceFits path wire present),
     nonempty⟩
 
+/-- A nonce bound on every present raw account implies the bound on every retained account,
+because each retained account is present in the raw account map. -/
 private theorem retainedAccountNoncesFit_of_present (consts : HashConsts) (σ : MathState)
     (nonceFits : ∀ (address : Address) (account : Account), σ.accounts[address]? = some account →
       account.nonce < 2 ^ 256) : RetainedAccountNoncesFit consts σ := by
