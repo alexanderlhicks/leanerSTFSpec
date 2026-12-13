@@ -4,6 +4,7 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 
 import STFSpec.Commit.Root
 import STFSpec.State.MathState
+import STFSpec.State.Apply
 import STFSpec.StateCommit.Account
 import STFSpec.StateCommit.Storage
 
@@ -65,5 +66,281 @@ def accountTrieMap (consts : HashConsts) (σ : MathState) : m (Std.ExtTreeMap Ni
 def mathStateRoot (consts : HashConsts) (σ : MathState) : m Hash32 := do
   let prepared ← accountTrieMap consts σ
   mathRoot consts.emptyTrieRoot prepared
+
+end STFSpec.StateCommit
+
+namespace STFSpec.StateCommit
+open STFSpec.Base STFSpec.Commit STFSpec.Hash STFSpec.State
+
+private def securedSlot (key : Bytes32) : Nibbles :=
+  bytesToNibbleList ((KeccakQuery.keccak (m := Id) key.toBytes.toByteArray).toBytes.toByteArray)
+
+private def lastSlotEncoding (q : Nibbles) : List (Bytes32 × U256) → Option ByteArray
+  | [] => none
+  | (key, value) :: tail =>
+      (lastSlotEncoding q tail).orElse fun _ =>
+        if value = U256.zero ∨ securedSlot key ≠ q then none else some (encodeStorage value)
+
+private theorem prepareSlotsLookup (q : Nibbles) (slots : List (Bytes32 × U256)) (initial : Prepared) :
+    (Id.run (prepareSlots (m := Id) slots initial))[q]? =
+      (lastSlotEncoding q slots).orElse (fun _ => initial[q]?) := by
+  induction slots generalizing initial with
+  | nil => rfl
+  | cons pair tail ih =>
+      rcases pair with ⟨key, value⟩
+      by_cases zero : value = U256.zero
+      · simp only [prepareSlots, lastSlotEncoding, zero, true_or, ite_true]
+        rw [ih]
+        cases lastSlotEncoding q tail <;> rfl
+      · simp only [prepareSlots, ite_eq_right zero]
+        change (Id.run (prepareSlots (m := Id) tail
+          (initial.insert (securedSlot key) (encodeStorage value))))[q]? = _
+        rw [ih]
+        simp only [lastSlotEncoding, zero, false_or, Std.ExtTreeMap.getElem?_insert, Std.compare_eq_iff_eq]
+        cases lastSlotEncoding q tail <;> by_cases hit : securedSlot key = q <;> simp [hit]
+
+private theorem lastSlotEncodingAppend (q : Nibbles) (head suffix : List (Bytes32 × U256)) :
+    lastSlotEncoding q (head ++ suffix) =
+      (lastSlotEncoding q suffix).orElse (fun _ => lastSlotEncoding q head) := by
+  induction head with
+  | nil =>
+      rw [List.nil_append]
+      cases lastSlotEncoding q suffix <;> rfl
+  | cons pair tail ih =>
+      rcases pair with ⟨key, value⟩
+      simp only [List.cons_append, lastSlotEncoding, ih]
+      cases lastSlotEncoding q suffix <;> rfl
+
+private theorem lastSlotEncodingNone (q : Nibbles) (slots : List (Bytes32 × U256))
+    (unselected : ∀ key value, (key, value) ∈ slots → value = U256.zero ∨ securedSlot key ≠ q) :
+    lastSlotEncoding q slots = none := by
+  induction slots with
+  | nil => rfl
+  | cons pair tail ih =>
+      rcases pair with ⟨key, value⟩
+      rw [lastSlotEncoding, ih (fun k v mem => unselected k v (List.mem_cons_of_mem _ mem))]
+      change (if value = U256.zero ∨ securedSlot key ≠ q then none else
+        some (encodeStorage value)) = none
+      exact ite_eq_left (unselected key value (List.mem_cons_self ..))
+
+private theorem preparedStorageLookup_last_contribution (σ : MathState)
+    (addr : Address) (q : Nibbles) :
+    (Id.run (storageTrieMap (m := Id) σ addr))[q]? =
+      lastSlotEncoding q ((σ.storage[addr]?).getD ∅).toList := by
+  change (Id.run (match σ.storage[addr]? with
+    | none => pure ∅
+    | some slots => prepareSlots (m := Id) slots.toList ∅))[q]? =
+      lastSlotEncoding q ((σ.storage[addr]?).getD ∅).toList
+  cases σ.storage[addr]? with
+  | none => rfl
+  | some slots =>
+      change (Id.run (prepareSlots (m := Id) slots.toList ∅))[q]? =
+        lastSlotEncoding q slots.toList
+      rw [prepareSlotsLookup]
+      cases lastSlotEncoding q slots.toList <;> simp
+
+private theorem preparedStorage_selected_write (key : Bytes32) (value : U256)
+    (head tail : List (Bytes32 × U256)) (nonzero : value ≠ U256.zero)
+    (noLaterAlias : ∀ k v, (k, v) ∈ tail → v = U256.zero ∨ securedSlot k ≠ securedSlot key)
+    (initial : Prepared) :
+    (Id.run (prepareSlots (m := Id) (head ++ (key, value) :: tail) initial))[securedSlot key]? =
+      some (encodeStorage value) := by
+  simp [prepareSlotsLookup, lastSlotEncodingAppend, lastSlotEncoding,
+    lastSlotEncodingNone _ _ noLaterAlias, nonzero, Option.orElse]
+
+private abbrev RawSlots := Std.ExtTreeMap Bytes32 U256
+
+private def contributes (q : Nibbles) (pair : Bytes32 × U256) : Bool :=
+  decide (pair.2 ≠ U256.zero ∧ securedSlot pair.1 = q)
+
+private theorem lastSlotEncodingFilter (q : Nibbles) (slots : List (Bytes32 × U256)) :
+    lastSlotEncoding q (slots.filter (contributes q)) = lastSlotEncoding q slots := by
+  induction slots with
+  | nil => rfl
+  | cons pair tail ih =>
+      rcases pair with ⟨key, value⟩
+      by_cases zero : value = U256.zero
+      · simp [contributes, zero, ih, lastSlotEncoding]
+      · by_cases hit : securedSlot key = q
+        · simp [contributes, zero, hit, ih, lastSlotEncoding]
+        · simp [contributes, hit, ih, lastSlotEncoding]
+
+private theorem rawSlotsOrdered (slots : RawSlots) :
+    slots.toList.Pairwise (fun a b => a.1.toNat < b.1.toNat) :=
+  (Std.ExtTreeMap.ordered_keys_toList (t := slots)).imp fun h =>
+    Nat.compare_eq_lt.mp ((FixedBytes.compare_toNat _ _) ▸ h)
+
+private theorem retainedSlotsOther (before after : RawSlots) (key : Bytes32) (q : Nibbles)
+    (untouched : securedSlot key ≠ q)
+    (same : ∀ k : Bytes32, k ≠ key → before[k]? = after[k]?) :
+    before.toList.filter (contributes q) = after.toList.filter (contributes q) := by
+  have orderedBefore := (rawSlotsOrdered before).filter (contributes q)
+  have orderedAfter := (rawSlotsOrdered after).filter (contributes q)
+  have distinctBefore : (before.toList.filter (contributes q)).Nodup :=
+    orderedBefore.imp (S := fun a b => a ≠ b) fun h eq => (Nat.lt_irrefl _) (eq ▸ h)
+  have distinctAfter : (after.toList.filter (contributes q)).Nodup :=
+    orderedAfter.imp (S := fun a b => a ≠ b) fun h eq => (Nat.lt_irrefl _) (eq ▸ h)
+  apply List.Perm.eq_of_pairwise (le := fun (a b : Bytes32 × U256) => a.1.toNat < b.1.toNat)
+    (fun _ _ _ _ ab ba => (Nat.lt_asymm ab ba).elim) orderedBefore orderedAfter
+  apply (List.perm_ext_iff_of_nodup distinctBefore distinctAfter).2
+  rintro ⟨k, v⟩
+  simp only [List.mem_filter, Std.ExtTreeMap.mem_toList_iff_getElem?_eq_some]
+  by_cases target : k = key
+  · subst k
+    simp [contributes, untouched]
+  · rw [same k target]
+
+private theorem preparedAfterWriteAt (slots : RawSlots) (key : Bytes32) (value : U256)
+    (present : slots[key]? = some value) (nonzero : value ≠ U256.zero)
+    (noLaterAlias : ∀ k v, slots[k]? = some v → key.toNat < k.toNat →
+      v = U256.zero ∨ securedSlot k ≠ securedSlot key) :
+    (Id.run (prepareSlots (m := Id) slots.toList ∅))[securedSlot key]? =
+      some (encodeStorage value) := by
+  have member : (key, value) ∈ slots.toList :=
+    Std.ExtTreeMap.mem_toList_iff_getElem?_eq_some.mpr present
+  obtain ⟨head, tail, split⟩ := List.append_of_mem member
+  have ordered := rawSlotsOrdered slots
+  rw [split] at ordered
+  have follows := (List.pairwise_cons.mp (List.pairwise_append.mp ordered).2.1).1
+  rw [split]
+  apply preparedStorage_selected_write key value head tail nonzero
+  intro k v h
+  apply noLaterAlias k v _ (follows (k, v) h)
+  apply Std.ExtTreeMap.mem_toList_iff_getElem?_eq_some.mp
+  rw [split]
+  exact List.mem_append_right _ (List.mem_cons_of_mem _ h)
+
+private theorem preparedStorage_insert_at_sole_later_key (σ τ : MathState)
+    (addr : Address) (key : Bytes32) (value : U256) (nonzero : value ≠ U256.zero)
+    (selected : ((τ.storage[addr]?).getD ∅)[key]? = some value)
+    (others : ∀ k : Bytes32, k ≠ key →
+      ((σ.storage[addr]?).getD ∅)[k]? = ((τ.storage[addr]?).getD ∅)[k]?)
+    (noLaterAlias : ∀ k v, ((σ.storage[addr]?).getD ∅)[k]? = some v →
+      key.toNat < k.toNat → v = U256.zero ∨ securedSlot k ≠ securedSlot key) :
+    Id.run (storageTrieMap (m := Id) τ addr) =
+      (Id.run (storageTrieMap (m := Id) σ addr)).insert (securedSlot key) (encodeStorage value) := by
+  apply Std.ExtTreeMap.ext_getElem?
+  intro q
+  simp only [Std.ExtTreeMap.getElem?_insert, Std.compare_eq_iff_eq,
+    preparedStorageLookup_last_contribution]
+  by_cases hit : securedSlot key = q
+  · subst q
+    rw [ite_eq_left rfl]
+    have h := preparedAfterWriteAt ((τ.storage[addr]?).getD ∅) key value selected nonzero
+      (fun k v lookup later => noLaterAlias k v
+        ((others k (fun eq => (Nat.lt_irrefl _) (eq ▸ later))).trans lookup) later)
+    rw [prepareSlotsLookup] at h
+    cases result : lastSlotEncoding (securedSlot key) ((τ.storage[addr]?).getD ∅).toList
+    · simp [result, Option.orElse] at h
+    · simpa [result, Option.orElse] using h
+  · rw [ite_eq_right hit]
+    rw [← lastSlotEncodingFilter q ((σ.storage[addr]?).getD ∅).toList,
+      ← lastSlotEncodingFilter q ((τ.storage[addr]?).getD ∅).toList,
+      retainedSlotsOther _ _ key q hit others]
+
+private theorem preparedStorage_erase_at_sole_key (σ τ : MathState) (addr : Address) (key : Bytes32)
+    (selected : ((τ.storage[addr]?).getD ∅)[key]? = none)
+    (others : ∀ k : Bytes32, k ≠ key →
+      ((σ.storage[addr]?).getD ∅)[k]? = ((τ.storage[addr]?).getD ∅)[k]?)
+    (noOtherAlias : ∀ k v, ((σ.storage[addr]?).getD ∅)[k]? = some v → k ≠ key →
+      v = U256.zero ∨ securedSlot k ≠ securedSlot key) :
+    Id.run (storageTrieMap (m := Id) τ addr) =
+      (Id.run (storageTrieMap (m := Id) σ addr)).erase (securedSlot key) := by
+  apply Std.ExtTreeMap.ext_getElem?
+  intro q
+  simp only [Std.ExtTreeMap.getElem?_erase, Std.compare_eq_iff_eq, preparedStorageLookup_last_contribution]
+  by_cases hit : securedSlot key = q
+  · subst q
+    rw [ite_eq_left rfl]
+    apply lastSlotEncodingNone
+    intro k v h
+    have lookup := Std.ExtTreeMap.mem_toList_iff_getElem?_eq_some.mp h
+    have other : k ≠ key := fun eq => by
+      subst k
+      rw [selected] at lookup
+      contradiction
+    exact noOtherAlias k v ((others k other).trans lookup) other
+  · rw [ite_eq_right hit]
+    rw [← lastSlotEncodingFilter q ((σ.storage[addr]?).getD ∅).toList,
+      ← lastSlotEncodingFilter q ((τ.storage[addr]?).getD ∅).toList,
+      retainedSlotsOther _ _ key q hit others]
+
+private theorem slotLookup_eq_bind (σ : MathState) (addr : Address) (key : Bytes32) :
+    ((σ.storage[addr]?).getD ∅)[key]? = (σ.storage[addr]?).bind (fun slots => slots[key]?) := by
+  cases h : σ.storage[addr]? <;> simp
+
+private theorem rawStorage_apply_other (σ : MathState) (d : BlockDiff)
+    (addr : Address) (key : Bytes32) (uncleared : addr ∉ d.storageClears)
+    (single : ∀ k : Bytes32, k ≠ key →
+      (d.storageChanges[addr]?).bind (fun writes => writes[k]?) = none) :
+    ∀ k : Bytes32, k ≠ key →
+      ((σ.storage[addr]?).getD ∅)[k]? = (((σ.apply d).storage[addr]?).getD ∅)[k]? := by
+  intro k other
+  simpa only [slotLookup_eq_bind, ite_eq_right uncleared] using
+    (MathState.apply_storage_slot_of_no_write σ d addr k (single k other)).symm
+
+private theorem preparedStorage_apply_one_write (σ : MathState) (d : BlockDiff)
+    (addr : Address) (key : Bytes32) (value : U256) (nonzero : value ≠ U256.zero)
+    (uncleared : addr ∉ d.storageClears)
+    (write : (d.storageChanges[addr]?).bind (fun writes => writes[key]?) = some value)
+    (single : ∀ k : Bytes32, k ≠ key →
+      (d.storageChanges[addr]?).bind (fun writes => writes[k]?) = none)
+    (noLaterAlias : ∀ k v, ((σ.storage[addr]?).getD ∅)[k]? = some v →
+      key.toNat < k.toNat → v = U256.zero ∨ securedSlot k ≠ securedSlot key) :
+    Id.run (storageTrieMap (m := Id) (σ.apply d) addr) =
+      (Id.run (storageTrieMap (m := Id) σ addr)).insert (securedSlot key) (encodeStorage value) := by
+  apply preparedStorage_insert_at_sole_later_key σ (σ.apply d) addr key value nonzero _
+    (rawStorage_apply_other σ d addr key uncleared single) noLaterAlias
+  rw [slotLookup_eq_bind]
+  exact MathState.apply_storage_slot_of_write_ne_zero σ d addr key value write nonzero
+
+private theorem preparedStorage_apply_one_delete (σ : MathState) (d : BlockDiff)
+    (addr : Address) (key : Bytes32) (uncleared : addr ∉ d.storageClears)
+    (write : (d.storageChanges[addr]?).bind (fun writes => writes[key]?) = some U256.zero)
+    (single : ∀ k : Bytes32, k ≠ key →
+      (d.storageChanges[addr]?).bind (fun writes => writes[k]?) = none)
+    (noOtherAlias : ∀ k v, ((σ.storage[addr]?).getD ∅)[k]? = some v → k ≠ key →
+      v = U256.zero ∨ securedSlot k ≠ securedSlot key) :
+    Id.run (storageTrieMap (m := Id) (σ.apply d) addr) =
+      (Id.run (storageTrieMap (m := Id) σ addr)).erase (securedSlot key) := by
+  apply preparedStorage_erase_at_sole_key σ (σ.apply d) addr key _
+    (rawStorage_apply_other σ d addr key uncleared single) noOtherAlias
+  rw [slotLookup_eq_bind]
+  exact MathState.apply_storage_slot_of_write_zero σ d addr key write
+
+private theorem canonicalStorageRoot_congr_prepared (consts : HashConsts) (σ : MathState) (addr : Address)
+    (prepared : Prepared) (h : Id.run (storageTrieMap (m := Id) σ addr) = prepared) :
+    Id.run (storageRoot (m := Id) consts σ addr) =
+      Id.run (mathRoot (m := Id) consts.emptyTrieRoot prepared) := by
+  change Id.run (mathRoot (m := Id) consts.emptyTrieRoot
+    (Id.run (storageTrieMap (m := Id) σ addr))) = _
+  rw [h]
+
+private theorem storageRoot_apply_one_write (consts : HashConsts) (σ : MathState) (d : BlockDiff)
+    (addr : Address) (key : Bytes32) (value : U256) (nonzero : value ≠ U256.zero)
+    (uncleared : addr ∉ d.storageClears)
+    (write : (d.storageChanges[addr]?).bind (fun writes => writes[key]?) = some value)
+    (single : ∀ k : Bytes32, k ≠ key →
+      (d.storageChanges[addr]?).bind (fun writes => writes[k]?) = none)
+    (noLaterAlias : ∀ k v, ((σ.storage[addr]?).getD ∅)[k]? = some v →
+      key.toNat < k.toNat → v = U256.zero ∨ securedSlot k ≠ securedSlot key) :
+    Id.run (storageRoot (m := Id) consts (σ.apply d) addr) =
+      Id.run (mathRoot (m := Id) consts.emptyTrieRoot
+        ((Id.run (storageTrieMap (m := Id) σ addr)).insert (securedSlot key) (encodeStorage value))) :=
+  canonicalStorageRoot_congr_prepared consts (σ.apply d) addr _
+    (preparedStorage_apply_one_write σ d addr key value nonzero uncleared write single noLaterAlias)
+
+private theorem storageRoot_apply_one_delete (consts : HashConsts) (σ : MathState) (d : BlockDiff)
+    (addr : Address) (key : Bytes32) (uncleared : addr ∉ d.storageClears)
+    (write : (d.storageChanges[addr]?).bind (fun writes => writes[key]?) = some U256.zero)
+    (single : ∀ k : Bytes32, k ≠ key →
+      (d.storageChanges[addr]?).bind (fun writes => writes[k]?) = none)
+    (noOtherAlias : ∀ k v, ((σ.storage[addr]?).getD ∅)[k]? = some v → k ≠ key →
+      v = U256.zero ∨ securedSlot k ≠ securedSlot key) :
+    Id.run (storageRoot (m := Id) consts (σ.apply d) addr) =
+      Id.run (mathRoot (m := Id) consts.emptyTrieRoot
+        ((Id.run (storageTrieMap (m := Id) σ addr)).erase (securedSlot key))) :=
+  canonicalStorageRoot_congr_prepared consts (σ.apply d) addr _
+    (preparedStorage_apply_one_delete σ d addr key uncleared write single noOtherAlias)
 
 end STFSpec.StateCommit
