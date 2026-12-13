@@ -73,7 +73,7 @@
 | `forks/amsterdam/witness_state.py::WitnessState._get_decoded_secure_trie` | 83–94 at `59c1473d` | Backend read-trie acquisition (no public declaration selected) | F6 and W2/W10 specify the shared successful-read memo and trigger order. Implementation and refinement remain open. |
 | `forks/amsterdam/witness_state.py::WitnessState.get_account_optional` | 96–110 at `59c1473d` | `….getAccount?` | W3 decode, key hash, lookup, then SC5 on a present leaf. Backend operation remains open. |
 | `forks/amsterdam/witness_state.py::WitnessState.get_storage` | 112–127 at `59c1473d` | `….getStorage` | W4 account prerequisite, empty-root return, then decode, key hash, lookup and SC6 on a present leaf. Backend operation remains open. |
-| `forks/amsterdam/witness_state.py::WitnessState.get_code` | 129–137 at `59c1473d` | `CodeDB.getCode` in `STFSpec/StateWitness/CodeDB.lean`, exported by the StateWitness facade | Standalone W5 read supplied (Q133). The actual `PreState.getCode` binding to the backend remains open. |
+| `forks/amsterdam/witness_state.py::WitnessState.get_code` | 129–137 at `59c1473d` | `CodeDB.getCode` in `STFSpec/StateWitness/CodeDB.lean`, exported by the StateWitness facade | Standalone W5 read supplied (Q133). Private `getCode_emptyCodeHash` proves the reserved result. Private `getCode_nonreserved` proves the exact match on the table entry at any other hash. The actual `PreState.getCode` binding to the backend remains open. |
 | `forks/amsterdam/witness_state.py::WitnessState.compute_state_root` | 139–202 at `59c1473d` | `….stateRoot` | W6 replays the complete diff and returns the state root. Backend operation remains open. |
 
 EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and the trie decoder and lookup used by W2–W4. EthStateCommit owns `_decode_account_from_leaf` and storage-leaf decoding (SC5–SC6).
@@ -87,6 +87,10 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
 - **Historical corpus observation (recorded 2026-09-29).** A full `tests-zkevm@v21.0.0` corpus run found 234 inputs that reached an unresolved stub in `_trie_lookup` (`ws:73`) [executed at `e1a316a0`].
 - **Code database.** `STFSpec/Conformance/StateWitness/CodeDBCallerProofs.lean` checks complete map construction, reconstruction and replacement, the separate predicate and the bare `Monad`/`KeccakQuery` builder through the library facade. `CodeDBGuards.lean` checks six complete tables from the pinned EELS builder [executed at `59c1473d`]. The inputs include empty input, empty code, duplicate code and byte lengths of 136 and 137. A stateful oracle checks the complete query trace and the final table when distinct byte strings receive equal keys.
 - **Standalone code read (W5).** `CodeDBGetCodeControls.lean` checks the exact facade type and 10 guards. The guards cover complete hit bytes, a shadowed nonempty value at the reserved key, both effects of changing the supplied sentinel, and an empty hit versus absence at the same nonreserved key. They check all 32 bytes of the typed miss. `CodeDB.getCode` returns a plain `Except`, so its type rules out hash queries and query-history changes. Out-of-tree comparisons exercise the actual read on pinned EELS direct cases and the authenticated matched archive hit/miss under a standalone EXTCODECOPY handler. They do not execute the Lean guest or supply the real witness provider.
+  The private equations in §3 cover the same distinction for every raw table.
+  At a nonreserved hash, success with given bytes is equivalent to presence of
+  exactly those bytes. The missing-code result with the queried hash occurs
+  exactly when that table entry is absent.
 - **Archived code read inputs.** `CodeDBGuards.lean` binds the length and SHA-256
   of two complete matched Amsterdam fixture inputs before calling
   `deserializeStatelessInput`. `CodeDB.build` receives the decoded code arrays.
