@@ -188,6 +188,7 @@ private theorem entryRecord_width {container : String} {id : FixtureId} {entry :
 private def allExpectedWidth (records : Array GuestRecord) : Prop :=
   ∀ record ∈ records, record.expected.size = 43
 
+/-- Every record of a successful extraction has a 43-byte expected output. -/
 private theorem extractGuestRecords_width {file : String} {value : Lean.Json}
     {records : Array GuestRecord} (returned : extractGuestRecords file value = .ok records) :
     allExpectedWidth records := by
@@ -228,6 +229,7 @@ private theorem extractGuestRecords_width {file : String} {value : Lean.Json}
           · exact beforeWidth record member
           · exact entryRecord_width (by assumption)
 
+/-- Every record of a successful text parse has a 43-byte expected output. -/
 private theorem parseGuestRecords_width {file text : String} {records : Array GuestRecord}
     (returned : parseGuestRecords file text = .ok records) : allExpectedWidth records := by
   unfold parseGuestRecords at returned
@@ -236,6 +238,8 @@ private theorem parseGuestRecords_width {file text : String} {records : Array Gu
   · contradiction
   · exact extractGuestRecords_width returned
 
+/-- The entry is an object whose two guest strings decode to the record's exact input and
+expected bytes. -/
 private def pairedEntryBytes (container : String) (id : FixtureId) (entry : Lean.Json)
     (record : GuestRecord) : Prop :=
   let location := s!"{id.file}:{id.testId}:{container}[{id.blockIndex}]"
@@ -275,6 +279,9 @@ private theorem entryRecord_projected {container : String} {id : FixtureId} {ent
     exact ⟨rfl, fields, _, _, inputHex, expectedHex, entries, inputFound, expectedFound,
       inputString, expectedString, inputBytes, expectedBytes⟩
 
+/-- The record comes from a test row of the file's object map. Its identity carries the file
+label, test ID, `_info.hash` and zero-based container index, and its bytes are the decoded
+paired guest fields of that entry. -/
 private def recordSource (file : String) (value : Lean.Json) (record : GuestRecord) : Prop :=
   ∃ (shape : FixtureShape) (tests : Std.TreeMap.Raw String Lean.Json compare) (testId : String)
     (test info rawHash rawEntries : Lean.Json) (infoHash : String)
@@ -291,6 +298,7 @@ private def recordSource (file : String) (value : Lean.Json) (record : GuestReco
     entryRecord shape.container record.id entries[index] = .ok (some record) ∧
     pairedEntryBytes shape.container record.id entries[index] record
 
+/-- Every record of a successful extraction has a `recordSource` witness. -/
 private theorem extractGuestRecords_source {file : String} {value : Lean.Json}
     {records : Array GuestRecord} (returned : extractGuestRecords file value = .ok records) :
     ∀ record ∈ records, recordSource file value record := by
@@ -347,6 +355,8 @@ private theorem extractGuestRecords_source {file : String} {value : Lean.Json}
       rw [idMatches]
       exact ⟨projected, bytes⟩
 
+/-- Every record of a successful text parse has a `recordSource` witness in the JSON value
+that `Lean.Json.parse` returns. -/
 private theorem parseGuestRecords_source {file text : String} {records : Array GuestRecord}
     (returned : parseGuestRecords file text = .ok records) :
     ∃ value, Lean.Json.parse text = .ok value ∧
@@ -442,6 +452,8 @@ private theorem ascending_range_visits {β : Type}
   · intro index member before done
     exact yielded index (Std.Legacy.Range.mem_of_mem_range' member) before done
 
+/-- A successful extraction contains every record with a `recordSource` witness, so the
+witness characterizes membership exactly. -/
 private theorem extractor_contains_source {file : String} {value : Lean.Json}
     {records : Array GuestRecord} {record : GuestRecord}
     (returned : extractGuestRecords file value = .ok records)
@@ -576,6 +588,8 @@ private theorem extractor_contains_source {file : String} {value : Lean.Json}
     obtain ⟨accumulated, accumulatedObserved, seen⟩ := successful_bind seen
     cases seen
 
+/-- A successful text parse contains every record with a `recordSource` witness in the
+parsed JSON value. -/
 private theorem parser_contains_source {file text : String} {value : Lean.Json}
     {records : Array GuestRecord} {record : GuestRecord}
     (returned : parseGuestRecords file text = .ok records)
@@ -652,6 +666,7 @@ private theorem ascending_range_pieces {β : Type}
     (fun item member ↦ advance item (Std.Legacy.Range.mem_of_mem_range' member)) finished
   exact ⟨pieces, by simpa [List.range_eq_range'] using paired, same⟩
 
+/-- An entry emits no record, or one record at its own index. -/
 private def EntryPiece (file testId infoHash : String) (index : Nat)
     (piece : List GuestRecord) : Prop :=
   piece = [] ∨
@@ -677,6 +692,8 @@ private theorem entry_pieces_order (file testId infoHash : String)
       · simp only [id, and_self]
       · exact ih.2 candidate inRest
 
+/-- A test row emits records that carry its file, test ID and hash, at increasing indices of
+its container. -/
 private def TestPiece (file : String) (shape : FixtureShape)
     (test : String × Lean.Json) (piece : List GuestRecord) : Prop :=
   ∃ (info rawHash rawEntries : Lean.Json) (infoHash : String) (entries : Array Lean.Json),
@@ -689,6 +706,8 @@ private def TestPiece (file : String) (shape : FixtureShape)
     ∀ record ∈ piece,
       record.id.file = file ∧ record.id.testId = test.1 ∧ record.id.infoHash = infoHash
 
+/-- A successful extraction is the concatenation of one piece per row in the raw object map's
+`toArray.toList` order. -/
 private theorem extractor_respects_traversal {file : String} {value : Lean.Json}
     {records : Array GuestRecord} (returned : extractGuestRecords file value = .ok records) :
     ∃ (shape : FixtureShape) (tests : Std.TreeMap.Raw String Lean.Json compare)
@@ -743,6 +762,8 @@ private theorem extractor_respects_traversal {file : String} {value : Lean.Json}
           .inr ⟨record, rfl, (entryRecord_projected projected).1⟩,
           (Except.ok.inj observed).symm, by simp⟩
 
+/-- A successful text parse is the concatenation of one piece per row in the parsed raw
+object map's `toArray.toList` order. -/
 private theorem parser_respects_traversal {file text : String} {records : Array GuestRecord}
     (returned : parseGuestRecords file text = .ok records) :
     ∃ (value : Lean.Json) (shape : FixtureShape) (tests : Std.TreeMap.Raw String Lean.Json compare)

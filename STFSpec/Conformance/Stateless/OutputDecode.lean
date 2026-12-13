@@ -215,6 +215,7 @@ private theorem reencode_fields (wire : ByteArray) (width : wire.size = 43)
   rw [← tailWidth, List.take_length]
   exact output_parts bytes.toList listFlag
 
+/-- Serializing a decoded output reproduces the accepted wire bytes exactly. -/
 private theorem serialize_successful_output {wire : ByteArray} {result : StatelessValidationResult}
     (success : deserializeStatelessOutput wire = .ok result) :
     serializeStatelessOutput result = wire := by

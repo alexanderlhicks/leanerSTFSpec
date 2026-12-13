@@ -85,12 +85,14 @@ private theorem sortedIndex_success_result (index result : Array FixtureId)
   · contradiction
   · exact (Except.ok.inj returned).symm
 
+/-- A successful sorted index is a permutation of its input. -/
 private theorem sortedIndex_success_perm (index result : Array FixtureId)
     (returned : sortedIndex index = .ok result) : result.Perm index := by
   rw [sortedIndex_success_result index result returned, Array.perm_iff_toList_perm,
     List.toList_toArray]
   exact List.mergeSort_perm _ _
 
+/-- A successful sorted index is ordered by `identityCompare`. -/
 private theorem sortedIndex_success_pairwise (index result : Array FixtureId)
     (returned : sortedIndex index = .ok result) :
     result.toList.Pairwise (fun a b ↦ identityCompare a b != .gt) := by
@@ -197,6 +199,7 @@ private theorem sortedIndex_success_scan (index result : Array FixtureId)
   · contradiction
   · exact ⟨_, ‹_›⟩
 
+/-- A successful sorted index has no repeated identity. -/
 private theorem sortedIndex_success_nodup (index result : Array FixtureId)
     (returned : sortedIndex index = .ok result) : result.toList.Nodup := by
   obtain ⟨final, scanned⟩ := sortedIndex_success_scan index result returned
@@ -226,6 +229,7 @@ private theorem nodup_successfulScan (ids : List FixtureId) (previous : Option F
     exact ⟨final, by simp only [checkPrevious_cons, checkFalse, Bool.false_eq_true, ite_false,
       scanned]⟩
 
+/-- Sorting succeeds exactly when the input has no repeated identity. -/
 private theorem sortedIndex_success_iff_input_nodup (index : Array FixtureId) :
     (∃ result, sortedIndex index = .ok result) ↔ index.toList.Nodup := by
   constructor
@@ -243,6 +247,7 @@ private theorem sortedIndex_success_iff_input_nodup (index : Array FixtureId) :
       rw [scanned]
       rfl⟩
 
+/-- The first list identity equal to the one before it, starting from `previous`. -/
 private def firstAdjacentRepeat (previous : Option FixtureId) : List FixtureId → Option FixtureId
   | [] => none
   | id :: rest =>
@@ -277,6 +282,8 @@ private theorem scan_firstAdjacentRepeat
       rw [ite_eq_right compares, ite_eq_right same]
       exact ih (some id)
 
+/-- `sortedIndex` returns the merge-sorted identities, or reports their first adjacent
+repeat. -/
 private theorem sortedIndex_firstAdjacentRepeat (index : Array FixtureId) :
     let ordered := index.toList.mergeSort (fun a b ↦ identityCompare a b != .gt)
     sortedIndex index = match firstAdjacentRepeat none ordered with
@@ -355,6 +362,8 @@ private def precedingDirectoryCount (earlier : List FixtureId) (dir : String) : 
 private def isGuestProofPath (id : FixtureId) : Bool :=
   (id.file.splitOn "/").contains "eip8025_optional_proofs"
 
+/-- Keep an identity when it has a guest proof path or when fewer than `bound` earlier
+identities share its directory. -/
 private def boundedProjection (bound : Nat) (rest : List FixtureId) (earlier : List FixtureId) :
     List FixtureId :=
   match rest with
@@ -428,6 +437,7 @@ private theorem bounded_scan_projection (bound : Nat) (rest earlier : List Fixtu
           else selected)) (selectionVisit bound) = _
       simpa only [count, keep, Bool.false_eq_true, ite_false] using result
 
+/-- After a successful sort, `boundedIndex` equals `boundedProjection` of the sorted order. -/
 private theorem bounded_index_projection (bound : Nat) (input ordered : Array FixtureId)
     (sorted : sortedIndex input = .ok ordered) :
     boundedIndex bound input = .ok (boundedProjection bound ordered.toList []).toArray := by
@@ -481,6 +491,7 @@ private theorem bounded_projection_keeps_guest_proofs (bound : Nat) (rest earlie
       · exact List.mem_cons_of_mem _ kept
       · exact kept
 
+/-- `boundedIndex` returns the exact sort error. -/
 private theorem bounded_index_propagates_error (bound : Nat) (index : Array FixtureId)
     (error : FixtureError) (failed : sortedIndex index = .error error) :
     boundedIndex bound index = .error error := by
@@ -488,6 +499,7 @@ private theorem bounded_index_propagates_error (bound : Nat) (index : Array Fixt
   rw [failed]
   rfl
 
+/-- A bounded selection is a sublist of the sorted order. -/
 private theorem bounded_index_result_sublist (bound : Nat)
     (input ordered selected : Array FixtureId)
     (sorted : sortedIndex input = .ok ordered)
@@ -498,6 +510,7 @@ private theorem bounded_index_result_sublist (bound : Nat)
   rw [List.toList_toArray]
   exact bounded_projection_sublist bound ordered.toList []
 
+/-- A bounded selection keeps every sorted identity with a guest proof path. -/
 private theorem bounded_index_keeps_guest_proofs (bound : Nat)
     (input ordered selected : Array FixtureId)
     (sorted : sortedIndex input = .ok ordered) (bounded : boundedIndex bound input = .ok selected)

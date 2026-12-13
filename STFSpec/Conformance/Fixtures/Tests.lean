@@ -172,6 +172,7 @@ private def engineFile : String := "blockchain_tests_engine/area/file.json"
   #[id "a" 1, id "a" 2, id "z"]
 #guard (sortedIndex #[id "z", id "a" 2, id "a"]).toOption == some #[id "a", id "a" 2, id "z"]
 #guard isError (sortedIndex #[id "a", id "a"])
+
 private def indexedHash (index : Nat) (hash : String) : FixtureId :=
   { id "a" index with infoHash := hash }
 
