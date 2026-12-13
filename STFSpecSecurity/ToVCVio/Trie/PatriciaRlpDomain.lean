@@ -8,8 +8,9 @@ import ToVCVio.Trie.PatriciaReference
 The total noncomputable logical definitions are proof support, with no executable
 width extraction or witness-construction contract. CompleteRlpDomain certifies
 every present descendant and the shell's raw/joined RLP bounds; DescendantRlpDomain
-deliberately omits the current shell's bounds. HP expressions remain separate by
-flag. The interpretation laws hold for every fixed pure hash, without canonicality.
+deliberately omits the current shell's bounds. Both HP flags have the same encoded
+width at each path length. The interpretation laws hold for every fixed pure hash,
+without canonicality.
 Pinned source context: `ethereum_rlp/rlp.py:92–109` (`encode_bytes`) and
 `ethereum_rlp/rlp.py:112–128` (`encode_sequence`), locked ethereum-rlp 0.1.6; EELS
 `src/ethereum/merkle_patricia_trie.py:213–249` supplies the child threshold.
@@ -35,6 +36,10 @@ private def hpLeafWidth (p : Nibbles) : Nat :=
 
 private def hpExtensionWidth (p : Nibbles) : Nat :=
   STFSpec.Codec.Rlp.encodedSize (.bytes (nibbleListToCompact p false))
+
+private def hpEncodedWidth (digits : Nat) : Nat :=
+  let packed := digits / 2 + 1
+  if packed = 1 then 1 else prefixWidth packed + packed
 
 private def listWidth (payload : Nat) : Nat := prefixWidth payload + payload
 
@@ -104,6 +109,48 @@ private theorem encodedSize_bytes (b : ByteArray) :
     STFSpec.Codec.Rlp.encodedSize (.bytes b) = byteWidth b := by
   rw [← STFSpec.Codec.Rlp.size_encode, STFSpec.Codec.Rlp.encode_bytes]
   simpa only [byteWidth, prefixWidth] using STFSpec.Codec.Rlp.size_encodeBytes b
+
+private theorem hp_packed_size_even (p : Nibbles) (leaf : Bool) (n : Nat)
+    (width : p.size = 2 * n) : (nibbleListToCompact p leaf).size = n + 1 := by
+  rw [size_nibbleListToCompact, width]
+  omega
+
+private theorem hp_packed_size_odd (p : Nibbles) (leaf : Bool) (n : Nat)
+    (width : p.size = 2 * n + 1) : (nibbleListToCompact p leaf).size = n + 1 := by
+  rw [size_nibbleListToCompact, width]
+  omega
+
+private theorem hp_header_below_64 (p : Nibbles) (leaf : Bool) :
+    ((nibbleListToCompact p leaf)[0]?.getD 128).toNat < 64 := by
+  rw [getElem?_pos (nibbleListToCompact p leaf) 0 (nibbleListToCompact_nonempty p leaf),
+    Option.getD_some]
+  have high := nibbleListToCompact_flag p leaf
+  cases leaf <;> simp only [Bool.false_eq_true, ite_false, ite_true] at high <;> omega
+
+private theorem hp_encoded_size (p : Nibbles) (leaf : Bool) :
+    Rlp.encodedSize (.bytes (nibbleListToCompact p leaf)) = hpEncodedWidth p.size := by
+  rw [encodedSize_bytes]
+  have header : ((nibbleListToCompact p leaf)[0]?.getD 128).toNat < 128 :=
+    Nat.lt_trans (hp_header_below_64 p leaf) (by decide)
+  unfold byteWidth
+  rw [size_nibbleListToCompact]
+  unfold hpEncodedWidth
+  by_cases singleton : p.size / 2 + 1 = 1
+  · rw [ite_eq_left ⟨singleton, header⟩, ite_eq_left singleton, singleton]
+  · rw [ite_eq_right (fun matched => singleton matched.1), ite_eq_right singleton]
+
+private theorem hp_flag_width (p : Nibbles) : hpLeafWidth p = hpExtensionWidth p :=
+  (hp_encoded_size p true).trans (hp_encoded_size p false).symm
+
+private theorem hp_leaf_payload (p : Nibbles) (value : PresentValue) :
+    rlpPayloadWidth (.leaf p value) = hpEncodedWidth p.size + byteWidth value.val := by
+  change hpLeafWidth p + _ = _
+  rw [show hpLeafWidth p = hpEncodedWidth p.size from hp_encoded_size p true]
+
+private theorem hp_extension_payload (p : Nibbles) (child : FullTree) :
+    rlpPayloadWidth (.extension p child) = hpEncodedWidth p.size + rlpReferenceWidth (some child) := by
+  change hpExtensionWidth p + rlpReferenceWidth (some child) = _
+  rw [show hpExtensionWidth p = hpEncodedWidth p.size from hp_encoded_size p false]
 
 private theorem encodedSize_list (xs : List RlpItem) :
     STFSpec.Codec.Rlp.encodedSize (.list xs) =
