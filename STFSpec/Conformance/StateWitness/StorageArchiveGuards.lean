@@ -9,6 +9,9 @@ import STFSpec.Commit.Decoder
 import STFSpec.Commit.Lookup
 import STFSpec.StateCommit.AccountDecode
 import STFSpec.StateCommit.StorageDecode
+import STFSpec.Commit.Set
+import STFSpec.Commit.IncrementalRoot
+import STFSpec.StateCommit.Storage
 
 /-!
 # Archived witness storage reads
@@ -600,5 +603,169 @@ private def missingRootProof : Bool := ((do
 #guard completeProof
 #guard missingLeafProof
 #guard missingRootProof
+
+private inductive ReplayStage
+  | storageDecode | storageSet | storageRoot | accountDecode | accountSet | accountRoot
+
+private abbrev ReplayTrace := StateM (Array (ReplayStage × Queries))
+
+private def replayPhase {α : Type} (stage : ReplayStage) (action : Trace α) : ReplayTrace α :=
+  fun phases =>
+    let (result, queries) := action.run #[]
+    (result, phases.push (stage, queries))
+
+private abbrev ReplayAction := ExceptT (ReplayStage × TrieError) ReplayTrace
+
+private def replayTrie {α : Type} (stage : ReplayStage)
+    (action : Trace (Except TrieError α)) : ReplayAction α :=
+  ExceptT.mk do
+    let result ← replayPhase stage action
+    return result.mapError (stage, ·)
+
+private def replayOne (consts : HashConsts) (db : NodeDB) (parent oldStorage : Hash32)
+    (address : ByteArray) (addressHash : Hash32) (account : Account)
+    (slot : Bytes32) (value : U256) :
+    ReplayAction (Hash32 × Hash32 × Except TrieError (Option ByteArray)) := do
+  let storage ← replayTrie .storageDecode (decodeWitnessToMpt consts.emptyTrieRoot db oldStorage true)
+  let encoded := if value == U256.zero then none else some (encodeStorage value)
+  let storage ← replayTrie .storageSet (mptSet storage slot.toBytes.toByteArray encoded)
+  let storageRoot ← monadLift (replayPhase .storageRoot (mptRoot consts.emptyTrieRoot storage))
+  let accounts ← replayTrie .accountDecode (decodeWitnessToMpt consts.emptyTrieRoot db parent true)
+  let accounts ← replayTrie .accountSet (mptSet accounts address (some (encodeAccount account storageRoot)))
+  let root ← monadLift (replayPhase .accountRoot (mptRoot consts.emptyTrieRoot accounts))
+  return (storageRoot, root, lookup accounts.root (nibbleKey addressHash))
+
+private structure ReplayFixture where
+  nodeDb : NodeDB
+  parent : Hash32
+  address : ByteArray
+  addressHash : Hash32
+  account : Account
+  oldStorage : Hash32
+  accountQueries : Queries
+  storageQueries : Queries
+
+private def prepareReplay (consts : HashConsts) (loaded : Option (NodeDB × Queries × Hash32))
+    (addressHex accountHex : String) (addressDigest storageRoot : Nat)
+    (accountIndices storageIndices : Array Nat) : Option ReplayFixture := do
+  let (db, build, parent) ← loaded
+  let address ← bytes [addressHex]
+  let original ← bytes [accountHex]
+  let accountQueries ← selectQueries build accountIndices
+  let storageQueries ← selectQueries build storageIndices
+  let addressHash := hash addressDigest
+  let (observed, queries) := (accountRead consts db parent address).run #[]
+  let (leaf, account, oldStorage) ← observed
+  if leaf != original || oldStorage != hash storageRoot ||
+      queries != accountQueries.push (address, addressHash) then none else
+    some ⟨db, parent, address, addressHash, account, oldStorage, accountQueries, storageQueries⟩
+
+private inductive ReplayExpected
+  | updated (storageRoot root : Nat) (accountLeaf : String) (storageSetQueries accountSetQueries : Nat)
+  | unresolved (digest : Nat)
+  | missingRoot (digest : Nat)
+
+private def checkReplay (consts : HashConsts) (loaded : Option ReplayFixture)
+    (slot value slotDigest : Nat) (expected : ReplayExpected) : Bool := ((do
+  let fixture ← loaded
+  let key : Bytes32 := FixedBytes.ofNat slot
+  let slotQuery := (key.toBytes.toByteArray, hash slotDigest)
+  let (result, phases) := (replayOne consts fixture.nodeDb fixture.parent fixture.oldStorage
+    fixture.address fixture.addressHash fixture.account key (U256.ofNat value)).run.run #[]
+  return match expected, result, phases.toList with
+  | .updated storageRoot root leafHex storageQueryCount accountQueryCount, .ok (storage, accounts, leaf),
+      [(.storageDecode, decoded), (.storageSet, written), (.storageRoot, storageCommit),
+       (.accountDecode, accountDecode), (.accountSet, accountWrite), (.accountRoot, accountCommit)] =>
+    storage == hash storageRoot && accounts == hash root &&
+      (match leaf with
+       | .ok (some observed) => some observed == bytes [leafHex]
+       | _ => false) &&
+      decoded == fixture.storageQueries && written[0]? == some slotQuery &&
+      written.size == storageQueryCount && storageCommit.isEmpty &&
+      accountDecode == fixture.accountQueries &&
+      accountWrite[0]? == some (fixture.address, fixture.addressHash) &&
+      accountWrite.size == accountQueryCount && accountCommit.isEmpty
+  | .unresolved digest, .error (.storageSet, .unresolved observed),
+      [(.storageDecode, decoded), (.storageSet, attempted)] =>
+    observed == hash digest && decoded == fixture.storageQueries && attempted == #[slotQuery]
+  | .missingRoot digest, .error (.storageDecode, .missingRoot observed), [(.storageDecode, queried)] =>
+    observed == hash digest && observed == fixture.oldStorage && queried.isEmpty
+  | _, _, _ => false) : Option Bool).getD false
+
+private def replayCompleteFixture : Option ReplayFixture :=
+  prepareReplay (HashConsts.query (m := Id))
+    (fixture absentCompleteWire 5534
+      0xb4a04eccc29e69d4540fe987513b753809892e7708f6c979011d5db94d89de03
+      0xa5c44a3be98cbd55a37ed1980d252adde505679a0858402fec29b7970ddd437c
+      0x12b28ecfe220256e19c114d3e64d5bde33a4244cf0c7c08f5da6d46dacac21cb absentCompleteBuild)
+    "4a6dfb3406a1888fc14f2f85f2bcfa4721ca8dfb"
+    "f8440180a0e269c14fd03de119c5afc3b7551efde812e9edf4d31a790bb48b6fc822d0e1f3a03b6c8bf28d6829490756cfcb70c175748972581491289faae62d1aa0a3964f9d"
+    0x9452e73cf4ebf5dc10ba2cbd2ec02d97c4225c24bbc23eb8e58b09b48c67fc5d
+    0xe269c14fd03de119c5afc3b7551efde812e9edf4d31a790bb48b6fc822d0e1f3
+    #[14, 3, 6, 7, 12, 2, 9, 11, 13, 4, 10, 8] #[0, 5, 1]
+
+private def replayMissingLeafFixture : Option ReplayFixture :=
+  prepareReplay (HashConsts.query (m := Id))
+    (fixture absentMissingWire 5461
+      0x4aba838b7048fdfe0986ad25ae70eaecd2f45210ca4f94cd1ee9878f405f9aec
+      0xa5c44a3be98cbd55a37ed1980d252adde505679a0858402fec29b7970ddd437c
+      0x12b28ecfe220256e19c114d3e64d5bde33a4244cf0c7c08f5da6d46dacac21cb absentMissingBuild)
+    "4a6dfb3406a1888fc14f2f85f2bcfa4721ca8dfb"
+    "f8440180a0e269c14fd03de119c5afc3b7551efde812e9edf4d31a790bb48b6fc822d0e1f3a03b6c8bf28d6829490756cfcb70c175748972581491289faae62d1aa0a3964f9d"
+    0x9452e73cf4ebf5dc10ba2cbd2ec02d97c4225c24bbc23eb8e58b09b48c67fc5d
+    0xe269c14fd03de119c5afc3b7551efde812e9edf4d31a790bb48b6fc822d0e1f3
+    #[13, 2, 5, 6, 11, 1, 8, 10, 12, 3, 9, 7] #[0, 4]
+
+private def replayMissingRootFixture : Option ReplayFixture :=
+  prepareReplay (HashConsts.query (m := Id))
+    (fixture missingStorageNodeWire 5430
+      0x7e7e789fd01fd7492dc828c900c6d3b757958aed2cc014b8c78e02f22f7b49b4
+      0x5aa4d33d9eb930d76ee7034c53b73f7e7a1e4c7fdbfb18974f652c26cdc1060e
+      0xd83967f1831c7cebbbdd9fd4cfa32df3b527db4f6d71ec3029d5fcbbc2a49ed3 missingStorageNodeBuild)
+    "817dd4cba3959f9ca5a93aa56ffc38ed879ae539"
+    "f8440180a0c471fd4f48385c04ca21395be87d5f906a76da813e205717b5c7fd59ff4f8f8da02ffbccaf2762f4b0405d1930eba7bb00449431a6cfae557f08aff97f4f52c7d6"
+    0xdf9b5c2661c17ec3c07ca41b00b13633e5ebc41a3bf98c47be254a3af48d4fd4
+    0xc471fd4f48385c04ca21395be87d5f906a76da813e205717b5c7fd59ff4f8f8d
+    #[12, 1, 6, 7, 10, 0, 8, 11, 3, 9, 2, 4, 5] #[]
+
+#guard checkReplay (HashConsts.query (m := Id)) replayCompleteFixture
+  24 2 0xb13d2d76d1f4b7be834882e410b3e3a8afaf69f83600ae24db354391d2378d2e
+  (.updated 0x4f254ddf0817ad508a3cbaaf996c3156849625ca6d69f877d6a7293d7f19978d
+    0xc52543eaebb7e469cb07c5d7fbd280f17d545f03dd2e9f3d3c430da244365db7
+    "f8440180a04f254ddf0817ad508a3cbaaf996c3156849625ca6d69f877d6a7293d7f19978da03b6c8bf28d6829490756cfcb70c175748972581491289faae62d1aa0a3964f9d"
+    4 3)
+
+#guard checkReplay (HashConsts.query (m := Id)) replayMissingLeafFixture
+  24 2 0xb13d2d76d1f4b7be834882e410b3e3a8afaf69f83600ae24db354391d2378d2e
+  (.unresolved 0xa5218f3cde5456bd4a1720fd0530b9c72c4778c9fe427fcb0e6b75b62eeb266e)
+
+#guard checkReplay (HashConsts.query (m := Id)) replayCompleteFixture
+  0 2 0x290decd9548b62a8d60345a988386fc84ba6bc95484008f6362f93160ef3e563
+  (.updated 0xb45b92fd8aabe4ca267fdfb732531c8d0a474ec7c9c86d5206d5ae132a4116ff
+    0x9a0e5ca74546a8cf7023436bc42afe0918faddd889b969b2f21e0be7cca168fd
+    "f8440180a0b45b92fd8aabe4ca267fdfb732531c8d0a474ec7c9c86d5206d5ae132a4116ffa03b6c8bf28d6829490756cfcb70c175748972581491289faae62d1aa0a3964f9d"
+    3 3)
+
+#guard checkReplay (HashConsts.query (m := Id)) replayMissingLeafFixture
+  0 2 0x290decd9548b62a8d60345a988386fc84ba6bc95484008f6362f93160ef3e563
+  (.updated 0xb45b92fd8aabe4ca267fdfb732531c8d0a474ec7c9c86d5206d5ae132a4116ff
+    0x9a0e5ca74546a8cf7023436bc42afe0918faddd889b969b2f21e0be7cca168fd
+    "f8440180a0b45b92fd8aabe4ca267fdfb732531c8d0a474ec7c9c86d5206d5ae132a4116ffa03b6c8bf28d6829490756cfcb70c175748972581491289faae62d1aa0a3964f9d"
+    3 3)
+
+#guard checkReplay (HashConsts.query (m := Id)) replayCompleteFixture
+  1 0 0xb10e2d527612073b26eecdfd717e6a320cf44b4afac2b0732d9fcbe2b7fa0cf6
+  (.updated 0xe269c14fd03de119c5afc3b7551efde812e9edf4d31a790bb48b6fc822d0e1f3
+    0x12b28ecfe220256e19c114d3e64d5bde33a4244cf0c7c08f5da6d46dacac21cb
+    "f8440180a0e269c14fd03de119c5afc3b7551efde812e9edf4d31a790bb48b6fc822d0e1f3a03b6c8bf28d6829490756cfcb70c175748972581491289faae62d1aa0a3964f9d"
+    4 3)
+
+#guard checkReplay (HashConsts.query (m := Id)) replayMissingLeafFixture
+  1 0 0xb10e2d527612073b26eecdfd717e6a320cf44b4afac2b0732d9fcbe2b7fa0cf6
+  (.unresolved 0xa5218f3cde5456bd4a1720fd0530b9c72c4778c9fe427fcb0e6b75b62eeb266e)
+
+#guard checkReplay (HashConsts.query (m := Id)) replayMissingRootFixture
+  1 2 0xb10e2d527612073b26eecdfd717e6a320cf44b4afac2b0732d9fcbe2b7fa0cf6
+  (.missingRoot 0xc471fd4f48385c04ca21395be87d5f906a76da813e205717b5c7fd59ff4f8f8d)
 
 end STFSpec.Conformance.StateWitness.StorageArchiveGuards
