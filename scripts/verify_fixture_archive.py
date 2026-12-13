@@ -3,7 +3,7 @@
 """Authenticate the pinned archive and verify all metadata links and guest byte records.
 
 No semantic guest execution occurs. --lean-parser runs the Lean extraction
-helper against authenticated original JSON files, after full metadata verification.
+helper against original JSON files from the same snapshot, after full metadata verification.
 --lean-files bounds this extraction check by sorted file name; omission checks all files.
 This bound is a parser check, not a conformance tier or a choice of R5's CI policy.
 --lean-content-file additionally compares identities and decoded byte content for explicitly
@@ -34,7 +34,7 @@ import tomllib
 
 from fixture_archive import (FixtureError, archive_json, archive_members, archive_name,
                              authenticated_source, hex_bytes, paired_bytes, strict_json)
-from typing import Any, TypeVar
+from typing import Any, BinaryIO, TypeVar
 import sys
 
 # Defaults support direct projection probes; CLI/archive verification always supplies the pin.
@@ -182,18 +182,23 @@ def bounded_index(index: list[dict[str, Any]], bound: int) -> list[dict[str, Any
 
 def verify_archive(path: pathlib.Path, fixtures: dict[str, Any]):
     """Authenticate before tar/JSON parsing, then verify the entire corpus in one pass."""
-    files, records, inputs, links, meta, counts = set(), [], set(), {}, None, {}
     with authenticated_source(path, fixtures) as (source, sha256):
-        for name, value in archive_json(source):
-            files.add(name)
-            if name == ".meta/index.json":
-                meta = metadata(value)
-            else:
-                extracted, hashes = guest_records(name, value, fixtures)
-                counts[name] = len(extracted)
-                records.extend(identity for identity, _ in extracted)
-                inputs.update(fingerprint for _, fingerprint in extracted)
-                links.update(hashes)
+        return _verify_archive_source(source, sha256, fixtures)
+
+
+def _verify_archive_source(source: BinaryIO, sha256: str, fixtures: dict[str, Any]):
+    """Verify an authenticated snapshot from offset 0, whose pinned digest is `sha256`."""
+    files, records, inputs, links, meta, counts = set(), [], set(), {}, None, {}
+    for name, value in archive_json(source):
+        files.add(name)
+        if name == ".meta/index.json":
+            meta = metadata(value)
+        else:
+            extracted, hashes = guest_records(name, value, fixtures)
+            counts[name] = len(extracted)
+            records.extend(identity for identity, _ in extracted)
+            inputs.update(fingerprint for _, fingerprint in extracted)
+            links.update(hashes)
     if meta is None:
         raise FixtureError("missing .meta/index.json")
     if links.keys() != meta.keys():
@@ -267,9 +272,15 @@ def check_lean(path: pathlib.Path, fixtures: dict[str, Any], executable: pathlib
         selection = lean_selection(counts, limit, content_files)
     selected = set(selection["selected_files"])
     content_files = set(selection["content_files"])
+    with authenticated_source(path, fixtures) as (source, _):
+        return _check_lean_source(source, fixtures, executable, counts, selected, content_files)
+
+
+def _check_lean_source(source: BinaryIO, fixtures: dict[str, Any], executable: pathlib.Path,
+                       counts: dict[str, int], selected: set[str], content_files: set[str]):
+    """Compare Lean extraction with an authenticated snapshot read from offset 0."""
     checked = extracted = content_checked = content_records = 0
-    with authenticated_source(path, fixtures) as (source, _), \
-            tempfile.TemporaryDirectory(prefix="stfspec-fixture-") as directory, \
+    with tempfile.TemporaryDirectory(prefix="stfspec-fixture-") as directory, \
             lean_session(executable) as process:
         temporary = pathlib.Path(directory) / "fixture.json"
         for name, raw in archive_members(source):
@@ -411,25 +422,30 @@ def main() -> int:
         if args.bound is not None and args.bound < 0:
             raise FixtureError("--bound requires a nonnegative bound")
         release = tomllib.loads((args.root / "reference.toml").read_text())["release"]
-        report, index, counts = verify_archive(args.archive, release["fixtures"])
-        report.update(pin_tag=release["tag"], pin_commit=release["commit"],
-                      lean_toolchain=(args.root / "lean-toolchain").read_text().strip(),
-                      spec_commit=subprocess.check_output(
-                          ["git", "rev-parse", "HEAD"], cwd=args.root, text=True).strip())
-        report["source_provenance"] = source_provenance(args.root, report["spec_commit"])
-        report["host_verifier"] = artifact_identity(pathlib.Path(__file__), args.root)
-        if args.bound is not None:
-            index = bounded_index(index, args.bound)
-        report["index_bound"] = args.bound
-        report["indexed_guest_records"] = len(index)
-        if args.lean_parser:
-            content_files = sorted(counts) if args.lean_content_all else args.lean_content_file
-            report["lean_selection"] = lean_selection(counts, args.lean_files, content_files)
-            report["lean_selection"]["content_all"] = args.lean_content_all
-            report["lean_parser"] = artifact_identity(args.lean_parser, args.root)
-            report.update(check_lean(args.archive, release["fixtures"],
-                                     args.lean_parser.resolve(strict=True), counts, args.lean_files,
-                                     selection=report["lean_selection"]))
+        fixtures = release["fixtures"]
+        with authenticated_source(args.archive, fixtures) as (source, sha256):
+            report, index, counts = _verify_archive_source(source, sha256, fixtures)
+            report.update(pin_tag=release["tag"], pin_commit=release["commit"],
+                          lean_toolchain=(args.root / "lean-toolchain").read_text().strip(),
+                          spec_commit=subprocess.check_output(
+                              ["git", "rev-parse", "HEAD"], cwd=args.root, text=True).strip())
+            report["source_provenance"] = source_provenance(args.root, report["spec_commit"])
+            report["host_verifier"] = artifact_identity(pathlib.Path(__file__), args.root)
+            if args.bound is not None:
+                index = bounded_index(index, args.bound)
+            report["index_bound"] = args.bound
+            report["indexed_guest_records"] = len(index)
+            if args.lean_parser:
+                content_files = sorted(counts) if args.lean_content_all else args.lean_content_file
+                selection = lean_selection(counts, args.lean_files, content_files)
+                report["lean_selection"] = selection
+                selection["content_all"] = args.lean_content_all
+                report["lean_parser"] = artifact_identity(args.lean_parser, args.root)
+                executable = args.lean_parser.resolve(strict=True)
+                source.seek(0)
+                report.update(_check_lean_source(source, fixtures, executable, counts,
+                                                 set(selection["selected_files"]),
+                                                 set(selection["content_files"])))
         if args.index:
             args.index.write_text(json.dumps({"report": report, "records": index}, indent=2) + "\n")
         if args.report:

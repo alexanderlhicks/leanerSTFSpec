@@ -753,6 +753,39 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(json.loads(saved_report.read_text()), report)
         self.assertEqual(json.loads(saved_index.read_text()), {"report": report, "records": []})
 
+    def test_cli_lean_comparison_reuses_authenticated_snapshot(self):
+        root = self.report_root()
+        pinned_hash = hashlib.sha256(self.path.read_bytes()).hexdigest()
+        original_member = json.dumps(case([block()])).encode()
+        replacement = self.path.with_name("replacement.tar.gz")
+        archive(replacement, [(".meta/index.json", index()), (FILE, case([block("0x9999")]))])
+        parser = self.parser_script(
+            "import json, pathlib\n"
+            "for line in sys.stdin:\n"
+            "    file, path, mode = json.loads(line)\n"
+            f"    if (file, mode) != ({FILE!r}, 'content') or "
+            f"pathlib.Path(path).read_bytes() != {original_member!r}:\n"
+            "        raise SystemExit('unexpected fixture bytes or command')\n"
+            f"    print({json.dumps(self.content_reply())!r}, flush=True)\n"
+        )
+        artifact_identity = fixtures.artifact_identity
+        authenticated_source = fixtures.authenticated_source
+
+        def replace_before_parser(path, root=None):
+            if path == parser:
+                self.path.write_bytes(replacement.read_bytes())
+            return artifact_identity(path, root)
+
+        with patch.object(fixtures, "artifact_identity", side_effect=replace_before_parser), \
+                patch.object(fixtures, "authenticated_source", wraps=authenticated_source) as auth:
+            report = self.cli_report(root, "--lean-parser", parser, "--lean-content-file", FILE)
+
+        auth.assert_called_once()
+        self.assertEqual(auth.call_args.args[0], self.path)
+        self.assertEqual(self.path.read_bytes(), replacement.read_bytes())
+        self.assertEqual(report["archive_sha256"], pinned_hash)
+        self.assertEqual(report["lean_guest_records_content_compared"], 1)
+
     def test_report_preserves_selection_failure_before_missing_parser(self):
         root = self.report_root()
         missing = pathlib.Path(self.temporary.name) / "missing-parser"
