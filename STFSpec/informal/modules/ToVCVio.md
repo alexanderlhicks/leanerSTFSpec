@@ -28,7 +28,7 @@ Local logical support rows (not EELS operation ownership):
 | Support | Lean owner/exports | Test clients | Domain |
 |---|---|---|---|
 | Complete scalar/HP/list/digest widths | PatriciaRlpDomain width definitions and interpretation laws | singleton/flags/prefix/threshold and arbitrary-h clients | conditional actual interpretations |
-| HP packing and its RLP byte width | PatriciaRlpDomain private `hp_packed_size_even`, `hp_packed_size_odd` and `hp_encoded_size` use `EthCommit` HP packing and `EthCodec` byte-size laws | universal Lean proofs for both flags and both parities | every finite nibble path |
+| HP packing and its RLP byte width | PatriciaRlpDomain private `hpLeafWidth`, `hpExtensionWidth`, `hpEncodedWidth`, `hp_header_below_64`, `hp_encoded_size`, `hp_flag_width`, `hp_leaf_payload` and `hp_extension_payload` use the `EthCommit` packed size and flag-nibble laws and the `EthCodec` byte-size law | §4 HP flag and empty/odd/even/129/137-digit path controls | every finite nibble path |
 | Structural payload/optional widths | PatriciaRlpDomain: full numeric folds | all 16 repeated/distinct slots, full terminals/nested observations | arbitrary finite FullTree; hypothetical widths outside domain |
 | Noncircular C/D and inhabitation | PatriciaRlpDomain: two predicates/three iff laws | huge/invalid-child/joined/extent/noncanonical omissions, both symbolic directions | D bare node; C node+Fits/reference; Prop only |
 
@@ -344,10 +344,12 @@ all indexed children through finite vector choice. Own bounds then distinguish
 node, node-plus-Fits and reference existence. The list header is always present,
 while the singleton-byte exception depends on the actual complete byte.
 
-The private HP proofs use the public compact size and flag-nibble laws. The flag
+The private HP proofs use the public packed size and flag-nibble laws. The flag
 nibble bounds the first byte, establishing the RLP singleton case for both flags.
-The leaf and extension equations rewrite only the HP contribution. They retain the
-complete value width and optional child reference width, respectively.
+The leaf and extension equations rewrite only the HP contribution. They retain
+the complete value width and optional child reference width, respectively. No
+other proof uses these private laws yet. They prepare the leaf and extension
+payload widths for the open width extraction below.
 
 **Open obligations.** Executable scalar/tree width extraction and runtime witness
 construction remain open. These logical laws supply no C7 map/partition/value-encoding

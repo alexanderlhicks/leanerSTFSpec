@@ -1535,5 +1535,5 @@ C with Node plus whole Fits, and C with present Ref for every fixed pure h. Ever
 original numeric child occurrence, full value and terminal tag is preserved;
 canonicality/injectivity are not added. Payload bounds do not impose a complete
 encoded-width cap. This is logical support only: executable width extraction,
-general HP flag simplification, runtime witness construction and actual map/C7/C6/
-effect/C8/empty-root/F20/D5/witness/security/budget/cost agreement remain separate.
+runtime witness construction and actual map/C7/C6/effect/C8/empty-root/F20/D5/
+witness/security/budget/cost agreement remain separate.

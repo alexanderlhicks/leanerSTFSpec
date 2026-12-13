@@ -110,16 +110,6 @@ private theorem encodedSize_bytes (b : ByteArray) :
   rw [← STFSpec.Codec.Rlp.size_encode, STFSpec.Codec.Rlp.encode_bytes]
   simpa only [byteWidth, prefixWidth] using STFSpec.Codec.Rlp.size_encodeBytes b
 
-private theorem hp_packed_size_even (p : Nibbles) (leaf : Bool) (n : Nat)
-    (width : p.size = 2 * n) : (nibbleListToCompact p leaf).size = n + 1 := by
-  rw [size_nibbleListToCompact, width]
-  omega
-
-private theorem hp_packed_size_odd (p : Nibbles) (leaf : Bool) (n : Nat)
-    (width : p.size = 2 * n + 1) : (nibbleListToCompact p leaf).size = n + 1 := by
-  rw [size_nibbleListToCompact, width]
-  omega
-
 private theorem hp_header_below_64 (p : Nibbles) (leaf : Bool) :
     ((nibbleListToCompact p leaf)[0]?.getD 128).toNat < 64 := by
   rw [getElem?_pos (nibbleListToCompact p leaf) 0 (nibbleListToCompact_nonempty p leaf),
@@ -137,7 +127,7 @@ private theorem hp_encoded_size (p : Nibbles) (leaf : Bool) :
   unfold hpEncodedWidth
   by_cases singleton : p.size / 2 + 1 = 1
   · rw [ite_eq_left ⟨singleton, header⟩, ite_eq_left singleton, singleton]
-  · rw [ite_eq_right (fun matched => singleton matched.1), ite_eq_right singleton]
+  · rw [ite_eq_right (fun matched ↦ singleton matched.1), ite_eq_right singleton]
 
 private theorem hp_flag_width (p : Nibbles) : hpLeafWidth p = hpExtensionWidth p :=
   (hp_encoded_size p true).trans (hp_encoded_size p false).symm
@@ -148,7 +138,8 @@ private theorem hp_leaf_payload (p : Nibbles) (value : PresentValue) :
   rw [show hpLeafWidth p = hpEncodedWidth p.size from hp_encoded_size p true]
 
 private theorem hp_extension_payload (p : Nibbles) (child : FullTree) :
-    rlpPayloadWidth (.extension p child) = hpEncodedWidth p.size + rlpReferenceWidth (some child) := by
+    rlpPayloadWidth (.extension p child) =
+      hpEncodedWidth p.size + rlpReferenceWidth (some child) := by
   change hpExtensionWidth p + rlpReferenceWidth (some child) = _
   rw [show hpExtensionWidth p = hpEncodedWidth p.size from hp_encoded_size p false]
 

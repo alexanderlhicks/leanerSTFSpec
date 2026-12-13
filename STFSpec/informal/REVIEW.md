@@ -1873,9 +1873,9 @@ rule closure with baseline axioms only, missing/default-warning controls, actual
 current source/C/ordinary-OLean/header/O3/sole-link/runtime/full-output checks and
 final exact source/pin authentication apply. Native checks cover executable provider
 initializers/observations only, never logical width extraction or a Prop selector.
-Two independent exact reviews and root evaluation remain required. General HP
-flag-width simplification, executable extraction/construction, actual map/C7/C6/
-effect/C8/empty-root/F20/D5/witness/security/budget/nonvacuity/cost/readiness stay open.
+Two independent exact reviews and root evaluation remain required. Executable
+extraction/construction, actual map/C7/C6/effect/C8/empty-root/F20/D5/witness/
+security/budget/nonvacuity/cost/readiness stay open.
 
 An implementation gate does not prohibit useful spikes or an incomplete development branch. It prohibits presenting unvalidated behaviour as the normative finished spec. Debt handling follows D18 (accepted): record performance exceptions in `STFSpec/informal/DEBT.md`, and keep missing premises explicit rather than silently weakening them. A patch affecting an observer, failure priority, gas policy, schema, ordering or state lifetime must update all affected contracts and the composition proof before a conformance claim is restored.
 
