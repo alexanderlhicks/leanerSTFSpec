@@ -24,7 +24,9 @@ private def decodeHex (label bytes : String) : Option ByteArray :=
 
 -- extra_logs.json, 0x36eabe2c3b2d, block 0, receipt 0.
 private def depositContract : Address := Address.ofNat 0x00000000219ab540356cbb839cbe05303d7705fa
-private def archiveTopic : Hash32 := Hash32.ofBytes32 (FixedBytes.ofNat 0x649bbc62d0e31342afea4e5cd82d4049e7e1ee912fc0889aa790803be39038c5)
+private def archiveTopic : Hash32 :=
+  Hash32.ofBytes32
+    (FixedBytes.ofNat 0x649bbc62d0e31342afea4e5cd82d4049e7e1ee912fc0889aa790803be39038c5)
 
 private def ignoredLog : Log :=
   ⟨depositContract, #[], Bytes.ofByteArray (ByteArray.mk (Array.replicate 32 0))⟩
