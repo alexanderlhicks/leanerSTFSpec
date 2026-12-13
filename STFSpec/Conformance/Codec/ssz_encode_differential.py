@@ -206,6 +206,9 @@ class FreshFinder(importlib.abc.MetaPathFinder):
 
 def _source_byte_annotation(ssz, descriptor):
     # Pinned EELS `src/ethereum/utils/ssz.py:180–189` accepts this marker for bytes.
+    # The pin has no public `byte_vector` helper. The replay builds the private
+    # `_ByteVector` marker (`ssz.py:42–45`) directly instead of defining a
+    # `FixedBytes` subclass for each width.
     marker = {'byteVector': lambda: ssz._ByteVector(descriptor[1]),
               'byteList': lambda: ssz.byte_list(descriptor[1]),
               'progressiveByteList': ssz.progressive_byte_list}[descriptor[0]]()
