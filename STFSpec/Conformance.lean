@@ -64,9 +64,11 @@ import STFSpec.Conformance.Stateless.OutputDecodeGuards
 import STFSpec.Conformance.Stateless.OutputGuards
 import STFSpec.Conformance.Stateless.PayloadCallerProofs
 import STFSpec.Conformance.Stateless.PayloadErrorControls
+import STFSpec.Conformance.Stateless.PayloadTransactionsRootControls
 import STFSpec.Conformance.Stateless.PayloadGuards
 import STFSpec.Conformance.Stateless.ProtocolForkCallerProofs
 import STFSpec.Conformance.Stateless.ProtocolForkGuards
+import STFSpec.Conformance.Stateless.PayloadWithdrawalsRootControls
 import STFSpec.Conformance.Stateless.VersionedHashesControls
 import STFSpec.Conformance.Stateless.RequestItemSszCallerProofs
 import STFSpec.Conformance.Stateless.RequestItemSszControls
@@ -514,6 +516,7 @@ import STFSpec.Conformance.Block.RequestsHashCallerProofs
 import STFSpec.Conformance.Block.RequestsHashGuards
 import STFSpec.Conformance.Block.DepositDataCallerProofs
 import STFSpec.Conformance.Block.DepositDataGuards
+import STFSpec.Conformance.Block.DepositCommitmentControls
 import STFSpec.Conformance.Block.CalldataTokensCallerProofs
 import STFSpec.Conformance.Block.CalldataTokensGuards
 import STFSpec.Conformance.Block.IntrinsicGasCostChecks

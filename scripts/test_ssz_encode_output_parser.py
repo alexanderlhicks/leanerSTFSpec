@@ -4,6 +4,8 @@
 import importlib.util
 import json
 from pathlib import Path
+from types import SimpleNamespace
+from typing import NamedTuple, get_args
 import unittest
 
 REPO = Path(__file__).resolve().parents[1]
@@ -64,6 +66,19 @@ class ParserTests(unittest.TestCase):
                               (['container', [['bool']]], [0])):
             with self.subTest(value=value), self.assertRaises((ValueError, TypeError)):
                 DRIVER.validate_value(schema, value)
+
+    def test_pinned_source_byte_vector_marker(self):
+        class ByteVectorMarker(NamedTuple):
+            length: int
+
+        ssz = SimpleNamespace(_ByteVector=ByteVectorMarker, byte_list=self.fail,
+                              progressive_byte_list=self.fail)
+        for width in (0, 1, 3, 32):
+            with self.subTest(width=width):
+                base, marker = get_args(DRIVER._source_byte_annotation(ssz, ['byteVector', width]))
+                self.assertIs(base, bytes)
+                self.assertIs(type(marker), ByteVectorMarker)
+                self.assertEqual(marker.length, width)
 
 
 if __name__ == '__main__':
