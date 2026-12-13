@@ -172,6 +172,13 @@ private def engineFile : String := "blockchain_tests_engine/area/file.json"
   #[id "a" 1, id "a" 2, id "z"]
 #guard (sortedIndex #[id "z", id "a" 2, id "a"]).toOption == some #[id "a", id "a" 2, id "z"]
 #guard isError (sortedIndex #[id "a", id "a"])
+private def indexedHash (index : Nat) (hash : String) : FixtureId :=
+  { id "a" index with infoHash := hash }
+
+#guard match sortedIndex #[indexedHash 7 "a", indexedHash 1 "z", indexedHash 1 "c",
+    indexedHash 7 "a", indexedHash 1 "z", indexedHash 1 "c", indexedHash 1 "b"] with
+  | .error (.duplicateIdentity reported) => reported == indexedHash 1 "c"
+  | _ => false
 #guard (boundedIndex 1 #[id "z", id "a" 2, id "a"]).toOption == some #[id "a"]
 #guard (boundedIndex 0 #[id "z", id "x" 0
   "blockchain_tests/for_amsterdam/eip8025_optional_proofs/case/file.json"]).toOption ==
