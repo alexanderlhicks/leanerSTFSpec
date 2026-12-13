@@ -11,6 +11,7 @@ import Lean.Data.Json.FromToJson
 Library `EthConformance`. Private controls preserve exact public inputs, complete
 256-byte outputs and actual oracle traces. The independent literal catalogue retains
 20 source cases and synthetic state/failure controls frozen before target observation.
+An archived two-receipt case checks the full header bloom and each ordered Keccak query.
 The zero-address/zero-topic anchor is independently derived and source checked;
 no historical EIP vector attribution or cryptographic correctness claim is made.
 Spec guidance: `STFSpec/informal/modules/EthBlock.md` §§3/4/7.
@@ -2072,3 +2073,78 @@ private def observationMatches (input : Except String Sample) (result error : Op
     ("0000000000000000000000000000000000000000000000000000000000000004", (some
     "00350046005f2323232323232323232323232323232323232323232323232323")),
     ("0000000000000000000000000000000000000000000000000000000000000009", none)]) (some 6) none
+
+-- EIP-8282 single_builder_deposit_and_exit_request, blocks[0], in receipt order.
+private def archivedFirstReceiptLogs : Array LogText :=
+  #[("fffffffffffffffffffffffffffffffffffffffe", #[
+      "ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+      "000000000000000000000000f6c3a9edc1afa0ad5b720e4d42e1437c43d3b3ff",
+      "0000000000000000000000000000bff46984e3725691fa540a8c7589300d8282"],
+    "0000000000000000000000000000000000000000000000000de0b6b3a7640001"),
+    ("0000bff46984e3725691fa540a8c7589300d8282", #[],
+    "0000000000000000000000000000000000000000000000000000000000000000000000" ++
+    "0000000000000000000000000100000000000000000000000000000000000000000000" ++
+    "00000000000000000002000000003b9aca000000000000000000000000000000000000" ++
+    "0000000000000000000000000000000000000000000000000000000000000000000000" ++
+    "0000000000000000000000000000000000000000000000000000000000000000000000" ++
+    "000000000000000003")]
+
+private def archivedSecondReceiptLogs : Array LogText :=
+  #[("fffffffffffffffffffffffffffffffffffffffe", #[
+      "ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+      "000000000000000000000000f6c3a9edc1afa0ad5b720e4d42e1437c43d3b3ff",
+      "000000000000000000000000000064d678505ad48f8ccb093bc65613800e8282"],
+    "0000000000000000000000000000000000000000000000000000000000000001"),
+    ("000064d678505ad48f8ccb093bc65613800e8282", #[],
+    "f6c3a9edc1afa0ad5b720e4d42e1437c43d3b3ff000000000000000000000000000000" ++
+    "000000000000000000000000000000000000000000000000000000000000000004")]
+
+private def archivedHeaderBloom : String :=
+  "0000000800000000000000200000000000000000000000000000000000000000000000" ++
+  "0000000000000000000000000000000000000000000000000000000000000000000000" ++
+  "0000004000080000000000000000000000000002000000008000000000000008000020" ++
+  "0000000000000000000000012000000080001000000000000000000000000000000000" ++
+  "0000000000800000000000000000000000000000000000000008000000002000000000" ++
+  "0000000000000000000000000000000002000000020002000000080000000200000000" ++
+  "0000000000000000000000000040000000000000000000000000000000000000000000" ++
+  "0000000000000000000000"
+
+private def archivedBloomQueries : Array (String × Option String) :=
+  #[
+    ("fffffffffffffffffffffffffffffffffffffffe",
+      some "fcbd49b3a106f7e49c6e147b76ca4682aefd4fe6d07f4368f542751aaf85d596"),
+    ("ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+      some "ada389e1fc24a8587c776340efb91b36e675792ab631816100d55df0b5cf3cbc"),
+    ("000000000000000000000000f6c3a9edc1afa0ad5b720e4d42e1437c43d3b3ff",
+      some "57e31c582c558230faa0657175481a337cfc2a09753d34ac0faedd307bd7283e"),
+    ("0000000000000000000000000000bff46984e3725691fa540a8c7589300d8282",
+      some "62adc37739d183bf481e94d9a9ac1e8ab5749b3d3245ec2543df4c92d05d6ba4"),
+    ("0000bff46984e3725691fa540a8c7589300d8282",
+      some "d7a5e2d38531646bec92066002c6f651e563299dc20f8fc84de89d14affb6996"),
+    ("fffffffffffffffffffffffffffffffffffffffe",
+      some "fcbd49b3a106f7e49c6e147b76ca4682aefd4fe6d07f4368f542751aaf85d596"),
+    ("ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+      some "ada389e1fc24a8587c776340efb91b36e675792ab631816100d55df0b5cf3cbc"),
+    ("000000000000000000000000f6c3a9edc1afa0ad5b720e4d42e1437c43d3b3ff",
+      some "57e31c582c558230faa0657175481a337cfc2a09753d34ac0faedd307bd7283e"),
+    ("000000000000000000000000000064d678505ad48f8ccb093bc65613800e8282",
+      some "350fddb664d3bcf2c68374d63da38ad297de556a62c3a85647f992638146b25c"),
+    ("000064d678505ad48f8ccb093bc65613800e8282",
+      some "0a01b9910c37f14bab449440f49a72bd392357c74be0c6873d1c1576285dc4eb")]
+
+private def checkArchivedBloom (logs : Array LogText)
+    (queries : Array (String × Option String)) : Bool :=
+  let input := sample "archive/builder-deposit-and-exit" "real" "single"
+    0 logs #[logs] #[] none none
+  observationMatches input (some archivedHeaderBloom) none (some queries) (some queries.size) none
+
+#guard checkArchivedBloom (archivedFirstReceiptLogs ++ archivedSecondReceiptLogs)
+  archivedBloomQueries
+#guard !(checkArchivedBloom archivedFirstReceiptLogs archivedBloomQueries)
+#guard !(checkArchivedBloom archivedSecondReceiptLogs archivedBloomQueries)
+#guard !(checkArchivedBloom (archivedSecondReceiptLogs ++ archivedFirstReceiptLogs)
+  archivedBloomQueries)
+
+#guard !(checkArchivedBloom (archivedFirstReceiptLogs ++ archivedSecondReceiptLogs)
+  (archivedBloomQueries.foldl (fun distinct query ↦
+    if distinct.contains query then distinct else distinct.push query) #[]))
