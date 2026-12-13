@@ -86,7 +86,7 @@ The payload's BAL bytes are only hashed at this level; `execute_block` compares 
 | `forks/amsterdam/execution_engine/types.py::MAX_EXTRA_DATA_BYTES` | 33 | `maxExtraDataBytes : Nat` | supplied transparent alias of `Fork.Amsterdam.MAX_EXTRA_DATA_BYTES` (F8); payload SSZ limit |
 | `forks/amsterdam/execution_engine/types.py::ExecutionPayload` | 39–72 | `ExecutionPayload` (`STFSpec/Stateless/Payload.lean`) | supplied exact unrestricted nineteen-field carrier and actual progressive Q81 dictionary/certificates below |
 | `forks/amsterdam/execution_engine/types.py::NewPayloadRequest` | 78–96 | `NewPayloadRequest` (`STFSpec/Stateless/Payload.lean`) | supplied exact unrestricted four-field carrier and actual ordinary Q81 dictionary/certificates below |
-| `forks/amsterdam/execution_engine/validation_helpers.py::*` | 23–122 | `payloadHeader`, `payloadTransactionToBlockTransaction`, `payloadBlock` (internal) | whole file |
+| `forks/amsterdam/execution_engine/validation_helpers.py::*` | 23–122 | `payloadHeader`, `payloadTransactionToBlockTransaction`, `payloadBlock` (internal) | §4 checks the withdrawals field through the released RLP and typed trie root. Full header and block construction remain open. |
 | `forks/amsterdam/execution_engine/requests.py::DepositRequest` | 42 | `DepositRequest` (`STFSpec/Stateless/RequestItems.lean`) | supplied raw carrier; exact constructor/projection domain and private clients below |
 | `forks/amsterdam/execution_engine/requests.py::WithdrawalRequest` | 55 | `WithdrawalRequest` (`STFSpec/Stateless/RequestItems.lean`) | supplied raw carrier; exact constructor/projection domain and private clients below |
 | `forks/amsterdam/execution_engine/requests.py::ConsolidationRequest` | 66 | `ConsolidationRequest` (`STFSpec/Stateless/RequestItems.lean`) | supplied raw carrier; exact constructor/projection domain and private clients below |
@@ -951,6 +951,17 @@ modes. These compare complete group bytes across all five tags, including
 withdrawal and consolidation groups. The fixture controls also check the
 resulting requests hash.
 
+**Payload withdrawals root controls.** `PayloadWithdrawalsRootControls.lean`
+builds an unsecured trie from captured Amsterdam withdrawal lists in
+`shanghai/eip4895_withdrawals` of the pinned EEST archive. It compares all 32
+root bytes for six records. Cases cover the empty list, a singleton, repeated
+embedded indexes, zero amounts, a nonzero starting withdrawal index and a
+304-entry list. The positional RLP key checks span positions 0/1, 127/128
+and 255/256. The empty case uses the supplied F20 root and issues no local
+query. The nonempty cases check query counts, with a complete preimage for
+the two-zero case and ordered preimage sizes and answers for the mixed case.
+These controls start from the captured withdrawal lists.
+
 **Guest outcome controls.** `GuestOutcomeControls.lean` checks all three
 constructor orders through the public eliminators. The interpreted controls
 check both ordered RLP diagnostics, indices wider than 64 bits, the complete
@@ -1742,6 +1753,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Depends on:** `EthFork`, `EthStateWitness`
 - **Used by:** `EthConformance`; `EthSecurity` (security package); consumers evm-asm and pancaketh (the `Faithful`/refinement target).
 - **Seams consumed:** the five Fork-owned input wire limits through the supplied §5 aliases (F8); `executeBlock` and `ChainContext` (`EthBlock`, via the `EthFork` Amsterdam composition); the witness-state `PreState` constructor `WitnessBackend.build` (pure: it takes already-built DBs) and the monadic builders `CodeDB.build` (`EthStateWitness`) and `NodeDB.build` (`EthCommit`) (F4); `HashConsts.query`; SSZ `SszType` instances, `hashTreeRoot`, RLP `decodeTo`/`encode` and keccak (`EthCodec`/`EthHash`, reachable transitively); unsecured-trie `root` for the transactions and withdrawals roots (`EthCommit`, via `EthBlock`); `computeRequestsHash` (`EthBlock`).
+- **Withdrawals root consumer:** §4 calls the released unsecured-trie root with the EthBlock withdrawal RLP and byte interpretation, and uses the caller-supplied F20 empty root.
 - **Seam provided:** `runStatelessGuest` (L7), `classify` (diagnostic O-row), `executeNewPayloadRequest` (payload → block, backend-generic).
 - **Cross-module invariants relied on:** the witness backend never throws outside `Except`; every `WitnessError` is a value (D8); `executeBlock` reports all failures as `BlockError` constructors; `EthVmRunner` reports fuel exhaustion only as `InternalError`, never as an EVM outcome (O11). **Guaranteed:** every `PreState` passed to `executeBlock` is the witness backend rooted at `parent_header.state_root`; `ChainContext.blockHashes` equals `witness.headers.map keccak256` with `last = keccak(rlp parent)`.
 

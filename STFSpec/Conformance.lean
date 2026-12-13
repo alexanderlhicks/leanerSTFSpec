@@ -67,6 +67,7 @@ import STFSpec.Conformance.Stateless.PayloadErrorControls
 import STFSpec.Conformance.Stateless.PayloadGuards
 import STFSpec.Conformance.Stateless.ProtocolForkCallerProofs
 import STFSpec.Conformance.Stateless.ProtocolForkGuards
+import STFSpec.Conformance.Stateless.PayloadWithdrawalsRootControls
 import STFSpec.Conformance.Stateless.VersionedHashesControls
 import STFSpec.Conformance.Stateless.RequestItemSszCallerProofs
 import STFSpec.Conformance.Stateless.RequestItemSszControls
