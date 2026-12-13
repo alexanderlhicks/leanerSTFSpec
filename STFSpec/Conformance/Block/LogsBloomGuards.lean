@@ -2132,11 +2132,18 @@ private def archivedBloomQueries : Array (String × Option String) :=
     ("000064d678505ad48f8ccb093bc65613800e8282",
       some "0a01b9910c37f14bab449440f49a72bd392357c74be0c6873d1c1576285dc4eb")]
 
+private def archivedSample (logs : Array LogText) : Except String Sample :=
+  sample "archive/builder-deposit-and-exit" "real" "single" 0 logs #[logs] #[] none none
+
 private def checkArchivedBloom (logs : Array LogText)
     (queries : Array (String × Option String)) : Bool :=
-  let input := sample "archive/builder-deposit-and-exit" "real" "single"
-    0 logs #[logs] #[] none none
-  observationMatches input (some archivedHeaderBloom) none (some queries) (some queries.size) none
+  observationMatches (archivedSample logs) (some archivedHeaderBloom) none (some queries)
+    (some queries.size) none
+
+private def archivedBloomOnly (logs : Array LogText) : Option String :=
+  match archivedSample logs with
+  | .error _ => none
+  | .ok c => (observe c).result.toOption.map (fun b ↦ hex b.toBytes.toByteArray)
 
 #guard checkArchivedBloom (archivedFirstReceiptLogs ++ archivedSecondReceiptLogs)
   archivedBloomQueries
@@ -2144,6 +2151,12 @@ private def checkArchivedBloom (logs : Array LogText)
 #guard !(checkArchivedBloom archivedSecondReceiptLogs archivedBloomQueries)
 #guard !(checkArchivedBloom (archivedSecondReceiptLogs ++ archivedFirstReceiptLogs)
   archivedBloomQueries)
+
+-- Bloom bytes alone: omitting a receipt changes them, and reversing the receipts does not.
+#guard archivedBloomOnly archivedFirstReceiptLogs != some archivedHeaderBloom
+#guard archivedBloomOnly archivedSecondReceiptLogs != some archivedHeaderBloom
+#guard archivedBloomOnly (archivedSecondReceiptLogs ++ archivedFirstReceiptLogs) ==
+  some archivedHeaderBloom
 
 #guard !(checkArchivedBloom (archivedFirstReceiptLogs ++ archivedSecondReceiptLogs)
   (archivedBloomQueries.foldl (fun distinct query ↦
