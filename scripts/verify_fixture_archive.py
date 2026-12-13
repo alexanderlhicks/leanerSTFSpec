@@ -187,6 +187,7 @@ def verify_archive(path: pathlib.Path, fixtures: dict[str, Any]):
 
 
 def _verify_archive_source(source: BinaryIO, sha256: str, fixtures: dict[str, Any]):
+    """Verify an authenticated snapshot from offset 0, whose pinned digest is `sha256`."""
     files, records, inputs, links, meta, counts = set(), [], set(), {}, None, {}
     for name, value in archive_json(source):
         files.add(name)
@@ -277,6 +278,7 @@ def check_lean(path: pathlib.Path, fixtures: dict[str, Any], executable: pathlib
 
 def _check_lean_source(source: BinaryIO, fixtures: dict[str, Any], executable: pathlib.Path,
                        counts: dict[str, int], selected: set[str], content_files: set[str]):
+    """Compare Lean extraction with an authenticated snapshot read from offset 0."""
     checked = extracted = content_checked = content_records = 0
     with tempfile.TemporaryDirectory(prefix="stfspec-fixture-") as directory, \
             lean_session(executable) as process:
