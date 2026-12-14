@@ -43,6 +43,16 @@ def getCode (db : CodeDB) (h : Hash32) : Except WitnessError ByteArray :=
     | some code => .ok code
     | none => .error (.missing (.code h))
 
+private theorem getCode_emptyCodeHash (db : CodeDB) :
+    getCode consts db EMPTY_CODE_HASH = .ok ByteArray.empty :=
+  ite_eq_left rfl
+
+private theorem getCode_nonreserved (db : CodeDB) (h : Hash32) (other : h ≠ EMPTY_CODE_HASH) :
+    getCode consts db h = match db.map[h]? with
+      | some code => .ok code
+      | none => .error (.missing (.code h)) :=
+  ite_eq_right other
+
 end
 
 private def insertCode {m : Type → Type} [Monad m] [KeccakQuery m]
