@@ -666,9 +666,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthCommit`](modules/EthCommit.md)
 
-- **Selected Branch lookup (Q140).** Supply the one public theorem in §7.0.11
-  and check its concrete Id caller through the Branch boundary. Supporting
-  laws stay private. A public Delete observer and generic observations remain separate.
+- **Selected Branch lookup (Q140).** Section 7.0.11 records the public Branch
+  theorem and its private use in the complete concrete Delete traversal.
+  A public Delete observer, other lookup outcomes and generic observations
+  remain separate.
 
 - **Bare mutation completion (Q60; local reached mkBranch supplied):** collapseIndex,
   complete ordinary observer/parser support, reached occupancy 0/collapseIndex emission
@@ -677,8 +678,13 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   List/CPS equality, original-child totality and U01–31 complete-field/effect/parser
   controls. Concrete `Id` present-key overwrite and exact preservation of other lookup
   results are supplied in §7.2. Successful updates and their ordered fold preserve
-  each present lookup at a distinct key of the same width. Insertion progress and
-  root-compatible map simulation remain open.
+  each present lookup at a distinct key of the same width. The local leaf-split
+  proof tracks the moved old leaf and its fresh encoding when the common prefix
+  is empty and the rebuilt wire is at least 32 bytes (§3). A separate local
+  extension-split proof gives the exact old child, its position and the rebuilt
+  wrapper's encoding when the common prefix is positive and the split creates
+  an old-side wrapper with a new sibling (§3). Insertion progress, root-compatible
+  map simulation and whole source finalization remain open.
   Delete and both approved laws are supplied with separate independent
   List-wire/CPS equality, private source-control metadata, strict visited/no-op
   completion and the scoped deletion-family 01–32 controls (§3). Encoded mptSet and its
@@ -758,20 +764,41 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   discharge no C18/C19/canonicality/map/security/W1/S2/R2/G/C1–C4/O12/guest/EEST gate; whole
   update/root cache scheduling remains open under §6/B15, and no host policy is selected.
 
-- **Implemented slice:** C12 raw construction, ordered reference/model laws, full last-write lookup and concrete Id authenticity (§3). Decoder/root/cache/security composition and generic oracle coupling remain open; the finite complete-map and sibling tests do not discharge C1–C4 or R4.
+- **Implemented slice:** C12 supplies raw construction, ordered reference and
+  model laws, full last-write lookup and concrete `Id` authenticity (§3).
+  A fixed-query private law identifies the last matching input directly
+  and connects a shadowed input to the distinct row retained under the
+  same answer. Decoder, root, cache and security composition, generic
+  oracle coupling, C1–C4 and R4 remain open.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **Non-canonical acceptance** (C16, C19) is verified only on hand-made examples; no fixture exercises it, and upstream has not been asked whether it is intended. The `0x80` flip (C16(f)) means "extra unused entries are harmless" is false in general.
-- **Decoder composition (Q55; partial W1):** complete generic operations and local totality/threshold/raw/inline/ordered-error laws are supplied in §3, with full finite state/failure/source conformance. Concrete Id/root binding still needs coherent F20 constants and authenticity plus eligible length; generic interpretation, consumer Id/error bridges and lifetime, whole cache/update/root/source simulation and W1 remain open.
+- **Decoder composition (Q55; partial W1):** §3 supplies the complete generic
+  decoders, local operational laws and private action transport. The
+  fixed-query `Id` laws identify the stored bytes of materialized bare and
+  witness roots. Authenticity for that query and eligible raw length
+  identify the cached digest with the lookup key. Section 4 supplies finite
+  state, failure and source controls. Whole root binding,
+  coherent F20 constants at consumers, consumer `Id` and error bridges,
+  a public security bridge, query lifetime, whole cache/update/root/source
+  simulation and W1 remain open.
 - **Exponential decode on DAG witnesses** (C17) remains DISC-004. Q55's no-completed-memo baseline supplies sequencing, not a production cost bound; a B15 memo needs value/cache/path/effect/first-error refinement and host compatibility, distinct from F6 and DISC-001. No guest cycle budget or resource policy is adopted.
+- **Decoded extension paths (C14–C15):** the decoder supplies private
+  nonempty-extension and descent laws on successful concrete decoding (§3,
+  §7.6). The successful secured `Id` wrapper combines these laws with its
+  postcheck to bound returned paths by 65 node occurrences. Preservation
+  through mutation and a generic-action law remain open.
 - **Inline witness representation:** the complete decoder privately composes inherited Encodable, exact reencoding/reparsing and strict actual-subterm descent at C15 (§3). Whole accepted-witness representation/source simulation and cache/update bundles remain open.
 - **Order-sensitivity conjectures** (§7.5) are unproved; the mixed-order counterexample is verified.
 - **No proof strategy yet** for `decode_agreement` in detail: the definition of `collisionWitness` (which pairs are compared, how inline subterms are included) and its computability need a design; Kestrel's `mmp-trees.lisp` is a shape, not a proof to port. Cassez (FM 2021) is precedent for incremental-equals-scratch only.
 - **Canonical uniqueness** for a hexary witness trie with branch values and variable-length keys remains open and needs its actual value/representation premises. Recursive C7 representative independence is proved in §3; the Nipkow chapter is binary.
 - **Internal-node scope:** C6 operational/model/lift laws are proved as in §3/§7.0.1. Complete standard-domain and Python Extended interpretation/host premises remain caller obligations. C8 supplies the total local wrapper and ordinary reference/fused equality (§3). Witness/cache/database laws, canonical trie-shape conditions and resource gates remain open; recursive C7 is supplied in §3. Empty extension paths and arbitrary nested fields are valid C6 inputs; witness validity is a separate contract.
 - **Pure path scope:** the `Nibbles` representation/invariant, implemented pure path operations and Q49 bounded generation/clipped copies/lawful order are discharged as in §3/§7.0. Q50 domain/strict sum-descent support is discharged in §3. Private longest shared-prefix selection and its domain/maximality/representative laws, and bounded private branch partition/ending/callback-C6 sequencing support, are supplied in §3. Recursive C7 and every-node representative independence are discharged in §3. C8 is supplied in §3. Trie mutation/integration, aggregate copy/allocation costs and C1–C4 measurements remain open; slices copy O(k).
-- **Field diagnostic composition:** complete C14 assignment/order, descendant propagation, ending-list leniency and eager decoding are implemented in §3. WitnessError/O4 adapters and whole W1 remain unimplemented; finite source observations are conformance evidence.
+- **Field diagnostic composition:** §3 supplies the complete C14 dispatcher
+  and private whole-action propagation for extension children reached through
+  present digests and inline lists (§7.6). WitnessError/O4 adapters, whole
+  descendant/source refinement and W1 remain open.
 - **Compact decoding scope:** Q48's empty diagnostic, lenient value model, canonical inverse/injectivity and accepted-wire normalization are discharged in §3/§7.0. The later extension-path rejection is supplied by the complete decoder (§3); witness/guest adapters and whole-trie/W1 proof remain unimplemented. Allocation replacement belongs to DEBT-COMPACT-DECODE; no arbitrary accepted-wire byte identity is claimed.
 - **Additional Nibbles interfaces:** future consumers use the supplied equality and lawful ordering in §3/§7.0. Any additional default-value or container-specific interface remains a scoped consumer obligation behind the private storage boundary.
 - **Unsecured-trie key properties:** the transaction/receipt/withdrawal tries use RLP-encoded indices as keys; whether they are prefix-free matters only for the branch-value case of `patricialize` and is not checked here.
@@ -840,7 +867,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthStateWitness`](modules/EthStateWitness.md)
 
-- **Backend construction and provider code access** (W1, W5). Compose the authenticated databases, parent state root and caller's constants into a backend. Connect the supplied W5 read to the actual provider using its stored constants and table. Agreement, provider availability and guest error classification remain open.
+- **Backend construction and provider code access** (W1, W5). The local
+  code build and successful-read authentication laws are supplied in §7.
+  Compose the authenticated databases, parent state root and caller's
+  constants into a backend. Connect the supplied W5 read to the actual
+  provider using its stored constants and table. Agreement, provider
+  availability and guest error classification remain open.
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **Order equivalences** (W8 step 3, which is F7, open; insert/delete groups) are unproved. A minimal example establishes step-4 order dependence [executed at `e1a316a0`]. No fixture in `tests-zkevm@v21.0.0` tests it on the account trie.

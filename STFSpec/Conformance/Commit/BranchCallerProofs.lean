@@ -6,9 +6,10 @@ import STFSpec.Commit
 /-!
 # Reached-branch ordinary public clients
 
-Library `EthConformance`. Only public providers and mkBranch are named. Literal
-total-domain clients require Monad alone, without a public source/WF predicate.
-Spec guidance: `STFSpec/informal/modules/EthCommit.md` §§3/4/5/7 (Q60).
+Library `EthConformance`. Clients use the public Commit facade. The literal
+total-domain clients use the operation's Monad and KeccakQuery arguments.
+The selected present lookup client uses concrete Id construction.
+Spec guidance: `STFSpec/informal/modules/EthCommit.md` §§3/4/5/7 (Q60, Q140).
 -/
 
 namespace STFSpec.Conformance.Commit.BranchCallerProofs
@@ -55,5 +56,16 @@ private def exception_client {m : Type → Type} {ε : Type} [Monad m] [KeccakQu
 
 private def state_client {m : Type → Type} {σ : Type} [Monad m] [KeccakQuery m]
     (xs : Array Ref) (v : ByteArray) : StateT σ m (Except TrieError Ref) := mkBranch xs v
+
+/-- If the slot that the first digit of the nonempty `key` selects holds `bytes` at `key.drop 1`
+and `mkBranch` succeeds on `Id` with `out`, then `out` holds `bytes` at `key`. The proof uses only
+the public facade. -/
+private theorem selected_present (slots : Array Ref) (terminal : ByteArray)
+    (key : Nibbles) (positive : 0 < key.size)
+    (bound : (key.get ⟨0, positive⟩).val < slots.size) (bytes : ByteArray)
+    (present : lookup (slots[(key.get ⟨0, positive⟩).val]'bound) (key.drop 1) = .ok (some bytes))
+    (out : Ref) (success : Id.run (mkBranch (m := Id) slots terminal) = .ok out) :
+    lookup out key = .ok (some bytes) :=
+  mkBranch_observes_selected_present slots terminal key positive bound bytes present out success
 
 end STFSpec.Conformance.Commit.BranchCallerProofs
