@@ -1337,7 +1337,8 @@ private theorem cursor_leaf_split_tracks_old_occurrence
     (oldNonempty : 0 < path.size) (newNonempty : pos < key.size)
     (differentHead : prefixWindow path key pos = 0)
     (finish : Node → Id (Except TrieError Ref))
-    (long : 32 ≤ (Rlp.encode (assembleInternalNode (some (.leaf (path.drop 1) (.bytes old))))).size) :
+    (long :
+      32 ≤ (Rlp.encode (assembleInternalNode (some (.leaf (path.drop 1) (.bytes old))))).size) :
     let digit := path.get ⟨0, oldNonempty⟩
     let raw := Rlp.encode (assembleInternalNode (some (.leaf (path.drop 1) (.bytes old))))
     let child := Node.leaf (path.drop 1) old ⟨raw, some (keccak256 raw)⟩
@@ -1345,7 +1346,8 @@ private theorem cursor_leaf_split_tracks_old_occurrence
       cursor (m := Id) (some (.leaf path old previous)) key pos value finish =
         finish (.branch slots ByteArray.empty branchEnc) ∧
       slots.size = 16 ∧ slots[digit.val]? = some (some child) ∧
-      ∀ parentPath : List (Fin 16), parentPath ++ path.toList = (parentPath ++ [digit]) ++ (path.drop 1).toList := by
+      ∀ parentPath : List (Fin 16),
+        parentPath ++ path.toList = (parentPath ++ [digit]) ++ (path.drop 1).toList := by
   let oldDigit := path.get ⟨0, oldNonempty⟩
   let newDigit := key.get ⟨pos, newNonempty⟩
   let raw := Rlp.encode (assembleInternalNode (some (.leaf (path.drop 1) (.bytes old))))
@@ -1369,7 +1371,8 @@ private theorem cursor_leaf_split_tracks_old_occurrence
   let before := (Array.replicate 16 (none : Ref)).setIfInBounds oldDigit.val (some child)
   let slots := before.setIfInBounds newDigit.val (some newLeaf)
   obtain ⟨branchEnc, branchDone⟩ := freshBranch_id slots ByteArray.empty
-  have sizeSlots : slots.size = 16 := by simp only [slots, before, Array.size_setIfInBounds, Array.size_replicate]
+  have sizeSlots : slots.size = 16 := by
+    simp only [slots, before, Array.size_setIfInBounds, Array.size_replicate]
   have oldBound : oldDigit.val < slots.size := by
     simpa only [sizeSlots] using oldDigit.isLt
   have beforeBound : oldDigit.val < before.size := by
@@ -1389,7 +1392,13 @@ private theorem cursor_leaf_split_tracks_old_occurrence
     rw [List.append_assoc]
     exact congrArg (parentPath ++ ·) dropOld
 
-
+/-- An extension split finishes with an extension over `path.take level` whose child is a fresh
+branch. Here `level` is the length of the local common prefix, and the premises require that
+`level` is positive, that the extension path has a digit after its digit at `level` and that the
+remaining key has a digit at `level`. The branch slot selected by the path digit at `level` holds
+a fresh extension with the remaining path suffix and the old child. That extension caches its wire
+and, for a long wire, its digest. The last conjunct is a list identity: under any inherited path,
+the common prefix, the old slot digit and the suffix recompose the old extension path. -/
 private theorem cursor_extension_split_tracks_old_child
     (path key : Nibbles) (child : Node) (previous : Enc) (pos : Nat) (value : ByteArray)
     (shared : 0 < prefixWindow path key pos)
@@ -1399,7 +1408,8 @@ private theorem cursor_extension_split_tracks_old_child
     let level := prefixWindow path key pos
     let digit := path.get ⟨level, by omega⟩
     let suffix := path.drop (level + 1)
-    let raw := Rlp.encode (.list [.bytes (nibbleListToCompact suffix false), childRef (some child)])
+    let raw :=
+      Rlp.encode (.list [.bytes (nibbleListToCompact suffix false), childRef (some child)])
     let oldEnc : Enc := ⟨raw, if raw.size < 32 then none else some (keccak256 raw)⟩
     ∃ (slots : Array Ref) (branchEnc prefixEnc : Enc),
       cursor (m := Id) (some (.ext path child previous)) key pos value finish =
@@ -1425,7 +1435,7 @@ private theorem cursor_extension_split_tracks_old_child
       simp only [oldEnc, short, ite_false]
       rfl
   have different : oldDigit.val ≠ newDigit.val :=
-    fun equal => split_digits_distinct path key pos withinOld newTail (Fin.ext equal)
+    fun equal ↦ split_digits_distinct path key pos withinOld newTail (Fin.ext equal)
   have oldEntries : (path.drop level).toList = oldDigit :: suffix.toList :=
     drop_split_nibble path level withinOld
   have newEntries : (key.drop (pos + level)).toList =
@@ -1461,7 +1471,8 @@ private theorem cursor_extension_split_tracks_old_child
     cases carried : suffix.toList with
     | nil => exact False.elim (suffixNonempty carried)
     | cons first rest =>
-      simp only [← carried, Nibbles.ofList_toList, id_bind_eq_run, builtOld, builtNew, ite_eq_left shared]
+      simp only [← carried, Nibbles.ofList_toList, id_bind_eq_run, builtOld, builtNew,
+        ite_eq_left shared]
       change finish (Id.run (freshExt (m := Id) (path.take level)
         (Id.run (freshBranch (m := Id) slots ByteArray.empty)))) = _
       rw [builtBranch, builtPrefix]
@@ -1470,9 +1481,11 @@ private theorem cursor_extension_split_tracks_old_child
     have split : (path.take level).toList ++ (path.drop level).toList = path.toList := by
       simp only [Nibbles.toList_take, Nibbles.toList_drop, List.take_append_drop]
     calc
-      inherited ++ path.toList = inherited ++ ((path.take level).toList ++ (path.drop level).toList) :=
+      inherited ++ path.toList =
+          inherited ++ ((path.take level).toList ++ (path.drop level).toList) :=
         congrArg (inherited ++ ·) split.symm
       _ = ((inherited ++ (path.take level).toList) ++ [oldDigit]) ++ suffix.toList := by
         rw [oldEntries]
         simp only [List.append_assoc, List.singleton_append]
+
 end STFSpec.Commit

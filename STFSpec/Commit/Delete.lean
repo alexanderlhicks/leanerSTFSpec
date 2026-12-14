@@ -482,15 +482,12 @@ private def probeLeaf : Node :=
   ((Array.replicate 17 none).push (some (.hashed
     (Hash32.ofBytes32 (FixedBytes.ofNat 17))))) ByteArray.empty probeClassify) == [3,4]
 
-end STFSpec.Commit
-
-namespace STFSpec.Commit
-
-open STFSpec.Base STFSpec.Codec STFSpec.Hash
-
+/-- On `Id`, binding an action to a continuation applies the continuation to the value of the
+action. -/
 private theorem delete_id_bind {α β : Type} (action : Id α) (next : α → Id β) :
     action >>= next = next (Id.run action) := rfl
 
+/-- On `Id`, `mkLeaf` returns a leaf with the supplied path and value and some encoding. -/
 private theorem delete_leaf_shape (path : Nibbles) (value : ByteArray) :
     ∃ enc, Id.run (mkLeaf (m := Id) path value) = .leaf path value enc := by
   let wire := Rlp.encode (assembleInternalNode (some (.leaf path (.bytes value))))
@@ -500,6 +497,8 @@ private theorem delete_leaf_shape (path : Nibbles) (value : ByteArray) :
   · rw [mkLeaf, ite_eq_right short]
     exact ⟨_, rfl⟩
 
+/-- On `Id`, `freshExt` returns an extension with the supplied path and child and some
+encoding. -/
 private theorem delete_ext_shape (path : Nibbles) (child : Node) :
     ∃ enc, Id.run (freshExt (m := Id) path child) = .ext path child enc := by
   let wire := Rlp.encode (.list [.bytes (nibbleListToCompact path false), childRef (some child)])
@@ -509,6 +508,8 @@ private theorem delete_ext_shape (path : Nibbles) (child : Node) :
   · rw [freshExt, ite_eq_right short]
     exact ⟨_, rfl⟩
 
+/-- On `Id`, `freshBranch` returns a branch with the supplied slots and value and some
+encoding. -/
 private theorem delete_branch_shape (slots : Array Ref) (value : ByteArray) :
     ∃ enc, Id.run (freshBranch (m := Id) slots value) = .branch slots value enc := by
   let wire := Rlp.encode (branchItem slots value)
@@ -518,6 +519,8 @@ private theorem delete_branch_shape (slots : Array Ref) (value : ByteArray) :
   · rw [freshBranch, ite_eq_right short]
     exact ⟨_, rfl⟩
 
+/-- If `collapseThen` succeeds on `Id` with `out`, then its continuation `finish` returns
+`.ok out` on some changed result. -/
 private theorem collapse_reaches_continuation (slots : Array Ref) (terminal : ByteArray)
     (finish : ChangedResult → Id (Except TrieError Ref)) (out : Ref)
     (done : Id.run (collapseThen slots terminal finish) = .ok out) :
@@ -532,6 +535,8 @@ private theorem collapse_reaches_continuation (slots : Array Ref) (terminal : By
         rw [answered] at done
         exact ⟨_, done⟩
 
+/-- If `extThen` succeeds on `Id` with `out`, then its continuation `finish` returns `.ok out` on
+some changed result. -/
 private theorem ext_reaches_continuation (path : Nibbles) (current : ChangedResult)
     (finish : ChangedResult → Id (Except TrieError Ref)) (out : Ref)
     (done : Id.run (extThen path current finish) = .ok out) :
@@ -553,15 +558,18 @@ private theorem ext_reaches_continuation (path : Nibbles) (current : ChangedResu
         simp only [extThen, atRef, delete_id_bind] at done
         exact ⟨_, done⟩
 
-private theorem branch_reaches_continuation (slots : Array Ref) (terminal : ByteArray) (index : Nat)
-    (bound : index < slots.size) (current : ChangedResult)
+/-- If `branchThen` succeeds on `Id` with `out`, then its continuation `finish` returns `.ok out`
+on some changed result. -/
+private theorem branch_reaches_continuation (slots : Array Ref) (terminal : ByteArray)
+    (index : Nat) (bound : index < slots.size) (current : ChangedResult)
     (finish : ChangedResult → Id (Except TrieError Ref)) (out : Ref)
     (done : Id.run (branchThen slots terminal index bound current finish) = .ok out) :
     ∃ result, finish result = .ok out := by
   have carry (after : Array Ref)
       (reached : Id.run (if current.sameOrigin && !current.dirty then
-        freshBranch (m := Id) after terminal >>= fun parent => finish ⟨some parent, true, false⟩
-        else collapseThen after terminal finish) = .ok out) : ∃ result, finish result = .ok out := by
+        freshBranch (m := Id) after terminal >>= fun parent ↦ finish ⟨some parent, true, false⟩
+        else collapseThen after terminal finish) = .ok out) :
+      ∃ result, finish result = .ok out := by
     split at reached
     · simp only [delete_id_bind] at reached
       exact ⟨_, reached⟩
@@ -584,6 +592,9 @@ private theorem branch_reaches_continuation (slots : Array Ref) (terminal : Byte
         exact carry _ done
 
 set_option maxHeartbeats 2400000 in
+/-- If the deletion cursor succeeds on `Id` with `out`, then its final continuation `finish`
+returns `.ok out` on some changed result. At each extension or branch level, the cursor passes
+the result of the recursive call to `extThen` or `branchThen`, and these steps reach `finish`. -/
 private theorem cursor_reaches_continuation (root : Ref) (key : Nibbles) (pos : Nat)
     (finish : ChangedResult → Id (Except TrieError Ref)) (out : Ref)
     (done : Id.run (cursor root key pos finish) = .ok out) :
@@ -604,7 +615,8 @@ private theorem cursor_reaches_continuation (root : Ref) (key : Nibbles) (pos : 
     | ext path child enc =>
         rw [atRoot, atNode, cursor] at done
         split at done
-        · obtain ⟨result, reached⟩ := cursor_reaches_continuation (some child) key (pos + path.size) _ out done
+        · obtain ⟨result, reached⟩ :=
+            cursor_reaches_continuation (some child) key (pos + path.size) _ out done
           exact ext_reaches_continuation path result finish out reached
         · simp only [delete_id_bind] at done
           exact ⟨_, done⟩
@@ -615,7 +627,8 @@ private theorem cursor_reaches_continuation (root : Ref) (key : Nibbles) (pos : 
           let index := (key.get ⟨pos, more⟩).val
           by_cases bound : index < slots.size
           · rw [dite_eq_left bound] at done
-            obtain ⟨result, reached⟩ := cursor_reaches_continuation (slots[index]'bound) key (pos + 1) _ out done
+            obtain ⟨result, reached⟩ :=
+              cursor_reaches_continuation (slots[index]'bound) key (pos + 1) _ out done
             exact branch_reaches_continuation slots terminal index bound result finish out reached
           · rw [dite_eq_right bound] at done
             contradiction
@@ -631,6 +644,8 @@ decreasing_by
   · rw [atRoot, atNode]
     exact branch_smaller _ _ _ _ _
 
+/-- If `path` is a prefix of both `deleted` and `retained` and the two keys differ, then their
+suffixes after `path` differ. -/
 private theorem delete_suffix_distinct_of_prefix (path deleted retained : Nibbles)
     (selected : path = deleted.take path.size) (observed : path = retained.take path.size)
     (different : retained ≠ deleted) : retained.drop path.size ≠ deleted.drop path.size := by
@@ -647,6 +662,8 @@ private theorem delete_suffix_distinct_of_prefix (path deleted retained : Nibble
     _ = deleted.toList.take path.size ++ deleted.toList.drop path.size := by rw [headEq, tailEq]
     _ = deleted.toList := List.take_append_drop _ _
 
+/-- If two nonempty keys differ and have the same first digit, then they still differ after
+`drop 1`. -/
 private theorem delete_suffix_distinct_of_head (selected retained : Nibbles)
     (selectedMore : 0 < selected.size) (retainedMore : 0 < retained.size)
     (same : retained.get ⟨0, retainedMore⟩ = selected.get ⟨0, selectedMore⟩)
@@ -661,16 +678,26 @@ private theorem delete_suffix_distinct_of_head (selected retained : Nibbles)
       (by rw [Nibbles.length_toList]; exact more)).symm
   rw [pieces retained retainedMore, pieces selected selectedMore, same, tails]
 
-private theorem delete_both_empty_equal (left right : Nibbles) (hl : left.size = 0) (hr : right.size = 0) :
+/-- Two keys of size zero are equal. -/
+private theorem delete_both_empty_equal (left right : Nibbles) (hl : left.size = 0)
+    (hr : right.size = 0) :
     left = right := by
   apply Nibbles.ext
-  have leftEmpty : left.toList = [] := List.eq_nil_iff_length_eq_zero.mpr (by rw [Nibbles.length_toList, hl])
-  have rightEmpty : right.toList = [] := List.eq_nil_iff_length_eq_zero.mpr (by rw [Nibbles.length_toList, hr])
+  have leftEmpty : left.toList = [] :=
+    List.eq_nil_iff_length_eq_zero.mpr (by rw [Nibbles.length_toList, hl])
+  have rightEmpty : right.toList = [] :=
+    List.eq_nil_iff_length_eq_zero.mpr (by rw [Nibbles.length_toList, hr])
   exact leftEmpty.trans rightEmpty.symm
 
-private theorem prepend_completed_leaf_preserves (path suffix retained : Nibbles) (value : ByteArray) (enc : Enc)
-    (prefixMatches : path = retained.take path.size) (suffixMatches : suffix = retained.drop path.size) :
-    lookup (some (Id.run (mkExt (m := Id) path (.leaf suffix value enc)))) retained = .ok (some value) := by
+/-- If `path` is a prefix of `retained` and `suffix` is the rest of `retained`, then prepending
+`path` to the leaf with path `suffix` by `mkExt` on `Id` gives a node that holds the leaf value
+at `retained`. -/
+private theorem prepend_completed_leaf_preserves (path suffix retained : Nibbles)
+    (value : ByteArray) (enc : Enc)
+    (prefixMatches : path = retained.take path.size)
+    (suffixMatches : suffix = retained.drop path.size) :
+    lookup (some (Id.run (mkExt (m := Id) path (.leaf suffix value enc)))) retained =
+      .ok (some value) := by
   let joined := Nibbles.ofList (path.toList ++ suffix.toList)
   have exactPath : joined = retained := by
     apply Nibbles.ext
@@ -681,17 +708,24 @@ private theorem prepend_completed_leaf_preserves (path suffix retained : Nibbles
     dsimp only [joined]
     rw [Nibbles.toList_ofList, headEq, tailEq, List.take_append_drop]
   obtain ⟨parentEnc, formed⟩ := delete_leaf_shape joined value
-  have actual : Id.run (mkExt (m := Id) path (.leaf suffix value enc)) = .leaf joined value parentEnc := by
+  have actual :
+      Id.run (mkExt (m := Id) path (.leaf suffix value enc)) = .leaf joined value parentEnc := by
     rw [mkExt_leaf]
     exact formed
   rw [actual, lookup_leaf, ite_eq_left exactPath]
 
+/-- If `path` is a prefix of `retained`, `suffix` is a prefix of the rest of `retained`, and
+`child` holds `wire` at the part of `retained` after both, then prepending `path` to the extension
+with path `suffix` and child `child` by `mkExt` on `Id` gives a node that holds `wire` at
+`retained`. -/
 private theorem prepend_spliced_extension_preserves (path suffix retained : Nibbles) (child : Node)
     (wire : ByteArray) (enc : Enc)
     (prefixMatches : path = retained.take path.size)
     (suffixMatches : suffix = (retained.drop path.size).take suffix.size)
-    (present : lookup (some child) ((retained.drop path.size).drop suffix.size) = .ok (some wire)) :
-    lookup (some (Id.run (mkExt (m := Id) path (.ext suffix child enc)))) retained = .ok (some wire) := by
+    (present :
+      lookup (some child) ((retained.drop path.size).drop suffix.size) = .ok (some wire)) :
+    lookup (some (Id.run (mkExt (m := Id) path (.ext suffix child enc)))) retained =
+      .ok (some wire) := by
   let joined := Nibbles.ofList (path.toList ++ suffix.toList)
   have size : joined.size = path.size + suffix.size := by
     dsimp only [joined]
@@ -706,7 +740,9 @@ private theorem prepend_spliced_extension_preserves (path suffix retained : Nibb
     dsimp only [joined]
     rw [Nibbles.toList_ofList, headEq, tailEq]
   let raw := Rlp.encode (assembleInternalNode (some (.extension joined (childRef (some child)))))
-  have actual : ∃ newEnc, Id.run (mkExt (m := Id) path (.ext suffix child enc)) = .ext joined child newEnc := by
+  have actual :
+      ∃ newEnc,
+        Id.run (mkExt (m := Id) path (.ext suffix child enc)) = .ext joined child newEnc := by
     rw [mkExt_ext]
     by_cases short : raw.size < 32
     · rw [ite_eq_left short]
@@ -717,6 +753,9 @@ private theorem prepend_spliced_extension_preserves (path suffix retained : Nibb
   rw [formed, lookup_ext, ite_eq_left joinedMatches, size, ← Nibbles.drop_drop]
   exact present
 
+/-- If `path` is a prefix of `retained`, the reference of `current` holds `wire` at the rest of
+`retained`, and `extThen` succeeds on `Id` with `out`, then `finish` returns `.ok out` on a
+changed result whose reference holds `wire` at `retained`. -/
 private theorem ext_then_preserves_present (path retained : Nibbles) (current : ChangedResult)
     (wire : ByteArray) (finish : ChangedResult → Id (Except TrieError Ref)) (out : Ref)
     (prefixMatches : path = retained.take path.size)
@@ -734,7 +773,8 @@ private theorem ext_then_preserves_present (path retained : Nibbles) (current : 
         · rw [ite_eq_left same] at present
           rw [← Option.some.inj (Except.ok.inj present)]
           simp only [extThen, atRef, delete_id_bind] at done
-          refine ⟨⟨some (Id.run (mkExt (m := Id) path (.leaf suffix value enc))), false, true⟩, done, ?_⟩
+          refine ⟨⟨some (Id.run (mkExt (m := Id) path (.leaf suffix value enc))), false, true⟩,
+            done, ?_⟩
           exact prepend_completed_leaf_preserves path suffix retained value enc prefixMatches same
         · rw [ite_eq_right same] at present
           cases Except.ok.inj present
@@ -743,8 +783,10 @@ private theorem ext_then_preserves_present (path retained : Nibbles) (current : 
         by_cases matched : suffix = (retained.drop path.size).take suffix.size
         · rw [ite_eq_left matched] at present
           simp only [extThen, atRef, delete_id_bind] at done
-          refine ⟨⟨some (Id.run (mkExt (m := Id) path (.ext suffix child enc))), false, true⟩, done, ?_⟩
-          exact prepend_spliced_extension_preserves path suffix retained child wire enc prefixMatches matched present
+          refine ⟨⟨some (Id.run (mkExt (m := Id) path (.ext suffix child enc))), false, true⟩,
+            done, ?_⟩
+          exact prepend_spliced_extension_preserves path suffix retained child wire enc
+            prefixMatches matched present
         · rw [ite_eq_right matched] at present
           cases Except.ok.inj present
     | branch slots terminal enc =>
@@ -752,18 +794,24 @@ private theorem ext_then_preserves_present (path retained : Nibbles) (current : 
         obtain ⟨newEnc, formed⟩ := delete_ext_shape path branch
         rw [atRef] at present
         simp only [extThen, atRef, delete_id_bind] at done
-        change finish ⟨some (Id.run (freshExt (m := Id) path branch)), true, !current.sameOrigin || current.dirty⟩ = _ at done
+        change finish ⟨some (Id.run (freshExt (m := Id) path branch)), true,
+          !current.sameOrigin || current.dirty⟩ = _ at done
         rw [formed] at done
-        refine ⟨⟨some (.ext path branch newEnc), true, !current.sameOrigin || current.dirty⟩, done, ?_⟩
+        refine
+          ⟨⟨some (.ext path branch newEnc), true, !current.sameOrigin || current.dirty⟩, done, ?_⟩
         change lookup (some (.ext path branch newEnc)) retained = _
         rw [lookup_ext, ite_eq_left prefixMatches]
         exact present
 
+/-- If the slot that the first digit of the nonempty `retained` selects holds `wire` at
+`retained.drop 1` and `collapseThen` on the slots succeeds on `Id` with `out`, then `finish`
+returns `.ok out` on a changed result whose reference holds `wire` at `retained`. -/
 private theorem collapse_then_preserves_present (slots : Array Ref)
     (terminal wire : ByteArray) (retained : Nibbles) (more : 0 < retained.size)
     (bound : (retained.get ⟨0, more⟩).val < slots.size)
     (finish : ChangedResult → Id (Except TrieError Ref)) (out : Ref)
-    (present : lookup (slots[(retained.get ⟨0, more⟩).val]'bound) (retained.drop 1) = .ok (some wire))
+    (present :
+      lookup (slots[(retained.get ⟨0, more⟩).val]'bound) (retained.drop 1) = .ok (some wire))
     (done : Id.run (collapseThen slots terminal finish) = .ok out) :
     ∃ result, finish result = .ok out ∧ lookup result.ref retained = .ok (some wire) := by
   rw [collapseThen] at done
@@ -774,15 +822,21 @@ private theorem collapse_then_preserves_present (slots : Array Ref)
     | error error => rw [answered] at done; contradiction
     | ok ref =>
         rw [answered] at done
-        let branchFlag : Ref → Bool := fun subject => match subject with
+        let branchFlag : Ref → Bool := fun subject ↦ match subject with
           | some (.branch ..) => true
           | _ => false
         change finish ⟨ref, branchFlag ref, ref.isSome⟩ = .ok out at done
         exact ⟨⟨ref, branchFlag ref, ref.isSome⟩, done,
-          mkBranch_observes_selected_present slots terminal retained more bound wire present ref answered⟩
+          mkBranch_observes_selected_present slots terminal retained more bound wire present ref
+            answered⟩
 
+/-- Let slot `index` take the reference of `current`. If the slot that the first digit of the
+nonempty `retained` then selects holds `wire` at `retained.drop 1` and `branchThen` succeeds on
+`Id` with `out`, then `finish` returns `.ok out` on a changed result whose reference holds `wire`
+at `retained`. -/
 private theorem branch_then_preserves_present (slots : Array Ref)
-    (terminal wire : ByteArray) (index : Nat) (bound : index < slots.size) (current : ChangedResult)
+    (terminal wire : ByteArray) (index : Nat) (bound : index < slots.size)
+    (current : ChangedResult)
     (retained : Nibbles) (more : 0 < retained.size)
     (observed : (retained.get ⟨0, more⟩).val < (slots.set index current.ref bound).size)
     (finish : ChangedResult → Id (Except TrieError Ref)) (out : Ref)
@@ -791,9 +845,10 @@ private theorem branch_then_preserves_present (slots : Array Ref)
     (done : Id.run (branchThen slots terminal index bound current finish) = .ok out) :
     ∃ result, finish result = .ok out ∧ lookup result.ref retained = .ok (some wire) := by
   have carry (after : Array Ref) (atSlot : (retained.get ⟨0, more⟩).val < after.size)
-      (found : lookup (after[(retained.get ⟨0, more⟩).val]'atSlot) (retained.drop 1) = .ok (some wire))
+      (found :
+        lookup (after[(retained.get ⟨0, more⟩).val]'atSlot) (retained.drop 1) = .ok (some wire))
       (reached : Id.run (if current.sameOrigin && !current.dirty then
-        freshBranch (m := Id) after terminal >>= fun parent => finish ⟨some parent, true, false⟩
+        freshBranch (m := Id) after terminal >>= fun parent ↦ finish ⟨some parent, true, false⟩
         else collapseThen after terminal finish) = .ok out) :
       ∃ result, finish result = .ok out ∧ lookup result.ref retained = .ok (some wire) := by
     split at reached
@@ -802,7 +857,8 @@ private theorem branch_then_preserves_present (slots : Array Ref)
       refine ⟨⟨some (.branch after terminal newEnc), true, false⟩, reached, ?_⟩
       change lookup (some (.branch after terminal newEnc)) retained = _
       rwa [lookup_branch_index _ _ _ _ more atSlot]
-    · exact collapse_then_preserves_present after terminal wire retained more atSlot finish out found reached
+    · exact collapse_then_preserves_present after terminal wire retained more atSlot finish out
+        found reached
   rcases current with ⟨stored, origin, dirty⟩
   cases stored with
   | none => exact carry _ _ present (by simpa only [branchThen] using done)
@@ -814,6 +870,11 @@ private theorem branch_then_preserves_present (slots : Array Ref)
     | branch children value enc => exact carry _ _ present (by simpa only [branchThen] using done)
 
 set_option maxHeartbeats 2400000 in
+/-- Suppose that `root` holds `wire` at `retained` and that `retained` has the size of the
+remaining deleted key `key.drop pos` but differs from it. If the deletion cursor succeeds on `Id`
+with `out`, then its final continuation `finish` returns `.ok out` on a changed result whose
+reference holds `wire` at `retained`. Each recursive call keeps the two keys at equal sizes and
+distinct. -/
 private theorem delete_cursor_retains_present (root : Ref)
     (key : Nibbles) (pos : Nat) (retained : Nibbles) (wire : ByteArray)
     (finish : ChangedResult → Id (Except TrieError Ref)) (out : Ref)
@@ -831,9 +892,9 @@ private theorem delete_cursor_retains_present (root : Ref)
         rw [atRoot, atNode, cursor] at done
         by_cases leafMatches : path = retained
         · rw [ite_eq_left leafMatches] at present
-          have noHit : path ≠ key.drop pos := fun hit => different (leafMatches.symm.trans hit)
+          have noHit : path ≠ key.drop pos := fun hit ↦ different (leafMatches.symm.trans hit)
           have misses : ¬ (path.size = key.size - pos ∧ matchWindow path key pos = true) :=
-            fun hit => noHit ((leaf_matchWindow path key pos).mp hit)
+            fun hit ↦ noHit ((leaf_matchWindow path key pos).mp hit)
           rw [ite_eq_right misses, delete_id_bind] at done
           obtain ⟨newEnc, rebuilt⟩ := delete_leaf_shape path value
           rw [rebuilt] at done
@@ -849,16 +910,20 @@ private theorem delete_cursor_retains_present (root : Ref)
         · rw [ite_eq_left retainedPrefix] at present
           by_cases selectedPrefix : path = (key.drop pos).take path.size
           · rw [ite_eq_left ((matchWindow_true path key pos).mpr selectedPrefix)] at done
-            have suffixWidth : (retained.drop path.size).size = (key.drop (pos + path.size)).size := by
+            have suffixWidth :
+                (retained.drop path.size).size = (key.drop (pos + path.size)).size := by
               rw [← Nibbles.drop_drop, Nibbles.size_drop, Nibbles.size_drop, sameWidth]
             have suffixDistinct : retained.drop path.size ≠ key.drop (pos + path.size) := by
               rw [← Nibbles.drop_drop]
-              exact delete_suffix_distinct_of_prefix path (key.drop pos) retained selectedPrefix retainedPrefix different
-            obtain ⟨result, reached, found⟩ := delete_cursor_retains_present (some child) key (pos + path.size)
-              (retained.drop path.size) wire _ out suffixWidth suffixDistinct present done
-            exact ext_then_preserves_present path retained result wire finish out retainedPrefix found reached
+              exact delete_suffix_distinct_of_prefix path (key.drop pos) retained selectedPrefix
+                retainedPrefix different
+            obtain ⟨result, reached, found⟩ :=
+              delete_cursor_retains_present (some child) key (pos + path.size)
+                (retained.drop path.size) wire _ out suffixWidth suffixDistinct present done
+            exact ext_then_preserves_present path retained result wire finish out retainedPrefix
+              found reached
           · have misses : matchWindow path key pos ≠ true :=
-              fun hit => selectedPrefix ((matchWindow_true path key pos).mp hit)
+              fun hit ↦ selectedPrefix ((matchWindow_true path key pos).mp hit)
             rw [ite_eq_right misses, delete_id_bind] at done
             obtain ⟨newEnc, rebuilt⟩ := delete_ext_shape path child
             rw [rebuilt] at done
@@ -873,7 +938,8 @@ private theorem delete_cursor_retains_present (root : Ref)
           by_cases positive : 0 < retained.size
           · exact positive
           · have empty := Nat.eq_zero_of_not_pos positive
-            exact False.elim (different (delete_both_empty_equal retained (key.drop pos) empty (sameWidth ▸ empty)))
+            exact False.elim (different
+              (delete_both_empty_equal retained (key.drop pos) empty (sameWidth ▸ empty)))
         have droppedMore : 0 < (key.drop pos).size := sameWidth ▸ retainedMore
         have selectedMore : pos < key.size := by rw [Nibbles.size_drop] at droppedMore; omega
         let chosen := (key.get ⟨pos, selectedMore⟩).val
@@ -881,7 +947,8 @@ private theorem delete_cursor_retains_present (root : Ref)
         have observedBound : observed < slots.size := by
           by_cases bound : observed < slots.size
           · exact bound
-          · rw [lookup_branch_oob slots terminal enc retained retainedMore (Nat.le_of_not_gt bound)] at present
+          · rw [lookup_branch_oob slots terminal enc retained retainedMore
+              (Nat.le_of_not_gt bound)] at present
             contradiction
         rw [lookup_branch_index slots terminal enc retained retainedMore observedBound] at present
         rw [cursor, dite_eq_left selectedMore] at done
@@ -889,34 +956,41 @@ private theorem delete_cursor_retains_present (root : Ref)
         · rw [dite_eq_left chosenBound] at done
           by_cases sameIndex : chosen = observed
           · have sameSlot : slots[observed]'observedBound = slots[chosen]'chosenBound :=
-              congrArg (fun i : Fin slots.size => slots[i.val]'i.isLt)
-                (Fin.ext sameIndex.symm : (⟨observed, observedBound⟩ : Fin slots.size) = ⟨chosen, chosenBound⟩)
+              congrArg (fun i : Fin slots.size ↦ slots[i.val]'i.isLt)
+                (Fin.ext sameIndex.symm :
+                  (⟨observed, observedBound⟩ : Fin slots.size) = ⟨chosen, chosenBound⟩)
             rw [sameSlot] at present
             have suffixWidth : (retained.drop 1).size = (key.drop (pos + 1)).size := by
               rw [← Nibbles.drop_drop, Nibbles.size_drop, Nibbles.size_drop, sameWidth]
-            have sameHead : retained.get ⟨0, retainedMore⟩ = (key.drop pos).get ⟨0, droppedMore⟩ := by
+            have sameHead :
+                retained.get ⟨0, retainedMore⟩ = (key.drop pos).get ⟨0, droppedMore⟩ := by
               apply Fin.ext
               simpa only [Nibbles.get_drop, Nat.add_zero] using sameIndex.symm
             have suffixDistinct : retained.drop 1 ≠ key.drop (pos + 1) := by
               rw [← Nibbles.drop_drop]
-              exact delete_suffix_distinct_of_head (key.drop pos) retained droppedMore retainedMore sameHead different
-            obtain ⟨result, reached, found⟩ := delete_cursor_retains_present (slots[chosen]'chosenBound)
-              key (pos + 1) (retained.drop 1) wire _ out suffixWidth suffixDistinct present done
+              exact delete_suffix_distinct_of_head (key.drop pos) retained droppedMore retainedMore
+                sameHead different
+            obtain ⟨result, reached, found⟩ :=
+              delete_cursor_retains_present (slots[chosen]'chosenBound) key (pos + 1)
+                (retained.drop 1) wire _ out suffixWidth suffixDistinct present done
             have atSlot : observed < (slots.set chosen result.ref chosenBound).size := by
               simpa only [Array.size_set] using observedBound
-            have preserved : lookup ((slots.set chosen result.ref chosenBound)[observed]'atSlot) (retained.drop 1) =
-                .ok (some wire) := by
+            have preserved :
+                lookup ((slots.set chosen result.ref chosenBound)[observed]'atSlot)
+                  (retained.drop 1) = .ok (some wire) := by
               simpa only [Array.getElem_set, sameIndex, ite_true] using found
-            exact branch_then_preserves_present slots terminal wire chosen chosenBound result retained retainedMore
-              atSlot finish out preserved reached
-          · obtain ⟨result, reached⟩ := cursor_reaches_continuation (slots[chosen]'chosenBound) key (pos + 1) _ out done
+            exact branch_then_preserves_present slots terminal wire chosen chosenBound result
+              retained retainedMore atSlot finish out preserved reached
+          · obtain ⟨result, reached⟩ :=
+              cursor_reaches_continuation (slots[chosen]'chosenBound) key (pos + 1) _ out done
             have atSlot : observed < (slots.set chosen result.ref chosenBound).size := by
               simpa only [Array.size_set] using observedBound
-            have preserved : lookup ((slots.set chosen result.ref chosenBound)[observed]'atSlot) (retained.drop 1) =
-                .ok (some wire) := by
+            have preserved :
+                lookup ((slots.set chosen result.ref chosenBound)[observed]'atSlot)
+                  (retained.drop 1) = .ok (some wire) := by
               rwa [Array.getElem_set_ne chosenBound observedBound sameIndex]
-            exact branch_then_preserves_present slots terminal wire chosen chosenBound result retained retainedMore
-              atSlot finish out preserved reached
+            exact branch_then_preserves_present slots terminal wire chosen chosenBound result
+              retained retainedMore atSlot finish out preserved reached
         · rw [dite_eq_right chosenBound] at done
           contradiction
 termination_by sizeOf root
@@ -924,15 +998,20 @@ decreasing_by
   all_goals rw [atRoot, atNode]
   all_goals first | exact ext_smaller _ _ _ | exact branch_smaller _ _ _ _ _
 
+/-- If `root` holds `wire` at `retained`, `retained` has the size of `deleted` but differs from
+it, and `delete` of `deleted` succeeds on `Id` with `out`, then `out` holds `wire` at
+`retained`. -/
 private theorem successful_delete_keeps_distinct_present
     (root out : Ref) (deleted retained : Nibbles) (wire : ByteArray)
     (sameWidth : retained.size = deleted.size) (different : retained ≠ deleted)
     (present : lookup root retained = .ok (some wire))
-    (done : Id.run (delete (m := Id) root deleted) = .ok out) : lookup out retained = .ok (some wire) := by
+    (done : Id.run (delete (m := Id) root deleted) = .ok out) :
+    lookup out retained = .ok (some wire) := by
   rw [delete] at done
-  obtain ⟨result, reached, found⟩ := delete_cursor_retains_present root deleted 0 retained wire _ out
-    (by simpa only [Nibbles.drop_zero] using sameWidth)
-    (by simpa only [Nibbles.drop_zero] using different) present done
+  obtain ⟨result, reached, found⟩ :=
+    delete_cursor_retains_present root deleted 0 retained wire _ out
+      (by simpa only [Nibbles.drop_zero] using sameWidth)
+      (by simpa only [Nibbles.drop_zero] using different) present done
   have same : result.ref = out := Except.ok.inj reached
   rwa [← same]
 

@@ -325,18 +325,15 @@ private theorem mkBranch_eq_reference {m : Type → Type} [Monad m] [KeccakQuery
     (xs : Array Ref) (v : ByteArray) : mkBranch (m := m) xs v = mkBranchReference xs v := by
   rw [mkBranch, mkBranchReference, scan_eq_reference, controller_eq]
 
-end STFSpec.Commit
-
-namespace STFSpec.Commit
-
-open STFSpec.Base STFSpec.Codec STFSpec.Hash
-
+/-- The digits of a nonempty key are its first digit followed by the digits of `key.drop 1`. -/
 private theorem key_first_and_tail (key : Nibbles) (positive : 0 < key.size) :
     key.toList = key.get ⟨0, positive⟩ :: (key.drop 1).toList := by
   rw [Nibbles.toList_drop, ← Nibbles.getElem_toList key 0 positive]
   exact (List.getElem_cons_drop (as := key.toList) (i := 0)
     (by rw [Nibbles.length_toList]; exact positive)).symm
 
+/-- If a leaf path equals `key.drop 1`, then prepending the first digit of the nonempty `key` to
+that leaf with `mkExt` on `Id` gives a node that holds the leaf value at `key`. -/
 private theorem prepended_leaf_keeps_selected (key path : Nibbles) (positive : 0 < key.size)
     (value : ByteArray) (enc : Enc)
     (same : path = key.drop 1) :
@@ -344,7 +341,8 @@ private theorem prepended_leaf_keeps_selected (key path : Nibbles) (positive : 0
       (singletonNibble (key.get ⟨0, positive⟩).val (key.get ⟨0, positive⟩).isLt)
       (.leaf path value enc)))) key = .ok (some value) := by
   let head := key.get ⟨0, positive⟩
-  have joined : Nibbles.ofList ((singletonNibble head.val head.isLt).toList ++ path.toList) = key := by
+  have joined :
+      Nibbles.ofList ((singletonNibble head.val head.isLt).toList ++ path.toList) = key := by
     apply Nibbles.ext
     rw [Nibbles.toList_ofList, singletonNibble_toList, same, key_first_and_tail key positive]
     rfl
@@ -359,6 +357,8 @@ private theorem prepended_leaf_keeps_selected (key path : Nibbles) (positive : 0
   obtain ⟨next, built⟩ := built
   rw [built, lookup_leaf, ite_eq_left rfl]
 
+/-- If slot `index` of `slots` holds `some node`, then `(start + index, node)` is an entry of the
+present-slot enumeration that starts its count at `start`. -/
 private theorem selected_member (slots : List (Option Node)) (start index : Nat)
     (bound : index < slots.length) (node : Node) (written : slots[index]'bound = some node) :
     (start + index, node) ∈ enumeratePresentFrom start slots := by
@@ -378,6 +378,8 @@ private theorem selected_member (slots : List (Option Node)) (start index : Nat)
       | none => exact entry
       | some carried => exact List.mem_cons_of_mem _ entry
 
+/-- If `scan` reports slot `index` with `child` as the sole occupied slot, then the present-slot
+enumeration from 0 is exactly `[(index, child)]`. -/
 private theorem singleton_list_exact (slots : Array Ref) (index : Nat) (child : Node)
     (census : scan slots = .sole index child) :
     enumeratePresentFrom 0 slots.toList = [(index, child)] := by
@@ -393,8 +395,11 @@ private theorem singleton_list_exact (slots : Array Ref) (index : Nat) (child : 
       rfl
     | cons next tail => simp [view, classify] at census
 
-private theorem sole_occupied_is_selected (slots : Array Ref) (selected : Nat) (bound : selected < slots.size)
-    (i : Nat) (selectedChild soleChild : Node) (written : slots[selected]'bound = some selectedChild)
+/-- If slot `selected` holds `selectedChild` and `scan` reports slot `i` with `soleChild` as the
+sole occupied slot, then `selected = i` and `selectedChild = soleChild`. -/
+private theorem sole_occupied_is_selected (slots : Array Ref) (selected : Nat)
+    (bound : selected < slots.size) (i : Nat) (selectedChild soleChild : Node)
+    (written : slots[selected]'bound = some selectedChild)
     (census : scan slots = .sole i soleChild) : selected = i ∧ selectedChild = soleChild := by
   have reached : selected < slots.toList.length := by simpa using bound
   have actual : slots.toList[selected]'reached = some selectedChild := by simpa using written
@@ -402,6 +407,8 @@ private theorem sole_occupied_is_selected (slots : Array Ref) (selected : Nat) (
   rw [singleton_list_exact slots i soleChild census, Nat.zero_add] at entry
   simpa using entry
 
+/-- If `child` holds `bytes` at `key.drop 1`, then prepending the first digit of the nonempty
+`key` to `child` with `mkExt` on `Id` gives a node that holds `bytes` at `key`. -/
 private theorem prepend_one_observes (key : Nibbles) (positive : 0 < key.size) (child : Node)
     (bytes : ByteArray) (present : lookup (some child) (key.drop 1) = .ok (some bytes)) :
     lookup (some (Id.run (mkExt (m := Id)
@@ -436,16 +443,19 @@ private theorem prepend_one_observes (key : Nibbles) (positive : 0 < key.size) (
       let joined := Nibbles.ofList (one.toList ++ path.toList)
       have length : joined.size = path.size + 1 := by
         change (Nibbles.ofList (one.toList ++ path.toList)).size = path.size + 1
-        rw [Nibbles.size_ofList, List.length_append, Nibbles.length_toList, Nibbles.length_toList, oneLen]
+        rw [Nibbles.size_ofList, List.length_append, Nibbles.length_toList,
+          Nibbles.length_toList, oneLen]
         omega
       have same : joined = key.take joined.size := by
         apply Nibbles.ext
         change (Nibbles.ofList (one.toList ++ path.toList)).toList = (key.take joined.size).toList
         rw [Nibbles.toList_ofList, oneDigits, Nibbles.toList_take,
-          length, key_first_and_tail key positive, List.take_succ_cons, ← Nibbles.toList_take, ← pref] <;> rfl
+          length, key_first_and_tail key positive, List.take_succ_cons, ← Nibbles.toList_take,
+          ← pref] <;> rfl
       have dropSame : key.drop joined.size = (key.drop 1).drop path.size := by
         rw [Nibbles.drop_drop, length, Nat.add_comm]
-      let wire := Rlp.encode (assembleInternalNode (some (.extension joined (childRef (some grandchild)))))
+      let wire :=
+        Rlp.encode (assembleInternalNode (some (.extension joined (childRef (some grandchild)))))
       have made : ∃ final, Id.run (mkExt (m := Id) one (.ext path grandchild enc)) =
           .ext joined grandchild final := by
         rw [mkExt_ext]
@@ -475,6 +485,8 @@ private theorem prepend_one_observes (key : Nibbles) (positive : 0 < key.size) (
     rw [made, lookup_ext, oneLen, ite_eq_left headMatch]
     exact present
 
+/-- Replacing the top encoding of a node with `replaceTopEnc` does not change its lookup at any
+key. -/
 private theorem top_cache_invisible (node : Node) (enc : Enc) (key : Nibbles) :
     lookup (some (replaceTopEnc node enc)) key = lookup (some node) key := by
   cases node with
@@ -496,8 +508,12 @@ private theorem top_cache_invisible (node : Node) (enc : Enc) (key : Nibbles) :
         rw [lookup_branch_oob slots terminal enc key positive outside,
             lookup_branch_oob slots terminal original key positive outside]
     · have empty := Nat.eq_zero_of_not_pos positive
-      rw [lookup_branch_emptyKey slots terminal enc key empty, lookup_branch_emptyKey slots terminal original key empty]
+      rw [lookup_branch_emptyKey slots terminal enc key empty,
+          lookup_branch_emptyKey slots terminal original key empty]
 
+/-- If the survivor of `w` holds `bytes` at `key.drop 1` and the collapse continuation at the
+first digit of the nonempty `key` succeeds on `Id` with `out`, then `out` holds `bytes` at
+`key`. -/
 private theorem finish_selected (key : Nibbles) (positive : 0 < key.size)
     (bytes : ByteArray) (w : Witnessed)
     (present : lookup (some w.survivor) (key.drop 1) = .ok (some bytes)) (out : Ref)
@@ -505,10 +521,14 @@ private theorem finish_selected (key : Nibbles) (positive : 0 < key.size)
     lookup out key = .ok (some bytes) := by
   have bounded := (key.get ⟨0, positive⟩).isLt
   rw [collapseContinuation, dite_eq_left bounded] at success
-  change (.ok (some (Id.run (mkExt (m := Id) _ w.survivor))) : Except TrieError Ref) = .ok out at success
+  change (.ok (some (Id.run (mkExt (m := Id) _ w.survivor))) : Except TrieError Ref) =
+    .ok out at success
   cases success
   exact prepend_one_observes key positive w.survivor bytes present
 
+/-- If `child` holds `bytes` at `key.drop 1` and `witnessResolvedThen` on `child` with no prior
+witness entries, followed by the collapse continuation at the first digit of the nonempty `key`,
+succeeds on `Id` with `out`, then `out` holds `bytes` at `key`. -/
 private theorem witness_resolved_keeps_selected (key : Nibbles) (positive : 0 < key.size)
     (child : Node) (enc : Enc) (bytes : ByteArray)
     (present : lookup (some child) (key.drop 1) = .ok (some bytes)) (out : Ref)
@@ -522,9 +542,14 @@ private theorem witness_resolved_keeps_selected (key : Nibbles) (positive : 0 < 
     · exact finish_selected key positive bytes _ present out success
     · dsimp only at success
       split at success
-      · exact finish_selected key positive bytes _ ((top_cache_invisible child _ _).trans present) out success
-      · exact finish_selected key positive bytes _ ((top_cache_invisible child _ _).trans present) out success
+      · exact finish_selected key positive bytes _
+          ((top_cache_invisible child _ _).trans present) out success
+      · exact finish_selected key positive bytes _
+          ((top_cache_invisible child _ _).trans present) out success
 
+/-- If `child` holds `bytes` at `key.drop 1` and `witnessThen` on `child` with no prior witness
+entries, followed by the collapse continuation at the first digit of the nonempty `key`, succeeds
+on `Id` with `out`, then `out` holds `bytes` at `key`. -/
 private theorem witness_keeps_selected (key : Nibbles) (positive : 0 < key.size)
     (child : Node) (bytes : ByteArray)
     (present : lookup (some child) (key.drop 1) = .ok (some bytes)) (out : Ref)
@@ -536,13 +561,18 @@ private theorem witness_keeps_selected (key : Nibbles) (positive : 0 < key.size)
     rw [lookup_hashed] at present
     cases present
   | leaf path value enc =>
-    exact witness_resolved_keeps_selected key positive (.leaf path value enc) enc bytes present out success
+    exact witness_resolved_keeps_selected key positive (.leaf path value enc) enc bytes present
+      out success
   | ext path grandchild enc =>
-    exact witness_resolved_keeps_selected key positive (.ext path grandchild enc) enc bytes present out success
+    exact witness_resolved_keeps_selected key positive (.ext path grandchild enc) enc bytes
+      present out success
   | branch slots terminal enc =>
-    exact witness_resolved_keeps_selected key positive (.branch slots terminal enc) enc bytes present out success
+    exact witness_resolved_keeps_selected key positive (.branch slots terminal enc) enc bytes
+      present out success
 
-private theorem scan_nonzero_of_selected (slots : Array Ref) (selected : Nat) (bound : selected < slots.size)
+/-- If slot `selected` holds a node, then `scan` does not report zero occupied slots. -/
+private theorem scan_nonzero_of_selected (slots : Array Ref) (selected : Nat)
+    (bound : selected < slots.size)
     (node : Node) (atSlot : slots[selected]'bound = some node) : scan slots ≠ .zero := by
   intro empty
   rw [scan_eq_reference, censusReference] at empty
@@ -554,15 +584,20 @@ private theorem scan_nonzero_of_selected (slots : Array Ref) (selected : Nat) (b
   | cons first tail =>
     cases tail <;> simp [view, classify] at empty
 
+/-- If the slot that the first digit of the nonempty `key` selects holds `bytes` at `key.drop 1`,
+then the branch that `freshBranch` builds on `Id` from the same slots holds `bytes` at `key`. -/
 private theorem fresh_branch_keeps_selected (slots : Array Ref) (terminal : ByteArray)
     (key : Nibbles) (positive : 0 < key.size)
     (selected : (key.get ⟨0, positive⟩).val < slots.size) (bytes : ByteArray)
-    (present : lookup (slots[(key.get ⟨0, positive⟩).val]'selected) (key.drop 1) = .ok (some bytes))
+    (present :
+      lookup (slots[(key.get ⟨0, positive⟩).val]'selected) (key.drop 1) = .ok (some bytes))
     (out : Ref)
-    (success : (.ok (some (Id.run (freshBranch (m := Id) slots terminal))) : Except TrieError Ref) = .ok out) :
+    (success : (.ok (some (Id.run (freshBranch (m := Id) slots terminal))) :
+      Except TrieError Ref) = .ok out) :
     lookup out key = .ok (some bytes) := by
   let wire := Rlp.encode (branchItem slots terminal)
-  have built : ∃ enc, Id.run (freshBranch (m := Id) slots terminal) = .branch slots terminal enc := by
+  have built :
+      ∃ enc, Id.run (freshBranch (m := Id) slots terminal) = .branch slots terminal enc := by
     by_cases short : wire.size < 32
     · rw [freshBranch, ite_eq_left short]
       exact ⟨_, rfl⟩

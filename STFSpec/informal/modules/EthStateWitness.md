@@ -236,7 +236,8 @@ The historical storage baseline repeats work that the source shares by root
   `NodeDB` model and its map laws.
   The executable fold uses `CodeDB` and its own query and insertion step.
 - [C] **Code read (W5, Q133).** The pure read accepts any supplied constants
-  and raw code table. The private branch equations in §3 give the exact
+  and raw code table. The read itself needs no coherence, authenticity or
+  availability premise. The private branch equations in §3 give the exact
   reserved result and the exact nonreserved lookup. `getCode_success_authentic`
   proves that a successful result hashes to the requested word under a fixed
   query function, given table authenticity and agreement of the supplied

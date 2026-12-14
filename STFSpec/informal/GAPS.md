@@ -789,7 +789,6 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   §7.6). The successful secured `Id` wrapper combines these laws with its
   postcheck to bound returned paths by 65 node occurrences. Preservation
   through mutation and a generic-action law remain open.
-
 - **Inline witness representation:** the complete decoder privately composes inherited Encodable, exact reencoding/reparsing and strict actual-subterm descent at C15 (§3). Whole accepted-witness representation/source simulation and cache/update bundles remain open.
 - **Order-sensitivity conjectures** (§7.5) are unproved; the mixed-order counterexample is verified.
 - **No proof strategy yet** for `decode_agreement` in detail: the definition of `collisionWitness` (which pairs are compared, how inline subterms are included) and its computability need a design; Kestrel's `mmp-trees.lisp` is a shape, not a proof to port. Cassez (FM 2021) is precedent for incremental-equals-scratch only.
