@@ -672,12 +672,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   and private all-input mkBranch reference/effect/field controls are supplied in §3.
   Update and exact update_branch_oob are supplied, with private all-input plain-Monad
   List/CPS equality, original-child totality and U01–31 complete-field/effect/parser
-  controls. Concrete `Id` present-key overwrite and exact preservation of other
-  lookup results are supplied in §7.2. Successful updates and their ordered
-  fold now preserve each distinct equal-width present lookup. Insertion
-  progress and root-compatible map simulation remain open. Delete and both
-  approved laws are supplied with separate independent List-wire/CPS equality, private
-  source-control metadata, strict visited/no-op
+  controls. Concrete `Id` present-key overwrite and exact preservation of other lookup
+  results are supplied in §7.2. Successful updates and their ordered fold preserve
+  each present lookup at a distinct key of the same width. Insertion progress and
+  root-compatible map simulation remain open.
+  Delete and both approved laws are supplied with separate independent
+  List-wire/CPS equality, private source-control metadata, strict visited/no-op
   completion and the scoped deletion-family 01–32 controls (§3). Encoded mptSet and its
   §7.0.10 equation are supplied with private opaque-provider/List whole-action
   equality, passing focused controls and scoped frontend comparisons (§3).

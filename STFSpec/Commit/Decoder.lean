@@ -434,14 +434,9 @@ theorem securedPathsOk_branch (children : Array Ref) (value : ByteArray) (enc : 
       ← List.all_map, List.attach_map_subtype_val]
   rw [securedPathsOk, hall]
 
-end STFSpec.Commit
-
-namespace STFSpec.Commit
-
-open STFSpec.Base STFSpec.Codec STFSpec.Hash
-
-/-- A missing digest reference returns the same digest as a stub without running either
-callback. EELS `src/ethereum/forks/amsterdam/incremental_mpt.py:896–907` at `59c1473d`. -/
+/-- A reference to a digest absent from the database returns that digest as a stub without
+running either callback. EELS `src/ethereum/forks/amsterdam/incremental_mpt.py:896–907`
+at `59c1473d`. -/
 private theorem resolveRef_missing_digest {m : Type → Type} [Monad m]
     (db : NodeDB) (digest : Hash32)
     (entry : (key : Hash32) → (raw : ByteArray) → db.map[key]? = some raw →
@@ -480,7 +475,9 @@ private theorem interpret_extension_missing_digest {m : Type → Type}
   simp only [decoded, Bool.false_eq_true, ite_false, ite_eq_right (Nat.ne_of_gt positive)]
   rw [resolveRef_missing_digest db digest entry _ missing, pure_bind]
 
-/-- Sequence known successful child results at their original list positions. -/
+/-- If the item and child lists have the same length and each child resolution returns
+`pure (.ok c)` for the child `c` at the same position, sequencing the resolutions returns
+the whole list of children. -/
 private theorem resolveChildren_pure_at_each_slot {m : Type → Type} [Monad m] [LawfulMonad m]
     (items : List RlpItem) (children : List Ref)
     (resolve : (item : RlpItem) → item ∈ items → m (Except TrieError Ref))
@@ -501,8 +498,9 @@ private theorem resolveChildren_pure_at_each_slot {m : Type → Type} [Monad m] 
         exactSlot 0 (by simp)
       rw [resolveChildren_cons, first, pure_bind]
       have tailSize : tail.length = children.length := Nat.succ.inj size
-      let tailResolve := fun item (member : item ∈ tail) => resolve item (List.mem_cons_of_mem head member)
-      have tailExact := ih children tailResolve tailSize (fun i bound => exactSlot (i + 1) (by
+      let tailResolve := fun item (member : item ∈ tail) ↦
+        resolve item (List.mem_cons_of_mem head member)
+      have tailExact := ih children tailResolve tailSize (fun i bound ↦ exactSlot (i + 1) (by
         simp only [List.length_cons]
         omega))
       change (do
@@ -511,7 +509,8 @@ private theorem resolveChildren_pure_at_each_slot {m : Type → Type} [Monad m] 
       rw [tailExact, pure_bind]
       rfl
 
-/-- Resolve an empty field or an unavailable digest without entering either callback. -/
+/-- An empty field resolves to an empty slot, and a digest absent from the database resolves to
+its stub, without entering either callback. -/
 private theorem resolveRef_absent_or_missing {m : Type → Type} [Monad m] (db : NodeDB)
     (entry : (hash : Hash32) → (raw : ByteArray) → db.map[hash]? = some raw →
       m (Except TrieError Ref))
@@ -527,8 +526,11 @@ private theorem resolveRef_absent_or_missing {m : Type → Type} [Monad m] (db :
   | some hash => exact resolveRef_missing_digest db hash entry inline (missing hash rfl)
 
 set_option maxHeartbeats 1200000 in
-/-- Keep every empty slot and stub in numeric order, with the original terminal bytes
-and parent encoding. EELS `src/ethereum/forks/amsterdam/incremental_mpt.py:964–984`
+/-- Given a byte-string terminal, sixteen reference fields that are each empty or name a
+digest absent from the database, at least two occupied entries counting a nonempty
+terminal, and complete RLP encodability, interpreting the list returns a branch that keeps
+every empty slot and stub in numeric order, with the original terminal bytes and parent
+encoding. EELS `src/ethereum/forks/amsterdam/incremental_mpt.py:964–984`
 at `59c1473d`. -/
 private theorem interpret_branch_with_unavailable_children {m : Type → Type}
     [Monad m] [LawfulMonad m] [KeccakQuery m] (db : NodeDB)
@@ -544,7 +546,8 @@ private theorem interpret_branch_with_unavailable_children {m : Type → Type}
     interpret db entry (.list (List.ofFn
       (fun slot ↦ .bytes ((references slot).elim ByteArray.empty (·.toBytes.toByteArray))) ++
         [.bytes terminal])) fits enc =
-      pure (.ok (some (.branch (Array.ofFn (fun slot ↦ (references slot).map Node.hashed)) terminal enc))) := by
+      pure (.ok (some (.branch (Array.ofFn (fun slot ↦ (references slot).map Node.hashed))
+        terminal enc))) := by
   let wire := fun slot : Fin 16 ↦ RlpItem.bytes
     ((references slot).elim ByteArray.empty (·.toBytes.toByteArray))
   let items := List.ofFn wire ++ [.bytes terminal]

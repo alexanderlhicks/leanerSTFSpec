@@ -922,8 +922,11 @@ premises, not new runtime/public WF predicates. Consumers use public operation/m
 laws; private worker/structural/reference proofs may change internally under B15/Q33.
 An Id value equation does not license stateful/failing generic action reordering,
 cache/witness/lifetime equivalence or arbitrary initially dirty source shape.
-Complete frontend and map-level mutation laws remain open, along with whole
-root/map/backend/security/witness, W1/S2/R2/O12, resources, costs and guest readiness.
+EthCommit §7.2 supplies private concrete `Id` lookup laws for a present-key
+overwrite and for retention of a distinct present key of the same width across a
+successful update or ordered fold. Complete frontend and map-level mutation laws
+remain open, along with whole root/map/backend/security/witness, W1/S2/R2/O12,
+resources, costs and guest readiness.
 
 ### Pure lookup premise (Q59; supplied local operation)
 
