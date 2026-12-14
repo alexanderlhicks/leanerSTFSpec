@@ -435,3 +435,49 @@ theorem securedPathsOk_branch (children : Array Ref) (value : ByteArray) (enc : 
   rw [securedPathsOk, hall]
 
 end STFSpec.Commit
+
+namespace STFSpec.Commit
+
+open STFSpec.Base STFSpec.Codec STFSpec.Hash
+
+/-- A missing digest reference returns the same digest as a stub without running either
+callback. EELS `src/ethereum/forks/amsterdam/incremental_mpt.py:896–907` at `59c1473d`. -/
+private theorem resolveRef_missing_digest {m : Type → Type} [Monad m]
+    (db : NodeDB) (digest : Hash32)
+    (entry : (key : Hash32) → (raw : ByteArray) → db.map[key]? = some raw →
+      m (Except TrieError Ref))
+    (inline : (xs : List RlpItem) → RlpItem.bytes digest.toBytes.toByteArray = .list xs →
+      m (Except TrieError Ref))
+    (missing : db.map[digest]? = none) :
+    resolveRef db (.bytes digest.toBytes.toByteArray) entry inline =
+      pure (.ok (some (.hashed digest))) := by
+  have nonempty : digest.toBytes.toByteArray.size ≠ 0 := by
+    rw [Bytes.size_toByteArray, Hash32.size_toBytes]
+    decide
+  delta resolveRef
+  dsimp only
+  simp only [ite_eq_right nonempty, Bytes.ofByteArray_toByteArray, Hash32.ofBytes?_toBytes]
+  generalize selected : entry digest = enter
+  clear selected
+  revert enter
+  rw [missing]
+  intro _
+  rfl
+
+/-- An extension with a nonempty decoded path retains its parent encoding and missing child
+digest. EELS `src/ethereum/forks/amsterdam/incremental_mpt.py:937–962` at `59c1473d`. -/
+private theorem interpret_extension_missing_digest {m : Type → Type}
+    [Monad m] [LawfulMonad m] [KeccakQuery m] (db : NodeDB)
+    (entry : (key : Hash32) → (raw : ByteArray) → db.map[key]? = some raw →
+      m (Except TrieError Ref))
+    (compact : ByteArray) (path : Nibbles) (digest : Hash32) (enc : Enc)
+    (fits : Rlp.Encodable (.list [.bytes compact, .bytes digest.toBytes.toByteArray]))
+    (decoded : compactToNibbles compact = .ok (path, false)) (positive : 0 < path.size)
+    (missing : db.map[digest]? = none) :
+    interpret db entry (.list [.bytes compact, .bytes digest.toBytes.toByteArray]) fits enc =
+      pure (.ok (some (.ext path (.hashed digest) enc))) := by
+  rw [interpret]
+  simp only [decoded, Bool.false_eq_true, ite_false, ite_eq_right (Nat.ne_of_gt positive)]
+  rw [resolveRef_missing_digest db digest entry _ missing, pure_bind]
+
+end STFSpec.Commit
