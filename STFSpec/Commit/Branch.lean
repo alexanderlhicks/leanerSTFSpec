@@ -4,6 +4,7 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 
 import STFSpec.Commit.Extension
 import STFSpec.Commit.TrieError
+import STFSpec.Commit.Lookup
 
 /-!
 # Completed reached-branch collapse
@@ -323,5 +324,283 @@ private def mkBranchReference {m : Type → Type} [Monad m] [KeccakQuery m]
 private theorem mkBranch_eq_reference {m : Type → Type} [Monad m] [KeccakQuery m]
     (xs : Array Ref) (v : ByteArray) : mkBranch (m := m) xs v = mkBranchReference xs v := by
   rw [mkBranch, mkBranchReference, scan_eq_reference, controller_eq]
+
+end STFSpec.Commit
+
+namespace STFSpec.Commit
+
+open STFSpec.Base STFSpec.Codec STFSpec.Hash
+
+private theorem key_first_and_tail (key : Nibbles) (positive : 0 < key.size) :
+    key.toList = key.get ⟨0, positive⟩ :: (key.drop 1).toList := by
+  rw [Nibbles.toList_drop, ← Nibbles.getElem_toList key 0 positive]
+  exact (List.getElem_cons_drop (as := key.toList) (i := 0)
+    (by rw [Nibbles.length_toList]; exact positive)).symm
+
+private theorem prepended_leaf_keeps_selected (key path : Nibbles) (positive : 0 < key.size)
+    (value : ByteArray) (enc : Enc)
+    (same : path = key.drop 1) :
+    lookup (some (Id.run (mkExt (m := Id)
+      (singletonNibble (key.get ⟨0, positive⟩).val (key.get ⟨0, positive⟩).isLt)
+      (.leaf path value enc)))) key = .ok (some value) := by
+  let head := key.get ⟨0, positive⟩
+  have joined : Nibbles.ofList ((singletonNibble head.val head.isLt).toList ++ path.toList) = key := by
+    apply Nibbles.ext
+    rw [Nibbles.toList_ofList, singletonNibble_toList, same, key_first_and_tail key positive]
+    rfl
+  rw [mkExt_leaf, joined]
+  let wire := Rlp.encode (assembleInternalNode (some (.leaf key (.bytes value))))
+  have built : ∃ next, Id.run (mkLeaf (m := Id) key value) = .leaf key value next := by
+    by_cases short : wire.size < 32
+    · rw [mkLeaf_inline (m := Id) key value short]
+      exact ⟨_, rfl⟩
+    · rw [mkLeaf_hash (m := Id) key value (Nat.le_of_not_gt short)]
+      exact ⟨_, rfl⟩
+  obtain ⟨next, built⟩ := built
+  rw [built, lookup_leaf, ite_eq_left rfl]
+
+private theorem selected_member (slots : List (Option Node)) (start index : Nat)
+    (bound : index < slots.length) (node : Node) (written : slots[index]'bound = some node) :
+    (start + index, node) ∈ enumeratePresentFrom start slots := by
+  induction slots generalizing start index with
+  | nil => simp at bound
+  | cons first slots ih =>
+    cases index with
+    | zero =>
+      have initial : first = some node := by simpa using written
+      simp [initial, enumeratePresentFrom]
+    | succ index =>
+      have reached : index < slots.length := by simpa using bound
+      have actual : slots[index]'reached = some node := by simpa using written
+      have entry := ih (start + 1) index reached actual
+      rw [show start + (index + 1) = start + 1 + index by omega]
+      cases first with
+      | none => exact entry
+      | some carried => exact List.mem_cons_of_mem _ entry
+
+private theorem singleton_list_exact (slots : Array Ref) (index : Nat) (child : Node)
+    (census : scan slots = .sole index child) :
+    enumeratePresentFrom 0 slots.toList = [(index, child)] := by
+  rw [scan_eq_reference, censusReference] at census
+  cases view : enumeratePresentFrom 0 slots.toList with
+  | nil => simp [view, classify] at census
+  | cons first tail =>
+    cases tail with
+    | nil =>
+      obtain ⟨entry, node⟩ := first
+      simp only [view, classify, Census.sole.injEq] at census
+      rcases census with ⟨rfl, rfl⟩
+      rfl
+    | cons next tail => simp [view, classify] at census
+
+private theorem sole_occupied_is_selected (slots : Array Ref) (selected : Nat) (bound : selected < slots.size)
+    (i : Nat) (selectedChild soleChild : Node) (written : slots[selected]'bound = some selectedChild)
+    (census : scan slots = .sole i soleChild) : selected = i ∧ selectedChild = soleChild := by
+  have reached : selected < slots.toList.length := by simpa using bound
+  have actual : slots.toList[selected]'reached = some selectedChild := by simpa using written
+  have entry := selected_member slots.toList 0 selected reached selectedChild actual
+  rw [singleton_list_exact slots i soleChild census, Nat.zero_add] at entry
+  simpa using entry
+
+private theorem prepend_one_observes (key : Nibbles) (positive : 0 < key.size) (child : Node)
+    (bytes : ByteArray) (present : lookup (some child) (key.drop 1) = .ok (some bytes)) :
+    lookup (some (Id.run (mkExt (m := Id)
+      (singletonNibble (key.get ⟨0, positive⟩).val (key.get ⟨0, positive⟩).isLt) child))) key =
+      .ok (some bytes) := by
+  let digit := key.get ⟨0, positive⟩
+  let one := singletonNibble digit.val digit.isLt
+  have oneDigits : one.toList = [digit] := by
+    change (singletonNibble digit.val digit.isLt).toList = [digit]
+    rw [singletonNibble_toList]
+  have oneLen : one.size = 1 := by rw [← Nibbles.length_toList, oneDigits]; rfl
+  have headMatch : one = key.take 1 := by
+    apply Nibbles.ext
+    rw [oneDigits, Nibbles.toList_take, key_first_and_tail key positive] <;> rfl
+  cases child with
+  | hashed digest =>
+    rw [lookup_hashed] at present
+    cases present
+  | leaf path value enc =>
+    rw [lookup_leaf] at present
+    by_cases same : path = key.drop 1
+    · rw [ite_eq_left same] at present
+      have sameValue := Option.some.inj (Except.ok.inj present)
+      subst bytes
+      exact prepended_leaf_keeps_selected key path positive value enc same
+    · rw [ite_eq_right same] at present
+      cases Except.ok.inj present
+  | ext path grandchild enc =>
+    rw [lookup_ext] at present
+    by_cases pref : path = (key.drop 1).take path.size
+    · rw [ite_eq_left pref] at present
+      let joined := Nibbles.ofList (one.toList ++ path.toList)
+      have length : joined.size = path.size + 1 := by
+        change (Nibbles.ofList (one.toList ++ path.toList)).size = path.size + 1
+        rw [Nibbles.size_ofList, List.length_append, Nibbles.length_toList, Nibbles.length_toList, oneLen]
+        omega
+      have same : joined = key.take joined.size := by
+        apply Nibbles.ext
+        change (Nibbles.ofList (one.toList ++ path.toList)).toList = (key.take joined.size).toList
+        rw [Nibbles.toList_ofList, oneDigits, Nibbles.toList_take,
+          length, key_first_and_tail key positive, List.take_succ_cons, ← Nibbles.toList_take, ← pref] <;> rfl
+      have dropSame : key.drop joined.size = (key.drop 1).drop path.size := by
+        rw [Nibbles.drop_drop, length, Nat.add_comm]
+      let wire := Rlp.encode (assembleInternalNode (some (.extension joined (childRef (some grandchild)))))
+      have made : ∃ final, Id.run (mkExt (m := Id) one (.ext path grandchild enc)) =
+          .ext joined grandchild final := by
+        rw [mkExt_ext]
+        by_cases short : wire.size < 32
+        · rw [ite_eq_left short]
+          exact ⟨_, rfl⟩
+        · rw [ite_eq_right short]
+          exact ⟨_, rfl⟩
+      obtain ⟨final, made⟩ := made
+      change lookup (some (Id.run (mkExt (m := Id) one (.ext path grandchild enc)))) key = _
+      rw [made, lookup_ext, ite_eq_left same, dropSame]
+      exact present
+    · rw [ite_eq_right pref] at present
+      cases Except.ok.inj present
+  | branch slots terminal enc =>
+    let branch := Node.branch slots terminal enc
+    let wire := Rlp.encode (assembleInternalNode (some (.extension one (childRef (some branch)))))
+    have made : ∃ final, Id.run (mkExt (m := Id) one branch) = .ext one branch final := by
+      rw [mkExt_branch]
+      by_cases short : wire.size < 32
+      · rw [ite_eq_left short]
+        exact ⟨_, rfl⟩
+      · rw [ite_eq_right short]
+        exact ⟨_, rfl⟩
+    obtain ⟨final, made⟩ := made
+    change lookup (some (Id.run (mkExt (m := Id) one branch))) key = _
+    rw [made, lookup_ext, oneLen, ite_eq_left headMatch]
+    exact present
+
+private theorem top_cache_invisible (node : Node) (enc : Enc) (key : Nibbles) :
+    lookup (some (replaceTopEnc node enc)) key = lookup (some node) key := by
+  cases node with
+  | hashed => rfl
+  | leaf path value original =>
+    change lookup (some (.leaf path value enc)) key = lookup (some (.leaf path value original)) key
+    rw [lookup_leaf, lookup_leaf]
+  | ext path child original =>
+    change lookup (some (.ext path child enc)) key = lookup (some (.ext path child original)) key
+    rw [lookup_ext, lookup_ext]
+  | branch slots terminal original =>
+    change lookup (some (.branch slots terminal enc)) key =
+      lookup (some (.branch slots terminal original)) key
+    by_cases positive : 0 < key.size
+    · by_cases bound : (key.get ⟨0, positive⟩).val < slots.size
+      · rw [lookup_branch_index slots terminal enc key positive bound,
+            lookup_branch_index slots terminal original key positive bound]
+      · have outside := Nat.le_of_not_gt bound
+        rw [lookup_branch_oob slots terminal enc key positive outside,
+            lookup_branch_oob slots terminal original key positive outside]
+    · have empty := Nat.eq_zero_of_not_pos positive
+      rw [lookup_branch_emptyKey slots terminal enc key empty, lookup_branch_emptyKey slots terminal original key empty]
+
+private theorem finish_selected (key : Nibbles) (positive : 0 < key.size)
+    (bytes : ByteArray) (w : Witnessed)
+    (present : lookup (some w.survivor) (key.drop 1) = .ok (some bytes)) (out : Ref)
+    (success : Id.run (collapseContinuation (m := Id) (key.get ⟨0, positive⟩).val w) = .ok out) :
+    lookup out key = .ok (some bytes) := by
+  have bounded := (key.get ⟨0, positive⟩).isLt
+  rw [collapseContinuation, dite_eq_left bounded] at success
+  change (.ok (some (Id.run (mkExt (m := Id) _ w.survivor))) : Except TrieError Ref) = .ok out at success
+  cases success
+  exact prepend_one_observes key positive w.survivor bytes present
+
+private theorem witness_resolved_keeps_selected (key : Nibbles) (positive : 0 < key.size)
+    (child : Node) (enc : Enc) (bytes : ByteArray)
+    (present : lookup (some child) (key.drop 1) = .ok (some bytes)) (out : Ref)
+    (success : Id.run (witnessResolvedThen (m := Id) child enc []
+      (collapseContinuation (key.get ⟨0, positive⟩).val)) = .ok out) :
+    lookup out key = .ok (some bytes) := by
+  rw [witnessResolvedThen] at success
+  split at success
+  · exact finish_selected key positive bytes _ present out success
+  · split at success
+    · exact finish_selected key positive bytes _ present out success
+    · dsimp only at success
+      split at success
+      · exact finish_selected key positive bytes _ ((top_cache_invisible child _ _).trans present) out success
+      · exact finish_selected key positive bytes _ ((top_cache_invisible child _ _).trans present) out success
+
+private theorem witness_keeps_selected (key : Nibbles) (positive : 0 < key.size)
+    (child : Node) (bytes : ByteArray)
+    (present : lookup (some child) (key.drop 1) = .ok (some bytes)) (out : Ref)
+    (success : Id.run (witnessThen (m := Id) child []
+      (collapseContinuation (key.get ⟨0, positive⟩).val)) = .ok out) :
+    lookup out key = .ok (some bytes) := by
+  cases child with
+  | hashed digest =>
+    rw [lookup_hashed] at present
+    cases present
+  | leaf path value enc =>
+    exact witness_resolved_keeps_selected key positive (.leaf path value enc) enc bytes present out success
+  | ext path grandchild enc =>
+    exact witness_resolved_keeps_selected key positive (.ext path grandchild enc) enc bytes present out success
+  | branch slots terminal enc =>
+    exact witness_resolved_keeps_selected key positive (.branch slots terminal enc) enc bytes present out success
+
+private theorem scan_nonzero_of_selected (slots : Array Ref) (selected : Nat) (bound : selected < slots.size)
+    (node : Node) (atSlot : slots[selected]'bound = some node) : scan slots ≠ .zero := by
+  intro empty
+  rw [scan_eq_reference, censusReference] at empty
+  have reached : selected < slots.toList.length := by simpa using bound
+  have actual : slots.toList[selected]'reached = some node := by simpa using atSlot
+  have entry := selected_member slots.toList 0 selected reached node actual
+  cases view : enumeratePresentFrom 0 slots.toList with
+  | nil => simp [view] at entry
+  | cons first tail =>
+    cases tail <;> simp [view, classify] at empty
+
+private theorem fresh_branch_keeps_selected (slots : Array Ref) (terminal : ByteArray)
+    (key : Nibbles) (positive : 0 < key.size)
+    (selected : (key.get ⟨0, positive⟩).val < slots.size) (bytes : ByteArray)
+    (present : lookup (slots[(key.get ⟨0, positive⟩).val]'selected) (key.drop 1) = .ok (some bytes))
+    (out : Ref)
+    (success : (.ok (some (Id.run (freshBranch (m := Id) slots terminal))) : Except TrieError Ref) = .ok out) :
+    lookup out key = .ok (some bytes) := by
+  let wire := Rlp.encode (branchItem slots terminal)
+  have built : ∃ enc, Id.run (freshBranch (m := Id) slots terminal) = .branch slots terminal enc := by
+    by_cases short : wire.size < 32
+    · rw [freshBranch, ite_eq_left short]
+      exact ⟨_, rfl⟩
+    · rw [freshBranch, ite_eq_right short]
+      exact ⟨_, rfl⟩
+  obtain ⟨enc, built⟩ := built
+  rw [built] at success
+  cases success
+  rw [lookup_branch_index _ _ _ _ positive selected]
+  exact present
+
+/-- A successful Branch construction preserves a selected present lookup.
+The key must be nonempty and its first nibble must select an existing slot.
+The theorem concerns concrete Id construction (Q140). -/
+theorem mkBranch_observes_selected_present (slots : Array Ref) (terminal : ByteArray)
+    (key : Nibbles) (positive : 0 < key.size)
+    (bound : (key.get ⟨0, positive⟩).val < slots.size) (bytes : ByteArray)
+    (present : lookup (slots[(key.get ⟨0, positive⟩).val]'bound) (key.drop 1) = .ok (some bytes))
+    (out : Ref) (success : Id.run (mkBranch (m := Id) slots terminal) = .ok out) :
+    lookup out key = .ok (some bytes) := by
+  cases view : scan slots with
+  | multiple =>
+    rw [mkBranch, view, controller] at success
+    exact fresh_branch_keeps_selected slots terminal key positive bound bytes present out success
+  | zero =>
+    cases slot : slots[(key.get ⟨0, positive⟩).val]'bound with
+    | none => rw [slot, lookup_none] at present; cases Except.ok.inj present
+    | some child => exact False.elim (scan_nonzero_of_selected slots _ bound child slot view)
+  | sole i child =>
+    by_cases empty : terminal.size = 0
+    · cases slot : slots[(key.get ⟨0, positive⟩).val]'bound with
+      | none => rw [slot, lookup_none] at present; cases Except.ok.inj present
+      | some observed =>
+        obtain ⟨index, child⟩ := sole_occupied_is_selected slots _ bound i observed _ slot view
+        rw [slot, child] at present
+        rw [mkBranch, view, controller, ite_eq_left empty, ← index] at success
+        exact witness_keeps_selected key positive _ bytes present out success
+    · rw [mkBranch, view, controller, ite_eq_right empty] at success
+      exact fresh_branch_keeps_selected slots terminal key positive bound bytes present out success
 
 end STFSpec.Commit

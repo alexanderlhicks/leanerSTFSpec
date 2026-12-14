@@ -666,9 +666,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthCommit`](modules/EthCommit.md)
 
-- **Selected Branch lookup (Q140).** Supply the one public theorem in §7.0.11
-  and check its concrete Id caller through the Branch boundary. Supporting
-  laws stay private. A public Delete observer and generic observations remain separate.
+- **Selected Branch lookup (Q140).** Section 7.0.11 supplies the one public
+  theorem. A caller through the Branch boundary for the complete deletion
+  traversal remains separate, as do a public Delete observer and generic observations.
 
 - **Bare mutation completion (Q60; local reached mkBranch supplied):** collapseIndex,
   complete ordinary observer/parser support, reached occupancy 0/collapseIndex emission
