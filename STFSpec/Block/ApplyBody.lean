@@ -3,14 +3,17 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 -/
 
 import STFSpec.Block.BlockAcc
+import STFSpec.Block.SystemAddrs
 import STFSpec.Block.TransactionEnvelope
+import STFSpec.Vm.Core.Environments
+import STFSpec.Vm.Runner.Output
 
 /-!
 # Apply an Amsterdam block body
 
-Library `EthBlock`. The transaction scan decodes each reached entry and runs the
-supplied transaction action before advancing. EELS
-`src/ethereum/forks/amsterdam/fork.py:827–828`.
+Library `EthBlock`. Run the two supplied system actions before the transaction
+scan. The scan decodes each reached entry and runs the supplied transaction
+action before advancing. EELS `src/ethereum/forks/amsterdam/fork.py:815–828`.
 Spec guidance: `STFSpec/informal/modules/EthBlock.md` R-AB and §§3–4, 7.
 -/
 
@@ -60,5 +63,72 @@ private theorem foldBlockTransactions_next (transactions : Array BlockTx)
     cases observed with
     | error internal => rfl
     | ok result => cases result <;> rfl
+
+open STFSpec.Base STFSpec.Vm.Core
+
+private def runBodySystemPrelude {m : Type → Type} [Monad m] (system : SystemAddrs)
+    (env : BlockEnvironment) (acc : BlockAcc m)
+    (runSystem : BlockAcc m → Address → ByteArray → BlockM m (TransactionOutput × BlockAcc m)) :
+    BlockM m (BlockAcc m) := do
+  let (_, afterBeacon) ← runSystem acc system.beaconRoots env.parentBeaconBlockRoot.toBytes.toByteArray
+  match env.blockHashes.back? with
+  | none => throw .missingParentHash
+  | some parent => do
+    let (_, afterHistory) ← runSystem afterBeacon system.historyStorage parent.toBytes.toByteArray
+    pure afterHistory
+
+private theorem runBodySystemPrelude_run (system : SystemAddrs) (env : BlockEnvironment)
+    (acc : BlockAcc Id)
+    (runSystem : BlockAcc Id → Address → ByteArray → BlockM Id (TransactionOutput × BlockAcc Id)) :
+    (runBodySystemPrelude system env acc runSystem).run.run =
+      match (runSystem acc system.beaconRoots env.parentBeaconBlockRoot.toBytes.toByteArray).run.run with
+      | .error fault => .error fault
+      | .ok (.error error) => .ok (.error error)
+      | .ok (.ok (_, afterBeacon)) =>
+        match env.blockHashes.back? with
+        | none => .ok (.error .missingParentHash)
+        | some parent =>
+          match (runSystem afterBeacon system.historyStorage parent.toBytes.toByteArray).run.run with
+          | .error fault => .error fault
+          | .ok (.error error) => .ok (.error error)
+          | .ok (.ok (_, reached)) => .ok (.ok reached) := by
+  rw [runBodySystemPrelude, ExceptT.run_bind, ExceptT.run_bind]
+  generalize (runSystem acc system.beaconRoots env.parentBeaconBlockRoot.toBytes.toByteArray).run.run = outcome
+  rcases outcome with fail | ⟨error | ⟨output, afterBeacon⟩⟩
+  · rfl
+  · rfl
+  · cases env.blockHashes.back? with
+    | none => rfl
+    | some hash =>
+      change ((runSystem afterBeacon system.historyStorage hash.toBytes.toByteArray >>=
+        fun result => pure result.2).run.run) =
+        (show CheckedResult BlockError (BlockAcc Id) from
+          match (runSystem afterBeacon system.historyStorage hash.toBytes.toByteArray).run.run with
+          | .error fault => .error fault
+          | .ok (.error error) => .ok (.error error)
+          | .ok (.ok (_, reached)) => .ok (.ok reached))
+      rw [ExceptT.run_bind, ExceptT.run_bind]
+      generalize (runSystem afterBeacon system.historyStorage hash.toBytes.toByteArray).run.run = history
+      rcases history with fail | ⟨error | ⟨used, afterHistory⟩⟩ <;> rfl
+
+private def applyBodyPrefix {m : Type → Type} [Monad m] (system : SystemAddrs)
+    (env : BlockEnvironment) (transactions : Array BlockTx) (acc : BlockAcc m)
+    (runSystem : BlockAcc m → Address → ByteArray → BlockM m (TransactionOutput × BlockAcc m))
+    (processTransaction : BlockAcc m → Transaction → Nat → BlockM m (BlockAcc m)) : BlockM m (BlockAcc m) := do
+  let reached ← runBodySystemPrelude system env acc runSystem
+  foldBlockTransactions transactions processTransaction 0 reached
+
+private theorem applyBodyPrefix_run (system : SystemAddrs) (env : BlockEnvironment)
+    (transactions : Array BlockTx) (acc : BlockAcc Id)
+    (runSystem : BlockAcc Id → Address → ByteArray → BlockM Id (TransactionOutput × BlockAcc Id))
+    (processTransaction : BlockAcc Id → Transaction → Nat → BlockM Id (BlockAcc Id)) :
+    (applyBodyPrefix system env transactions acc runSystem processTransaction).run.run =
+      match (runBodySystemPrelude system env acc runSystem).run.run with
+      | .error fault => .error fault
+      | .ok (.error error) => .ok (.error error)
+      | .ok (.ok reached) => (foldBlockTransactions transactions processTransaction 0 reached).run.run := by
+  rw [applyBodyPrefix, ExceptT.run_bind, ExceptT.run_bind]
+  generalize (runBodySystemPrelude system env acc runSystem).run.run = outcome
+  rcases outcome with fail | ⟨error | reached⟩ <;> rfl
 
 end STFSpec.Block

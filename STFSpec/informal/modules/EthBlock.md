@@ -324,8 +324,8 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::check_transaction` | 481–625 | `checkTransaction` | Unimplemented. Sender recovery starts R-CT. At `:542–546`, the caller supplies the counters, selected policy and local bounds to the supplied EthVmCore capacity helper (Q110). Sections 2.5 and 2.12 specify the call and indexed result. |
 | `forks/amsterdam/fork.py::make_receipt` | 628–662 | `makeReceipt` | Supplied standalone receipt production from the frame error, cumulative gas and logs (§§4 and 7). The R-PT call at `:1072–1075` remains to be wired. |
 | `forks/amsterdam/fork.py::process_checked_system_transaction` | 665 | `processCheckedSystemTransaction` | no-code / failure ⇒ `BlockError` |
-| `forks/amsterdam/fork.py::process_unchecked_system_transaction` | 724 | `processUncheckedSystemTransaction` | errors ignored |
-| `forks/amsterdam/fork.py::apply_body` | 783–852 | `BlockAcc`, `applyBody` | The Lean product carries the three complete values used by the body. The private transaction scan supplies the loop at :827–828. The body caller and its other stages remain open. |
+| `forks/amsterdam/fork.py::process_unchecked_system_transaction` | 724 | `processUncheckedSystemTransaction` | The actual system action remains open. The private body prelude discards nominal returned outputs and propagates reached checked failures. |
+| `forks/amsterdam/fork.py::apply_body` | 783–852 | `BlockAcc`, `applyBody` | The private `applyBodyPrefix` in `STFSpec/Block/ApplyBody.lean` supplies the order at :815–828 with checked callbacks for both actions. Initialization, the actual callbacks and the body suffix remain open. |
 | `forks/amsterdam/fork.py::process_general_purpose_requests` | 855 | `processGeneralPurposeRequests` | EIP-7685 + EIP-8282 |
 | `forks/amsterdam/fork.py::update_sender_state` | 924 | `updateSenderState` |  |
 | `forks/amsterdam/fork.py::disburse_gas_fees` | 965 | `disburseGasFees` |  |
@@ -1585,6 +1585,15 @@ separate obligations.
   with a supplied processor, including the absence of a later decode after
   its failure.
 
+- **System prelude and body prefix (R-AB).** Focused interpreted controls
+  check both complete target and payload values, the last of two history
+  hashes, missing history after the beacon action, and checked failures
+  at either system call. Both pinned interpreter modes agree on the
+  reached system and transaction actions of the composed prefix with
+  stubbed processors. Successful callbacks pass their reached accumulator
+  through to the transaction scan at index zero. A nominal returned frame
+  halt does not end the prefix.
+
 - **Receipt RLP.** `ReceiptRlpControls.lean` imports only the Block facade.
   Its private clients identify the named instance, prove the §7 whole-model
   and wire-model equations and check that `logItem` is private and that instance
@@ -2419,6 +2428,20 @@ values in that order. Its projections read those values, and
 reconstructing a product from the three projections gives the original
 accumulator. These operations need no monad instance or validity premise.
 
+**System prelude and body prefix (R-AB steps 1–3).** The private
+`runBodySystemPrelude` calls the supplied system action at `beaconRoots`
+with the complete parent beacon root. After success it takes the last
+block hash and calls the same action at `historyStorage` with that
+complete hash. An empty history returns `.missingParentHash` after the
+beacon call. Both nominal results are discarded. The next step uses the
+full accumulator from the reached successful call. The private
+`applyBodyPrefix` starts the existing scan at zero on prelude success.
+The two complete `Id` laws carry typed block and internal failures
+through the reached branch. Neither system call runs after an earlier
+checked failure, and the scan starts only after both calls succeed.
+The actual system and transaction callbacks, opening state and body suffix
+remain caller work. EELS `fork.py:815–828`.
+
 **Lazy transaction scan (R-AB step 3).** The private
 `foldBlockTransactions` in `STFSpec/Block/ApplyBody.lean` starts at a supplied
 index. It uses the actual decoder and calls the supplied transaction action
@@ -2428,8 +2451,9 @@ The private `Id` laws give the complete result at the end of the array and
 for one reached iteration. Decode failure returns `.txDecode i e` and skips
 the processor. The outer internal failure and inner block error of a reached
 processor retain their payloads and each ends the scan. The remaining array
-length decreases on every recursive step. The body caller must start at zero
-and supply the actual R-PT action. EELS `fork.py:827–828`.
+length decreases on every recursive step. The body prefix starts the scan
+at zero after the system prelude. The actual R-PT action remains caller
+work. EELS `fork.py:827–828`.
 
 **Transaction and receipt trie values (Q125).** Each dictionary
 accepts every optional input. At `none` the mathematical encoder
@@ -3407,11 +3431,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Negative refund counter.** `U256(gas_meter.refund_counter)` (`vm/interpreter.py`, G4) raises if the counter is negative: the cast at `:279` is proved unreachable; the one at `:312` is unresolved. `negativeRefund` is reserved for it.
 - **EEST exception labels.** Mapping `blockchain_tests` `expectException` strings to constructors (for example the legacy `gasPrice < baseFee`, which EELS raises as `InvalidBlock`, and `txDecode`) is warning-only; validity is decisive (DECISIONS Q9).
 - **`TransactionTypeContractCreationError`** is believed unreachable after RLP decoding [I]. It needs an EthCodec lemma (`Address` cannot decode from the empty string).
-- **Lazy transaction scan** (R-AB step 3) is supplied for an arbitrary
-  starting index and supplied processor (§§3–4 and 7). The actual body must
-  start the scan at zero after both pre-execution system calls and continue
-  with the post-execution stages only on success. The R-PT processor and its
-  standalone and guest integration remain open.
+- **Body prefix** (R-AB steps 1–3) supplies the two ordered system calls
+  and the scan starting at zero, with the system and transaction actions
+  supplied by the caller (§§3–4 and 7). The actual body must establish the
+  opening accumulator and BAL index zero, supply both actions and continue
+  with the post-execution stages only on success. Standalone and guest
+  integration remain open.
 - **`create_ether` of 0 to the coinbase and origin**: the BAL and state effects of a zero-amount touch depend on `EthState`'s `modify_state` and account-deletion rules, which were not re-read here.
 - **The `SYSTEM_ADDRESS` in the BAL**: whether the system caller is recorded as touched depends on G4's `process_top_level` reads. It is not pinned down here and needs a fixture check (`test_block_access_lists_system_call_reads.py` is the likely generator).
 - **Reference evidence:** rerun load-bearing historical codec experiments against locked 0.1.6; the review environment now matches the lock, but has not exhaustively validated transaction codecs.
