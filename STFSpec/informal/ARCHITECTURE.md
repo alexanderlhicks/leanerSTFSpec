@@ -1744,6 +1744,31 @@ slot 127. That is why A needs the size proof at construction. A does not
 require a positive price, cap the array length, strengthen Q83, or select a
 table installation or MSM algorithm.
 
+**Witness root replay entry options (Q139).** DECISIONS Q139 owns the
+selection. EthStateWitness W6 and §§5 and 7 own the public target.
+
+| Option | Replay entry | Consequence |
+|---|---|---|
+| A. Named root helper | Expose `STFSpec.StateWitness.computeStateRoot` and bind `PreState.stateRoot` to its partial application. | Direct clients can name the same root-only action that the provider supplies. |
+| B. Provider field only | Supply the existing `PreState.stateRoot` field and keep its worker private. | Direct clients use the common provider. A standalone entry would require a separate decision. |
+| C. Historical tuple | Expose the historical result if a compatibility consumer needs it. | The supported historical list is empty on success. A nonempty node result needs its own contract. |
+
+The current EELS action returns the hash. Host witness construction has a separate
+preimage collection contract. Backend representation, the first-failure adapter,
+read-memo realization and replay-order agreement have their own obligations.
+
+**Selected Branch lookup observation options (Q140).** DECISIONS Q140 owns
+the selection. EthCommit §7.0.11 owns the exact statement.
+
+| Option | Branch boundary | Effect on the Delete proof |
+|---|---|---|
+| A. One selected present law | Expose the complete successful lookup result through concrete `Id` construction. | Delete can use a stable statement about the retained post-edit slot and keep its own proof private. |
+| B. Broader observer | Delay the public boundary until a consumer specifies additional lookup or effect cases. | The selected case can join a later interface with its own domains and proofs. |
+| C. Private Branch law | Keep all Branch observation laws private. | A tracked cross-module Delete proof needs a different proof boundary. |
+
+The selected law leaves census, splice, encoding and witness support private.
+Branch and Delete retain their existing runtime contracts.
+
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).
