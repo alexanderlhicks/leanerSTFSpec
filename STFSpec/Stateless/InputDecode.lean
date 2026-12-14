@@ -6566,3 +6566,45 @@ private theorem admitted_node_budget (wire : ByteArray) (a : StatelessInput)
         exact ⟨width, by omega, internalCount⟩
 
 end STFSpec.Stateless
+
+namespace STFSpec.Stateless.Decoder.VariableList
+
+open STFSpec.Base STFSpec.Stateless
+
+private theorem decoded_witness_header_bounds (body : Bytes) (w : ExecutionWitness)
+    (accepted : decodeWitnessBody body = .ok w) :
+    w.headers.size ≤ maxWitnessHeaders ∧
+      (∀ header ∈ w.headers.toList, header.size ≤ maxBytesPerHeader) := by
+  obtain ⟨_, _, valid, rfl⟩ := (decodeWitness_exact body w).mp accepted
+  exact valid.2.2
+
+end STFSpec.Stateless.Decoder.VariableList
+
+namespace STFSpec.Stateless
+
+open STFSpec.Base STFSpec.Codec STFSpec.Stateless.Decoder
+
+private theorem admitted_header_bounds (wire : ByteArray) (a : StatelessInput)
+    (accepted : deserializeStatelessInput wire = .ok a) :
+    a.witness.headers.size ≤ maxWitnessHeaders ∧
+      (∀ header ∈ a.witness.headers.toList, header.size ≤ maxBytesPerHeader) := by
+  have internal := (Canonicality.production_ok_iff wire a).mp accepted
+  obtain ⟨_, _, admitted⟩ := prefix_success wire a internal
+  let input := Bytes.ofByteArray wire
+  let body := input.extract schemaIdSize input.size
+  change decodeBody body = .ok a at admitted
+  cases frame : InputFrame.readFrame body with
+  | error error => simp [decodeBody, frame, bind, Except.bind] at admitted
+  | ok triple =>
+    obtain ⟨requestSlice, witnessSlice, chainId⟩ := triple
+    cases request : decodeRequest requestSlice with
+    | error error => simp [decodeBody, frame, request, bind, Except.bind] at admitted
+    | ok requestValue =>
+      cases witness : VariableList.decodeWitnessBody witnessSlice with
+      | error error => simp [decodeBody, frame, request, witness, bind, Except.bind] at admitted
+      | ok witnessValue =>
+        simp [decodeBody, frame, request, witness, bind, Except.bind, pure, Except.pure] at admitted
+        subst a
+        exact VariableList.decoded_witness_header_bounds witnessSlice witnessValue witness
+
+end STFSpec.Stateless

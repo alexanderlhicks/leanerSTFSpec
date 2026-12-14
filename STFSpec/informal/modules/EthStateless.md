@@ -74,7 +74,7 @@ The payload's BAL bytes are only hashed at this level; `execute_block` compares 
 | `forks/amsterdam/stateless.py::StatelessValidationResult` | 171–206 | `StatelessValidationResult` (`STFSpec/Stateless/Output.lean`) | supplied: complete four-field carrier; §7 output laws and §4 controls |
 | `forks/amsterdam/stateless.py::compute_new_payload_request_root` | 210 | `computeNewPayloadRequestRoot` | total (R3) |
 | `forks/amsterdam/stateless.py::_decode_header` | 219 | `decodeHeader` (internal) | fallback only on RLP error |
-| `forks/amsterdam/stateless.py::validate_headers` | 230 | `validateHeaders` | R4 |
+| `forks/amsterdam/stateless.py::validate_headers` | 230 | `validateHeaders` | R4 remains open. The private R2 admission law establishes the defensive count bound on decoded input. |
 | `forks/amsterdam/stateless.py::verify_stateless_new_payload` | 255 | `verifyStatelessNewPayload{,Checked}` | R5 |
 | `forks/amsterdam/stateless_guest.py::serialize_stateless_output` | 19–23 | `serializeStatelessOutput` (`STFSpec/Stateless/Output.lean`) | supplied on every raw carrier value; §7 complete layout/size/injectivity laws; §4 whole-byte controls |
 | `forks/amsterdam/stateless_guest.py::_default_failed_stateless_output` | 41–50 | `zeroSentinel` (`STFSpec/Stateless/Output.lean`) | supplied; §7 complete field and byte equations; §4 controls |
@@ -935,6 +935,13 @@ tags remain open under Q88. The private `admitted_node_budget` proof covers
 all accepted inputs, including empty or repeated witness members. The complete
 wire controls exercise both cases.
 
+**Witness header admission controls.** Out-of-tree controls use the exact
+archived inputs in `eip8025_optional_proofs/stateless_input_bytes` and
+`eip8025_optional_proofs/witness_validation_headers`. They compare the complete
+empty, 256-header and 1,024-byte-header results with pinned EELS. The archived
+257-header and 1,025-byte-header inputs return the selected R2 `.ssz .limit`
+diagnostic and the O1 output. These controls cover admission to R4.
+
 **Pinned O1 controls.** `InputRejectionGoldenControls.lean` checks the complete
 input SHA-256 of each of the eight malformed inputs in the pinned
 `invalid_stateless_input_bytes_are_rejected.json` member. It runs the public
@@ -1737,6 +1744,14 @@ an outcome as input, makes no queries and selects no validation phase.
   These are private consequences of R2 admission and the existing schema
   (`stateless_guest.py:26–38`, `stateless.py:32–49`). The whole-guest
   query and resource obligations in §10 remain open.
+- [C] **Witness header bounds.** If `deserializeStatelessInput b = .ok x`,
+  the private `admitted_header_bounds` law gives
+  `x.witness.headers.size ≤ maxWitnessHeaders` and a size at most
+  `maxBytesPerHeader` for each actual member. The parser proof uses the
+  existing witness schema validity predicate (`stateless_guest.py:26–38`,
+  `stateless.py:32–49`). It establishes the count premise for the later
+  defensive R4 check. The RLP, adjacency and nonempty-parent checks belong
+  to R4 and R5.
 - [C] **L-output-codec**: `serializeStatelessOutput` is injective, and the host-side decoder (`EthConformance`) is its left inverse.
 - [C] **L-headers**: `validateHeaders hs = .ok (ds, bh) → ds.size = hs.size ∧ bh = hs.map keccak256 ∧ ∀ i, 0 < i → ds[i].parentHash = bh[i-1]`, and conversely on success of every decode; error precedence as in R4.
 - [C] **L-requests**: `encodeExecutionRequests` supplies one blob per nonempty
@@ -1800,7 +1815,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Guest outcome projection.** `HeaderError`, `StatelessError`, `GuestOutcome`
   and the result projection are supplied (§§3–5 and 7). The header decoder and
   chain validation, error routing, classifier and checked guest composition
-  remain open. R3 and the O2 and O11 obligations remain separate.
+  remain open. Successful R2 admission now proves the header count and byte
+  bounds used at the R4 boundary (§7). R3 and the O2 and O11 obligations remain
+  separate.
 
 - **R7 payload errors and versioned hashes.** The nominal `PayloadError` carrier
   and the Boolean with its private whole-sequence law are supplied (§§3–5 and 7).
