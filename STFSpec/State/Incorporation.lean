@@ -5,6 +5,7 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 import STFSpec.State.Apply
 import STFSpec.State.TransactionView
 import STFSpec.State.TransactionInitialization
+import STFSpec.State.Structural
 
 /-!
 # State incorporation after the BAL update
@@ -880,5 +881,97 @@ private theorem incorporated_order_indexes {m : Type → Type} (tx : TxState m)
     (live_keys_cover tx.rev.storageAddressOrder tx.rev.storageWrites incomingAddresses.1
       incomingAddresses.2 address).mpr
     binding
+
+private theorem structural_merge (state : MathState) (old incoming : BlockDiff)
+    (oldValid : BlockDiff.StructuralPremises state old)
+    (incomingValid : BlockDiff.StructuralPremises (state.apply old) incoming) :
+    BlockDiff.StructuralPremises state (old.merge incoming) := by
+  refine ⟨?_, ?_⟩
+  · intro a deletion
+    change (old.accountChanges ∪ incoming.accountChanges)[a]? = some none at deletion
+    rw [Std.ExtTreeMap.getElem?_union] at deletion
+    change a ∈ old.storageClears ∪ incoming.storageClears
+    rw [Std.ExtTreeSet.mem_union_iff]
+    cases incomingAccount : incoming.accountChanges[a]? with
+    | none =>
+      rw [incomingAccount] at deletion
+      exact Or.inl (oldValid.1 a deletion)
+    | some account =>
+      rw [incomingAccount] at deletion
+      exact Or.inr (incomingValid.1 a (incomingAccount.trans deletion))
+  · intro a patch
+    rw [← MathState.apply_merge state old incoming]
+    change (mergeStorage old incoming)[a]?.isSome = true at patch
+    cases incomingPatch : incoming.storageChanges[a]? with
+    | some slots => exact incomingValid.2 a (by simp only [incomingPatch, Option.isSome_some])
+    | none =>
+      rw [mergeStorage_lookup, incomingPatch] at patch
+      have notCleared : a ∉ incoming.storageClears := by
+        intro cleared
+        simp only [cleared, ite_true, Option.isSome_none, Bool.false_eq_true] at patch
+      have oldPatch : old.storageChanges[a]?.isSome = true := by
+        simpa only [notCleared, ite_false] using patch
+      rw [MathState.apply_account?_eq]
+      cases incomingAccount : incoming.accountChanges[a]? with
+      | none => exact oldValid.2 a oldPatch
+      | some account =>
+        cases account with
+        | none => exact False.elim (notCleared (incomingValid.1 a incomingAccount))
+        | some a' => simp
+
+private theorem incorporated_structural {m : Type → Type} (state : MathState) (tx : TxState m)
+    (oldValid : BlockDiff.StructuralPremises state (extractBlockDiff tx.block))
+    (incomingValid : BlockDiff.StructuralPremises (tx.block.view state) (observedTransaction tx.rev)) :
+    BlockDiff.StructuralPremises state (extractBlockDiff (incorporateTxIntoBlock tx).1) := by
+  rw [← tx.block.apply_extractBlockDiff state] at incomingValid
+  exact (BlockDiff.structuralPremises_congr_effects state
+    ((extractBlockDiff tx.block).merge (observedTransaction tx.rev))
+    (extractBlockDiff (incorporateTxIntoBlock tx).1) rfl rfl rfl rfl).mp
+    (structural_merge state (extractBlockDiff tx.block) (observedTransaction tx.rev)
+      oldValid incomingValid)
+
+private theorem order_enumerates {K V : Type} [Ord K] [Std.TransOrd K] [Std.LawfulEqOrd K]
+    (index : WriteOrder K) (writes : Std.ExtTreeMap K V)
+    (wf : index.WF) (agrees : index.Agrees writes) :
+    index.toList.Nodup ∧ ∀ key, key ∈ index.toList ↔ writes[key]?.isSome = true := by
+  refine ⟨index.toList_nodup wf, ?_⟩
+  intro key
+  rw [index.mem_toList_iff key wf, agrees key]
+
+private theorem extracted_slot_order {m : Type → Type} (b : BlockState m) (address : Address) :
+    ((extractBlockDiff b).storageSlotOrder[address]?).getD [] =
+      ((b.storageSlotOrder[address]?).getD WriteOrder.empty).toList := by
+  rw [extractBlockDiff_storageSlotOrder, Std.ExtTreeMap.getElem?_map]
+  cases b.storageSlotOrder[address]? with
+  | none => exact WriteOrder.toList_empty.symm
+  | some ordered => rfl
+
+private theorem incorporated_extracted_wf_from_inputs {m : Type → Type}
+    (state : MathState) (tx : TxState m)
+    (oldStructural : BlockDiff.StructuralPremises state (extractBlockDiff tx.block))
+    (incomingStructural : BlockDiff.StructuralPremises (tx.block.view state) (observedTransaction tx.rev))
+    (oldAccount : tx.block.accountOrder.WF ∧ tx.block.accountOrder.Agrees tx.block.accountWrites)
+    (incomingAccount : tx.rev.accountOrder.WF ∧ tx.rev.accountOrder.Agrees tx.rev.accountWrites)
+    (oldAddresses : tx.block.storageAddressOrder.WF ∧ tx.block.storageAddressOrder.Agrees tx.block.storageWrites)
+    (incomingAddresses : tx.rev.storageAddressOrder.WF ∧ tx.rev.storageAddressOrder.Agrees tx.rev.storageWrites)
+    (oldSlots : ∀ address : Address, address ∉ tx.rev.storageClears.toList → ∀ patch : SlotMap,
+      tx.block.storageWrites[address]? = some patch → IndexCoversSlots tx.block.storageSlotOrder[address]? patch)
+    (incomingSlots : ∀ (address : Address) (patch : SlotMap), tx.rev.storageWrites[address]? = some patch →
+      IndexCoversSlots tx.rev.storageSlotOrder[address]? patch) :
+    BlockDiff.WF state (extractBlockDiff (incorporateTxIntoBlock tx).1) := by
+  let block := (incorporateTxIntoBlock tx).1
+  obtain ⟨account, addresses, slots⟩ :=
+    incorporated_order_indexes tx oldAccount incomingAccount oldAddresses incomingAddresses oldSlots incomingSlots
+  apply (BlockDiff.wf_iff state (extractBlockDiff block)).mpr
+  refine ⟨incorporated_structural state tx oldStructural incomingStructural, ?_, ?_, ?_⟩
+  · rw [extractBlockDiff_accountOrder, extractBlockDiff_accountChanges]
+    exact order_enumerates block.accountOrder block.accountWrites account.1 account.2
+  · rw [extractBlockDiff_storageAddressOrder, extractBlockDiff_storageChanges]
+    exact order_enumerates block.storageAddressOrder block.storageWrites addresses.1 addresses.2
+  · intro address patch present
+    rw [extractBlockDiff_storageChanges] at present
+    rw [extracted_slot_order]
+    obtain ⟨wf, agrees⟩ := slots address patch present
+    exact order_enumerates _ patch wf agrees
 
 end STFSpec.State
