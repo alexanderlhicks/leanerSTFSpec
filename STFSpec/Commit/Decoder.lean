@@ -757,4 +757,318 @@ private theorem interpret_branch_with_resolved_slots {m : Type → Type}
     exact resolved _ itemEq
       (List.mem_of_mem_take (List.mem_of_getElem (i := index) (h := bound) rfl))
 
+
+private inductive PositiveExtensions : Ref → Prop where
+  | absent : PositiveExtensions none
+  | hashed (key : Hash32) : PositiveExtensions (some (.hashed key))
+  | leaf (path : Nibbles) (value : ByteArray) (enc : Enc) :
+      PositiveExtensions (some (.leaf path value enc))
+  | ext (path : Nibbles) (child : Node) (enc : Enc) (positive : 0 < path.size)
+      (descendant : PositiveExtensions (some child)) :
+      PositiveExtensions (some (.ext path child enc))
+  | branch (children : Array Ref) (value : ByteArray) (enc : Enc)
+      (descendants : ∀ child ∈ children.toList, PositiveExtensions child) :
+      PositiveExtensions (some (.branch children value enc))
+
+private theorem id_bind_pure_action {α β : Type} (x : Id α) (next : α → Id β) :
+    (x >>= next) = next x := rfl
+
+private theorem acquire_id_positive (raw : ByteArray)
+    (next : Option Hash32 → Id (Except TrieError Ref))
+    (good : ∀ answer root, next answer = .ok root → PositiveExtensions root)
+    (root : Ref) (success : acquire raw next = .ok root) : PositiveExtensions root := by
+  unfold acquire at success
+  split at success
+  · exact good none root success
+  · exact good (some (KeccakQuery.keccak (m := Id) raw)) root success
+
+private theorem resolveRef_id_positive (db : NodeDB) (item : RlpItem)
+    (entry : (key : Hash32) → (raw : ByteArray) → db.map[key]? = some raw →
+      Id (Except TrieError Ref))
+    (inline : (xs : List RlpItem) → item = .list xs → Id (Except TrieError Ref))
+    (entryGood : ∀ key raw h root, entry key raw h = .ok root → PositiveExtensions root)
+    (inlineGood : ∀ xs h root, inline xs h = .ok root → PositiveExtensions root)
+    (root : Ref) (success : resolveRef db item entry inline = .ok root) :
+    PositiveExtensions root := by
+  cases item with
+  | bytes bytes =>
+    let select (key : Hash32) (candidate : Option ByteArray)
+        (receive : (raw : ByteArray) → candidate = some raw → Id (Except TrieError Ref)) :
+        Id (Except TrieError Ref) :=
+      match (generalizing := false) h : candidate with
+      | none => .ok (some (.hashed key))
+      | some raw => receive raw h
+    have shape : resolveRef db (.bytes bytes) entry inline =
+        if bytes.size = 0 then .ok none else
+          match Hash32.ofBytes? (Bytes.ofByteArray bytes) with
+          | none => .error (.malformed (.refLength bytes.size))
+          | some key => select key db.map[key]? (entry key) := rfl
+    rw [shape] at success
+    by_cases empty : bytes.size = 0
+    · rw [ite_eq_left empty] at success
+      cases success
+      exact .absent
+    · rw [ite_eq_right empty] at success
+      cases parsed : Hash32.ofBytes? (Bytes.ofByteArray bytes) with
+      | none => rw [parsed] at success; contradiction
+      | some key =>
+        rw [parsed] at success
+        have select_eq (value : Option ByteArray) (equal : db.map[key]? = value) :
+            select key db.map[key]? (entry key) =
+              select key value (fun raw selected => entry key raw (equal.trans selected)) := by
+          subst value
+          rfl
+        cases found : db.map[key]? with
+        | none =>
+          have outcome := (select_eq none found).symm.trans success
+          have exactStub : Except.ok (some (.hashed key) : Ref) = .ok root := outcome
+          cases exactStub
+          exact .hashed key
+        | some raw =>
+          exact entryGood key raw found root ((select_eq (some raw) found).symm.trans success)
+  | list items => exact inlineGood items rfl root success
+
+private theorem resolveChildren_id_positive (items : List RlpItem)
+    (resolve : (item : RlpItem) → item ∈ items → Id (Except TrieError Ref))
+    (good : ∀ item h root, resolve item h = .ok root → PositiveExtensions root)
+    (children : List Ref) (success : resolveChildren items resolve = .ok children) :
+    ∀ child ∈ children, PositiveExtensions child := by
+  induction items generalizing children with
+  | nil =>
+    change Except.ok ([] : List Ref) = .ok children at success
+    cases success
+    intro child member
+    exact False.elim (List.not_mem_nil member)
+  | cons item rest ih =>
+    rw [resolveChildren_cons] at success
+    cases head : resolve item List.mem_cons_self with
+    | error failure =>
+      rw [head] at success
+      contradiction
+    | ok child =>
+      rw [head] at success
+      let next := fun x hx => resolve x (List.mem_cons_of_mem item hx)
+      change (resolveChildren rest next).map (child :: ·) = .ok children at success
+      cases tail : resolveChildren rest next with
+      | error failure => rw [tail] at success; contradiction
+      | ok descendants =>
+        rw [tail] at success
+        change Except.ok (child :: descendants) = .ok children at success
+        cases success
+        intro reached member
+        rcases List.mem_cons.mp member with same | below
+        · subst reached
+          exact good item _ child head
+        · exact ih next (fun x hx result h => good x _ result h) descendants tail reached below
+
+private theorem inline_resolves_positive (db : NodeDB)
+    (entry : (key : Hash32) → (raw : ByteArray) → db.map[key]? = some raw →
+      Id (Except TrieError Ref))
+    (item : RlpItem) (valid : Rlp.Encodable item)
+    (good : ∀ itemOk encoding result,
+      interpret db entry item itemOk encoding = .ok result → PositiveExtensions result)
+    (items : List RlpItem) (same : item = .list items) (root : Ref)
+    (success : (acquire (m := Id) (Rlp.encode (.list items)) fun answer =>
+      match hparse : Rlp.decode (Rlp.encode (.list items)) with
+      | .error _ => False.elim (by
+        have exactRoundtrip := Rlp.decode_encode item valid
+        rw [same] at exactRoundtrip
+        rw [exactRoundtrip] at hparse
+        contradiction)
+      | .ok parsed => interpret db entry parsed
+        (Rlp.decode_success_encodable (Rlp.encode (.list items)) parsed hparse)
+        ⟨Rlp.encode (.list items), answer⟩) = .ok root) : PositiveExtensions root := by
+  apply acquire_id_positive _ _ _ _ success
+  intro answer decoded entryResult
+  have roundtrip := Rlp.decode_encode item valid
+  rw [same] at roundtrip
+  split at entryResult
+  · rename_i err wrong
+    rw [roundtrip] at wrong
+    cases wrong
+  · rename_i parsed parsedOk
+    rw [roundtrip] at parsedOk
+    cases parsedOk
+    subst item
+    exact good _ _ decoded entryResult
+
+private theorem interpret_id_positive (db : NodeDB)
+    (entry : (key : Hash32) → (raw : ByteArray) → db.map[key]? = some raw →
+      Id (Except TrieError Ref))
+    (entryGood : ∀ key raw h root, entry key raw h = .ok root → PositiveExtensions root)
+    (item : RlpItem) (valid : Rlp.Encodable item) (enc : Enc) (root : Ref)
+    (success : interpret db entry item valid enc = .ok root) : PositiveExtensions root := by
+  revert valid enc root
+  refine (measure (fun node : RlpItem => sizeOf node)).wf.induction
+    (C := fun node => ∀ nodeValid encoding result,
+      interpret db entry node nodeValid encoding = .ok result → PositiveExtensions result) item ?_
+  intro item ih valid enc root success
+  cases item with
+  | bytes bytes =>
+    rw [interpret.eq_1] at success
+    split at success
+    · cases success
+      exact .absent
+    · contradiction
+  | list children =>
+    have memberGood (child : RlpItem) (member : child ∈ children) :
+        ∀ childValid encoding result,
+          interpret db entry child childValid encoding = .ok result → PositiveExtensions result := by
+      refine ih child ?_
+      change sizeOf child < sizeOf (RlpItem.list children)
+      have smaller := List.sizeOf_lt_of_mem member
+      simp only [RlpItem.list.sizeOf_spec]
+      omega
+    by_cases pair : ∃ first second, children = [first, second]
+    · rcases pair with ⟨first, second, rfl⟩
+      cases first with
+      | list nested => rw [interpret.eq_2] at success; contradiction
+      | bytes compact =>
+        rw [interpret.eq_3] at success
+        cases compactShape : compactToNibbles compact with
+        | error error => simp [compactShape] at success
+        | ok decoded =>
+          rcases decoded with ⟨path, leaf⟩
+          by_cases isLeaf : leaf = true
+          · cases second with
+            | list nested => simp [compactShape, isLeaf] at success
+            | bytes value =>
+              simp only [compactShape, isLeaf, ite_true] at success
+              have same : Except.ok (some (.leaf path value enc) : Ref) = .ok root := success
+              cases same
+              exact .leaf path value enc
+          · by_cases empty : path.size = 0
+            · simp [compactShape, isLeaf, empty] at success
+            · simp only [compactShape, isLeaf, ite_false, empty, id_bind_pure_action] at success
+              have childValid := child_encodable [RlpItem.bytes compact, second] valid second (by simp)
+              let inline (items : List RlpItem) (same : second = .list items) :=
+                acquire (m := Id) (Rlp.encode (.list items)) fun answer =>
+                  match hparse : Rlp.decode (Rlp.encode (.list items)) with
+                  | .error _ => False.elim (by
+                    have roundtrip := Rlp.decode_encode second childValid
+                    rw [same] at roundtrip
+                    rw [roundtrip] at hparse
+                    contradiction)
+                  | .ok parsed => interpret db entry parsed
+                    (Rlp.decode_success_encodable (Rlp.encode (.list items)) parsed hparse)
+                    ⟨Rlp.encode (.list items), answer⟩
+              generalize childResult : resolveRef db second entry inline = reached at success
+              have childGood (child : Ref) (exactChild : reached = .ok child) :
+                  PositiveExtensions child := by
+                refine resolveRef_id_positive db second entry inline entryGood ?_ child
+                  (childResult.trans exactChild)
+                intro items same found resolved
+                exact inline_resolves_positive db entry second childValid (memberGood second (by simp))
+                  items same found resolved
+              cases reached with
+              | error failure => contradiction
+              | ok child =>
+                cases child with
+                | none => contradiction
+                | some node =>
+                  cases node with
+                  | leaf => contradiction
+                  | ext => contradiction
+                  | hashed key =>
+                    cases success
+                    exact .ext path (.hashed key) enc (Nat.pos_of_ne_zero empty) (childGood _ rfl)
+                  | branch descendants value childEnc =>
+                    cases success
+                    exact .ext path (.branch descendants value childEnc) enc
+                      (Nat.pos_of_ne_zero empty) (childGood _ rfl)
+    · rw [interpret.eq_4 db entry enc children valid (by
+        intro first second _ same _
+        exact pair ⟨first, second, same⟩)] at success
+      split at success
+      · rename_i length
+        generalize listResult : resolveChildren (m := Id) (children.take 16) _ = reached at success
+        cases reached with
+        | error failure => contradiction
+        | ok refs =>
+          simp only [id_bind_pure_action] at success
+          have found : ∀ child ∈ refs, PositiveExtensions child := by
+            apply resolveChildren_id_positive _ _ _ refs listResult
+            intro child member result success
+            apply resolveRef_id_positive db child entry _ entryGood _ result success
+            intro items same found resolved
+            have member' := List.mem_of_mem_take member
+            exact inline_resolves_positive db entry child (child_encodable children valid child member')
+              (memberGood child member') items same found resolved
+          let value := match children[16]'(by omega) with
+            | .bytes bytes => bytes
+            | .list _ => ByteArray.empty
+          let occupied := (refs.filter Option.isSome).length + (if value.size = 0 then 0 else 1)
+          change (if occupied < 2 then Except.error (.malformed (.occupancy occupied))
+            else Except.ok (some (.branch refs.toArray value enc))) =
+            (Except.ok root : Except TrieError Ref) at success
+          split at success
+          · contradiction
+          · cases success
+            exact .branch _ _ _ (by simpa using found)
+      · contradiction
+
+private theorem decodeEntry_id_positive (db : NodeDB) (onPath : Std.TreeSet Hash32 compare)
+    (key : Hash32) (raw : ByteArray) (present : db.map[key]? = some raw)
+    (root : Ref) (success : decodeEntry (m := Id) db onPath key raw present = .ok root) :
+    PositiveExtensions root := by
+  rw [decodeEntry] at success
+  split at success
+  · contradiction
+  · rename_i fresh
+    refine acquire_id_positive raw _ ?_ root success
+    intro digest result acquired
+    split at acquired
+    · contradiction
+    · refine interpret_id_positive db _ ?_ _ _ _ result acquired
+      intro child bytes stored ref decoded
+      exact decodeEntry_id_positive db (onPath.insert key) child bytes stored ref decoded
+termination_by (db.map.keys.filter (fun key => !onPath.contains key)).length
+decreasing_by
+  apply remaining_insert_lt
+  · simp [Std.HashMap.contains_eq_isSome_getElem?, present]
+  · exact Bool.eq_false_iff.mpr (by assumption)
+
+private theorem decodeRoot_id_positive (emptyRoot : Hash32) (db : NodeDB) (r : Hash32)
+    (root : Ref) (success : decodeRoot (m := Id) emptyRoot db r = .ok root) :
+    PositiveExtensions root := by
+  unfold decodeRoot at success
+  split at success
+  · cases success
+    exact .absent
+  · split at success
+    · contradiction
+    · exact decodeEntry_id_positive db ∅ r _ _ root success
+
+private theorem decodeWitness_id_positive (emptyRoot : Hash32) (db : NodeDB) (r : Hash32)
+    (secured : Bool) (trie : IncrementalMPT)
+    (success : decodeWitnessToMpt (m := Id) emptyRoot db r secured = .ok trie) :
+    PositiveExtensions trie.root := by
+  unfold decodeWitnessToMpt at success
+  simp only [id_bind_pure_action] at success
+  cases decoded : decodeRoot (m := Id) emptyRoot db r with
+  | error failure => rw [decoded] at success; contradiction
+  | ok root =>
+    rw [decoded] at success
+    by_cases rejected : (secured && !securedPathsOk root securedTrieKeyNibbles) = true
+    · simp [Except.bind, rejected] at success
+    · simp only [Except.bind, rejected] at success
+      cases success
+      exact decodeRoot_id_positive emptyRoot db r root decoded
+
+private theorem positiveExtension_descend {path : Nibbles} {child : Node} {encoding : Enc}
+    (shape : PositiveExtensions (some (.ext path child encoding))) :
+    0 < path.size ∧ PositiveExtensions (some child) := by
+  cases shape with
+  | ext _ _ _ positive childShape => exact ⟨positive, childShape⟩
+
+private theorem positiveBranch_descend {children : Array Ref} {value : ByteArray} {encoding : Enc}
+    (shape : PositiveExtensions (some (.branch children value encoding)))
+    (index : Nat) (child : Ref) (selected : children[index]? = some child) :
+    PositiveExtensions child := by
+  cases shape with
+  | branch _ _ _ childShape =>
+    apply childShape
+    have present : child ∈ children := Array.mem_of_getElem? selected
+    simpa using present
+
 end STFSpec.Commit

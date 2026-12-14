@@ -910,6 +910,7 @@ refinement remain conditional under B3/NEW-COMMIT-1; this is no full gate closur
 | `src/ethereum/forks/amsterdam/incremental_mpt.py:896–907,964–984` | Private `resolveRef_absent_or_missing`, `resolveChildren_pure_at_each_slot`, `interpret_branch_with_unavailable_children` | An empty child field gives an empty slot. A digest absent from the database gives a stub without entering either callback. The branch retains all sixteen slots in numeric order, the complete terminal bytes and the supplied parent `Enc`. | Children resolve in slot order before the C14 occupancy check. Under the premises of the branch equation, neither resolution nor the occupancy check fails. | The branch equation assumes complete RLP `Encodable`, the C14 occupancy premise for the slots and terminal, and that each child field is empty or names a digest absent from the database. The single-reference equation uses plain `Monad`. The child fold and branch completion use `LawfulMonad`. Out-of-tree branch comparisons are described in §4. |
 | `src/ethereum/forks/amsterdam/incremental_mpt.py:896–907,964–984` | Private `interpret_branch_with_resolved_slots` | A byte-string terminal and sixteen actual resolved child slots determine the complete branch in numeric order, with the supplied parent `Enc`. Child representations can vary across slots. | The existing occupancy check follows child resolution. The equation assumes it passes and each actual slot action is pure success. | Complete RLP `Encodable`, actual per-slot outcomes and `LawfulMonad` suffice. The equation does not substitute a pure result for an effectful action. Out-of-tree mixed-child controls in §4. |
 | `src/ethereum/forks/amsterdam/incremental_mpt.py:1016–1065` | `decodeWitnessToMpt`, same generic classes/arguments plus supplied `secured`; returns `m (Except TrieError IncrementalMPT)` | Packages the successful complete root with the exact flag; retains decoder effects and failures. With `secured`, a complete root failing `securedPathsOk root securedTrieKeyNibbles` instead returns `.malformed .securedPathLength` (Q90), adding no query | Typed and underlying failures of the decode come first and map unchanged; the path check runs only on a complete decoded root | Public `decodeWitnessToMpt_eq` exposes the literal bind tree with plain Monad; `decodeWitnessToMpt_unsecured` (the pre-Q90 wrapper) and `decodeWitnessToMpt_secured` (errors kept, then exactly the failing roots rejected); private public-import clients use explicit LawfulMonad for the accepted, rejected and error cases and test full fields, states and both flags |
+| `src/ethereum/forks/amsterdam/incremental_mpt.py:885–907,937–984,1046–1065` | Private `decodeRoot_id_positive`, `decodeWitness_id_positive`, `positiveExtension_descend` and `positiveBranch_descend` | Success at concrete `Id` gives a nonempty path for each decoded extension. The certificate descends through the extension child and through every selected branch slot. Empty nodes and unresolved stubs are endpoints. | The private proof uses the existing path check before child resolution. | The wrapper law covers both values of `secured`. Section 4 compares successful results with pinned EELS under assertions. |
 | `src/ethereum/forks/amsterdam/incremental_mpt.py:47,987–1013` | `securedTrieKeyNibbles : Nat` (64); `securedPathsOk : Ref → Nat → Bool`, every finite bare root and remaining count | Pure Boolean over every decoded occurrence: absence and hashed stubs pass; a leaf needs `path.size = remaining`; an extension needs `path.size < remaining`, its child checked at `remaining - path.size`; a branch needs `0 < remaining`, each child checked at `remaining - 1` | None; which check fails, and traversal order, are not observable (Q90) | Public `securedPathsOk_none/_hashed/_leaf/_ext/_branch` equations; `DecoderGuards` secured controls; complete source comparison below |
 
 The private outer recursion decreases the finite list of database keys outside
@@ -1655,6 +1656,13 @@ exercise the actual decoder with inline leaves, present digest entries,
 unresolved stubs and empty slots in one branch. They compare complete child
 and terminal fields, raw and cached encodings and the ordered hash trace with
 pinned EELS. The private branch law uses the actual per-slot pure results (§3).
+
+**Nonempty decoded extension paths (C14–C15).** Out-of-tree controls
+compare complete concrete `Id` decoder results with pinned EELS under
+assertions. They cover an inline extension child, an extension reached under
+a branch, nested extensions through present digest entries, an unresolved
+stub and empty-root success. The existing `DecoderGuards` check that the
+empty-path failure precedes child resolution.
 
 **Present-key overwrite (C23/Q60).** An out-of-tree comparison starts from the
 admitted account witness of the positive Amsterdam `test_sstore_zero_to_nonzero`
@@ -2620,6 +2628,13 @@ The collision pair consists of a DB entry (or an inline subterm) and a node enco
   list, and the proof retains the whole bind under plain `Monad`. Earlier
   malformed parent fields and other child byte forms use their existing
   diagnostic rules (§3).
+- Successful concrete `decodeRoot` and `decodeWitnessToMpt` calls give
+  a private certificate of nonempty paths at each decoded extension. The
+  proof follows reached digest and inline children and gives separate
+  extension and selected branch-slot descent laws (§3). The certificate
+  applies to secured and unsecured success. The Q90 length check has a
+  separate role at the secured wrapper.
+
 - A pure hash-relative value model under `H` can compare with the generic action only under explicit relevant-occurrence equations `KeccakQuery.keccak b = pure (H b)` and `LawfulMonad` for sequencing. This conditional value theorem supplies no failing/stateful trace equality or whole-trie coupling.
 - B15 DAG memoization is unselected. Successful-node sharing may suppress repeated queries or reuse a stateful first answer; it needs mathematical/cache, path, effect and first-error refinement. Hash-only cached cycle failures are not justified by accept/reject agreement. F6 has a different per-root backend lifetime. Python's unmemoised host behavior remains DISC-001/DISC-004; no production cost/resource gate follows from this baseline.
 - [R] Exact reproduction of C18/C19 on non-canonical witnesses is a conformance obligation (checked by the adversarial `#guard`s against EELS), not a theorem about the model.
@@ -2813,6 +2828,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Non-canonical acceptance** (C16, C19) is verified only on hand-made examples; no fixture exercises it, and upstream has not been asked whether it is intended. The `0x80` flip (C16(f)) means "extra unused entries are harmless" is false in general.
 - **Decoder composition (Q55; partial W1):** complete generic operations and local totality/threshold/raw/inline/ordered-error laws are supplied in §3, with full finite state/failure/source conformance. Concrete Id/root binding still needs coherent F20 constants and authenticity plus eligible length; generic interpretation, consumer Id/error bridges and lifetime, whole cache/update/root/source simulation and W1 remain open.
 - **Exponential decode on DAG witnesses** (C17) remains DISC-004. Q55's no-completed-memo baseline supplies sequencing, not a production cost bound; a B15 memo needs value/cache/path/effect/first-error refinement and host compatibility, distinct from F6 and DISC-001. No guest cycle budget or resource policy is adopted.
+- **Decoded extension paths (C14–C15):** the decoder supplies private
+  nonempty-extension and descent laws on successful concrete decoding (§3,
+  §7.6). Preservation through mutation and a generic-action law remain open.
+
 - **Inline witness representation:** the complete decoder privately composes inherited Encodable, exact reencoding/reparsing and strict actual-subterm descent at C15 (§3). Whole accepted-witness representation/source simulation and cache/update bundles remain open.
 - **Order-sensitivity conjectures** (§7.5) are unproved; the mixed-order counterexample is verified.
 - **No proof strategy yet** for `decode_agreement` in detail: the definition of `collisionWitness` (which pairs are compared, how inline subterms are included) and its computability need a design; Kestrel's `mmp-trees.lisp` is a shape, not a proof to port. Cassez (FM 2021) is precedent for incremental-equals-scratch only.
