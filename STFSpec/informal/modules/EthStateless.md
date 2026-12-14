@@ -86,7 +86,9 @@ The payload's BAL bytes are only hashed at this level; `execute_block` compares 
 | `forks/amsterdam/execution_engine/types.py::MAX_EXTRA_DATA_BYTES` | 33 | `maxExtraDataBytes : Nat` | supplied transparent alias of `Fork.Amsterdam.MAX_EXTRA_DATA_BYTES` (F8); payload SSZ limit |
 | `forks/amsterdam/execution_engine/types.py::ExecutionPayload` | 39–72 | `ExecutionPayload` (`STFSpec/Stateless/Payload.lean`) | supplied exact unrestricted nineteen-field carrier and actual progressive Q81 dictionary/certificates below |
 | `forks/amsterdam/execution_engine/types.py::NewPayloadRequest` | 78–96 | `NewPayloadRequest` (`STFSpec/Stateless/Payload.lean`) | supplied exact unrestricted four-field carrier and actual ordinary Q81 dictionary/certificates below |
-| `forks/amsterdam/execution_engine/validation_helpers.py::*` | 23–122 | `payloadHeader`, `payloadTransactionToBlockTransaction`, `payloadBlock` (internal) | §4 checks the transactions root (lines 31–40) by applying the mathematical full-map root `mathRoot` to the captured wires at positional RLP keys. It checks the withdrawals root (lines 42–51) through the released unsecured-trie `root`. Full header and block construction remain open. |
+| `forks/amsterdam/execution_engine/validation_helpers.py::_payload_header` | 23–85 | Private `payloadHeader` in `STFSpec/Stateless/PayloadHeader.lean` | In order, commit the raw transaction wires, withdrawals, execution-request groups and raw block access-list bytes. The two tries use positional RLP keys. Use the caller’s F20 empty root and ommer hash. |
+| `forks/amsterdam/execution_engine/validation_helpers.py::_payload_transaction_to_block_transaction` | 88–97 | Private `payloadTransactionToBlockTransaction` in the same owner | Retain empty and low-byte wires. Run the existing envelope decoder for a high first byte. The enclosing R7 check rejects empty wires before dispatch. |
+| `forks/amsterdam/execution_engine/validation_helpers.py::_payload_block` | 100–122 | Private `payloadBlock` in the same owner | Build the header first. Keep exact positions and the reached decoder diagnostic for the first failed conversion. Successful assembly retains ordered transactions and withdrawals and uses an empty ommer array. |
 | `forks/amsterdam/execution_engine/requests.py::DepositRequest` | 42 | `DepositRequest` (`STFSpec/Stateless/RequestItems.lean`) | supplied raw carrier; exact constructor/projection domain and private clients below |
 | `forks/amsterdam/execution_engine/requests.py::WithdrawalRequest` | 55 | `WithdrawalRequest` (`STFSpec/Stateless/RequestItems.lean`) | supplied raw carrier; exact constructor/projection domain and private clients below |
 | `forks/amsterdam/execution_engine/requests.py::ConsolidationRequest` | 66 | `ConsolidationRequest` (`STFSpec/Stateless/RequestItems.lean`) | supplied raw carrier; exact constructor/projection domain and private clients below |
@@ -571,6 +573,13 @@ and support for the embedded request root. Source serialization agreement and
 the decoded-value bridge remain open (§10).
 
 ## 4. Tests
+
+- **Private R7 assembly.** The checked archive cases compare the complete
+  block, implied header and ordered transactions and withdrawals in both
+  pinned EELS modes. The query comparison checks the exact constructor
+  preimage sequence. Focused controls cover low-byte retention and the
+  first high-byte decoding failure with its original index. The final
+  header digest is an observer value.
 
 **Payload transaction root controls.** `PayloadTransactionsRootControls.lean`
 checks the complete roots of seven captured payloads from the pinned EEST
@@ -1775,6 +1784,14 @@ an outcome as input, makes no queries and selects no validation phase.
 - **L-hint-equivalence:** retired for this input under CONTRACT §2/O5 and P1. Backend-generic agreement and sender-recovery correctness remain separate obligations.
 - [S] consumed by `EthSecurity`: the three §7 CONTRACT obligations. Nothing here is stated under a collision assumption.
 
+### Private R7 assembly
+
+The packed positional fold equals its List model. The action follows the four
+commitments in the source map and preserves all header fields in the complete
+projection laws. The block action preserves the leading header bind on success
+and on indexed conversion failure. An ordinary failure law identifies the earliest
+failed occurrence by its successful prefix, exact input bytes and decoder error.
+
 ### Informal correctness argument
 
 **Claim.** Given codec domain/totality, block refinement, complete error projection and fuel sufficiency, the guest returns exactly the 43-byte reference result on the agreed input/host domain.
@@ -1821,8 +1838,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **R7 payload errors and versioned hashes.** The nominal `PayloadError` carrier
   and the Boolean with its private whole-sequence law are supplied (§§3–5 and 7).
-  Producer and adapter integration, the enclosing order, outcome routing and
-  payload execution remain open. Optimized-source agreement at the reserved
+  The private implied header, indexed conversion and block assembly are supplied
+  under §§3–4 and 7. The raw block-hash policy, enclosing validation order,
+  outcome routing and the payload execution caller remain open. Optimized-source agreement at the reserved
   envelope tag and the O12 host obligations remain separate (DISC-001/006).
 
 - **Implemented protocol fork metadata.** The complete 21-constructor carrier,
