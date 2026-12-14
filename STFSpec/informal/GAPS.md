@@ -542,11 +542,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthState`](modules/EthState.md)
 
-- **R25 incorporation (Q120):** prove complete domain coverage and
-  reachable B1 source history for the supplied operations. Q105's
-  reachable structural premises, the EthBlock caller, F7 and CONTRACT
-  O13 retain their own obligations. The §7.5 local extraction proof
-  compares existing raw metadata.
+- **R25 incorporation (Q120):** §7.5 proves local index coverage from the
+  entering order premises. Establish those premises along the live producer
+  and prove reachable B1 source history. Q105's reachable structural premises,
+  the EthBlock caller, F7 and CONTRACT O13 retain their own obligations.
 
 - **Bounded component support:** §3 records the supplied standalone account reads
   and predicates, code read and installation, storage reads and write, account write,

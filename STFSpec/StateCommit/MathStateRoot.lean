@@ -601,4 +601,100 @@ private theorem retainedAccountNoncesFit_of_present (consts : HashConsts) (σ : 
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj last)
   exact nonceFits _ _ stored
 
+/-- If one present slot holds a nonzero value and every other present slot holds zero,
+the prepared storage map is the singleton from that slot's digest path to its storage
+wire. Source: `src/ethereum/merkle_patricia_trie.py:325–338,407–475` at `59c1473d`. -/
+private theorem preparedStorage_one_nonzero (σ : MathState) (addr : Address) (key : Bytes32)
+    (value : U256) (present : ((σ.storage[addr]?).getD ∅)[key]? = some value)
+    (nonzero : value ≠ U256.zero)
+    (otherZero : ∀ (other : Bytes32) (otherValue : U256), other ≠ key →
+      ((σ.storage[addr]?).getD ∅)[other]? = some otherValue → otherValue = U256.zero) :
+    Id.run (storageTrieMap (m := Id) σ addr) =
+      (∅ : Prepared).insert (securedSlot key) (encodeStorage value) := by
+  have selected : (Id.run (storageTrieMap (m := Id) σ addr))[securedSlot key]? =
+      some (encodeStorage value) := by
+    cases stored : σ.storage[addr]? with
+    | none =>
+      simp only [stored, Option.getD_none, Std.ExtTreeMap.getElem?_empty] at present
+      contradiction
+    | some slots =>
+      rw [storageTrieMap, stored]
+      simp only [stored, Option.getD_some] at present otherZero
+      apply preparedAfterWriteAt slots key value present nonzero
+      intro other otherValue found later
+      exact Or.inl (otherZero other otherValue (by
+        intro same
+        subst other
+        exact Nat.lt_irrefl _ later) found)
+  apply Std.ExtTreeMap.ext_getElem?
+  intro query
+  simp only [Std.ExtTreeMap.getElem?_insert, Std.compare_eq_iff_eq]
+  by_cases matching : securedSlot key = query
+  · subst query
+    simpa only [ite_true] using selected
+  · rw [ite_eq_right matching, Std.ExtTreeMap.getElem?_empty]
+    cases found : (Id.run (storageTrieMap (m := Id) σ addr))[query]? with
+    | none => rfl
+    | some wire =>
+      obtain ⟨other, otherValue, _, stored, otherNonzero, path, _⟩ :=
+        preparedStorage_lookup_winner σ addr query wire found
+      have different : other ≠ key := fun same ↦ matching (same ▸ path)
+      exact False.elim (otherNonzero (otherZero other otherValue different stored))
+
+/-- Under the premises of `preparedStorage_one_nonzero`, the storage root is the hash of
+the single leaf node with the compact digest path and the storage wire. Source:
+`src/ethereum/merkle_patricia_trie.py:213–249,478–504,531–539` at `59c1473d`. -/
+private theorem storageRoot_one_nonzero (consts : HashConsts) (σ : MathState) (addr : Address)
+    (key : Bytes32) (value : U256) (present : ((σ.storage[addr]?).getD ∅)[key]? = some value)
+    (nonzero : value ≠ U256.zero)
+    (otherZero : ∀ (other : Bytes32) (otherValue : U256), other ≠ key →
+      ((σ.storage[addr]?).getD ∅)[other]? = some otherValue → otherValue = U256.zero) :
+    Id.run (storageRoot (m := Id) consts σ addr) =
+      keccak256 (Rlp.encode (.list
+        [.bytes (nibbleListToCompact (securedSlot key) true), .bytes (encodeStorage value)])) := by
+  let path := securedSlot key
+  let wire := encodeStorage value
+  let entries := (∅ : Prepared).insert path wire
+  have one : entries.size = 1 := by
+    rw [Std.ExtTreeMap.size_insert]
+    simp
+  have found : entries[path]? = some wire := by
+    simp only [entries, Std.ExtTreeMap.getElem?_insert, Std.compare_eq_iff_eq, ite_true]
+  obtain ⟨member, stored⟩ := Std.ExtTreeMap.getElem?_eq_some_iff.mp found
+  have constructed : patricialize (m := Id) entries 0 (PatricializeDomain.zero entries) =
+      some (.leaf path (.bytes wire)) := by
+    rw [patricialize_singleton _ _ _ one path member, Nibbles.drop_zero, stored]
+    rfl
+  change mathRoot (m := Id) consts.emptyTrieRoot (Id.run (storageTrieMap (m := Id) σ addr)) = _
+  rw [preparedStorage_one_nonzero σ addr key value present nonzero otherZero]
+  change mathRoot (m := Id) consts.emptyTrieRoot entries = _
+  rw [mathRoot_id, one, ite_eq_right (by decide : (1 : Nat) ≠ 0), constructed,
+    assembleInternalNode_leaf]
+
+/-- If every present slot holds zero, the prepared storage map is empty. Source:
+`src/ethereum/merkle_patricia_trie.py:325–338,407–475` at `59c1473d`. -/
+private theorem preparedStorage_all_zero (σ : MathState) (addr : Address)
+    (allZero : ∀ (key : Bytes32) (value : U256),
+      ((σ.storage[addr]?).getD ∅)[key]? = some value → value = U256.zero) :
+    Id.run (storageTrieMap (m := Id) σ addr) = ∅ := by
+  apply Std.ExtTreeMap.ext_getElem?
+  intro query
+  rw [Std.ExtTreeMap.getElem?_empty]
+  cases found : (Id.run (storageTrieMap (m := Id) σ addr))[query]? with
+  | none => rfl
+  | some wire =>
+    obtain ⟨key, value, _, stored, nonzero, _, _⟩ :=
+      preparedStorage_lookup_winner σ addr query wire found
+    exact False.elim (nonzero (allZero key value stored))
+
+/-- If every present slot holds zero, the storage root is the supplied empty trie
+constant. Source: `src/ethereum/merkle_patricia_trie.py:478–504` at `59c1473d`. -/
+private theorem storageRoot_all_zero (consts : HashConsts) (σ : MathState) (addr : Address)
+    (allZero : ∀ (key : Bytes32) (value : U256),
+      ((σ.storage[addr]?).getD ∅)[key]? = some value → value = U256.zero) :
+    Id.run (storageRoot (m := Id) consts σ addr) = consts.emptyTrieRoot := by
+  change mathRoot (m := Id) consts.emptyTrieRoot (Id.run (storageTrieMap (m := Id) σ addr)) = _
+  rw [preparedStorage_all_zero σ addr allZero]
+  exact mathRoot_empty consts.emptyTrieRoot _ Std.ExtTreeMap.size_empty
+
 end STFSpec.StateCommit

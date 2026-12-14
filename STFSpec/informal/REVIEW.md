@@ -1742,8 +1742,12 @@ Internal first-write order support is specified in
 [EthState §3/§7.5](modules/EthState.md#3-eels-source-map).
 Its Q120 stage has complete raw mathematical value and lifecycle laws.
 The seven-field extraction law applies local `WriteOrder.WF` only at
-reused indexes receiving replay or erasure. B1 source chronology,
-complete enumeration, Q105 reachability and caller integration remain open.
+reused indexes receiving replay or erasure. A private §7.5 law shows that
+incorporation preserves `WriteOrder.WF` and `WriteOrder.Agrees` for the
+account, storage-address and present-patch slot indexes when the block and
+transaction indexes satisfy them. B1 source chronology,
+complete enumeration by the live producer, Q105 reachability and caller
+integration remain open.
 
 Q57's [EthState §3/§5](modules/EthState.md#3-eels-source-map) supplies the success-only
 Id lookup predicate. Private whole-predicate positive/error-only and wrong-success
