@@ -18,6 +18,7 @@ import STFSpec.Vm.Instructions.Dispatch
 import STFSpec.Vm.Runner.Environment
 import STFSpec.Vm.Runner.MessageEntry
 import STFSpec.Vm.Runner.RunCertifiedPrecompile
+import STFSpec.Vm.Runner.RunChecked
 import STFSpec.Vm.Runner.Settlement
 import STFSpec.Vm.Runner.TopOutput
 
@@ -34,7 +35,80 @@ Spec guidance: `STFSpec/informal/modules/EthVmRunner.md` R-CALL-3, R-CRE-1/2, R-
 namespace STFSpec.Vm.Runner.Internal
 open STFSpec.Base STFSpec.Hash STFSpec.State STFSpec.Vm.Core STFSpec.Vm.Runner
 open STFSpec.Vm.Instructions
-  (ChildOutcome CreateRequest childCtxOfCreate childFrame resumeAfterCreate)
+  (ChildOutcome CreateRequest StepResult childCtxOfCreate childFrame resumeAfterCreate step)
+
+/-- Follow fetched continuations until the first frame exit or child suspension.
+Each fetched action consumes one unit of fuel, including the boundary action.
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:438–445`. -/
+private def ordinarySegment {m : Type → Type} [Monad m] [KeccakQuery m]
+    (ctx : FrameCtx) : Nat → Frame → VmM m (Except InternalError (StepResult ctx))
+  | 0, _ => pure (.error (.fuelExhausted ctx.depth))
+  | fuel + 1, frame => do
+    match ← step ctx frame with
+    | .continue next => ordinarySegment ctx fuel next
+    | boundary => pure (.ok boundary)
+
+private theorem ordinarySegment_zero (ctx : FrameCtx) (frame : Frame) (world : VmWorld Id) :
+    runVmChecked (ordinarySegment ctx 0 frame) world = .error (.fuelExhausted ctx.depth) := rfl
+
+private theorem ordinarySegment_succ (ctx : FrameCtx) (fuel : Nat)
+    (frame : Frame) (world : VmWorld Id) :
+    runVmChecked (ordinarySegment ctx (fuel + 1) frame) world =
+      match ((step ctx frame).run world).run with
+      | .error fault => .ok (.error fault)
+      | .ok (.continue next, reached) => runVmChecked (ordinarySegment ctx fuel next) reached
+      | .ok (boundary, reached) => .ok (.ok (boundary, reached)) := by
+  rw [runVmChecked_eq, ordinarySegment, StateT.run_bind, ExceptT.run_bind]
+  cases observed : ((step ctx frame).run world).run with
+  | error _ => rfl
+  | ok pair =>
+    obtain ⟨result, reached⟩ := pair
+    cases result <;> rfl
+
+private theorem ordinarySegment_completed_stable (ctx : FrameCtx) (fuel larger : Nat)
+    (frame : Frame) (world : VmWorld Id) (enough : fuel ≤ larger)
+    (result : Except VmFault (StepResult ctx × VmWorld Id))
+    (completed : runVmChecked (ordinarySegment ctx fuel frame) world = .ok result) :
+    runVmChecked (ordinarySegment ctx larger frame) world = .ok result := by
+  induction fuel generalizing larger frame world with
+  | zero =>
+    rw [ordinarySegment_zero] at completed
+    cases completed
+  | succ fuel ih =>
+    cases larger with
+    | zero => omega
+    | succ larger =>
+      rw [ordinarySegment_succ] at completed ⊢
+      generalize ((step ctx frame).run world).run = outcome at completed ⊢
+      cases outcome with
+      | error _ => exact completed
+      | ok pair =>
+        obtain ⟨boundary, reached⟩ := pair
+        cases boundary with
+        | «continue» next => exact ih larger next reached (Nat.le_of_succ_le_succ enough) completed
+        | stop _ _ | revert _ _ | halt _ _ | call _ _ _ _ | create _ _ _ _ => exact completed
+
+private theorem ordinarySegment_ne_continue (ctx : FrameCtx) (fuel : Nat)
+    (frame next : Frame) (world reached : VmWorld Id) :
+    runVmChecked (ordinarySegment ctx fuel frame) world ≠ .ok (.ok (.continue next, reached)) := by
+  induction fuel generalizing frame world with
+  | zero =>
+    rw [ordinarySegment_zero]
+    intro impossible
+    cases impossible
+  | succ fuel ih =>
+    rw [ordinarySegment_succ]
+    cases ((step ctx frame).run world).run with
+    | error _ =>
+      intro impossible
+      cases impossible
+    | ok pair =>
+      obtain ⟨boundary, after⟩ := pair
+      cases boundary with
+      | «continue» rest => exact ih rest after
+      | stop _ _ | revert _ _ | halt _ _ | call _ _ _ _ | create _ _ _ _ =>
+        intro impossible
+        cases impossible
 
 /-- The local handoff for a reached message frame. Ordinary execution keeps the
 pre-transfer snapshot. A disabled hit has no result payload. -/
