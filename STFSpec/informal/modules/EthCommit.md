@@ -1254,6 +1254,7 @@ and [COMPOSITION §2](../COMPOSITION.md#2-type-ownership-and-adapters).
 | `forks/amsterdam/witness_state.py:28–30` (`build_node_db`) | `NodeDB.build {m} [Monad m] [KeccakQuery m] : Array ByteArray → m NodeDB`; every raw array, including empty/invalid RLP, duplicates and unused entries | Exactly one query per entry in input order, then insert the raw entry under the returned Hash32; equal answers overwrite. Empty input has no query. An oracle-monad failure stops before insertion and every later query; construction introduces no error or handler/O-row. Caller owns oracle failures; concrete Id has none | `build_eq_reference`, `build_empty`, `build_singleton`, `build_append`, `build_push`; `NodeDBGuards.lean` observes all raw values, traces, arbitrary collisions and all four failure positions; authenticated actual-source differential |
 | C12/F4 representation and authenticity | `NodeDB` with `map : Std.HashMap Hash32 ByteArray`; `Authentic (H : ByteArray → Hash32) (db : NodeDB) : Prop` | Every stored entry satisfies `H b = h`; predicate only, with no generic-oracle coherence promise | `authentic_insert`, `authentic_model`, `authentic_build_id` establish concrete authenticity without hash injectivity; `NodeDBCallerProofs.recovered_preimage` supplies the future decoder premise |
 | C12/D25 ordered reference and pure model | `buildReference {m} [Monad m] [KeccakQuery m] : List ByteArray → NodeDB → m NodeDB`; `model : (ByteArray → Hash32) → List ByteArray → NodeDB → NodeDB`; all lists/tables | List fold has the same query/insertion order; model extends an arbitrary table with a chosen pure interpretation. Reference is proof support, not a runtime conversion or scan | `buildReference_cons` (LawfulMonad), `build_id_model`, `lookup_model`, `lookup_build_id` expose the full last-matching-entry fold; public-only split/last-write/different-key/reconstruction clients |
+| `src/ethereum/forks/amsterdam/witness_state.py:28–30`, C12 last insertion | Existing `NodeDB.build` at `Id` with a supplied fixed query | The lookup returns the last input whose answer equals the requested key. When an input row differs from the row retained under its own answer, the retained row also occurs in the input and the two distinct rows share that supplied answer. | Private `lookup_build_id_last_match` and `shadowed_input_shares_digest`. Section 4 checks duplicate inputs and last retention with a synthetic query. |
 | D5/F15 transformer composition | Same ordered reference over StateT/ExceptT; all lists and initial tables, explicit `LawfulMonad` for ordinary reassociation laws | Added state unchanged; added exceptions wrap success; underlying query effects and failures forward exactly | `run_buildReference_stateT`, `run_buildReference_exceptT`, `run_buildReference_error`; both transformer orders and retained/lost state guards |
 
 Run `EELS/.venv/bin/python -I -B STFSpec/Conformance/Commit/node_db_differential.py
@@ -1623,6 +1624,13 @@ uv run --no-project --python 3.12 python -B -O STFSpec/Conformance/Commit/leaf_d
 ```
 
 ## 4. Tests
+
+**Retained database rows (C12).** An out-of-tree control builds the actual
+database with a fixed synthetic query. It checks full-byte retention of
+the last matching row across repeated inputs and a later row under a
+different key. Reordering the inputs changes which of the matching rows
+is retained, in keeping with the ordered insertion at pinned EELS
+`src/ethereum/forks/amsterdam/witness_state.py:28–30`.
 
 **Generated canonical child references (C6–C7, C13–C14, C18).** `DecoderGuards`
 constructs a branch and its children from finite nibble maps with `patricialize`.
@@ -2921,7 +2929,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   discharge no C18/C19/canonicality/map/security/W1/S2/R2/G/C1–C4/O12/guest/EEST gate; whole
   update/root cache scheduling remains open under §6/B15, and no host policy is selected.
 
-- **Implemented slice:** C12 raw construction, ordered reference/model laws, full last-write lookup and concrete Id authenticity (§3). Decoder/root/cache/security composition and generic oracle coupling remain open; the finite complete-map and sibling tests do not discharge C1–C4 or R4.
+- **Implemented slice:** C12 supplies raw construction, ordered reference and
+  model laws, full last-write lookup and concrete `Id` authenticity (§3).
+  A fixed-query private law identifies the last matching input directly
+  and connects a shadowed input to the distinct row retained under the
+  same answer. Decoder, root, cache and security composition, generic
+  oracle coupling, C1–C4 and R4 remain open.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
