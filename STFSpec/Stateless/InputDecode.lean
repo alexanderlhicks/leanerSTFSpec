@@ -6483,3 +6483,86 @@ private theorem deserializeStatelessInput_ok_iff (wire : ByteArray) (a : Statele
     exact full_inverse_from_children a support actual_payload_inverse actual_aggregate_inverse
 
 end STFSpec.Stateless.Decoder.Canonicality
+
+namespace STFSpec.Stateless.Decoder.VariableList
+
+open STFSpec.Base STFSpec.Stateless
+
+private theorem frame_rows_le_size (body : Bytes) (rows : List Bytes)
+    (accepted : readFrame body = .ok rows) : 4 * rows.length ≤ body.size := by
+  rcases (readFrame_eq_ok_iff body rows).mp accepted with ⟨_, rfl⟩ | ⟨_, _, upper, _, _⟩
+  · simp
+  · rw [readFrame_count body rows accepted]
+    omega
+
+private theorem decoded_witness_row_budget (body : Bytes) (w : ExecutionWitness)
+    (accepted : decodeWitnessBody body = .ok w) :
+    (∀ row ∈ w.state.toList, row.size ≤ 1024) ∧
+      4 * w.state.size + 12 ≤ body.size ∧ w.state.size < 2 ^ 30 := by
+  obtain ⟨fields, decoded, valid, rfl⟩ := (decodeWitness_exact body w).mp accepted
+  obtain ⟨_, _, _, _, _, readState, _, _⟩ := (readWitnessLists_layout body fields).mp decoded
+  have rows := frame_rows_le_size _ _ readState
+  have ⟨stateExtent, _, wholeExtent, endBound, _⟩ := witness_slices_extents body fields decoded
+  have count : (witnessOfLists fields).state.size = fields.state.length := by
+    change (fields.state.map Bytes.toByteArray).toArray.size = fields.state.length
+    simp only [List.size_toArray, List.length_map]
+  refine ⟨valid.1, ?_, ?_⟩
+  · rw [count]
+    omega
+  · rw [count]
+    omega
+
+end STFSpec.Stateless.Decoder.VariableList
+
+namespace STFSpec.Stateless
+
+open STFSpec.Base STFSpec.Codec STFSpec.Stateless.Decoder
+
+private theorem admitted_node_budget (wire : ByteArray) (a : StatelessInput)
+    (accepted : deserializeStatelessInput wire = .ok a) :
+    (∀ row ∈ a.witness.state.toList, row.size ≤ 1024) ∧
+      4 * a.witness.state.size + 30 ≤ wire.size ∧ a.witness.state.size < 2 ^ 30 := by
+  let input := Bytes.ofByteArray wire
+  let body := input.extract schemaIdSize input.size
+  have admitted : decodeBody body = .ok a := by
+    let id := readSchemaId (input.extract 0 schemaIdSize)
+    change (if input.size < schemaIdSize then .error .missingSchemaId
+      else if id != schemaId then .error (.unsupportedSchema id)
+      else (decodeBody body).mapError DecodeError.ssz) = .ok a at accepted
+    split at accepted
+    · contradiction
+    · split at accepted
+      · contradiction
+      · cases result : decodeBody body <;> simp [result, Except.mapError] at accepted ⊢
+        exact accepted
+  change ((do
+    let (rq, wi, chain) ← InputFrame.readFrame body
+    let r ← decodeRequest rq
+    let w ← VariableList.decodeWitnessBody wi
+    return ⟨r, w, chain⟩) : Except SszError StatelessInput) = .ok a at admitted
+  cases frame : InputFrame.readFrame body with
+  | error e => simp [frame, bind, Except.bind] at admitted
+  | ok triple =>
+    obtain ⟨rq, wi, chain⟩ := triple
+    cases request : decodeRequest rq with
+    | error e => simp [frame, request, bind, Except.bind] at admitted
+    | ok r =>
+      cases witness : VariableList.decodeWitnessBody wi with
+      | error e => simp [frame, request, witness, bind, Except.bind] at admitted
+      | ok w =>
+        have target : a = ⟨r, w, chain⟩ := by
+          simpa [frame, request, witness, bind, Except.bind, pure, Except.pure] using admitted.symm
+        subst a
+        obtain ⟨_, _, start, upper, _, slice, _⟩ :=
+          (InputFrame.readFrame_eq_ok_iff body rq wi chain).mp frame
+        have wiSize : wi.size = body.size - InputFrame.witnessStart body := by
+          rw [slice, Bytes.size_extract, Nat.min_self]
+        have bodySize : body.size = wire.size - 2 := by
+          dsimp only [body, input]
+          rw [Bytes.size_extract, Nat.min_self, Bytes.size_ofByteArray]
+          rfl
+        obtain ⟨width, budget, internalCount⟩ := VariableList.decoded_witness_row_budget wi w witness
+        change _ ∧ 4 * w.state.size + 30 ≤ wire.size ∧ _
+        exact ⟨width, by omega, internalCount⟩
+
+end STFSpec.Stateless
