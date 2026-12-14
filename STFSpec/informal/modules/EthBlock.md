@@ -318,7 +318,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::BlockChain` | 155–163 | `BlockChain σ` | Supplied raw full-state driver data with a class-free state carrier (§§3–7). |
 | `forks/amsterdam/fork.py::get_last_256_block_hashes` | 188–225 | `getLast256BlockHashes` | Supplied ordered parent-hash suffix and one latest header hash. An empty history returns an empty array without a query (§§4 and 7). |
 | `forks/amsterdam/fork.py::state_transition` | 228 | `stateTransition` | full-state path only (blockchain_tests) |
-| `forks/amsterdam/fork.py::execute_block` | 267 | `executeBlock` | Unimplemented. Check order R-EB and caller acquisition F20 |
+| `forks/amsterdam/fork.py::execute_block` | 267–358 | `executeBlock` | Private `checkBlockExecutionResult` in `STFSpec/Block/ExecuteBlock.lean` supplies the post-body sequence at :324–358. The public caller and pre-body stages remain open. |
 | `forks/amsterdam/fork.py::calculate_base_fee_per_gas` | 361–421 | `calculateBaseFeePerGas` | Supplied Q114 two-record helper with the four local proof arguments. The Lean equation follows the source by computing the target before the Q103 limit check. It returns `BlockError.header .gasLimit` on its false result. |
 | `forks/amsterdam/fork.py::validate_header` | 424–478 | `validateHeader`, `HeaderError` | R-VH order, including the base-fee helper gas-limit rejection at `:389`. The nominal carrier is supplied below. |
 | `forks/amsterdam/fork.py::check_transaction` | 481–625 | `checkTransaction` | Unimplemented. Sender recovery starts R-CT. At `:542–546`, the caller supplies the counters, selected policy and local bounds to the supplied EthVmCore capacity helper (Q110). Sections 2.5 and 2.12 specify the call and indexed result. |
@@ -1585,6 +1585,14 @@ separate obligations.
   with a supplied processor, including the absence of a later decode after
   its failure.
 
+- **Post-body commitments (R-EB).** Five archived body projections check
+  the complete implied header and BAL wire bytes, all 45 checked fields and
+  the ordered local Keccak inputs and answers with the archived state-root
+  result supplied. Direct controls check the exact extracted diff received
+  by the root provider, including a deletion tombstone, its recorded order
+  and a complete code write. A root failure stops before local queries.
+  Reached local commitments precede a gas mismatch.
+
 - **Receipt RLP.** `ReceiptRlpControls.lean` imports only the Block facade.
   Its private clients identify the named instance, prove the §7 whole-model
   and wire-model equations and check that `logItem` is private and that instance
@@ -2430,6 +2438,17 @@ the processor. The outer internal failure and inner block error of a reached
 processor retain their payloads and each ends the scan. The remaining array
 length decreases on every recursive step. The body caller must start at zero
 and supply the actual R-PT action. EELS `fork.py:827–828`.
+
+**Block commitments after body execution (R-EB steps 6–9).** The private
+`checkBlockExecutionResult` extracts the reached accumulator's block diff
+and calls its own pre-state root action with that exact diff. A reached
+root error returns the existing witness diagnostic. On success it computes
+the other six commitments in R-EB order, then makes all nine comparisons
+in the specified order. It returns the extracted diff on success. Each
+positional array fold agrees with the List model of the same encoded
+values at their RLP ordinal keys. The state-root and gas-mismatch laws
+expose the preceding actions. The successful pure comparison requires
+equality at every checked field. EELS `fork.py:324–358`.
 
 **Transaction and receipt trie values (Q125).** Each dictionary
 accepts every optional input. At `none` the mathematical encoder
@@ -3420,5 +3439,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Conservation law** (§7): no proof strategy yet; it depends on G4's frame-level value-transfer and SELFDESTRUCT (EIP-8246) contracts.
 - **Complexity**: the BAL build cost with `ExtTreeMap` is expected to be O(N log N), but no `Std` cost theorem exists (ARCHITECTURE §5.0). Trie roots are built from scratch per block (EthCommit's cost) and not measured.
 - **Not specified here (owned elsewhere)**: EIP-7702 authorization processing (`set_delegation`, G4); settlement internals and the 2-D gas meter (G4); `NewPayloadRequest` → `Block` conversion, `is_valid_block_hash` and versioned-hash checks (G6); account and storage trie roots (G3).
+- **Post-body commitments** (R-EB steps 6–9) are supplied for a reached
+  accumulator (§§3–4 and 7). The actual body caller must supply that
+  accumulator. Source trie and witness-root correspondence, provider
+  coherence and the public checked and guest entries remain open.
 - **Sender recovery and block execution (P1, O5, X16).** Implement the ordered pipeline and sender recovery in §§2 and 5, and discharge the tests and laws in §§4 and 7. The D26 curve adapter and the refinement of signature failures to indexed transaction errors remain open. For a direct `recover_sender` call with `v < 35` outside `{27, 28}`, bad `r` or `s` still fails at its own guard. With valid scalars the source raises `AssertionError` in normal Python and `OverflowError` from checked subtraction with assertions disabled. R-PT 3 excludes these direct cases and also rejects a legacy chain ID that overflows U64 before recovery. The total completion and precise diagnostic for direct calls with malformed `v` remain open. EELS `transactions.py:860–875,892–906` and `fork.py:1044–1051` [V at `59c1473d`].
 - **Ancestor tracking (X16).** `apply_body` no longer calls `track_ancestor_access` after the EIP-2935 system call (PR #3657; EthState §10). R-AB gives the current call sequence.
