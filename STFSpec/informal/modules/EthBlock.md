@@ -416,7 +416,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/block_access_lists.py::_build_from_builder` | 625–687 | `BalBuilder.build` | Supplied ordered materialization, excluding each account’s written slots from its reads. |
 | `forks/amsterdam/block_access_lists.py::_get_pre_tx_account` | 690–705 | `preTxAccount` | Standalone read supplied by EthState §3. |
 | `forks/amsterdam/block_access_lists.py::_get_pre_tx_storage` | 708–724 | `preTxStorage` | Standalone read supplied by EthState §3. |
-| `forks/amsterdam/block_access_lists.py::_index_start_account` | 727–744 | `BalBuilder.memoizedAccount` | Private first-use account memo, including captured absence (Q118, §7). |
+| `forks/amsterdam/block_access_lists.py::_index_start_account` | 727–744 | `BalBuilder.memoizedAccount`, private `updateBuilderSuppliesSelectedValue` | First-use account memo, including captured absence, with the selected-account value proved under the concrete premises in §7. |
 | `forks/amsterdam/block_access_lists.py::_index_start_storage` | 747–762 | `BalBuilder.memoizedStorage` | Private first-use storage memo, including captured zero (Q118, §7). |
 | `forks/amsterdam/block_access_lists.py::update_builder_from_tx` | 765–824 | `updateBuilderFromTx`, `BalUpdateError` | Supplied standalone Q118 replay and local failures (§§4–5 and 7–8). Incorporation wiring remains open. |
 | `forks/amsterdam/block_access_lists.py::build_block_access_list` | 827–847 | `buildBlockAccessList` | Supplied pure storage-read and account-read folds, then materialization. |
@@ -1272,7 +1272,9 @@ separate obligations.
   zero writes and repeated code reads with different complete answers.
   Private ordinary equations in `BalBuilder.lean` give the whole
   action, cached absence and zero, skipped entries and the changed-only
-  nonce check. The pinned differential ran 15 programs with 17 updater
+  nonce check. A private ordinary theorem proves the exact optional
+  account memo at the active index for one selected address under §7's
+  premises. The pinned differential ran 15 programs with 17 updater
   calls in both Python modes. On success it checked the complete BAL
   wire, provider trace and code-read observations. It checked the
   first reached failure and full local payload on errors, without
@@ -2873,6 +2875,17 @@ interpretation of host limits. EELS
   slot, including zero, then a block clear, then the provider.
   A captured absent account and captured zero storage are memo hits.
   Later visits at that index reuse the captured values.
+
+  In concrete `Id`, successful replay retains the active index and
+  supplies the exact optional `preTxAccount` value of the returned
+  transaction for a selected address. The address must occur in the
+  recorded account order and have a raw account write, including a
+  tombstone. If an entering memo entry already exists at that key, it
+  must agree with the entering `preTxAccount` result. The proof uses
+  that reached code reads preserve the block and reversible state and
+  the storage fold preserves the account memo. The value can come
+  from an existing memo or a block overlay, so the statement concerns
+  the returned value alone.
 
   At a visited account, use zero balance, zero nonce and
   `tx.block.consts.emptyCodeHash` for absence. Compare pre and post
