@@ -411,6 +411,12 @@ no query below 32; one exact preimage query and its actual full answer at or abo
 | `src/ethereum/forks/amsterdam/incremental_mpt.py:466–670`, C19/C23/Q60 | `update : Ref → Nibbles → ByteArray → m (Except TrieError Ref)` under plain Monad/KeccakQuery; **supplied**, every finite nominal input | None/equal leaf rebuild; unequal leaf completes old side, new side, exactly 16 branch, optional preserving prefix; matched ext descends into original child even with empty path; split suffix 1 retains original child, longer suffix wraps it; terminal branch retains all actual slots; nonterminal bounds precede selected original-child recursion and fresh parent; reached stub/bounds return bare typed error; underlying query failure is forwarded | Private bounded packed offset scan, independent copying List/HP/RLP/CPS reference and all-input full literal action equality; proper-child structural totality, maximal-prefix digit distinction and nonempty extension split; no LawfulMonad/WF/source premise | UpdateCallerProofs uses only public update_branch_oob; UpdateGuards U01–31 observes full recursive fields/errors/raw/cache/preimages/answers/state, arbitrary actual arity, empty-extension descent, all own widths 31/32/33 and joined-prefix boundaries, seeded distinct/repeated/constant full 32-byte answers, each first-query failure in both transformer orders and Count 38 versus 27; direct private helper controls colocated in Update |
 | `src/ethereum/forks/amsterdam/incremental_mpt.py:661–670`, Q60 typed IndexError adaptation | `update_branch_oob` with actual bounded key digit and unrestricted supplied arity; **supplied** (§7.0.10) | Exact `.malformed (.branchIndex index arity)` at a reached root nonterminal missing slot, with no completion/query/continuation or extra bind | Ordinary literal equation under plain Monad/KeccakQuery | Generic public-import caller; complete bounds precedence and nonlawful pure-count 1 cases |
 
+In the concrete `Id` interpretation, the private `update_replaces_present` proof
+starts from a successful present lookup and a nonempty replacement. It proves
+that `update` succeeds, that lookup returns the complete replacement bytes at
+the selected key, and that every other key keeps its exact lookup result.
+See §7.2 for the proof boundary.
+
 The offset worker retains the original key and offset while traversing branches,
 scans only the bounded extension/leaf window, and copies suffix/prefix paths when
 constructing fresh outputs. Recursion measures only original Node/Ref proper
@@ -1626,6 +1632,12 @@ the same stub in two slots. They compare all sixteen slots per branch, the
 complete terminal bytes, parent wire and cached digest, and the sole hash
 query on each complete parent wire.
 
+**Present-key overwrite (C23/Q60).** A focused comparison starts from the
+admitted account witness of the positive Amsterdam `test_sstore_zero_to_nonzero`
+fixture. Each of its seven reached account rewrites is applied independently
+to the original tree. Lean and both pinned EELS modes agree on the complete
+old and replacement wires and on the six other account lookups per rewrite.
+
 **Local reached-branch controls (Q60; supplied).** BranchCallerProofs/BranchGuards
 and branch_differential.py cover actual census/terminal dispatch, complete every-slot
 wire construction, witness raw/hash/cache gates, updated survivor top Enc, immediate
@@ -2471,6 +2483,14 @@ belongs to `EthSecurity` and remains open (D5).
   direct empty insertion lies outside nonempty encoded-map laws. The supplied mkExt
   sketch still needs canonical retained-child/embedding premises and a nonempty prefix
   for branch/stub children: an empty prefix creates an empty-path extension.
+- The private present-key overwrite proof is discharged on finite bare inputs
+  at concrete `Id`. Assume `lookup t k = .ok (some old)` and `0 < v.size`.
+  Then `update t k v` returns `.ok (some node)` and `lookup (some node) k`
+  returns `.ok (some v)`. At each `other ≠ k`, the new and old lookups are
+  equal as complete `Except TrieError (Option ByteArray)` results. The local
+  proof follows the successful path through the original children. At a
+  branch, replacement preserves the slot count and changes only the selected
+  slot. No representation invariant is needed for this lookup law.
 - Simulation for the **root-compatible** abstraction relation remains open. At the
   concrete Id interpretation and the complete source/representation premises:
   `represents t m → v ≠ ByteArray.empty → Id.run (update t k v) = .ok t' →
@@ -2563,11 +2583,12 @@ Terminal branch dispatch precedes selected-slot bounds, and only the selected ch
 The valid-selected-access source bridge is separate from the typed missing-slot adaptation.
 Extension/branch/leaf cases partition keys; the supplied update preserves C23 constructors;
 the supplied deletion worker compresses only the reached C24/C25 cases. The compatible source
-identity/dirty-state premise is separate from nominal Enc equality. Map-level lookup preservation
-and the updated value law remain separate obligations; the local update reference equality does
-not prove them. A collapse onto a stub must resolve that stub or fail, which explains
-order-dependent success. Witness decoding tracks the current path: an on-path repeat rejects a
-cycle. Q55's baseline enters each shared sibling occurrence separately and obtains its eligible
+identity/dirty-state premise is separate from nominal Enc equality. A present-key
+nonempty overwrite at concrete `Id` preserves all other complete lookup results
+and returns the replacement bytes at the selected key (§7.2). Root-compatible
+map simulation remains open. A collapse onto a stub must resolve that stub or
+fail, which explains order-dependent success. Witness decoding tracks the current
+path so an on-path repeat rejects a cycle. Q55's baseline enters each shared sibling occurrence separately and obtains its eligible
 raw digest before parsing; completed-node reuse is a separate B15 refinement. Preserve the source
 encoding of unchanged nodes and re-encode only dirtied paths. Consequently canonical root
 uniqueness and successful update order independence apply only under canonical-representation
@@ -2641,8 +2662,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   and private all-input mkBranch reference/effect/field controls are supplied in §3.
   Update and exact update_branch_oob are supplied, with private all-input plain-Monad
   List/CPS equality, original-child totality and U01–31 complete-field/effect/parser
-  controls. Delete and both approved laws are supplied with separate independent
-  List-wire/CPS equality, private source-control metadata, strict visited/no-op
+  controls. Concrete `Id` present-key overwrite and exact preservation of other
+  lookup results are supplied in §7.2. The lookup law for inserting an absent key
+  and root-compatible map simulation remain open. Delete and both approved laws
+  are supplied with separate independent List-wire/CPS equality, private
+  source-control metadata, strict visited/no-op
   completion and the scoped deletion-family 01–32 controls (§3). Encoded mptSet and its
   §7.0.10 equation are supplied with private opaque-provider/List whole-action
   equality, passing focused controls and scoped frontend comparisons (§3).

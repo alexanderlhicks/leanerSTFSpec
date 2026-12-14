@@ -5,6 +5,7 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 import STFSpec.Commit.Leaf
 import STFSpec.Commit.ChildRef
 import STFSpec.Commit.TrieError
+import STFSpec.Commit.Lookup
 
 /-!
 # Total bare partial-trie insertion
@@ -411,5 +412,232 @@ private def countChild : Node :=
   let k := fun n => (pure (.ok (some n)) : Count (Except TrieError Ref))
   (@cursor Count inferInstance countQuery root key 0 value k).ticks ==
     (@reference Count inferInstance countQuery root key.toList value k).ticks
+
+
+private theorem overwrite_leaf_completion (path : Nibbles) (value : ByteArray) :
+    ∃ enc, Id.run (mkLeaf (m := Id) path value) = .leaf path value enc := by
+  let wire := Rlp.encode (assembleInternalNode (some (.leaf path (.bytes value))))
+  by_cases short : wire.size < 32
+  · rw [mkLeaf, ite_eq_left short]
+    exact ⟨_, rfl⟩
+  · rw [mkLeaf, ite_eq_right short]
+    exact ⟨_, rfl⟩
+
+private theorem overwrite_ext_completion (path : Nibbles) (child : Node) :
+    ∃ enc, Id.run (freshExt (m := Id) path child) = .ext path child enc := by
+  let wire := Rlp.encode (.list [.bytes (nibbleListToCompact path false), childRef (some child)])
+  by_cases short : wire.size < 32
+  · rw [freshExt, ite_eq_left short]
+    exact ⟨_, rfl⟩
+  · rw [freshExt, ite_eq_right short]
+    exact ⟨_, rfl⟩
+
+private theorem overwrite_branch_completion (slots : Array Ref) (value : ByteArray) :
+    ∃ enc, Id.run (freshBranch (m := Id) slots value) = .branch slots value enc := by
+  let wire := Rlp.encode (branchItem slots value)
+  by_cases short : wire.size < 32
+  · rw [freshBranch, ite_eq_left short]
+    exact ⟨_, rfl⟩
+  · rw [freshBranch, ite_eq_right short]
+    exact ⟨_, rfl⟩
+
+private theorem matched_prefix_window (path key : Nibbles) (pos : Nat)
+    (same : path = (key.drop pos).take path.size) : prefixWindow path key pos = path.size := by
+  have size := congrArg Nibbles.size same
+  rw [Nibbles.size_take] at size
+  have bounded : path.size ≤ (key.drop pos).size := by omega
+  have prefixes : path.take path.size = (key.drop pos).take path.size := by
+    rwa [Nibbles.take_size]
+  have lower := (Nibbles.take_eq_iff_le_commonPrefixLength path (key.drop pos) path.size
+    (Nat.le_refl _) bounded).mp prefixes
+  have upper := commonPrefixLength_le_left path (key.drop pos)
+  rw [prefixWindow_model, ← Nibbles.toList_drop, ← commonPrefixLength_eq_model]
+  exact Nat.le_antisymm upper lower
+
+private theorem suffix_ne_of_matching_prefix (path selected other : Nibbles)
+    (left : path = selected.take path.size) (right : path = other.take path.size)
+    (different : other ≠ selected) : other.drop path.size ≠ selected.drop path.size := by
+  intro tails
+  apply different
+  apply Nibbles.ext
+  have equalHead := congrArg Nibbles.toList (right.symm.trans left)
+  have equalTail := congrArg Nibbles.toList tails
+  rw [Nibbles.toList_take, Nibbles.toList_take] at equalHead
+  rw [Nibbles.toList_drop, Nibbles.toList_drop] at equalTail
+  calc
+    other.toList = other.toList.take path.size ++ other.toList.drop path.size :=
+      (List.take_append_drop _ _).symm
+    _ = selected.toList.take path.size ++ selected.toList.drop path.size := by rw [equalHead, equalTail]
+    _ = selected.toList := List.take_append_drop _ _
+
+private theorem suffix_ne_of_matching_first (selected other : Nibbles)
+    (selectedMore : 0 < selected.size) (otherMore : 0 < other.size)
+    (same : other.get ⟨0, otherMore⟩ = selected.get ⟨0, selectedMore⟩)
+    (different : other ≠ selected) : other.drop 1 ≠ selected.drop 1 := by
+  intro tails
+  apply different
+  apply Nibbles.ext
+  have pieces (key : Nibbles) (more : 0 < key.size) :
+      key.toList = key.get ⟨0, more⟩ :: (key.drop 1).toList := by
+    rw [Nibbles.toList_drop, ← Nibbles.getElem_toList key 0 more]
+    exact (List.getElem_cons_drop (as := key.toList) (i := 0)
+      (by rw [Nibbles.length_toList]; exact more)).symm
+  rw [pieces other otherMore, pieces selected selectedMore, same, tails]
+
+private theorem equal_empty_nibbles (left right : Nibbles) (hl : left.size = 0) (hr : right.size = 0) :
+    left = right := by
+  apply Nibbles.ext
+  have leftEmpty : left.toList = [] := List.eq_nil_iff_length_eq_zero.mpr (by rw [Nibbles.length_toList, hl])
+  have rightEmpty : right.toList = [] := List.eq_nil_iff_length_eq_zero.mpr (by rw [Nibbles.length_toList, hr])
+  exact leftEmpty.trans rightEmpty.symm
+
+set_option maxHeartbeats 2400000 in
+private theorem existing_cursor_replaces (root : Ref) (key : Nibbles) (pos : Nat)
+    (old value : ByteArray) (present : lookup root (key.drop pos) = .ok (some old))
+    (nonempty : 0 < value.size) :
+    ∃ node, (∀ next : Node → Id (Except TrieError Ref), cursor (m := Id) root key pos value next = next node) ∧
+      lookup (some node) (key.drop pos) = .ok (some value) ∧
+      ∀ other, other ≠ key.drop pos → lookup (some node) other = lookup root other := by
+  cases atRoot : root with
+  | none => rw [atRoot, lookup_none] at present; cases Except.ok.inj present
+  | some node =>
+    cases atNode : node with
+    | hashed hash => rw [atRoot, atNode, lookup_hashed] at present; contradiction
+    | leaf path bytes enc =>
+      rw [atRoot, atNode, lookup_leaf] at present
+      by_cases same : path = key.drop pos
+      · obtain ⟨completed, wire⟩ := overwrite_leaf_completion path value
+        refine ⟨.leaf path value completed, ?_, ?_, ?_⟩
+        · intro next
+          rw [cursor, ite_eq_left ((leaf_match path key pos).mpr (by rw [same, Nibbles.toList_drop]))]
+          change next (Id.run (mkLeaf (m := Id) path value)) = _
+          rw [wire]
+        · rw [lookup_leaf, ite_eq_left same]
+        · intro other different
+          have misses : path ≠ other := fun equal => different (equal.symm.trans same)
+          rw [lookup_leaf, lookup_leaf, ite_eq_right misses, ite_eq_right misses]
+      · rw [ite_eq_right same] at present
+        cases Except.ok.inj present
+    | ext path child enc =>
+      rw [atRoot, atNode, lookup_ext] at present
+      by_cases same : path = (key.drop pos).take path.size
+      · rw [ite_eq_left same, Nibbles.drop_drop] at present
+        obtain ⟨updated, step, read, preserved⟩ := existing_cursor_replaces (some child) key (pos + path.size)
+          old value present nonempty
+        obtain ⟨completed, wire⟩ := overwrite_ext_completion path updated
+        have window := matched_prefix_window path key pos same
+        refine ⟨.ext path updated completed, ?_, ?_, ?_⟩
+        · intro next
+          rw [cursor, ite_eq_left window, window, step]
+          change next (Id.run (freshExt (m := Id) path updated)) = _
+          rw [wire]
+        · rw [lookup_ext, ite_eq_left same, Nibbles.drop_drop, read]
+        · intro other different
+          rw [lookup_ext, lookup_ext]
+          by_cases prefixMatch : path = other.take path.size
+          · rw [ite_eq_left prefixMatch, ite_eq_left prefixMatch]
+            apply preserved
+            rw [← Nibbles.drop_drop]
+            exact suffix_ne_of_matching_prefix path (key.drop pos) other same prefixMatch different
+          · rw [ite_eq_right prefixMatch, ite_eq_right prefixMatch]
+      · rw [ite_eq_right same] at present
+        cases Except.ok.inj present
+    | branch slots terminal enc =>
+      rw [atRoot, atNode] at present
+      by_cases more : pos < key.size
+      · have tail : 0 < (key.drop pos).size := by rw [Nibbles.size_drop]; omega
+        have selected : ((key.drop pos).get ⟨0, tail⟩).val = (key.get ⟨pos, more⟩).val := by
+          simp only [Nibbles.get_drop, Nat.add_zero]
+        let index := (key.get ⟨pos, more⟩).val
+        by_cases bounded : index < slots.size
+        · have inTail : ((key.drop pos).get ⟨0, tail⟩).val < slots.size := selected.symm ▸ bounded
+          rw [lookup_branch_index slots terminal enc _ tail inTail, Nibbles.drop_drop] at present
+          have child : slots[((key.drop pos).get ⟨0, tail⟩).val]'inTail = slots[index]'bounded := by
+            have sameIndex : (⟨_, inTail⟩ : Fin slots.size) = ⟨index, bounded⟩ := Fin.ext selected
+            exact congrArg (fun i : Fin slots.size => slots[i.val]'i.isLt) sameIndex
+          rw [child] at present
+          obtain ⟨updated, step, read, preserved⟩ := existing_cursor_replaces (slots[index]'bounded) key (pos + 1)
+            old value present nonempty
+          let changed := slots.set index (some updated) bounded
+          obtain ⟨completed, wire⟩ := overwrite_branch_completion changed terminal
+          refine ⟨.branch changed terminal completed, ?_, ?_, ?_⟩
+          · intro next
+            rw [cursor, dite_eq_left more, dite_eq_left bounded, step]
+            change next (Id.run (freshBranch (m := Id) changed terminal)) = _
+            rw [wire]
+          · have inChanged : ((key.drop pos).get ⟨0, tail⟩).val < changed.size := by
+              simpa only [changed, Array.size_set] using inTail
+            rw [lookup_branch_index changed terminal completed _ tail inChanged, Nibbles.drop_drop]
+            have written : changed[((key.drop pos).get ⟨0, tail⟩).val]'inChanged = some updated := by
+              simp only [changed, Array.getElem_set, selected, index, ite_true]
+            rw [written, read]
+          · intro other different
+            by_cases otherMore : 0 < other.size
+            · let otherIndex := (other.get ⟨0, otherMore⟩).val
+              by_cases otherBound : otherIndex < slots.size
+              · have newBound : otherIndex < changed.size := by
+                  simpa only [changed, Array.size_set] using otherBound
+                rw [lookup_branch_index _ _ _ other otherMore newBound,
+                  lookup_branch_index _ _ _ other otherMore otherBound]
+                by_cases sameIndex : index = otherIndex
+                · have newSlot : changed[otherIndex]'newBound = some updated := by
+                    simp only [changed, Array.getElem_set, sameIndex, ite_true]
+                  have oldSlot : slots[otherIndex]'otherBound = slots[index]'bounded :=
+                    congrArg (fun i : Fin slots.size => slots[i.val]'i.isLt)
+                      (Fin.ext sameIndex.symm : (⟨otherIndex, otherBound⟩ : Fin slots.size) = ⟨index, bounded⟩)
+                  rw [newSlot, oldSlot]
+                  apply preserved
+                  rw [← Nibbles.drop_drop]
+                  have equalFirst : other.get ⟨0, otherMore⟩ = (key.drop pos).get ⟨0, tail⟩ :=
+                    Fin.ext (sameIndex.symm.trans selected.symm)
+                  exact suffix_ne_of_matching_first (key.drop pos) other tail otherMore equalFirst different
+                · rw [Array.getElem_set_ne bounded otherBound sameIndex]
+              · have outside : slots.size ≤ otherIndex := Nat.le_of_not_gt otherBound
+                have newOutside : changed.size ≤ otherIndex := by
+                  simpa only [changed, Array.size_set] using outside
+                rw [lookup_branch_oob _ _ _ other otherMore newOutside,
+                  lookup_branch_oob _ _ _ other otherMore outside, Array.size_set]
+            · rw [lookup_branch_emptyKey changed terminal completed other (Nat.eq_zero_of_not_pos otherMore),
+                lookup_branch_emptyKey slots terminal enc other (Nat.eq_zero_of_not_pos otherMore)]
+        · have outside : slots.size ≤ ((key.drop pos).get ⟨0, tail⟩).val := by rw [selected]; omega
+          rw [lookup_branch_oob slots terminal enc _ tail outside] at present
+          contradiction
+      · have exhausted : (key.drop pos).size = 0 := by rw [Nibbles.size_drop]; omega
+        obtain ⟨completed, wire⟩ := overwrite_branch_completion slots value
+        refine ⟨.branch slots value completed, ?_, ?_, ?_⟩
+        · intro next
+          rw [cursor, dite_eq_right more]
+          change next (Id.run (freshBranch (m := Id) slots value)) = _
+          rw [wire]
+        · rw [lookup_branch_emptyKey slots value completed _ exhausted, ite_eq_right (Nat.ne_of_gt nonempty)]
+        · intro other different
+          have otherMore : 0 < other.size := by
+            by_cases positive : 0 < other.size
+            · exact positive
+            · exact False.elim (different (equal_empty_nibbles other (key.drop pos)
+                (Nat.eq_zero_of_not_pos positive) exhausted))
+          by_cases bounded : (other.get ⟨0, otherMore⟩).val < slots.size
+          · rw [lookup_branch_index _ _ _ other otherMore bounded,
+              lookup_branch_index _ _ _ other otherMore bounded]
+          · rw [lookup_branch_oob _ _ _ other otherMore (Nat.le_of_not_gt bounded),
+              lookup_branch_oob _ _ _ other otherMore (Nat.le_of_not_gt bounded)]
+termination_by sizeOf root
+decreasing_by
+  · rw [atRoot, atNode]
+    exact ext_smaller _ _ _
+  · rw [atRoot, atNode]
+    exact branch_smaller _ _ _ _ _
+
+/-- A present-key overwrite returns the exact new bytes at that key and preserves every other
+lookup result, including errors. -/
+private theorem update_replaces_present (root : Ref) (key : Nibbles) (old value : ByteArray)
+    (present : lookup root key = .ok (some old)) (nonempty : 0 < value.size) :
+    ∃ node, Id.run (update (m := Id) root key value) = .ok (some node) ∧
+      lookup (some node) key = .ok (some value) ∧
+      ∀ other, other ≠ key → lookup (some node) other = lookup root other := by
+  obtain ⟨node, action, found, preserved⟩ := existing_cursor_replaces root key 0 old value
+    (by simpa only [Nibbles.drop_zero] using present) nonempty
+  exact ⟨node, action _, by simpa only [Nibbles.drop_zero] using found,
+    by simpa only [Nibbles.drop_zero] using preserved⟩
 
 end STFSpec.Commit
