@@ -532,14 +532,15 @@ big-endian digits, including leading zeros. For `i = 0,…,31`,
 `byte_i = UInt8.ofNat (x.toNat >>> (8 * (31 - i)))`; begin with
 `14695981039346656037 : UInt64` and take
 `(acc xor byte_i.toUInt64) * 1099511628211`, wrapping modulo `2^64`.
-The streaming structural executable equals a legible List fold by ordinary
-all-input induction over an abstract step. The reference's numeric digit model
-may be unfolded; callers use public observer/equality laws for Hash32.
+The executable folds the fixed digit positions. Moving the digit extraction
+from the mapped list into the fold step proves equality to the reference for
+every input. The reference's numeric digit model may be unfolded. Callers use
+public observer and equality laws for Hash32.
 
 | Source / support authority | Lean declaration and public type | Domain / effects / failures | Public law / status | Regression evidence |
 |---|---|---|---|---|
 | Q51; nonprotocol Lean support, no EELS hash counterpart | `Hash32.tableHashReference : Hash32 → UInt64` | All Hash32 values; exact 32-digit model above; no state/oracle effect or failure channel | Functional model **discharged** | `Hash32TableGuards.lean`; independent Python arithmetic in `STFSpec/Conformance/Base/hash32_table_support.py` |
-| Q51; D25 executable/model seam | `Hash32.tableHash : Hash32 → UInt64` | All Hash32 values; structural 32-step loop, no intermediate byte buffer/list | `Hash32.tableHash_eq_reference (x : Hash32) : tableHash x = tableHashReference x`; **discharged** | Zero/all-255, every bit and byte position, leading-zero/indexed/random inputs; complete UInt64 comparisons |
+| Q51; D25 executable/model seam | `Hash32.tableHash : Hash32 → UInt64` | All Hash32 values; 32 digit positions, no intermediate byte buffer/list | `Hash32.tableHash_eq_reference (x : Hash32) : tableHash x = tableHashReference x`; **discharged** | Zero/all-255, every bit and byte position, leading-zero/indexed/random inputs; complete UInt64 comparisons |
 | Q51; Std table adapter | `Hashable Hash32`; `hash_eq_reference (x : Hash32) : hash x = tableHashReference x` | Actual equality retained; no additional BEq, seed, dependency or rejection | Generic `LawfulBEq`, `EquivBEq`, `LawfulHashable`; functional compatibility **discharged** | `Hash32TableCallerProofs.lean`: model, numeric/byte congruence and public Std insertion/overwrite/different-key/equal-observer clients; guards synthesize Q84 Address/Bytes32 support and reject unapproved widths |
 
 The actual Hash32 instance supplies the prerequisites of public Std map laws.
@@ -564,13 +565,14 @@ regressions; they do not establish physical release or recommend HashMap for
 revertible snapshots. Public lookup laws apply regardless of support-hash or
 bucket collisions; the driver does not depend on an internal bucket layout.
 
-Emitted execution uses a captured callback, UInt64 boxing/unboxing and Nat-shift
-temporaries: each of the 32 iterations shifts the complete 256-bit Nat observer.
-“Streaming” excludes an intermediate byte sequence; it does not
-mean allocation-free. No distribution, throughput, worst-case or expected-cost
-claim follows. C1–C4 and D2 fixed-byte representation measurements remain open;
-compare actual future NodeDB construction and adversarial distributions as
-ARCHITECTURE §5.0 requires. No measured cost exception is adopted here.
+Emitted execution specializes the fold over the fixed position list. Each
+iteration calls the digit step directly with an unboxed UInt64 accumulator and
+shifts the complete 256-bit Nat observer. The shifts can still allocate.
+A comparison on authenticated prehashed witness keys checks complete map
+values and bucket loads before timing table construction. It measures small
+table construction on that workload. C1–C4, D2 fixed-byte representation cost,
+and the wider distribution and end-to-end comparisons in ARCHITECTURE §5.0
+remain open.
 
 ### Implemented observation-key table support (Q84)
 

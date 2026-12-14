@@ -10,7 +10,8 @@ import STFSpec.Base.Bytes
 Library `EthBase`: exact-length byte construction, big-endian numeric observers,
 and lawful lexicographic ordering at every width, including zero.
 A packed shift encoder and Horner decoder equal legible positional models.
-Hash32, Address and Bytes32 share one nonprotocol table-support loop (Q51, Q84).
+Hash32, Address and Bytes32 share the nonprotocol table-support digit and step
+definitions (Q51, Q84).
 
 Spec guidance: `STFSpec/informal/modules/EthBase.md`.
 Reference: locked `ethereum-types` 0.4.1, `ethereum_types/bytes.py:29`.
@@ -769,18 +770,15 @@ def tableHashReference (x : Hash32) : UInt64 :=
   ((List.range 32).map (observationHashByte 32 x.toNat)).foldl observationHashStep
     14695981039346656037
 
-/-- Structural streaming table support, without an intermediate byte list or buffer.
-The callback and Nat shifts can allocate; this is not an allocation-free claim. -/
+/-- Fold the fixed digit positions without allocating an intermediate byte sequence.
+The compiled fold calls the digit step directly. Nat shifts can still allocate. -/
 def tableHash (x : Hash32) : UInt64 :=
-  observationHashFold (fun i acc ↦ observationHashStep acc (observationHashByte 32 x.toNat i))
-    32 0 14695981039346656037
+  (List.range 32).foldl (fun acc i ↦ observationHashStep acc (observationHashByte 32 x.toNat i))
+    14695981039346656037
 
 /-- The executable table support equals its complete 32-digit reference on every value. -/
 theorem tableHash_eq_reference (x : Hash32) : tableHash x = tableHashReference x := by
-  simpa only [tableHash, tableHashReference, List.foldl_map, List.range_eq_range'] using
-    observationHashFold_eq
-      (fun i acc ↦ observationHashStep acc (observationHashByte 32 x.toNat i))
-      32 0 14695981039346656037
+  simp only [tableHash, tableHashReference, List.foldl_map]
 
 /-- Hash-table support only. Actual equality supplies the generic lawful hash instances;
 this instance performs no protocol hash query and allows support-hash collisions. -/
