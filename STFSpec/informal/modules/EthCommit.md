@@ -913,6 +913,8 @@ refinement remain conditional under B3/NEW-COMMIT-1; this is no full gate closur
 | `src/ethereum/forks/amsterdam/incremental_mpt.py:885–984,1046–1065` | Private `decodeRoot_query_transport`, `decodeWitness_query_transport` | A map that preserves `pure`, `bind` and every complete `KeccakQuery` action transports both decoder actions on the same inputs. | The equality covers the complete action, including typed failures and the secured wrapper. | Both monads use plain `Monad`. The proof uses the supplied map laws and the decoder’s existing recursion. Section 4 records the checks. |
 | `src/ethereum/forks/amsterdam/incremental_mpt.py:885–907,937–984,1046–1065` | Private `decodeRoot_id_positive`, `decodeWitness_id_positive`, `positiveExtension_descend` and `positiveBranch_descend` | Success at concrete `Id` gives a nonempty path for each decoded extension. The certificate descends through the extension child and through every selected branch slot. Empty nodes and unresolved stubs are endpoints. | The private proof uses the existing path check before child resolution. | The wrapper law covers both values of `secured`. Section 4 compares successful results with pinned EELS under assertions. |
 | `src/ethereum/forks/amsterdam/incremental_mpt.py:910–929,937–984,1046–1054` | Private `decodeRoot_id_keeps_encoding` and `authentic_decoded_root_cache` | A materialized `decodeRoot` result at a fixed `Id` query carries the exact stored root bytes. The cached digest is absent below 32 bytes and is the supplied query’s answer from 32 bytes onward. | The laws assume a successful materialized node. Empty roots take their existing paths. | If `NodeDB.Authentic` holds for the same query function, the cached digest in the long case is the lookup key. Section 4 checks the threshold and alias-key cases. |
+| `src/ethereum/forks/amsterdam/incremental_mpt.py:910–929,937–984,1046–1065` | Private `decodeWitness_id_root` and `decodeWitness_id_keeps_encoding` | A materialized witness root at a fixed `Id` query carries the same stored bytes and cached answer as the underlying `decodeRoot` result for either secured flag. | The laws assume wrapper success and use the existing postcheck when secured. | The cache is absent below 32 bytes. For an eligible row the existing root law identifies its digest with the lookup key under authenticity for the same query. |
+| `src/ethereum/forks/amsterdam/incremental_mpt.py:47,952,987–1013,1046–1065` | Private `DepthAtMost` and `secured_decode_depth` | A successful secured `Id` decode returns a tree with at most 65 node occurrences on each path. Absence contributes zero occurrences. A leaf or unresolved stub contributes one. | Positive extension paths consume at least one nibble. A branch consumes one. The proof uses the successful postcheck. | The certificate is a proposition about the returned tree. It supplies no bound on the decoder's work before the check, host resources or whole witness agreement. |
 | `src/ethereum/forks/amsterdam/incremental_mpt.py:47,987–1013` | `securedTrieKeyNibbles : Nat` (64); `securedPathsOk : Ref → Nat → Bool`, every finite bare root and remaining count | Pure Boolean over every decoded occurrence: absence and hashed stubs pass; a leaf needs `path.size = remaining`; an extension needs `path.size < remaining`, its child checked at `remaining - path.size`; a branch needs `0 < remaining`, each child checked at `remaining - 1` | None; which check fails, and traversal order, are not observable (Q90) | Public `securedPathsOk_none/_hashed/_leaf/_ext/_branch` equations; `DecoderGuards` secured controls; complete source comparison below |
 
 The private outer recursion decreases the finite list of database keys outside
@@ -1675,6 +1677,14 @@ queries, underlying failures and typed errors.
 `Id` query to check the complete decoded leaf at stored widths 31, 32
 and 33, both under a key equal to the query answer and under an alias.
 They also cover the supplied empty-root bypass and a stored empty node.
+
+**Witness root cache and secured depth (Q55, Q90).** Out-of-tree controls
+compare the complete witness result with pinned EELS under assertions. They cover
+a 64-nibble leaf under either flag, 31-, 32- and 33-byte unsecured root wires,
+valid extension and branch cases, an unresolved stub and an empty trie. A fixed
+synthetic Lean query checks the cached answer at an alias key. The existing
+secured guards cover the path-check boundaries. Kernel replay checks the depth
+certificate for every successful secured `Id` result.
 
 **Present-key overwrite (C23/Q60).** An out-of-tree comparison starts from the
 admitted account witness of the positive Amsterdam `test_sstore_zero_to_nonzero`
@@ -2612,13 +2622,18 @@ The collision pair consists of a DB entry (or an inline subterm) and a node enco
   complete input bytes for each matched query. A caller must supply the
   action map and its preservation laws. Claimed-hash authenticity is
   a separate obligation.
-- With a fixed `Id` query, a successful materialized root has the exact
-  bytes of its database row. The private root law gives an absent cached
-  digest below 32 bytes and the query answer at or above 32 bytes (§3).
-  Authenticity for that same query identifies the long cache answer
-  with the lookup key. The empty-root bypass and the decoded empty node
-  have separate outcomes. Finite acyclic pinned source cache agreement
-  additionally needs RLP, `Encodable` and host compatibility.
+- With a fixed `Id` query, a materialized `decodeRoot` or `decodeWitnessToMpt`
+  result has the exact bytes of its database row (§3). The cached digest is
+  absent below 32 bytes and is the query answer at or above 32 bytes.
+  Authenticity for that same query identifies a present cache answer with the
+  lookup key. The empty-root bypass and the decoded empty node have separate
+  outcomes. Finite acyclic pinned source cache agreement also needs RLP,
+  `Encodable` and host compatibility.
+- Successful secured decoding in `Id` combines the positive extensions
+  certificate with the completed path check to bound every returned path
+  by 65 node occurrences (§3). It gives a bound for one path in the
+  returned tree. Decoder work before the check and total occurrence count
+  in the presence of sharing remain separate obligations.
 - An absent digest reference yields its complete hash without entering the child
   or calling the inline continuation. An extension whose decoded path is nonempty
   preserves that stub and its supplied parent `Enc`. These equations are private
@@ -2853,16 +2868,19 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Non-canonical acceptance** (C16, C19) is verified only on hand-made examples; no fixture exercises it, and upstream has not been asked whether it is intended. The `0x80` flip (C16(f)) means "extra unused entries are harmless" is false in general.
 - **Decoder composition (Q55; partial W1):** §3 supplies the complete generic
   decoders, local operational laws and private action transport. The
-  materialized `Id` root law identifies the stored bytes and, with
-  authenticity and eligible raw length, the cached digest. Section 4
-  supplies finite state, failure and source controls. Whole root binding,
+  fixed-query `Id` laws identify the stored bytes of materialized bare and
+  witness roots. Authenticity for that query and eligible raw length
+  identify the cached digest with the lookup key. Section 4 supplies finite
+  state, failure and source controls. Whole root binding,
   coherent F20 constants at consumers, consumer `Id` and error bridges,
   a public security bridge, query lifetime, whole cache/update/root/source
   simulation and W1 remain open.
 - **Exponential decode on DAG witnesses** (C17) remains DISC-004. Q55's no-completed-memo baseline supplies sequencing, not a production cost bound; a B15 memo needs value/cache/path/effect/first-error refinement and host compatibility, distinct from F6 and DISC-001. No guest cycle budget or resource policy is adopted.
 - **Decoded extension paths (C14–C15):** the decoder supplies private
   nonempty-extension and descent laws on successful concrete decoding (§3,
-  §7.6). Preservation through mutation and a generic-action law remain open.
+  §7.6). The successful secured `Id` wrapper combines these laws with its
+  postcheck to bound returned paths by 65 node occurrences. Preservation
+  through mutation and a generic-action law remain open.
 
 - **Inline witness representation:** the complete decoder privately composes inherited Encodable, exact reencoding/reparsing and strict actual-subterm descent at C15 (§3). Whole accepted-witness representation/source simulation and cache/update bundles remain open.
 - **Order-sensitivity conjectures** (§7.5) are unproved; the mixed-order counterexample is verified.

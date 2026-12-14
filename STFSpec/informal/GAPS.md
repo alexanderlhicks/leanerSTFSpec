@@ -761,16 +761,19 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Non-canonical acceptance** (C16, C19) is verified only on hand-made examples; no fixture exercises it, and upstream has not been asked whether it is intended. The `0x80` flip (C16(f)) means "extra unused entries are harmless" is false in general.
 - **Decoder composition (Q55; partial W1):** §3 supplies the complete generic
   decoders, local operational laws and private action transport. The
-  materialized `Id` root law identifies the stored bytes and, with
-  authenticity and eligible raw length, the cached digest. Section 4
-  supplies finite state, failure and source controls. Whole root binding,
+  fixed-query `Id` laws identify the stored bytes of materialized bare and
+  witness roots. Authenticity for that query and eligible raw length
+  identify the cached digest with the lookup key. Section 4 supplies finite
+  state, failure and source controls. Whole root binding,
   coherent F20 constants at consumers, consumer `Id` and error bridges,
   a public security bridge, query lifetime, whole cache/update/root/source
   simulation and W1 remain open.
 - **Exponential decode on DAG witnesses** (C17) remains DISC-004. Q55's no-completed-memo baseline supplies sequencing, not a production cost bound; a B15 memo needs value/cache/path/effect/first-error refinement and host compatibility, distinct from F6 and DISC-001. No guest cycle budget or resource policy is adopted.
 - **Decoded extension paths (C14–C15):** the decoder supplies private
   nonempty-extension and descent laws on successful concrete decoding (§3,
-  §7.6). Preservation through mutation and a generic-action law remain open.
+  §7.6). The successful secured `Id` wrapper combines these laws with its
+  postcheck to bound returned paths by 65 node occurrences. Preservation
+  through mutation and a generic-action law remain open.
 
 - **Inline witness representation:** the complete decoder privately composes inherited Encodable, exact reencoding/reparsing and strict actual-subterm descent at C15 (§3). Whole accepted-witness representation/source simulation and cache/update bundles remain open.
 - **Order-sensitivity conjectures** (§7.5) are unproved; the mixed-order counterexample is verified.

@@ -1481,4 +1481,98 @@ private theorem authentic_decoded_root_cache (emptyRoot : Hash32) (db : NodeDB)
   exact ⟨raw, present, encoding⟩
 
 end
+
+section
+
+variable [query : KeccakQuery Id]
+
+private theorem decodeWitness_id_root (emptyRoot : Hash32) (db : NodeDB) (r : Hash32)
+    (secured : Bool) (trie : IncrementalMPT)
+    (success : decodeWitnessToMpt (m := Id) emptyRoot db r secured = .ok trie) :
+    decodeRoot (m := Id) emptyRoot db r = .ok trie.root ∧
+      (secured = true → securedPathsOk trie.root securedTrieKeyNibbles = true) := by
+  rw [decodeWitnessToMpt_eq, id_bind_pure_action] at success
+  cases decoded : decodeRoot (m := Id) emptyRoot db r with
+  | error failure => rw [decoded] at success; contradiction
+  | ok root =>
+    rw [decoded] at success
+    by_cases rejected : (secured && !securedPathsOk root securedTrieKeyNibbles) = true
+    · simp [Except.bind, rejected] at success
+    · simp only [Except.bind, rejected] at success
+      cases success
+      refine ⟨rfl, ?_⟩
+      intro isSecured
+      cases checked : securedPathsOk root securedTrieKeyNibbles with
+      | false => simp [isSecured, checked] at rejected
+      | true => rfl
+
+private theorem decodeWitness_id_keeps_encoding (emptyRoot : Hash32) (db : NodeDB)
+    (key : Hash32) (secured : Bool) (trie : IncrementalMPT) (node : Node)
+    (success : decodeWitnessToMpt (m := Id) emptyRoot db key secured = .ok trie)
+    (materialized : trie.root = some node) :
+    ∃ raw, db.map[key]? = some raw ∧
+      carriesEncoding node ⟨raw, if raw.size < 32 then none else
+        some (KeccakQuery.keccak (m := Id) raw)⟩ := by
+  have reached := (decodeWitness_id_root emptyRoot db key secured trie success).1
+  rw [materialized] at reached
+  exact decodeRoot_id_keeps_encoding emptyRoot db key node reached
+
+end
+
+private inductive DepthAtMost : Ref → Nat → Prop where
+  | absent (bound : Nat) : DepthAtMost none bound
+  | hashed (key : Hash32) {bound : Nat} (positive : 0 < bound) :
+      DepthAtMost (some (.hashed key)) bound
+  | leaf (path : Nibbles) (value : ByteArray) (enc : Enc)
+      {bound : Nat} (positive : 0 < bound) :
+      DepthAtMost (some (.leaf path value enc)) bound
+  | extension (path : Nibbles) (child : Node) (enc : Enc)
+      {childBound bound : Nat} (advance : childBound < bound)
+      (fits : DepthAtMost (some child) childBound) :
+      DepthAtMost (some (.ext path child enc)) bound
+  | branch (children : Array Ref) (value : ByteArray) (enc : Enc)
+      {childBound bound : Nat} (advance : childBound < bound)
+      (fits : ∀ child ∈ children.toList, DepthAtMost child childBound) :
+      DepthAtMost (some (.branch children value enc)) bound
+
+private theorem secured_positive_depth (root : Ref) (remaining : Nat)
+    (shape : PositiveExtensions root) (checked : securedPathsOk root remaining = true) :
+    DepthAtMost root (remaining + 1) := by
+  revert remaining shape checked
+  refine (measure (fun root : Ref => sizeOf root)).wf.induction (C := fun root =>
+    ∀ remaining, PositiveExtensions root → securedPathsOk root remaining = true →
+      DepthAtMost root (remaining + 1)) root ?_
+  intro root ih remaining shape checked
+  cases root with
+  | none => exact .absent _
+  | some node =>
+    cases node with
+    | hashed key => exact .hashed key (by omega)
+    | leaf path value enc => exact .leaf path value enc (by omega)
+    | ext path child enc =>
+      obtain ⟨positive, childShape⟩ := positiveExtension_descend shape
+      rw [securedPathsOk_ext, Bool.and_eq_true] at checked
+      have shorter : path.size < remaining := of_decide_eq_true checked.1
+      have fits := ih (some child) (ext_child_smaller path child enc)
+        (remaining - path.size) childShape checked.2
+      exact .extension path child enc (by omega) fits
+    | branch slots value enc =>
+      rw [securedPathsOk_branch, Bool.and_eq_true] at checked
+      have positive : 0 < remaining := of_decide_eq_true checked.1
+      have every := List.all_eq_true.mp checked.2
+      refine .branch slots value enc (childBound := remaining - 1 + 1) (by omega) ?_
+      intro child member
+      cases shape with
+      | branch _ _ _ childShape =>
+        exact ih child (branch_child_smaller slots value enc _ member) (remaining - 1)
+          (childShape _ member) (every _ member)
+
+private theorem secured_decode_depth (emptyRoot root : Hash32)
+    (db : NodeDB) (trie : IncrementalMPT)
+    (success : decodeWitnessToMpt (m := Id) emptyRoot db root true = .ok trie) :
+    DepthAtMost trie.root (securedTrieKeyNibbles + 1) := by
+  have shape := decodeWitness_id_positive emptyRoot db root true trie success
+  have checked := (decodeWitness_id_root emptyRoot db root true trie success).2 rfl
+  exact secured_positive_depth trie.root securedTrieKeyNibbles shape checked
+
 end STFSpec.Commit
