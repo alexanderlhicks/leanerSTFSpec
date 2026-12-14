@@ -1392,9 +1392,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Checked preparation-halt paid-write result (Q137):** the internal helper
   supplies the checked pair in R-TOP-2 and returns the successful preparation
-  unchanged. Compose it with dispatch and the R-TOP-3 projection. Prove
-  the pinned ordinary and system caller projection with the reached reads and restored State. This does not
-  require equality with a retained mutable source set alias.
+  unchanged. The private top dispatch handoff supplies the reached creation
+  and call inputs. Wire them into execution and the R-TOP-3 projection.
+  Prove the pinned ordinary and system caller projection with the reached
+  reads and restored State. Q137 specifies the returned set at the call
+  boundary.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
   exact reached outer fault at Id and the empty-list bypass. Checked forwarding

@@ -21,6 +21,7 @@ import STFSpec.Vm.Runner.RunCertifiedPrecompile
 import STFSpec.Vm.Runner.RunChecked
 import STFSpec.Vm.Runner.Settlement
 import STFSpec.Vm.Runner.TopOutput
+import STFSpec.Vm.Runner.TopPreparation
 
 /-!
 # Private message dispatch
@@ -473,6 +474,50 @@ private theorem enabled_finishes_exactly {opening : Frame} (d : MeteredDispatch 
   unfold MeteredDispatch.nonTopReady? MeteredDispatch.selectedResult?
   rw [ran]
   rfl
+
+private inductive TopDispatch
+  | halt (output : TransactionOutput) (paid : AddrSet)
+  | create (ctx : FrameCtx) (opening : Frame) (paid : AddrSet)
+  | call (ctx : FrameCtx) (opening : Frame) (selection : MeteredDispatch opening) (paid : AddrSet)
+
+private def prepareTopDispatch {m : Type → Type} [Monad m] [KeccakQuery m]
+    (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment) (paid : AddrSet) :
+    VmM m TopDispatch := do
+  match ← prepareTopLevel env be te paid with
+  | .error (output, entryPaid) => pure (.halt output entryPaid)
+  | .ok (ctx, opening, reachedPaid) =>
+    if te.isCreate then
+      pure (.create ctx opening reachedPaid)
+    else
+      let selection ← prepareMeteredDispatch env ctx opening
+      pure (.call ctx opening selection reachedPaid)
+
+private theorem prepareTopDispatch_run (env : RunnerEnv Id) (be : BlockEnvironment)
+    (te : TransactionEnvironment) (paid : AddrSet) (world : VmWorld Id) :
+    ((prepareTopDispatch env be te paid).run world).run =
+      match ((prepareTopLevel env be te paid).run world).run with
+      | .error fault => .error fault
+      | .ok (.error (output, entryPaid), reached) => .ok (.halt output entryPaid, reached)
+      | .ok (.ok (ctx, opening, reachedPaid), reached) =>
+        if te.isCreate then .ok (.create ctx opening reachedPaid, reached)
+        else (((prepareMeteredDispatch env ctx opening).run reached).run).map
+          (fun (selection, final) => (.call ctx opening selection reachedPaid, final)) := by
+  rw [prepareTopDispatch, StateT.run_bind, ExceptT.run_bind]
+  generalize ((prepareTopLevel env be te paid).run world).run = prepared
+  rcases prepared with fault | ⟨received, reached⟩
+  · rfl
+  · rcases received with ⟨output, entryPaid⟩ | ⟨ctx, opening, reachedPaid⟩
+    · rfl
+    · cases create : te.isCreate
+      · change (StateT.run (do
+            let selection ← prepareMeteredDispatch env ctx opening
+            pure (TopDispatch.call ctx opening selection reachedPaid)) reached).run =
+          (((prepareMeteredDispatch env ctx opening).run reached).run).map
+            (fun (selection, final) => (.call ctx opening selection reachedPaid, final))
+        rw [StateT.run_bind, ExceptT.run_bind]
+        generalize ((prepareMeteredDispatch env ctx opening).run reached).run = dispatched
+        cases dispatched <;> rfl
+      · rfl
 
 /-- Project the selected completion, without running any part of the message
 again. An ordinary handoff has no output. A selected refund fault is still
