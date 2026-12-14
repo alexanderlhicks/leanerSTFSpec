@@ -1389,4 +1389,90 @@ private theorem cursor_leaf_split_tracks_old_occurrence
     rw [List.append_assoc]
     exact congrArg (parentPath ++ ·) dropOld
 
+
+private theorem cursor_extension_split_tracks_old_child
+    (path key : Nibbles) (child : Node) (previous : Enc) (pos : Nat) (value : ByteArray)
+    (shared : 0 < prefixWindow path key pos)
+    (oldTail : prefixWindow path key pos + 1 < path.size)
+    (newTail : prefixWindow path key pos < key.size - pos)
+    (finish : Node → Id (Except TrieError Ref)) :
+    let level := prefixWindow path key pos
+    let digit := path.get ⟨level, by omega⟩
+    let suffix := path.drop (level + 1)
+    let raw := Rlp.encode (.list [.bytes (nibbleListToCompact suffix false), childRef (some child)])
+    let oldEnc : Enc := ⟨raw, if raw.size < 32 then none else some (keccak256 raw)⟩
+    ∃ (slots : Array Ref) (branchEnc prefixEnc : Enc),
+      cursor (m := Id) (some (.ext path child previous)) key pos value finish =
+        finish (.ext (path.take level) (.branch slots ByteArray.empty branchEnc) prefixEnc) ∧
+      slots.size = 16 ∧ slots[digit.val]? = some (some (.ext suffix child oldEnc)) ∧
+      ∀ inherited : List (Fin 16),
+        inherited ++ path.toList =
+          ((inherited ++ (path.take level).toList) ++ [digit]) ++ suffix.toList := by
+  let level := prefixWindow path key pos
+  have withinOld : level < path.size := by omega
+  have withinNew : pos + level < key.size := by omega
+  let oldDigit := path.get ⟨level, withinOld⟩
+  let newDigit := key.get ⟨pos + level, withinNew⟩
+  let suffix := path.drop (level + 1)
+  let raw := Rlp.encode (.list [.bytes (nibbleListToCompact suffix false), childRef (some child)])
+  let oldEnc : Enc := ⟨raw, if raw.size < 32 then none else some (keccak256 raw)⟩
+  have builtOld : Id.run (freshExt (m := Id) suffix child) = .ext suffix child oldEnc := by
+    by_cases short : raw.size < 32
+    · rw [freshExt, ite_eq_left short]
+      simp only [oldEnc, short, ite_true]
+      rfl
+    · rw [freshExt, ite_eq_right short]
+      simp only [oldEnc, short, ite_false]
+      rfl
+  have different : oldDigit.val ≠ newDigit.val :=
+    fun equal => split_digits_distinct path key pos withinOld newTail (Fin.ext equal)
+  have oldEntries : (path.drop level).toList = oldDigit :: suffix.toList :=
+    drop_split_nibble path level withinOld
+  have newEntries : (key.drop (pos + level)).toList =
+      newDigit :: (key.drop (pos + level + 1)).toList :=
+    drop_split_nibble key (pos + level) withinNew
+  have suffixNonempty : suffix.toList ≠ [] := by
+    intro empty
+    have size : suffix.size = 0 := by rw [← Nibbles.length_toList, empty]; rfl
+    dsimp only [suffix] at size
+    rw [Nibbles.size_drop] at size
+    omega
+  obtain ⟨newEnc, builtNew⟩ := mkLeaf_id (key.drop (pos + level + 1)) value
+  let oldSide := Node.ext suffix child oldEnc
+  let newSide := Node.leaf (key.drop (pos + level + 1)) value newEnc
+  let before := (Array.replicate 16 (none : Ref)).setIfInBounds oldDigit.val (some oldSide)
+  let slots := before.setIfInBounds newDigit.val (some newSide)
+  obtain ⟨branchEnc, builtBranch⟩ := freshBranch_id slots ByteArray.empty
+  obtain ⟨prefixEnc, builtPrefix⟩ :=
+    freshExt_id (path.take level) (.branch slots ByteArray.empty branchEnc)
+  have sizeSlots : slots.size = 16 := by
+    simp only [slots, before, Array.size_setIfInBounds, Array.size_replicate]
+  have bounded : oldDigit.val < slots.size := by
+    simpa only [sizeSlots] using oldDigit.isLt
+  have priorBounded : oldDigit.val < before.size := by
+    simpa only [before, Array.size_setIfInBounds, Array.size_replicate] using oldDigit.isLt
+  have remains : slots[oldDigit.val]'bounded = some oldSide := by
+    dsimp only [slots]
+    rw [Array.getElem_setIfInBounds_ne priorBounded different.symm]
+    simp only [before, Array.getElem_setIfInBounds_self]
+  refine ⟨slots, branchEnc, prefixEnc, ?_, sizeSlots, ?_, ?_⟩
+  · rw [cursor, ite_eq_right (Nat.ne_of_lt withinOld)]
+    rw [oldEntries, newEntries]
+    cases carried : suffix.toList with
+    | nil => exact False.elim (suffixNonempty carried)
+    | cons first rest =>
+      simp only [← carried, Nibbles.ofList_toList, id_bind_eq_run, builtOld, builtNew, ite_eq_left shared]
+      change finish (Id.run (freshExt (m := Id) (path.take level)
+        (Id.run (freshBranch (m := Id) slots ByteArray.empty)))) = _
+      rw [builtBranch, builtPrefix]
+  · exact (Array.getElem?_eq_getElem bounded).trans (congrArg some remains)
+  · intro inherited
+    have split : (path.take level).toList ++ (path.drop level).toList = path.toList := by
+      simp only [Nibbles.toList_take, Nibbles.toList_drop, List.take_append_drop]
+    calc
+      inherited ++ path.toList = inherited ++ ((path.take level).toList ++ (path.drop level).toList) :=
+        congrArg (inherited ++ ·) split.symm
+      _ = ((inherited ++ (path.take level).toList) ++ [oldDigit]) ++ suffix.toList := by
+        rw [oldEntries]
+        simp only [List.append_assoc, List.singleton_append]
 end STFSpec.Commit
