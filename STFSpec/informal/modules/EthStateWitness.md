@@ -1,7 +1,7 @@
 # `EthStateWitness`: the witness-state backend
 
 *Status: draft. The code database and standalone code read are supplied. Date: 2026-12-10. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F4, F6, F7, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D8, D18, D19 · questions: B1 (Q29/Q36), B4 (Q37), B15 (Q35), F6, F7, Q55, Q57, Q90, Q133; DISC-001, DISC-004.*
+*Navigation: interface findings F1, F4, F6, F7, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D8, D18, D19 · questions: B1 (Q29/Q36), B4 (Q37), B15 (Q35), F6, F7, Q55, Q57, Q90, Q133, Q139; DISC-001, DISC-004.*
 
 `ws:` = `forks/amsterdam/witness_state.py`. "[executed]" = run against the pinned EELS; "[inference]" = argued only. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -31,7 +31,7 @@
 - W3. **Account read** (`get_account_optional a`, `ws:96–110`). Obtain the account trie through W2 before hashing `a`. A decode failure ends the read before the key hash. `mpt_get` hashes `a` even for an empty account trie and then walks the path (`incremental_mpt.py:366–402`, `EthCommit.lookup`). A reached unresolved stub raises `AssertionError` with assertions enabled (`incremental_mpt.py:375`, O4(c)). If the path is absent, record `EMPTY_TRIE_ROOT` for `a` in the address cache and return `none`. If a leaf is present, run `EthStateCommit.decodeAccountLeaf` (SC5). Record its storage root for `a` and return the account only after the leaf decodes successfully.
 - W4. **Storage read** (`get_storage a k`, `ws:112–127`). If the address cache has no entry for `a`, finish W3 first. Its decode, lookup and leaf failures precede any storage-trie work. If the cached storage root is `EMPTY_TRIE_ROOT`, return `0` before invoking the decoder wrapper or hashing `k`. Otherwise obtain the storage trie through W2 before `mpt_get` hashes `k` and walks its path. A decode failure skips key hashing, and a reached stub fails before leaf decoding (O4(c)). An absent slot returns `0`. Decode a present value with `rlp.decode_to(U256, leaf)` (EthStateCommit SC6).
 - W5. **Code read** (`get_code h`, `ws:129–137`, Q133). If `h` equals the supplied `EMPTY_CODE_HASH` (`HashConsts.emptyCodeHash`), return empty bytes before consulting the code DB. Otherwise look up `h` once. A hit returns the complete stored bytes, even if they are empty. A miss returns `.error (.missing (.code h))` with the full key, corresponding to the source `KeyError` (O4(d), B2). The read does not acquire constants, hash, check authenticity, use a trie or alter the table.
-- W6. **Root replay at the current pin** (`compute_state_root d`, `ws:139–202`). EELS replays the complete block diff in this order. The historical tuple-return signatures in §5 leave the backend helper contract open (§10).
+- W6. **Root replay** (`compute_state_root d`, `ws:139–202`, Q139). EELS replays the complete block diff in this order. The planned Lean entry is `STFSpec.StateWitness.computeStateRoot` (§5).
   1. Traverse `storage_changes.items()`. A cleared address uses `EMPTY_TRIE_ROOT`. For an uncleared address, run `get_account_optional` if the address cache lacks an entry, then take the cached root with `EMPTY_TRIE_ROOT` as the fallback. For every entry, including an empty slot map, freshly decode a secured storage trie with default `U256(0)`. Use `mpt_set_storage_slots` to apply nonzero writes before zero deletions, preserving slot order within each group. Record the resulting storage root (`ws:151–169`, `incremental_mpt.py:445–463`).
   2. Freshly decode the secured account trie with default `None` (`ws:171–178`).
   3. Traverse the Python set union `set(storage_changes) | set(storage_clears)` in its iteration order. For each address without an explicit account change, read its original account through `get_account_optional`. If the account is present, rewrite its leaf with the root from step 1 or `EMPTY_TRIE_ROOT` for a pure clear (`ws:179–190`). F7 governs agreement with the source traversal (W8).
@@ -74,7 +74,7 @@
 | `forks/amsterdam/witness_state.py::WitnessState.get_account_optional` | 96–110 at `59c1473d` | `….getAccount?` | W3 decode, key hash, lookup, then SC5 on a present leaf. Backend operation remains open. |
 | `forks/amsterdam/witness_state.py::WitnessState.get_storage` | 112–127 at `59c1473d` | `….getStorage` | W4 account prerequisite, empty-root return, then decode, key hash, lookup and SC6 on a present leaf. Backend operation remains open. |
 | `forks/amsterdam/witness_state.py::WitnessState.get_code` | 129–137 at `59c1473d` | `CodeDB.getCode` in `STFSpec/StateWitness/CodeDB.lean`, exported by the StateWitness facade | Standalone W5 read supplied (Q133). Private `getCode_emptyCodeHash` proves the reserved result. Private `getCode_nonreserved` proves the exact match on the table entry at any other hash. The actual `PreState.getCode` binding to the backend remains open. |
-| `forks/amsterdam/witness_state.py::WitnessState.compute_state_root` | 139–202 at `59c1473d` | `….stateRoot` | W6 replays the complete diff and returns the state root. Backend operation remains open. |
+| `forks/amsterdam/witness_state.py::WitnessState.compute_state_root` | 139–202 at `59c1473d` | Planned `STFSpec.StateWitness.computeStateRoot` (Q139) | W6 replays the complete diff and returns the state root. The witness factory binds `PreState.stateRoot` to the partially applied helper. Implementation remains open. |
 
 EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and the trie decoder and lookup used by W2–W4. EthStateCommit owns `_decode_account_from_leaf` and storage-leaf decoding (SC5–SC6).
 
@@ -162,8 +162,6 @@ def WitnessBackend.WF (w : WitnessBackend) : Prop   -- Id; complete obligations 
 -- Id.run (decodeRoot w.consts.emptyTrieRoot w.nodes w.stateRoot) (Q55).
 -- build must establish all these obligations; the adapter/decoder are unimplemented.
 def WitnessBackend.toPreState (w : WitnessBackend) : PreState Id   -- displayed record is the Id prototype
--- Historical tuple-return proposal. The backend helper contract is open (§10).
-def computeStateRootAndTrieChanges (w : WitnessBackend) (d : BlockDiff) : Id (Except WitnessError (Hash32 × List InternalNode))
 
 -- the theorems are stated at m := Id (Models is at PreState Id, D5)
 theorem WitnessBackend.models (w) (σ) (hwb : WitnessBackend.WF w) (hwf : MathState.WF σ) (hc : CodeAuthentic σ)
@@ -199,18 +197,18 @@ sequencing remain open. The concrete F6 choice supplies no such effect law.
 Read caches are distinct from W6's fresh storage/account decodes. The caller's
 existing constants record is threaded unchanged; no decoder acquires it.
 
-The previously required generic public entry targets remain visible below;
-`…` denotes the backend parameter whose generic representation/lifetime remains
-unspecified, not a new public record or adapter. These targets are independent
-of the Id-only record displayed above and remain unimplemented:
+The planned generic entry points are independent of the historical Id record.
+The factory receiver and the helper argument `β` remain open. The latter can
+depend on `m`.
 
 ```lean
 -- {m : Type → Type} [Monad m] [KeccakQuery m]
 WitnessBackend.toPreState : … → PreState m
--- Historical tuple-return proposal. The backend helper contract is open (§10).
-computeStateRootAndTrieChanges : … → BlockDiff →
-    m (Except WitnessError (Hash32 × List InternalNode))
+STFSpec.StateWitness.computeStateRoot : β → BlockDiff → m (Except WitnessError Hash32)
 ```
+
+Q139 selects the root helper and its direct `Id` specialization. The witness factory
+sets `stateRoot := computeStateRoot backend` for the supplied helper argument.
 
 
 ## 6. Data structures
@@ -229,6 +227,7 @@ The historical storage baseline repeats work that the source shares by root
 
 - [C] **Code database (W1).** `build_eq_reference` proves equality to the ordered list fold for every `Monad` and `KeccakQuery`. At `Id`, `authentic_build_id` proves `CodeDB.Authentic keccak256` for every input array. `lookup_build_id` proves that any raw table lookup returns the last input whose digest equals the key, or `none` when no digest matches. The proofs are private and reuse the pure `NodeDB` model and its map laws. The executable fold uses `CodeDB` and its own query and insertion step.
 - [C] **Code read (W5, Q133).** The pure read accepts any supplied constants and raw code table. It needs no coherence, authenticity or availability premise and supplies no public theorem. Private `getCode_emptyCodeHash` and `getCode_nonreserved` state its two branches (§3). No proof uses them yet. They are private, so a witness backend proof in another file can use them only once they are made public. The eventual provider can lift the complete result with `pure`. Establishing provider agreement and availability needs the separate premises below.
+- [C] **Root action (W6, Q139, planned).** The witness provider's `stateRoot` field uses the complete replay action of `computeStateRoot` with its backend argument. A successful replay returns the complete hash of W6 step 5. Preserve the first reached typed witness error and the original outer query action (W9, Q55). The same result type specializes to `Id`. Backend arguments, error adaptation and replay observations retain their separate obligations.
 - [C] **Agreement up to collision.** Use `EthCommit.decode_agreement` for the
   account trie and each reached storage trie, and `EthStateCommit`'s leaf round
   trips. In the historical `WitnessBackend.models` form, `WitnessBackend.WF`
@@ -295,6 +294,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - D8 (accepted): authenticated absence versus missing data.
 - D19 (accepted): eager decoding from the reference's trigger (W11).
 - Q133 (accepted): supply the named standalone W5 read before the backend (§5).
+- Q139 (accepted): use the named W6 root helper and bind the provider field directly (§§5 and 7). The backend argument, factory receiver and error adapter remain open.
 - NEW-STATE-1 (from `EthState`): resolved: DECISIONS B1 (Q29).
 - NEW-WIT-1: resolved: DECISIONS B1 (Q36); only the clear order remains (F7).
 - NEW-WIT-2: resolved: DECISIONS B4 (Q37): no construction-time decoding (W11).
@@ -319,5 +319,6 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   remain open. No W1 or S2 gate is discharged.
 - **Leaf-failure fidelity.** CONTRACT O4(e) records the SC5/SC6 failures. Implement the error adapters and the order in W3–W4. X1 tracks the individual failure sites.
 - **Exponential decode on DAG witnesses** (`EthCommit` C17) remains a host-resource question (DISC-004, DISC-001, O12 unresolved). The single-node RLP-nesting probes exceed guest SSZ admission and establish no admitted-guest divergence (DISC-001). Deep chains of trie nodes no longer give the recorded recursion-output divergence once every decode here is secured (Q90, below; EthCommit C17); executable memory costs remain separate. Q55's total mathematical baseline and any unselected B15 memo remain unreconciled with the remaining host-resource behavior.
-- **Re-pin to `tests-zkevm@v21.0.6` (GAPS-CROSSCUTTING X16).** The two unimplemented `computeStateRootAndTrieChanges` signatures in §5 specify a tuple result. W6's `compute_state_root` returns only the state root, and `PreState.stateRoot` already returns `Hash32` on success. Resolve the public helper target separately (CONTRIBUTING §6.5). Apply Q90 in the backend by using `decodeWitnessToMpt … (secured := true)` or `decodeRoot` followed by the Q90 check. The TrieError-to-WitnessError adapter must map `.malformed .securedPathLength` to O4(b). Storage reads must use the strict SC6 decoder.
+- **Witness root replay (W6, Q139).** Implement the planned root-only helper and bind the existing provider field directly to its partial application (§§5 and 7). Establish the backend argument and factory receiver. The error adapter, F6 memo realization, F7 order and Q55 observations remain separate.
+- **Backend decoding after the re-pin (GAPS-CROSSCUTTING X16).** Apply Q90 in the backend by using `decodeWitnessToMpt … (secured := true)` or `decodeRoot` followed by the Q90 check. The TrieError-to-WitnessError adapter must map `.malformed .securedPathLength` to O4(b). Storage reads must use the strict SC6 decoder.
 - **No fixtures** for malformed nodes, cycles, non-canonical encodings, malformed account or storage leaves, or balance overflow from witness data.
