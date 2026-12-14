@@ -905,6 +905,8 @@ refinement remain conditional under B3/NEW-COMMIT-1; this is no full gate closur
 |---|---|---|---|---|
 | `src/ethereum/forks/amsterdam/incremental_mpt.py:885–984,1046–1054` | `decodeRoot` with `Monad m`, `KeccakQuery m`, supplied `emptyRoot`, arbitrary `NodeDB` and root key; returns `m (Except TrieError Ref)` | Empty-root bypass; complete eager recursive fields and actual occurrence caches; inline lists encode and actually reparse; repeated siblings/DAG occurrences query independently | Missing root before query; actual-key current-path cycle before entry query; eligible raw query before strict RLP, then original C14/C15 depth-first first error; underlying query failures forward unchanged | Public `decodeRoot_empty`, `decodeRoot_missing` require plain Monad; private threshold, raw-entry/path, inline Encodable/subterm, leaf fields, cycle, ordered-children and underlying-failure laws; complete `DecoderGuards` and authenticated acyclic source comparisons. Generated canonical child references are compared in §4. |
 | `src/ethereum/forks/amsterdam/incremental_mpt.py:896–907,937–962` | Private `resolveRef_missing_digest`, `interpret_extension_missing_digest` | An absent 32-byte child reference returns its exact digest as a stub without running either child callback. An extension with a nonempty decoded path retains that stub and its complete parent encoding. | Existing compact-path decoding and the nonempty-path check precede child resolution. | The resolver equation uses plain `Monad`. The extension equation uses `LawfulMonad` to simplify the successful bind. An out-of-tree comparison is described in §4. |
+| `src/ethereum/forks/amsterdam/incremental_mpt.py:896–907,937–962` | Private `resolveRef_present_digest`, `interpret_extension_present_digest`, `interpret_extension_present_error` | A reached 32-byte child reference present in the database uses the actual entry action at that key and raw value. A successfully decoded branch or stub keeps its fields and the parent encoding. | Compact success and a nonempty extension path precede the child action, which propagates its typed failure before the child-kind check. A successful child of an inadmissible kind gives `extChild`. | The resolver and complete extension action use plain `Monad`, with the existing `KeccakQuery` on the interpreter. Only the pure-error corollary adds `LawfulMonad`. Out-of-tree controls in §4. |
+| `src/ethereum/forks/amsterdam/incremental_mpt.py:896–907,937–962` | Private `resolveRef_inline_item`, `interpret_extension_inline_action` | For an inline child list, the action reencodes the complete child, retains the existing hash threshold and recurses on the actual parsed child with its acquired hash. | A reached descendant error is returned before the parent child-kind check. Earlier compact-path validation still precedes child acquisition. | The resolver and interpreter equations use plain `Monad`. The interpreter retains `KeccakQuery`, parent and child `Encodable` proofs, and the nonempty decoded path. Out-of-tree controls in §4. |
 | `src/ethereum/forks/amsterdam/incremental_mpt.py:896–907,964–984` | Private `resolveRef_absent_or_missing`, `resolveChildren_pure_at_each_slot`, `interpret_branch_with_unavailable_children` | An empty child field gives an empty slot. A digest absent from the database gives a stub without entering either callback. The branch retains all sixteen slots in numeric order, the complete terminal bytes and the supplied parent `Enc`. | Children resolve in slot order before the C14 occupancy check. Under the premises of the branch equation, neither resolution nor the occupancy check fails. | The branch equation assumes complete RLP `Encodable`, the C14 occupancy premise for the slots and terminal, and that each child field is empty or names a digest absent from the database. The single-reference equation uses plain `Monad`. The child fold and branch completion use `LawfulMonad`. Out-of-tree branch comparisons are described in §4. |
 | `src/ethereum/forks/amsterdam/incremental_mpt.py:1016–1065` | `decodeWitnessToMpt`, same generic classes/arguments plus supplied `secured`; returns `m (Except TrieError IncrementalMPT)` | Packages the successful complete root with the exact flag; retains decoder effects and failures. With `secured`, a complete root failing `securedPathsOk root securedTrieKeyNibbles` instead returns `.malformed .securedPathLength` (Q90), adding no query | Typed and underlying failures of the decode come first and map unchanged; the path check runs only on a complete decoded root | Public `decodeWitnessToMpt_eq` exposes the literal bind tree with plain Monad; `decodeWitnessToMpt_unsecured` (the pre-Q90 wrapper) and `decodeWitnessToMpt_secured` (errors kept, then exactly the failing roots rejected); private public-import clients use explicit LawfulMonad for the accepted, rejected and error cases and test full fields, states and both flags |
 | `src/ethereum/forks/amsterdam/incremental_mpt.py:47,987–1013` | `securedTrieKeyNibbles : Nat` (64); `securedPathsOk : Ref → Nat → Bool`, every finite bare root and remaining count | Pure Boolean over every decoded occurrence: absence and hashed stubs pass; a leaf needs `path.size = remaining`; an extension needs `path.size < remaining`, its child checked at `remaining - path.size`; a branch needs `0 < remaining`, each child checked at `remaining - 1` | None; which check fails, and traversal order, are not observable (Q90) | Public `securedPathsOk_none/_hashed/_leaf/_ext/_branch` equations; `DecoderGuards` secured controls; complete source comparison below |
@@ -1640,6 +1642,12 @@ the complete terminal bytes, the parent wire and cached digest, and the sole
 hash query on each complete parent wire. The repository does not commit these
 comparisons. `STFSpec/Conformance/Commit/DecoderGuards.lean` checks branches
 whose absent references remain stubs, with and without a terminal.
+
+**Reached extension children (C14–C15, Q55).** Out-of-tree controls compare
+complete decoder results and hash traces with pinned EELS for short and long
+branch children and descendant arity errors. Each child is reached once by a
+present digest and once as an inline list. The existing decoder guards cover
+earlier compact-path and later child-kind checks (§7.6).
 
 **Present-key overwrite (C23/Q60).** An out-of-tree comparison starts from the
 admitted account witness of the positive Amsterdam `test_sstore_zero_to_nonzero`
@@ -2586,18 +2594,25 @@ The collision pair consists of a DB entry (or an inline subterm) and a node enco
   supplied parent `Enc`. The child fold uses lawful sequencing of the pure
   local results (§3). The parent acquisition and the Q90 wrapper use their
   existing contracts.
-- The local decoder equations other than extension descendant propagation are
-  supplied (§3). The public `decodeRoot_empty` and `decodeRoot_missing`
-  equations cover the empty-root bypass and a missing root. Private laws cover
-  empty fields, absent digest stubs, the raw-length threshold (`acquire` queries
-  a long raw entry and passes the answer to its continuation), the query before
-  whole RLP parsing (`entry_fresh`), the first typed error among children and
-  forwarding of an underlying query failure. `DecoderGuards` exercises the
-  decoder cases these laws describe with stateful and failing oracles.
-  Propagation of a descendant failure through an extension parent, before the
-  C14 child-kind check, has no private equation. `DecoderGuards` checks that
-  propagation. Generic sequencing transformations state `LawfulMonad`
-  explicitly.
+- The public `decodeRoot_empty` and `decodeRoot_missing` equations cover the
+  empty-root bypass and a missing root. Private laws cover empty fields,
+  absent digest stubs, the raw-length threshold, the query before whole RLP
+  parsing, the first typed error among children and forwarding of an
+  underlying query failure. `DecoderGuards` exercises these cases with
+  stateful and failing oracles.
+- When the child field is the bytes of a present digest, a successfully
+  decoded nonempty extension path reaches the exact entry action for that
+  digest and its raw database value. The private whole-action equation
+  retains the bind under plain `Monad` and the existing `KeccakQuery`.
+  Its continuation returns the descendant's typed error before checking
+  the child kind. The pure-error corollary for this digest case uses
+  `LawfulMonad`.
+- For an inline list, the private extension action keeps the exact child RLP
+  acquisition and checks the same child-kind condition after the result.
+  The child `Encodable` premise identifies the reparse with the original
+  list, and the proof retains the whole bind under plain `Monad`. Earlier
+  malformed parent fields and other child byte forms use their existing
+  diagnostic rules (§3).
 - A pure hash-relative value model under `H` can compare with the generic action only under explicit relevant-occurrence equations `KeccakQuery.keccak b = pure (H b)` and `LawfulMonad` for sequencing. This conditional value theorem supplies no failing/stateful trace equality or whole-trie coupling.
 - B15 DAG memoization is unselected. Successful-node sharing may suppress repeated queries or reuse a stateful first answer; it needs mathematical/cache, path, effect and first-error refinement. Hash-only cached cycle failures are not justified by accept/reject agreement. F6 has a different per-root backend lifetime. Python's unmemoised host behavior remains DISC-001/DISC-004; no production cost/resource gate follows from this baseline.
 - [R] Exact reproduction of C18/C19 on non-canonical witnesses is a conformance obligation (checked by the adversarial `#guard`s against EELS), not a theorem about the model.
@@ -2797,7 +2812,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Canonical uniqueness** for a hexary witness trie with branch values and variable-length keys remains open and needs its actual value/representation premises. Recursive C7 representative independence is proved in §3; the Nipkow chapter is binary.
 - **Internal-node scope:** C6 operational/model/lift laws are proved as in §3/§7.0.1. Complete standard-domain and Python Extended interpretation/host premises remain caller obligations. C8 supplies the total local wrapper and ordinary reference/fused equality (§3). Witness/cache/database laws, canonical trie-shape conditions and resource gates remain open; recursive C7 is supplied in §3. Empty extension paths and arbitrary nested fields are valid C6 inputs; witness validity is a separate contract.
 - **Pure path scope:** the `Nibbles` representation/invariant, implemented pure path operations and Q49 bounded generation/clipped copies/lawful order are discharged as in §3/§7.0. Q50 domain/strict sum-descent support is discharged in §3. Private longest shared-prefix selection and its domain/maximality/representative laws, and bounded private branch partition/ending/callback-C6 sequencing support, are supplied in §3. Recursive C7 and every-node representative independence are discharged in §3. C8 is supplied in §3. Trie mutation/integration, aggregate copy/allocation costs and C1–C4 measurements remain open; slices copy O(k).
-- **Field diagnostic composition:** complete C14 assignment/order, descendant propagation, ending-list leniency and eager decoding are implemented in §3. WitnessError/O4 adapters and whole W1 remain unimplemented; finite source observations are conformance evidence.
+- **Field diagnostic composition:** §3 supplies the complete C14 dispatcher
+  and private whole-action propagation for extension children reached through
+  present digests and inline lists (§7.6). WitnessError/O4 adapters, whole
+  descendant/source refinement and W1 remain open.
 - **Compact decoding scope:** Q48's empty diagnostic, lenient value model, canonical inverse/injectivity and accepted-wire normalization are discharged in §3/§7.0. The later extension-path rejection is supplied by the complete decoder (§3); witness/guest adapters and whole-trie/W1 proof remain unimplemented. Allocation replacement belongs to DEBT-COMPACT-DECODE; no arbitrary accepted-wire byte identity is claimed.
 - **Additional Nibbles interfaces:** future consumers use the supplied equality and lawful ordering in §3/§7.0. Any additional default-value or container-specific interface remains a scoped consumer obligation behind the private storage boundary.
 - **Unsecured-trie key properties:** the transaction/receipt/withdrawal tries use RLP-encoded indices as keys; whether they are prefix-free matters only for the branch-value case of `patricialize` and is not checked here.

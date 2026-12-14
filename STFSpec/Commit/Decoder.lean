@@ -475,6 +475,95 @@ private theorem interpret_extension_missing_digest {m : Type → Type}
   simp only [decoded, Bool.false_eq_true, ite_false, ite_eq_right (Nat.ne_of_gt positive)]
   rw [resolveRef_missing_digest db digest entry _ missing, pure_bind]
 
+private theorem resolveRef_present_digest {m : Type → Type} [Monad m]
+    (db : NodeDB) (digest : Hash32)
+    (entry : (key : Hash32) → (raw : ByteArray) → db.map[key]? = some raw →
+      m (Except TrieError Ref))
+    (inline : (xs : List RlpItem) → RlpItem.bytes digest.toBytes.toByteArray = .list xs →
+      m (Except TrieError Ref))
+    (raw : ByteArray) (present : db.map[digest]? = some raw) :
+    resolveRef db (.bytes digest.toBytes.toByteArray) entry inline = entry digest raw present := by
+  have nonempty : digest.toBytes.toByteArray.size ≠ 0 := by
+    rw [Bytes.size_toByteArray, Hash32.size_toBytes]
+    decide
+  delta resolveRef
+  dsimp only
+  simp only [ite_eq_right nonempty, Bytes.ofByteArray_toByteArray, Hash32.ofBytes?_toBytes]
+  split
+  · next missing => rw [missing] at present; contradiction
+  · next actual lookup =>
+    have same := Option.some.inj (lookup.symm.trans present)
+    subst actual
+    rfl
+
+private theorem interpret_extension_present_digest {m : Type → Type} [Monad m] [KeccakQuery m]
+    (db : NodeDB)
+    (entry : (key : Hash32) → (raw : ByteArray) → db.map[key]? = some raw →
+      m (Except TrieError Ref))
+    (compact : ByteArray) (path : Nibbles) (digest : Hash32) (enc : Enc)
+    (fits : Rlp.Encodable (.list [.bytes compact, .bytes digest.toBytes.toByteArray]))
+    (decoded : compactToNibbles compact = .ok (path, false)) (positive : 0 < path.size)
+    (raw : ByteArray) (present : db.map[digest]? = some raw) :
+    interpret db entry (.list [.bytes compact, .bytes digest.toBytes.toByteArray]) fits enc = (do
+      match ← entry digest raw present with
+      | .error error => pure (.error error)
+      | .ok (some child@(.branch ..)) | .ok (some child@(.hashed ..)) =>
+        pure (.ok (some (.ext path child enc)))
+      | .ok _ => pure (.error (.malformed .extChild))) := by
+  rw [interpret]
+  simp only [decoded, Bool.false_eq_true, ite_false, ite_eq_right (Nat.ne_of_gt positive)]
+  rw [resolveRef_present_digest db digest entry _ raw present]
+
+private theorem interpret_extension_present_error {m : Type → Type}
+    [Monad m] [LawfulMonad m] [KeccakQuery m] (db : NodeDB)
+    (entry : (key : Hash32) → (raw : ByteArray) → db.map[key]? = some raw →
+      m (Except TrieError Ref))
+    (compact : ByteArray) (path : Nibbles) (digest : Hash32) (enc : Enc)
+    (fits : Rlp.Encodable (.list [.bytes compact, .bytes digest.toBytes.toByteArray]))
+    (decoded : compactToNibbles compact = .ok (path, false)) (positive : 0 < path.size)
+    (raw : ByteArray) (present : db.map[digest]? = some raw) (error : TrieError)
+    (reached : entry digest raw present = pure (.error error)) :
+    interpret db entry (.list [.bytes compact, .bytes digest.toBytes.toByteArray]) fits enc =
+      pure (.error error) := by
+  rw [interpret_extension_present_digest db entry compact path digest enc fits decoded positive raw present,
+    reached, pure_bind]
+
+private theorem resolveRef_inline_item {m : Type → Type} [Monad m] (db : NodeDB)
+    (items : List RlpItem)
+    (entry : (key : Hash32) → (raw : ByteArray) → db.map[key]? = some raw →
+      m (Except TrieError Ref))
+    (inline : (xs : List RlpItem) → RlpItem.list items = .list xs → m (Except TrieError Ref)) :
+    resolveRef db (.list items) entry inline = inline items rfl := rfl
+
+private theorem interpret_extension_inline_action {m : Type → Type} [Monad m] [KeccakQuery m]
+    (db : NodeDB)
+    (entry : (key : Hash32) → (raw : ByteArray) → db.map[key]? = some raw →
+      m (Except TrieError Ref))
+    (compact : ByteArray) (path : Nibbles) (childItems : List RlpItem) (enc : Enc)
+    (fits : Rlp.Encodable (.list [.bytes compact, .list childItems]))
+    (childFits : Rlp.Encodable (.list childItems))
+    (decoded : compactToNibbles compact = .ok (path, false)) (positive : 0 < path.size) :
+    interpret db entry (.list [.bytes compact, .list childItems]) fits enc = (do
+      let result ← acquire (Rlp.encode (.list childItems)) fun childHash =>
+        interpret db entry (.list childItems) childFits ⟨Rlp.encode (.list childItems), childHash⟩
+      match result with
+      | .error error => pure (.error error)
+      | .ok (some child@(.branch ..)) | .ok (some child@(.hashed ..)) =>
+        pure (.ok (some (.ext path child enc)))
+      | .ok _ => pure (.error (.malformed .extChild))) := by
+  rw [interpret]
+  simp only [decoded, Bool.false_eq_true, ite_false, ite_eq_right (Nat.ne_of_gt positive), resolveRef_inline_item]
+  congr 1
+  congr 1
+  funext childHash
+  have wireParsed := Rlp.decode_encode (.list childItems) childFits
+  split
+  · next error read => rw [wireParsed] at read; contradiction
+  · next child read =>
+    have same := Except.ok.inj (read.symm.trans wireParsed)
+    subst child
+    rfl
+
 /-- If the item and child lists have the same length and each child resolution returns
 `pure (.ok c)` for the child `c` at the same position, sequencing the resolutions returns
 the whole list of children. -/
