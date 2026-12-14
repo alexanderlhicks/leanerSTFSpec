@@ -480,4 +480,110 @@ private theorem interpret_extension_missing_digest {m : Type → Type}
   simp only [decoded, Bool.false_eq_true, ite_false, ite_eq_right (Nat.ne_of_gt positive)]
   rw [resolveRef_missing_digest db digest entry _ missing, pure_bind]
 
+/-- Sequence known successful child results at their original list positions. -/
+private theorem resolveChildren_pure_at_each_slot {m : Type → Type} [Monad m] [LawfulMonad m]
+    (items : List RlpItem) (children : List Ref)
+    (resolve : (item : RlpItem) → item ∈ items → m (Except TrieError Ref))
+    (size : items.length = children.length)
+    (exactSlot : ∀ (i : Nat) (bound : i < items.length),
+      resolve items[i] (List.mem_of_getElem rfl) = pure (.ok (children[i]'(size ▸ bound)))) :
+    resolveChildren items resolve = pure (.ok children) := by
+  induction items generalizing children with
+  | nil =>
+    cases children with
+    | nil => rfl
+    | cons child tail => cases size
+  | cons head tail ih =>
+    cases children with
+    | nil => cases size
+    | cons child children =>
+      have first : resolve head List.mem_cons_self = pure (.ok child) :=
+        exactSlot 0 (by simp)
+      rw [resolveChildren_cons, first, pure_bind]
+      have tailSize : tail.length = children.length := Nat.succ.inj size
+      let tailResolve := fun item (member : item ∈ tail) => resolve item (List.mem_cons_of_mem head member)
+      have tailExact := ih children tailResolve tailSize (fun i bound => exactSlot (i + 1) (by
+        simp only [List.length_cons]
+        omega))
+      change (do
+        let rest ← resolveChildren tail tailResolve
+        pure (rest.map (child :: ·))) = _
+      rw [tailExact, pure_bind]
+      rfl
+
+/-- Resolve an empty field or an unavailable digest without entering either callback. -/
+private theorem resolveRef_absent_or_missing {m : Type → Type} [Monad m] (db : NodeDB)
+    (entry : (hash : Hash32) → (raw : ByteArray) → db.map[hash]? = some raw →
+      m (Except TrieError Ref))
+    (ref : Option Hash32)
+    (inline : (xs : List RlpItem) →
+      RlpItem.bytes (ref.elim ByteArray.empty (·.toBytes.toByteArray)) = .list xs →
+      m (Except TrieError Ref))
+    (missing : ∀ hash, ref = some hash → db.map[hash]? = none) :
+    resolveRef db (.bytes (ref.elim ByteArray.empty (·.toBytes.toByteArray))) entry inline =
+      pure (.ok (ref.map Node.hashed)) := by
+  cases ref with
+  | none => exact resolve_empty db entry inline
+  | some hash => exact resolveRef_missing_digest db hash entry inline (missing hash rfl)
+
+set_option maxHeartbeats 1200000 in
+/-- Keep every empty slot and stub in numeric order, with the original terminal bytes
+and parent encoding. EELS `src/ethereum/forks/amsterdam/incremental_mpt.py:964–984`
+at `59c1473d`. -/
+private theorem interpret_branch_with_unavailable_children {m : Type → Type}
+    [Monad m] [LawfulMonad m] [KeccakQuery m] (db : NodeDB)
+    (entry : (hash : Hash32) → (raw : ByteArray) → db.map[hash]? = some raw →
+      m (Except TrieError Ref))
+    (references : Fin 16 → Option Hash32) (terminal : ByteArray) (enc : Enc)
+    (missing : ∀ slot hash, references slot = some hash → db.map[hash]? = none)
+    (fits : Rlp.Encodable (.list (List.ofFn
+      (fun slot ↦ .bytes ((references slot).elim ByteArray.empty (·.toBytes.toByteArray))) ++
+        [.bytes terminal])))
+    (occupied : 2 ≤ ((List.ofFn (fun slot ↦ (references slot).map Node.hashed)).filter
+      Option.isSome).length + (if terminal.size = 0 then 0 else 1)) :
+    interpret db entry (.list (List.ofFn
+      (fun slot ↦ .bytes ((references slot).elim ByteArray.empty (·.toBytes.toByteArray))) ++
+        [.bytes terminal])) fits enc =
+      pure (.ok (some (.branch (Array.ofFn (fun slot ↦ (references slot).map Node.hashed)) terminal enc))) := by
+  let wire := fun slot : Fin 16 ↦ RlpItem.bytes
+    ((references slot).elim ByteArray.empty (·.toBytes.toByteArray))
+  let items := List.ofFn wire ++ [.bytes terminal]
+  let children := fun slot : Fin 16 ↦ (references slot).map Node.hashed
+  have size : items.length = 17 := by simp [items]
+  have different (first second : RlpItem) (_pair : Rlp.Encodable (.list [first, second])) :
+      items = [first, second] → HEq fits _pair → False := by
+    intro same _
+    have lengths := congrArg List.length same
+    rw [size] at lengths
+    cases lengths
+  change interpret db entry (.list items) fits enc = _
+  rw [interpret.eq_4 db entry enc items fits different, dite_eq_left size]
+  have taken : items.take 16 = List.ofFn wire := by
+    change (List.ofFn wire ++ [RlpItem.bytes terminal]).take 16 = _
+    simpa only [List.length_ofFn] using
+      (List.take_append_length (l₁ := List.ofFn wire) (l₂ := [.bytes terminal]))
+  have last : items[16]'(by rw [size]; decide) = .bytes terminal := by
+    simp [items]
+  rw [last]
+  have childCount : (items.take 16).length = (List.ofFn children).length := by
+    rw [taken, List.length_ofFn, List.length_ofFn]
+  rw [resolveChildren_pure_at_each_slot (items.take 16) (List.ofFn children) _ childCount]
+  · simp only [pure_bind]
+    rw [ite_eq_right (Nat.not_lt.mpr occupied), List.toArray_ofFn] <;> rfl
+  · intro index bound
+    have inRange : index < 16 := by simpa only [taken, List.length_ofFn] using bound
+    let slot : Fin 16 := ⟨index, inRange⟩
+    have atSlot : (items.take 16)[index]? = some (wire slot) := by
+      rw [taken, List.getElem?_eq_getElem (by simpa only [List.length_ofFn] using inRange),
+        List.getElem_ofFn]
+    rw [List.getElem?_eq_getElem bound] at atSlot
+    have itemEq := Option.some.inj atSlot
+    rw [List.getElem_ofFn]
+    have one (item : RlpItem) (same : item = wire slot)
+        (inline : (xs : List RlpItem) → item = .list xs → m (Except TrieError Ref)) :
+        resolveRef db item entry inline = pure (.ok (children slot)) := by
+      subst item
+      exact resolveRef_absent_or_missing db entry (references slot) inline (missing slot)
+    exact one _ itemEq _
+
 end STFSpec.Commit

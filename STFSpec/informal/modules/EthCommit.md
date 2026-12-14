@@ -896,6 +896,7 @@ refinement remain conditional under B3/NEW-COMMIT-1; this is no full gate closur
 |---|---|---|---|---|
 | `src/ethereum/forks/amsterdam/incremental_mpt.py:885–984,1046–1054` | `decodeRoot` with `Monad m`, `KeccakQuery m`, supplied `emptyRoot`, arbitrary `NodeDB` and root key; returns `m (Except TrieError Ref)` | Empty-root bypass; complete eager recursive fields and actual occurrence caches; inline lists encode and actually reparse; repeated siblings/DAG occurrences query independently | Missing root before query; actual-key current-path cycle before entry query; eligible raw query before strict RLP, then original C14/C15 depth-first first error; underlying query failures forward unchanged | Public `decodeRoot_empty`, `decodeRoot_missing` require plain Monad; private threshold, raw-entry/path, inline Encodable/subterm, leaf fields, cycle, ordered-children and underlying-failure laws; complete `DecoderGuards` and authenticated acyclic source comparisons. Generated canonical child references are compared in §4. |
 | `src/ethereum/forks/amsterdam/incremental_mpt.py:896–907,937–962` | Private `resolveRef_missing_digest`, `interpret_extension_missing_digest` | An absent 32-byte child reference returns its exact digest as a stub without running either child callback. An extension with a nonempty decoded path retains that stub and its complete parent encoding. | Existing compact-path decoding and the nonempty-path check precede child resolution. | The resolver equation uses plain `Monad`. The extension equation uses `LawfulMonad` to simplify the successful bind. Focused secured extension controls (§4). |
+| `src/ethereum/forks/amsterdam/incremental_mpt.py:896–907,964–984` | Private `resolveRef_absent_or_missing`, `resolveChildren_pure_at_each_slot`, `interpret_branch_with_unavailable_children` | An empty child field gives an empty slot. An unavailable digest gives a stub without entering either callback. The branch retains all sixteen slots in numeric order, the complete terminal bytes and the supplied parent `Enc`. | Branch success uses complete RLP `Encodable` and the C14 occupancy premise for the slots and terminal. Each child field is empty or names a digest absent from the database. | The single-reference equation uses plain `Monad`. The child fold and branch completion use `LawfulMonad`. Focused branch controls (§4). |
 | `src/ethereum/forks/amsterdam/incremental_mpt.py:1016–1065` | `decodeWitnessToMpt`, same generic classes/arguments plus supplied `secured`; returns `m (Except TrieError IncrementalMPT)` | Packages the successful complete root with the exact flag; retains decoder effects and failures. With `secured`, a complete root failing `securedPathsOk root securedTrieKeyNibbles` instead returns `.malformed .securedPathLength` (Q90), adding no query | Typed and underlying failures of the decode come first and map unchanged; the path check runs only on a complete decoded root | Public `decodeWitnessToMpt_eq` exposes the literal bind tree with plain Monad; `decodeWitnessToMpt_unsecured` (the pre-Q90 wrapper) and `decodeWitnessToMpt_secured` (errors kept, then exactly the failing roots rejected); private public-import clients use explicit LawfulMonad for the accepted, rejected and error cases and test full fields, states and both flags |
 | `src/ethereum/forks/amsterdam/incremental_mpt.py:47,987–1013` | `securedTrieKeyNibbles : Nat` (64); `securedPathsOk : Ref → Nat → Bool`, every finite bare root and remaining count | Pure Boolean over every decoded occurrence: absence and hashed stubs pass; a leaf needs `path.size = remaining`; an extension needs `path.size < remaining`, its child checked at `remaining - path.size`; a branch needs `0 < remaining`, each child checked at `remaining - 1` | None; which check fails, and traversal order, are not observable (Q90) | Public `securedPathsOk_none/_hashed/_leaf/_ext/_branch` equations; `DecoderGuards` secured controls; complete source comparison below |
 
@@ -1617,6 +1618,13 @@ compare a branch reference when its preimage is absent and when it is supplied.
 They also cover another absent digest. Lean and pinned EELS agree on the complete
 parent encoding and cache, the supplied branch's complete wire and sixteen
 slots, and every retained stub digest.
+
+**Branches with unavailable children (C14–C18, Q55).** Focused controls
+compare Lean and both pinned EELS modes on a branch with two distinct stubs,
+an unsecured branch with a nonempty terminal and one stub, and a branch with
+the same stub in two slots. They compare all sixteen slots per branch, the
+complete terminal bytes, parent wire and cached digest, and the sole hash
+query on each complete parent wire.
 
 **Local reached-branch controls (Q60; supplied).** BranchCallerProofs/BranchGuards
 and branch_differential.py cover actual census/terminal dispatch, complete every-slot
@@ -2526,6 +2534,14 @@ The collision pair consists of a DB entry (or an inline subterm) and a node enco
   preserves that stub and its supplied parent `Enc`. These equations are private
   to the decoder (§3). Q90 checks the extension path at the secured wrapper and skips
   the stub.
+- A branch with sixteen reference fields and a byte-string terminal preserves
+  their numeric positions when each reference is empty or names an absent
+  digest. With complete RLP `Encodable` and at least two occupied entries
+  counting the terminal when nonempty, the private interpreter equation
+  returns the empty slots and exact stubs together with the terminal bytes and the
+  supplied parent `Enc`. The child fold uses lawful sequencing of the pure
+  local results (§3). The parent acquisition and the Q90 wrapper use their
+  existing contracts.
 - Prove local empty/missing equations, threshold/query-before-whole-RLP, verbatim answers, unchanged first typed error/descendant propagation and underlying failing-query forwarding/no later query. Exercise arbitrary, recording, stateful and failing oracles, including long malformed raw inputs, nonliteral empty roots, repeated siblings, short authentic entries and long inline/alias-keyed nodes. Generic sequencing transformations state `LawfulMonad` explicitly.
 - A pure hash-relative value model under `H` can compare with the generic action only under explicit relevant-occurrence equations `KeccakQuery.keccak b = pure (H b)` and `LawfulMonad` for sequencing. This conditional value theorem supplies no failing/stateful trace equality or whole-trie coupling.
 - B15 DAG memoization is unselected. Successful-node sharing may suppress repeated queries or reuse a stateful first answer; it needs mathematical/cache, path, effect and first-error refinement. Hash-only cached cycle failures are not justified by accept/reject agreement. F6 has a different per-root backend lifetime. Python's unmemoised host behavior remains DISC-001/DISC-004; no production cost/resource gate follows from this baseline.
