@@ -6518,52 +6518,59 @@ namespace STFSpec.Stateless
 
 open STFSpec.Base STFSpec.Codec STFSpec.Stateless.Decoder
 
+/-- If `deserializeStatelessInput wire = .ok a`, then `InputFrame.readFrame` splits the body
+after the schema identifier into a request slice, a witness slice and a chain id. The two
+slices decode, and `a` is the input built from the decoded request, the decoded witness and
+the chain id. -/
+private theorem admitted_body (wire : ByteArray) (a : StatelessInput)
+    (accepted : deserializeStatelessInput wire = .ok a) :
+    ∃ requestSlice witnessSlice chainId request witness,
+      InputFrame.readFrame
+          ((Bytes.ofByteArray wire).extract schemaIdSize (Bytes.ofByteArray wire).size) =
+        .ok (requestSlice, witnessSlice, chainId) ∧
+      decodeRequest requestSlice = .ok request ∧
+      VariableList.decodeWitnessBody witnessSlice = .ok witness ∧
+      a = ⟨request, witness, chainId⟩ := by
+  obtain ⟨_, _, admitted⟩ :=
+    prefix_success wire a ((Canonicality.production_ok_iff wire a).mp accepted)
+  cases frame : InputFrame.readFrame
+      ((Bytes.ofByteArray wire).extract schemaIdSize (Bytes.ofByteArray wire).size) with
+  | error error => simp only [decodeBody, bind, Except.bind, frame, reduceCtorEq] at admitted
+  | ok triple =>
+    obtain ⟨requestSlice, witnessSlice, chainId⟩ := triple
+    cases request : decodeRequest requestSlice with
+    | error error =>
+      simp only [decodeBody, bind, Except.bind, frame, request, reduceCtorEq] at admitted
+    | ok requestValue =>
+      cases witness : VariableList.decodeWitnessBody witnessSlice with
+      | error error =>
+        simp only [decodeBody, bind, Except.bind, frame, request, witness,
+          reduceCtorEq] at admitted
+      | ok witnessValue =>
+        simp only [decodeBody, bind, Except.bind, frame, request, witness, pure, Except.pure,
+          Except.ok.injEq] at admitted
+        exact ⟨requestSlice, witnessSlice, chainId, requestValue, witnessValue, rfl, request,
+          witness, admitted.symm⟩
+
 private theorem admitted_node_budget (wire : ByteArray) (a : StatelessInput)
     (accepted : deserializeStatelessInput wire = .ok a) :
     (∀ row ∈ a.witness.state.toList, row.size ≤ 1024) ∧
       4 * a.witness.state.size + 30 ≤ wire.size ∧ a.witness.state.size < 2 ^ 30 := by
   let input := Bytes.ofByteArray wire
   let body := input.extract schemaIdSize input.size
-  have admitted : decodeBody body = .ok a := by
-    let id := readSchemaId (input.extract 0 schemaIdSize)
-    change (if input.size < schemaIdSize then .error .missingSchemaId
-      else if id != schemaId then .error (.unsupportedSchema id)
-      else (decodeBody body).mapError DecodeError.ssz) = .ok a at accepted
-    split at accepted
-    · contradiction
-    · split at accepted
-      · contradiction
-      · cases result : decodeBody body <;> simp [result, Except.mapError] at accepted ⊢
-        exact accepted
-  change ((do
-    let (rq, wi, chain) ← InputFrame.readFrame body
-    let r ← decodeRequest rq
-    let w ← VariableList.decodeWitnessBody wi
-    return ⟨r, w, chain⟩) : Except SszError StatelessInput) = .ok a at admitted
-  cases frame : InputFrame.readFrame body with
-  | error e => simp [frame, bind, Except.bind] at admitted
-  | ok triple =>
-    obtain ⟨rq, wi, chain⟩ := triple
-    cases request : decodeRequest rq with
-    | error e => simp [frame, request, bind, Except.bind] at admitted
-    | ok r =>
-      cases witness : VariableList.decodeWitnessBody wi with
-      | error e => simp [frame, request, witness, bind, Except.bind] at admitted
-      | ok w =>
-        have target : a = ⟨r, w, chain⟩ := by
-          simpa [frame, request, witness, bind, Except.bind, pure, Except.pure] using admitted.symm
-        subst a
-        obtain ⟨_, _, start, upper, _, slice, _⟩ :=
-          (InputFrame.readFrame_eq_ok_iff body rq wi chain).mp frame
-        have wiSize : wi.size = body.size - InputFrame.witnessStart body := by
-          rw [slice, Bytes.size_extract, Nat.min_self]
-        have bodySize : body.size = wire.size - 2 := by
-          dsimp only [body, input]
-          rw [Bytes.size_extract, Nat.min_self, Bytes.size_ofByteArray]
-          rfl
-        obtain ⟨width, budget, internalCount⟩ := VariableList.decoded_witness_row_budget wi w witness
-        change _ ∧ 4 * w.state.size + 30 ≤ wire.size ∧ _
-        exact ⟨width, by omega, internalCount⟩
+  obtain ⟨rq, wi, chain, r, w, frame, -, witness, rfl⟩ := admitted_body wire a accepted
+  obtain ⟨_, _, start, upper, _, slice, _⟩ :=
+    (InputFrame.readFrame_eq_ok_iff body rq wi chain).mp frame
+  have wiSize : wi.size = body.size - InputFrame.witnessStart body := by
+    rw [slice, Bytes.size_extract, Nat.min_self]
+  have bodySize : body.size = wire.size - 2 := by
+    dsimp only [body, input]
+    rw [Bytes.size_extract, Nat.min_self, Bytes.size_ofByteArray]
+    rfl
+  obtain ⟨width, budget, internalCount⟩ :=
+    VariableList.decoded_witness_row_budget wi w witness
+  change _ ∧ 4 * w.state.size + 30 ≤ wire.size ∧ _
+  exact ⟨width, by omega, internalCount⟩
 
 end STFSpec.Stateless
 
@@ -6588,23 +6595,8 @@ private theorem admitted_header_bounds (wire : ByteArray) (a : StatelessInput)
     (accepted : deserializeStatelessInput wire = .ok a) :
     a.witness.headers.size ≤ maxWitnessHeaders ∧
       (∀ header ∈ a.witness.headers.toList, header.size ≤ maxBytesPerHeader) := by
-  have internal := (Canonicality.production_ok_iff wire a).mp accepted
-  obtain ⟨_, _, admitted⟩ := prefix_success wire a internal
-  let input := Bytes.ofByteArray wire
-  let body := input.extract schemaIdSize input.size
-  change decodeBody body = .ok a at admitted
-  cases frame : InputFrame.readFrame body with
-  | error error => simp [decodeBody, frame, bind, Except.bind] at admitted
-  | ok triple =>
-    obtain ⟨requestSlice, witnessSlice, chainId⟩ := triple
-    cases request : decodeRequest requestSlice with
-    | error error => simp [decodeBody, frame, request, bind, Except.bind] at admitted
-    | ok requestValue =>
-      cases witness : VariableList.decodeWitnessBody witnessSlice with
-      | error error => simp [decodeBody, frame, request, witness, bind, Except.bind] at admitted
-      | ok witnessValue =>
-        simp [decodeBody, frame, request, witness, bind, Except.bind, pure, Except.pure] at admitted
-        subst a
-        exact VariableList.decoded_witness_header_bounds witnessSlice witnessValue witness
+  obtain ⟨_, witnessSlice, _, _, witnessValue, -, -, witness, rfl⟩ :=
+    admitted_body wire a accepted
+  exact VariableList.decoded_witness_header_bounds witnessSlice witnessValue witness
 
 end STFSpec.Stateless

@@ -1577,22 +1577,22 @@ separate obligations.
   reconstruction for an arbitrary type constructor. The client needs
   no monad instance and checks that instance search cannot infer one.
 
-- **Lazy transaction scan (R-AB).** Focused interpreted controls cover an
+- **Lazy transaction scan (R-AB).** Out-of-tree interpreted controls cover an
   empty scan, mixed structured and typed wire entries, a reached decode
   failure and both earlier processor failure channels. They follow all three
-  accumulator components, and check the same complete tag-2 wire in Lean
-  and pinned EELS. The two interpreter modes observe the same ordered loop
-  with a supplied processor, including the absence of a later decode after
-  its failure.
+  accumulator components, and check the same complete tag-2 wire in Lean and
+  pinned EELS. The two interpreter modes observe the same ordered loop with a
+  supplied processor, including the absence of a later decode after its
+  failure. The repository does not commit these controls.
 
-- **System prelude and body prefix (R-AB).** Focused interpreted controls
+- **System prelude and body prefix (R-AB).** Out-of-tree interpreted controls
   check both complete target and payload values, the last of two history
-  hashes, missing history after the beacon action, and checked failures
-  at either system call. Both pinned interpreter modes agree on the
-  reached system and transaction actions of the composed prefix with
-  stubbed processors. Successful callbacks pass their reached accumulator
-  through to the transaction scan at index zero. A nominal returned frame
-  halt does not end the prefix.
+  hashes, missing history after the beacon action, and checked failures at
+  either system call. Both pinned interpreter modes agree on the reached
+  system and transaction actions of the composed prefix with stubbed
+  processors. Successful callbacks pass their reached accumulator through to
+  the transaction scan at index zero. A nominal returned frame halt does not
+  end the prefix. The repository does not commit these controls.
 
 - **Receipt RLP.** `ReceiptRlpControls.lean` imports only the Block facade.
   Its private clients identify the named instance, prove the §7 whole-model

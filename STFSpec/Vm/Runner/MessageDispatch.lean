@@ -501,7 +501,7 @@ private theorem prepareTopDispatch_run (env : RunnerEnv Id) (be : BlockEnvironme
       | .ok (.ok (ctx, opening, reachedPaid), reached) =>
         if te.isCreate then .ok (.create ctx opening reachedPaid, reached)
         else (((prepareMeteredDispatch env ctx opening).run reached).run).map
-          (fun (selection, final) => (.call ctx opening selection reachedPaid, final)) := by
+          (fun (selection, final) ↦ (.call ctx opening selection reachedPaid, final)) := by
   rw [prepareTopDispatch, StateT.run_bind, ExceptT.run_bind]
   generalize ((prepareTopLevel env be te paid).run world).run = prepared
   rcases prepared with fault | ⟨received, reached⟩
@@ -513,7 +513,7 @@ private theorem prepareTopDispatch_run (env : RunnerEnv Id) (be : BlockEnvironme
             let selection ← prepareMeteredDispatch env ctx opening
             pure (TopDispatch.call ctx opening selection reachedPaid)) reached).run =
           (((prepareMeteredDispatch env ctx opening).run reached).run).map
-            (fun (selection, final) => (.call ctx opening selection reachedPaid, final))
+            (fun (selection, final) ↦ (.call ctx opening selection reachedPaid, final))
         rw [StateT.run_bind, ExceptT.run_bind]
         generalize ((prepareMeteredDispatch env ctx opening).run reached).run = dispatched
         cases dispatched <;> rfl

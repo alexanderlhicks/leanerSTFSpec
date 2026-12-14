@@ -86,7 +86,7 @@ The payload's BAL bytes are only hashed at this level; `execute_block` compares 
 | `forks/amsterdam/execution_engine/types.py::MAX_EXTRA_DATA_BYTES` | 33 | `maxExtraDataBytes : Nat` | supplied transparent alias of `Fork.Amsterdam.MAX_EXTRA_DATA_BYTES` (F8); payload SSZ limit |
 | `forks/amsterdam/execution_engine/types.py::ExecutionPayload` | 39–72 | `ExecutionPayload` (`STFSpec/Stateless/Payload.lean`) | supplied exact unrestricted nineteen-field carrier and actual progressive Q81 dictionary/certificates below |
 | `forks/amsterdam/execution_engine/types.py::NewPayloadRequest` | 78–96 | `NewPayloadRequest` (`STFSpec/Stateless/Payload.lean`) | supplied exact unrestricted four-field carrier and actual ordinary Q81 dictionary/certificates below |
-| `forks/amsterdam/execution_engine/validation_helpers.py::_payload_header` | 23–85 | Private `payloadHeader` in `STFSpec/Stateless/PayloadHeader.lean` | In order, commit the raw transaction wires, withdrawals, execution-request groups and raw block access-list bytes. The two tries use positional RLP keys. Use the caller’s F20 empty root and ommer hash. |
+| `forks/amsterdam/execution_engine/validation_helpers.py::_payload_header` | 23–85 | Private `payloadHeader` in `STFSpec/Stateless/PayloadHeader.lean` | In order, commit the raw transaction wires, withdrawals, execution-request groups and raw block access-list bytes. The two tries use positional RLP keys. Use the caller’s F20 empty root and ommer hash. The domain excludes an empty transaction wire. EELS `root` calls `_prepare_trie` (`merkle_patricia_trie.py:497`), which calls `_prepare_data` (475), and `_prepare_data` raises on an empty encoded value (438–439). `new_payload.py:104–105` makes that unreachable by rejecting the payload first. `payloadHeader` does not reject an empty wire. The empty-transaction check of R7 step 1, whose Lean diagnostic is `PayloadError.emptyTransaction i`, must run before it. |
 | `forks/amsterdam/execution_engine/validation_helpers.py::_payload_transaction_to_block_transaction` | 88–97 | Private `payloadTransactionToBlockTransaction` in the same owner | Retain empty and low-byte wires. Run the existing envelope decoder for a high first byte. The enclosing R7 check rejects empty wires before dispatch. |
 | `forks/amsterdam/execution_engine/validation_helpers.py::_payload_block` | 100–122 | Private `payloadBlock` in the same owner | Build the header first. Keep exact positions and the reached decoder diagnostic for the first failed conversion. Successful assembly retains ordered transactions and withdrawals and uses an empty ommer array. |
 | `forks/amsterdam/execution_engine/requests.py::DepositRequest` | 42 | `DepositRequest` (`STFSpec/Stateless/RequestItems.lean`) | supplied raw carrier; exact constructor/projection domain and private clients below |
@@ -574,12 +574,13 @@ the decoded-value bridge remain open (§10).
 
 ## 4. Tests
 
-- **Private R7 assembly.** The checked archive cases compare the complete
+- **Private R7 assembly.** Out-of-tree archive comparisons check the complete
   block, implied header and ordered transactions and withdrawals in both
-  pinned EELS modes. The query comparison checks the exact constructor
-  preimage sequence. Focused controls cover low-byte retention and the
-  first high-byte decoding failure with its original index. The final
-  header digest is an observer value.
+  pinned EELS modes. An out-of-tree query comparison checks the exact
+  constructor preimage sequence. Out-of-tree controls cover low-byte retention
+  and the first high-byte decoding failure with its original index. The final
+  header digest is an observer value. The repository does not commit these
+  comparisons, and the assembly declarations are private.
 
 **Payload transaction root controls.** `PayloadTransactionsRootControls.lean`
 checks the complete roots of seven captured payloads from the pinned EEST

@@ -435,26 +435,30 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 
 ## 4. Tests
 
-- **Private top preparation and dispatch.** The same-owner `Id` law checks
-  the complete result and world of preparation, including the typed halt,
-  a successful creation handoff, and a reached call through the existing
-  selector. Focused controls cover address collision, creation before reset,
-  a nonzero transfer to the IDENTITY precompile, an ordinary nonzero transfer,
-  and a reached State fault during transfer. An authenticated signed Amsterdam
-  STOP transaction checks the prepared ordinary frame through its receipt
-  and ordered provider observations.
+- **Private top preparation and dispatch.** The same-owner `Id` law proves the
+  complete result and world of preparation, including the typed halt, a
+  successful creation handoff, and a reached call through the existing
+  selector. Out-of-tree controls cover address collision, creation before
+  reset, a nonzero transfer to the IDENTITY precompile, an ordinary nonzero
+  transfer, and a reached State fault during transfer. An out-of-tree run of
+  an authenticated signed Amsterdam STOP transaction checks the prepared
+  ordinary frame through its receipt and ordered provider observations. The
+  repository does not commit these controls, and `prepareTopDispatch` is
+  private.
 
-- **Private ordinary segment.** Same-owner laws at `Id` check the zero
-  fuel result, the complete routing of a single fetch, exclusion of a
-  returned continuation, and preservation of a completed result with more
-  fuel. The focused controls check STOP at the final fuel unit, end of code,
-  invalid opcode, out-of-gas and REVERT. In the reached STATICCALL suspension
-  they check the held PC and stack, target and gas grant, ordered provider
-  reads and the transient write performed by the ordinary prefix. A fuel cut
-  one unit earlier performs neither account read. The focused typed controls
-  check the complete missing-witness payload and the distinct depth-tagged
-  fuel failure. A focused variant of the signed STOP transaction control
-  uses the private segment and keeps the existing receipt and provider checks.
+- **Private ordinary segment.** Same-owner laws at `Id` prove the zero fuel
+  result, the complete routing of a single fetch, exclusion of a returned
+  continuation, and preservation of a completed result with more fuel.
+  Out-of-tree controls check STOP at the final fuel unit, end of code, invalid
+  opcode, out-of-gas and REVERT. In the reached STATICCALL suspension they
+  check the held PC and stack, target and gas grant, ordered provider reads
+  and the transient write performed by the ordinary prefix. A fuel cut one
+  unit earlier performs neither account read. Out-of-tree typed controls check
+  the complete missing-witness payload and the distinct depth-tagged fuel
+  failure. An out-of-tree variant of the signed STOP transaction control in
+  `GoldenStopTransactionControls.lean` uses the private segment and keeps the
+  existing receipt and provider checks. The repository does not commit these
+  controls, and `ordinarySegment` is private.
 
 - **Message entry preparation.** `MessageEntryControls.lean` checks the
   complete literal run equation with only `Monad`, plus actual State transfers

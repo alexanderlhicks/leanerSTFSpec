@@ -49,15 +49,18 @@ private theorem foldBlockTransactions_next (transactions : Array BlockTx)
       | .ok tx => match (process acc tx index).run.run with
         | .error internal => .error internal
         | .ok (.error block) => .ok (.error block)
-        | .ok (.ok reached) => (foldBlockTransactions transactions process (index + 1) reached).run.run := by
+        | .ok (.ok reached) =>
+          (foldBlockTransactions transactions process (index + 1) reached).run.run := by
   rw [foldBlockTransactions, dite_eq_left hasNext]
   cases decodeTransaction transactions[index] with
   | error fault => rfl
   | ok tx =>
-    change _ = (show CheckedResult BlockError (BlockAcc Id) from match (process acc tx index).run.run with
+    change _ = (show CheckedResult BlockError (BlockAcc Id) from
+      match (process acc tx index).run.run with
       | .error internal => .error internal
       | .ok (.error block) => .ok (.error block)
-      | .ok (.ok reached) => (foldBlockTransactions transactions process (index + 1) reached).run.run)
+      | .ok (.ok reached) =>
+        (foldBlockTransactions transactions process (index + 1) reached).run.run)
     rw [ExceptT.run_bind, ExceptT.run_bind]
     generalize (process acc tx index).run.run = observed
     cases observed with
@@ -70,30 +73,36 @@ private def runBodySystemPrelude {m : Type → Type} [Monad m] (system : SystemA
     (env : BlockEnvironment) (acc : BlockAcc m)
     (runSystem : BlockAcc m → Address → ByteArray → BlockM m (TransactionOutput × BlockAcc m)) :
     BlockM m (BlockAcc m) := do
-  let (_, afterBeacon) ← runSystem acc system.beaconRoots env.parentBeaconBlockRoot.toBytes.toByteArray
+  let (_, afterBeacon) ←
+    runSystem acc system.beaconRoots env.parentBeaconBlockRoot.toBytes.toByteArray
   match env.blockHashes.back? with
   | none => throw .missingParentHash
   | some parent => do
-    let (_, afterHistory) ← runSystem afterBeacon system.historyStorage parent.toBytes.toByteArray
+    let (_, afterHistory) ←
+      runSystem afterBeacon system.historyStorage parent.toBytes.toByteArray
     pure afterHistory
 
 private theorem runBodySystemPrelude_run (system : SystemAddrs) (env : BlockEnvironment)
     (acc : BlockAcc Id)
     (runSystem : BlockAcc Id → Address → ByteArray → BlockM Id (TransactionOutput × BlockAcc Id)) :
     (runBodySystemPrelude system env acc runSystem).run.run =
-      match (runSystem acc system.beaconRoots env.parentBeaconBlockRoot.toBytes.toByteArray).run.run with
+      match (runSystem acc system.beaconRoots
+          env.parentBeaconBlockRoot.toBytes.toByteArray).run.run with
       | .error fault => .error fault
       | .ok (.error error) => .ok (.error error)
       | .ok (.ok (_, afterBeacon)) =>
         match env.blockHashes.back? with
         | none => .ok (.error .missingParentHash)
         | some parent =>
-          match (runSystem afterBeacon system.historyStorage parent.toBytes.toByteArray).run.run with
+          match (runSystem afterBeacon system.historyStorage
+              parent.toBytes.toByteArray).run.run with
           | .error fault => .error fault
           | .ok (.error error) => .ok (.error error)
           | .ok (.ok (_, reached)) => .ok (.ok reached) := by
   rw [runBodySystemPrelude, ExceptT.run_bind, ExceptT.run_bind]
-  generalize (runSystem acc system.beaconRoots env.parentBeaconBlockRoot.toBytes.toByteArray).run.run = outcome
+  generalize
+    (runSystem acc system.beaconRoots env.parentBeaconBlockRoot.toBytes.toByteArray).run.run =
+      outcome
   rcases outcome with fail | ⟨error | ⟨output, afterBeacon⟩⟩
   · rfl
   · rfl
@@ -101,20 +110,22 @@ private theorem runBodySystemPrelude_run (system : SystemAddrs) (env : BlockEnvi
     | none => rfl
     | some hash =>
       change ((runSystem afterBeacon system.historyStorage hash.toBytes.toByteArray >>=
-        fun result => pure result.2).run.run) =
+        fun result ↦ pure result.2).run.run) =
         (show CheckedResult BlockError (BlockAcc Id) from
           match (runSystem afterBeacon system.historyStorage hash.toBytes.toByteArray).run.run with
           | .error fault => .error fault
           | .ok (.error error) => .ok (.error error)
           | .ok (.ok (_, reached)) => .ok (.ok reached))
       rw [ExceptT.run_bind, ExceptT.run_bind]
-      generalize (runSystem afterBeacon system.historyStorage hash.toBytes.toByteArray).run.run = history
+      generalize
+        (runSystem afterBeacon system.historyStorage hash.toBytes.toByteArray).run.run = history
       rcases history with fail | ⟨error | ⟨used, afterHistory⟩⟩ <;> rfl
 
 private def applyBodyPrefix {m : Type → Type} [Monad m] (system : SystemAddrs)
     (env : BlockEnvironment) (transactions : Array BlockTx) (acc : BlockAcc m)
     (runSystem : BlockAcc m → Address → ByteArray → BlockM m (TransactionOutput × BlockAcc m))
-    (processTransaction : BlockAcc m → Transaction → Nat → BlockM m (BlockAcc m)) : BlockM m (BlockAcc m) := do
+    (processTransaction : BlockAcc m → Transaction → Nat → BlockM m (BlockAcc m)) :
+    BlockM m (BlockAcc m) := do
   let reached ← runBodySystemPrelude system env acc runSystem
   foldBlockTransactions transactions processTransaction 0 reached
 
@@ -126,7 +137,8 @@ private theorem applyBodyPrefix_run (system : SystemAddrs) (env : BlockEnvironme
       match (runBodySystemPrelude system env acc runSystem).run.run with
       | .error fault => .error fault
       | .ok (.error error) => .ok (.error error)
-      | .ok (.ok reached) => (foldBlockTransactions transactions processTransaction 0 reached).run.run := by
+      | .ok (.ok reached) =>
+        (foldBlockTransactions transactions processTransaction 0 reached).run.run := by
   rw [applyBodyPrefix, ExceptT.run_bind, ExceptT.run_bind]
   generalize (runBodySystemPrelude system env acc runSystem).run.run = outcome
   rcases outcome with fail | ⟨error | reached⟩ <;> rfl
