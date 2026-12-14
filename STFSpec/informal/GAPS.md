@@ -1759,8 +1759,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   rootability proofs are supplied in §3/§4/§7. The selected R2 decoder supplies
   exact prefix diagnostics and whole-value controls. Its ordinary canonicality
   proof composes the actual payload and aggregate inverses with the witness,
-  request and input layouts. The generic Q87/Q88 decoder, source serialization
-  agreement, transport from successful decoding to request-root support,
+  request and input layouts. The private witness row-width and count bounds
+  follow from successful decoding (§7). The generic Q87/Q88 decoder, source
+  serialization agreement and transport from successful decoding to request-root support,
   request-root computation and O2, caller/guest execution, errors/fuel/F20/D5/backend/S2,
   source-host agreement and resource/security/cost/readiness obligations remain open.
   Other owners' X16 execution/hint migration remains separate, as recorded below.
