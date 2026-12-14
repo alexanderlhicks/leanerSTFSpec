@@ -680,8 +680,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   results are supplied in §7.2. Successful updates and their ordered fold preserve
   each present lookup at a distinct key of the same width. The local leaf-split
   proof tracks the moved old leaf and its fresh encoding when the common prefix
-  is empty and the rebuilt wire is at least 32 bytes (§3). Insertion progress,
-  root-compatible map simulation and whole source finalization remain open.
+  is empty and the rebuilt wire is at least 32 bytes (§3). A separate local
+  extension-split proof gives the exact old child, its position and the rebuilt
+  wrapper's encoding when the common prefix is positive and the split creates
+  an old-side wrapper with a new sibling (§3). Insertion progress, root-compatible
+  map simulation and whole source finalization remain open.
   Delete and both approved laws are supplied with separate independent
   List-wire/CPS equality, private source-control metadata, strict visited/no-op
   completion and the scoped deletion-family 01–32 controls (§3). Encoded mptSet and its
