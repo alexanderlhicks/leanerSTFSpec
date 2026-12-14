@@ -1650,6 +1650,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Conservation law** (§7): no proof strategy yet; it depends on G4's frame-level value-transfer and SELFDESTRUCT (EIP-8246) contracts.
 - **Complexity**: the BAL build cost with `ExtTreeMap` is expected to be O(N log N), but no `Std` cost theorem exists (ARCHITECTURE §5.0). Trie roots are built from scratch per block (EthCommit's cost) and not measured.
 - **Not specified here (owned elsewhere)**: EIP-7702 authorization processing (`set_delegation`, G4); settlement internals and the 2-D gas meter (G4); `NewPayloadRequest` → `Block` conversion, `is_valid_block_hash` and versioned-hash checks (G6); account and storage trie roots (G3).
+- **Block RLP size (R-EB step 1).** The private size gate and final BAL
+  index implication are supplied (§§3–4 and 7). The ordered entry must
+  call the gate before header validation and use the accepted size for
+  the index argument. The packed fold materializes one legacy transaction
+  wire at a time. Composed cost and host-resource evidence remain open.
 - **Post-body commitments** (R-EB steps 6–9) are supplied for a reached
   accumulator (§§3–4 and 7). The actual body caller must supply that
   accumulator. Source trie and witness-root correspondence, provider
