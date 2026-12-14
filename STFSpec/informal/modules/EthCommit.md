@@ -714,7 +714,7 @@ Supplied insertion uses the preserving completions described above.
 
 | Exact pinned EELS source | Declaration/type/domain and status | Success/effects/failure | Reference/proofs | Complete-field/generic/source controls |
 |---|---|---|---|---|
-| `src/ethereum/forks/amsterdam/incremental_mpt.py:243–257,319–349,780–821`, C18/C19/C25/Q60 | `mkBranch : Array Ref → ByteArray → m (Except TrieError Ref)` under plain Monad/KeccakQuery; **supplied**, all finite bare inputs | Reached census/terminal dispatch, witness-before-index, strict fresh completion; actual query answers retained; no public witness table or partial mutable-state result | Private all-input ordinary Array/List census and complete List-wire literal action equality beside the operation. Q140 selects one planned public lookup theorem (§7.0.11). Census, splice, encoding and witness support stay private. | BranchCallerProofs ordinary public-import clients; BranchGuards zero occupancy at arity 16, sole survivors with trailing empty slots, complete recursive fields/raw/cache, arbitrary seeded answers, repeated calls, both transformer failure orders and a nonlawful Monad bind-shape control; branch_differential.py full typed original images, staged source observations and strict full-frame parser normal/-O |
+| `src/ethereum/forks/amsterdam/incremental_mpt.py:243–257,319–349,780–821`, C18/C19/C25/Q60 | `mkBranch : Array Ref → ByteArray → m (Except TrieError Ref)` under plain Monad/KeccakQuery; **supplied**, all finite bare inputs | Reached census/terminal dispatch, witness-before-index, strict fresh completion; actual query answers retained; no public witness table or partial mutable-state result | Private all-input ordinary Array/List census and complete List-wire literal action equality beside the operation. The public Q140 theorem `mkBranch_observes_selected_present` is supplied (§7.0.11). Census, splice, encoding and witness support stay private. | BranchCallerProofs ordinary public-import clients, including the Q140 selected lookup; BranchGuards zero occupancy at arity 16, sole survivors with trailing empty slots, complete recursive fields/raw/cache, arbitrary seeded answers, repeated calls, both transformer failure orders and a nonlawful Monad bind-shape control; branch_differential.py full typed original images, staged source observations and strict full-frame parser normal/-O |
 
 The nominal witnessing action uses supplied raw/hash, then current fields when its cache gates
 require them. A present hash bypasses all current fields. Hashless supplied raw ≥ 32 is queried without
@@ -742,8 +742,9 @@ These observations do not change the approved bare collapseIndex completion. Com
 Encodable, actual classes/Id/hash/finite-host premises remain explicit. Cached-long hashless
 retained descendants, initially dirty shapes, aliases, descendant/history observers, heap writes
 before a failure and arbitrary generic source-action coupling are not closed by equal completed
-values. The Q140 theorem remains to be supplied (§7.0.11). Whole mutation,
-WF/cache/map/root/witness/security/resource/cost/EEST/guest gates remain open.
+values. The Q140 theorem covers the selected present lookup on a successful
+concrete construction (§7.0.11). Whole mutation, WF/cache/map/root/witness/security/
+resource/cost/EEST/guest gates remain open.
 
 ### Implemented pure path operations
 
@@ -1667,6 +1668,11 @@ The Lean operation supplies no witness map/ledger contract.
 Original `_compute` can bypass a completed cached pair even when dirty remains true;
 this local observation supplies no public history or dirty-reentry action law.
 
+**Selected Branch lookup (Q140; supplied).** BranchCallerProofs invokes the
+public theorem through the Commit facade for arbitrary slots, terminal and
+bytes under the exact successful concrete lookup and construction premises in
+§7.0.11.
+
 **Deletion/frontend control contract (Q60).** The deletion-family 01–32 map, independent
 literal collapse case, copied-reference regression checks and separate completed
 finite original comparisons are supplied in §3. The frontend controls remain
@@ -2458,9 +2464,9 @@ proof does not justify weakening public operation/model contracts. Precise
 operation-dependent source/canonical progress premises constrain correspondence/
 progress theorems, not total runtime admission.
 
-### 7.0.11 Branch observation of a selected present lookup (Q140, planned)
+### 7.0.11 Branch observation of a selected present lookup (Q140, supplied)
 
-The planned public theorem belongs to `STFSpec.Commit`.
+The public theorem belongs to `STFSpec.Commit`.
 
 ```lean
 theorem mkBranch_observes_selected_present (slots : Array Ref) (terminal : ByteArray)
@@ -2683,7 +2689,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   secured-trie path-length failures; §3 supplies its emission by the secured
   `decodeWitnessToMpt`, with guards, caller proofs and source comparisons at `59c1473d`.
 - Q140: DECISIONS selects one public theorem for the successful selected present
-  lookup through concrete Branch construction (§7.0.11). The theorem is planned.
+  lookup through concrete Branch construction. Section 7.0.11 gives its supplied statement.
 
 - Q60: DECISIONS owns approved Candidate A; C18/C19/C22–C25/C29 and §§5/7.0.10
   own its reached-site/dirty-state/source/empty-value contract. Local mkBranch, its reached
@@ -2718,9 +2724,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 ## 10. Gaps
 
-- **Selected Branch lookup (Q140).** Supply the one public theorem in §7.0.11
-  and check its concrete Id caller through the Branch boundary. Supporting
-  laws stay private. A public Delete observer and generic observations remain separate.
+- **Selected Branch lookup (Q140).** Section 7.0.11 supplies the one public
+  theorem. A caller through the Branch boundary for the complete deletion
+  traversal remains separate, as do a public Delete observer and generic observations.
 
 - **Bare mutation completion (Q60; local reached mkBranch supplied):** collapseIndex,
   complete ordinary observer/parser support, reached occupancy 0/collapseIndex emission
