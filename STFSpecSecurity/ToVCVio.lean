@@ -10,6 +10,7 @@ import ToVCVio.Trie.PatriciaNode
 import ToVCVio.Test.PatriciaNode
 import ToVCVio.Trie.PatriciaStructure
 import ToVCVio.Test.PatriciaStructure
+import ToVCVio.Test.PatriciaPartialObservation
 import ToVCVio.Trie.PatriciaSupport
 import ToVCVio.Test.PatriciaSupport
 import ToVCVio.Trie.PatriciaExtensionality
