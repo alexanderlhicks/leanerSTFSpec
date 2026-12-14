@@ -318,7 +318,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::BlockChain` | 155–163 | `BlockChain σ` | Supplied raw full-state driver data with a class-free state carrier (§§3–7). |
 | `forks/amsterdam/fork.py::get_last_256_block_hashes` | 188–225 | `getLast256BlockHashes` | Supplied ordered parent-hash suffix and one latest header hash. An empty history returns an empty array without a query (§§4 and 7). |
 | `forks/amsterdam/fork.py::state_transition` | 228 | `stateTransition` | full-state path only (blockchain_tests) |
-| `forks/amsterdam/fork.py::execute_block` | 267–358 | `executeBlock` | Private `checkBlockExecutionResult` in `STFSpec/Block/ExecuteBlock.lean` supplies the post-body sequence at :324–358. The public caller and pre-body stages remain open. |
+| `forks/amsterdam/fork.py::execute_block` | 267–358 | `executeBlock` | Private `checkBlockRlpSize` in `STFSpec/Block/ExecuteBlock.lean` supplies the initial size gate at :292–293. Private `checkBlockExecutionResult` supplies the post-body sequence at :324–358. The ordered caller remains open. |
 | `forks/amsterdam/fork.py::calculate_base_fee_per_gas` | 361–421 | `calculateBaseFeePerGas` | Supplied Q114 two-record helper with the four local proof arguments. The Lean equation follows the source by computing the target before the Q103 limit check. It returns `BlockError.header .gasLimit` on its false result. |
 | `forks/amsterdam/fork.py::validate_header` | 424–478 | `validateHeader`, `HeaderError` | R-VH order, including the base-fee helper gas-limit rejection at `:389`. The nominal carrier is supplied below. |
 | `forks/amsterdam/fork.py::check_transaction` | 481–625 | `checkTransaction` | Unimplemented. Sender recovery starts R-CT. At `:542–546`, the caller supplies the counters, selected policy and local bounds to the supplied EthVmCore capacity helper (Q110). Sections 2.5 and 2.12 specify the call and indexed result. |
@@ -1594,6 +1594,13 @@ separate obligations.
   the transaction scan at index zero. A nominal returned frame halt does not
   end the prefix. The repository does not commit these controls.
 
+- **Block RLP size (R-EB).** A focused exact-owner observer compares the
+  size and complete encoded block of 12 authenticated Amsterdam payloads
+  with pinned EELS in both interpreter modes. These cover 9,829 wire
+  bytes, nine legacy and five typed transactions, and two withdrawals.
+  Controls exercise typed byte-string prefix boundaries, acceptance at
+  the exact size limit and rejection one byte below it.
+
 - **Post-body commitments (R-EB).** Five archived body projections check
   the complete implied header and BAL wire bytes, all 45 checked fields and
   the ordered local Keccak inputs and answers with the archived state-root
@@ -2462,6 +2469,19 @@ processor retain their payloads and each ends the scan. The remaining array
 length decreases on every recursive step. The body prefix starts the scan
 at zero after the system prelude. The actual R-PT action remains caller
 work. EELS `fork.py:827–828`.
+
+**Block RLP size (R-EB step 1).** The private `blockRlpSize` counts the
+four outer fields and enclosing RLP list prefix. Legacy records contribute
+the length of the existing signed transaction wire as nested list items.
+Typed records contribute their framed byte-string width. The operation
+folds the transaction, ommer and withdrawal arrays. It constructs one
+legacy wire at a time and uses numeric width calculations for the enclosing
+lists. Its exact law gives the byte length of the complete block RLP model
+for every raw `Block`. The private `checkBlockRlpSize` returns
+`.rlpSizeExceeded` precisely above the supplied limit. Each transaction
+contributes at least one byte, so an accepted block has a fitting final
+BAL index when the limit's successor fits U32. Amsterdam's 8,388,608-byte
+cap supplies that premise. EELS `fork.py:292–293`, `blocks.py:276–324`.
 
 **Block commitments after body execution (R-EB steps 6–9).** The private
 `checkBlockExecutionResult` extracts the reached accumulator's block diff
@@ -3464,6 +3484,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Conservation law** (§7): no proof strategy yet; it depends on G4's frame-level value-transfer and SELFDESTRUCT (EIP-8246) contracts.
 - **Complexity**: the BAL build cost with `ExtTreeMap` is expected to be O(N log N), but no `Std` cost theorem exists (ARCHITECTURE §5.0). Trie roots are built from scratch per block (EthCommit's cost) and not measured.
 - **Not specified here (owned elsewhere)**: EIP-7702 authorization processing (`set_delegation`, G4); settlement internals and the 2-D gas meter (G4); `NewPayloadRequest` → `Block` conversion, `is_valid_block_hash` and versioned-hash checks (G6); account and storage trie roots (G3).
+- **Block RLP size (R-EB step 1).** The private size gate and final BAL
+  index implication are supplied (§§3–4 and 7). The ordered entry must
+  call the gate before header validation and use the accepted size for
+  the index argument. The packed fold materializes one legacy transaction
+  wire at a time. Composed cost and host-resource evidence remain open.
 - **Post-body commitments** (R-EB steps 6–9) are supplied for a reached
   accumulator (§§3–4 and 7). The actual body caller must supply that
   accumulator. Source trie and witness-root correspondence, provider
