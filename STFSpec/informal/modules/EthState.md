@@ -164,7 +164,7 @@ ordinary raw `TxState m`, without a class or validity premise.
 
 | Source or model requirement | Lean declaration | Complete local behavior | Laws and controls |
 |---|---|---|---|
-| `src/ethereum/forks/amsterdam/state_tracker.py:823–858` at the pin, successful post-BAL State stage | `incorporateTxIntoBlock {m : Type → Type} (tx : TxState m) : BlockState m × TxState m` | Merge every raw effect and the three read sets. Retain the block context and replay recorded live order with the §7.5 clear and optional-index rules. Return the block and its fresh transaction. This pure action makes no provider call and has no failure result. | Complete view, context, read and reset laws. Full extraction uses only the local index premises in §7.5. Facade and pinned history controls in §4. |
+| `src/ethereum/forks/amsterdam/state_tracker.py:823–858` at the pin, successful post-BAL State stage | `incorporateTxIntoBlock {m : Type → Type} (tx : TxState m) : BlockState m × TxState m` | Merge every raw effect and the three read sets. Retain the block context and replay recorded live order with the §7.5 clear and optional-index rules. Return the block and its fresh transaction. This pure action makes no provider call and has no failure result. | Complete view, context, read and reset laws. Full extraction uses the local premises in §7.5. Private laws preserve account, storage-address and per-patch slot index coverage under their entering index premises. Facade and pinned history controls in §4. |
 | Q120 list model of the four cumulative writes and B1 metadata | `BlockDiff.merge (old incoming : BlockDiff) : BlockDiff` | Merge every effect under incoming overwrite and clearing. Replay the recorded list model, retaining optional slot metadata at untouched addresses. Total on all finite raw diffs. | `MathState.apply_merge` proves the complete raw value equation. `IncorporationControls.lean` compares every field, including tombstones, zero slots and omitted order. |
 
 ### Implemented original storage read and model observer
@@ -2210,18 +2210,23 @@ indexes start empty, and untouched indexes use exact retention. This
 compares all seven diff fields, including every absent, present empty or
 orphan slot-order entry.
 
-Complete enumeration means that the list contains exactly the actual
-keys of the map, each once.
-For edited indexes, it additionally needs agreement of the participating
-old orders with their starting maps and coverage of new bindings. For
-a reached patch, the surviving seed keys and selected incoming slots
-must cover its complete slot map. An absent old index can omit surviving
-old keys, even when every incoming slot is visited. An untouched index
-must already give the required enumeration. For an unvisited patch, use
-its final optional list, defaulted to `[]`, against its actual merged
-slots. B1 source agreement further needs the surviving observations
-and selected visits to match source insertion order. Q105's structural
-conditions and F7's witness replay order have independent obligations.
+The private `incorporated_order_indexes` law gives `WriteOrder.WF` and
+`WriteOrder.Agrees` for the resulting account index, storage-address index
+and the slot index at each present storage patch. It assumes these properties
+for both entering account and storage-address indexes, for each present
+incoming patch's slot index and for each present old patch whose address is
+outside the incoming clears. An absent slot index uses `WriteOrder.empty`.
+The incoming storage-address premise ensures a visit for every incoming patch.
+The slot proof uses the surviving patch and its index as the seed, or starts
+empty after a clear or at a new patch. At an untouched patch it uses the
+retained optional index. Tombstones, empty patches and explicit zero writes
+retain their raw presence.
+
+These properties supply the local coverage needed by Q105's order clauses.
+Each extracted list contains exactly the keys of its map, each once. The full
+predicate also requires Q105's structural premises. B1 source agreement
+requires the surviving observations and selected visits to match source
+insertion order. F7 governs the witness replay order separately.
 
 ### Informal correctness argument
 
@@ -2319,11 +2324,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 ## 10. Gaps
 
-- **R25 incorporation (Q120):** prove complete domain coverage and
-  reachable B1 source history for the supplied operations. Q105's
-  reachable structural premises, the EthBlock caller, F7 and CONTRACT
-  O13 retain their own obligations. The §7.5 local extraction proof
-  compares existing raw metadata.
+- **R25 incorporation (Q120):** §7.5 proves local index coverage from the
+  entering order premises. Establish those premises along the live producer
+  and prove reachable B1 source history. Q105's reachable structural premises,
+  the EthBlock caller, F7 and CONTRACT O13 retain their own obligations.
 
 - **Bounded component support:** §3 records the supplied standalone account reads
   and predicates, code read and installation, storage reads and write, account write,
