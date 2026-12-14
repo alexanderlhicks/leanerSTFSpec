@@ -678,8 +678,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   List/CPS equality, original-child totality and U01–31 complete-field/effect/parser
   controls. Concrete `Id` present-key overwrite and exact preservation of other lookup
   results are supplied in §7.2. Successful updates and their ordered fold preserve
-  each present lookup at a distinct key of the same width. Insertion progress and
-  root-compatible map simulation remain open.
+  each present lookup at a distinct key of the same width. The local leaf-split
+  proof tracks the moved old leaf and its fresh encoding when the common prefix
+  is empty and the rebuilt wire is at least 32 bytes (§3). Insertion progress,
+  root-compatible map simulation and whole source finalization remain open.
   Delete and both approved laws are supplied with separate independent
   List-wire/CPS equality, private source-control metadata, strict visited/no-op
   completion and the scoped deletion-family 01–32 controls (§3). Encoded mptSet and its

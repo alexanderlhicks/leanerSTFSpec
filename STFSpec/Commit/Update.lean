@@ -11,8 +11,8 @@ import STFSpec.Commit.Lookup
 # Total bare partial-trie insertion
 
 Library `EthCommit`. Pinned EELS `incremental_mpt.py:466–670`.
-Insertion preserves the reached source constructors, completes fresh nodes in
-old-side/new-side/child/parent order, and retains every off-path field and cache.
+Insertion preserves the reached source constructors and completes fresh nodes in
+old-side/new-side/child/parent order. Untouched occurrences retain their fields and caches.
 The private copying reference has the same literal CPS monad action on all inputs.
 Source mutable invalidation and later materialization have separate local premises.
 Private concrete `Id` laws prove lookup preservation for a nonempty present-key overwrite
@@ -1328,5 +1328,65 @@ private theorem successful_update_fold_keeps_distinct_present (root output : Ref
             (fun record member ↦ distinctPaths record (List.mem_cons_of_mem edit member))
             (successful_update_keeps_distinct_present root next edit.1 retained edit.2 wire
               sameWidth different present step) done
+
+/-- A leaf split with an empty local common prefix puts the old leaf in the branch slot
+selected by its first nibble. The relocated path reconstructs the original key. For a long
+rebuilt wire, the fresh leaf carries the old payload and its newly computed wire and digest. -/
+private theorem cursor_leaf_split_tracks_old_occurrence
+    (path key : Nibbles) (old value : ByteArray) (previous : Enc) (pos : Nat)
+    (oldNonempty : 0 < path.size) (newNonempty : pos < key.size)
+    (differentHead : prefixWindow path key pos = 0)
+    (finish : Node → Id (Except TrieError Ref))
+    (long : 32 ≤ (Rlp.encode (assembleInternalNode (some (.leaf (path.drop 1) (.bytes old))))).size) :
+    let digit := path.get ⟨0, oldNonempty⟩
+    let raw := Rlp.encode (assembleInternalNode (some (.leaf (path.drop 1) (.bytes old))))
+    let child := Node.leaf (path.drop 1) old ⟨raw, some (keccak256 raw)⟩
+    ∃ (slots : Array Ref) (branchEnc : Enc),
+      cursor (m := Id) (some (.leaf path old previous)) key pos value finish =
+        finish (.branch slots ByteArray.empty branchEnc) ∧
+      slots.size = 16 ∧ slots[digit.val]? = some (some child) ∧
+      ∀ parentPath : List (Fin 16), parentPath ++ path.toList = (parentPath ++ [digit]) ++ (path.drop 1).toList := by
+  let oldDigit := path.get ⟨0, oldNonempty⟩
+  let newDigit := key.get ⟨pos, newNonempty⟩
+  let raw := Rlp.encode (assembleInternalNode (some (.leaf (path.drop 1) (.bytes old))))
+  let child := Node.leaf (path.drop 1) old ⟨raw, some (keccak256 raw)⟩
+  have keepOld : Id.run (mkLeaf (m := Id) (path.drop 1) old) = child := by
+    rw [mkLeaf_hash _ _ long]
+    rfl
+  have different : oldDigit.val ≠ newDigit.val := by
+    intro equal
+    have boundOld : prefixWindow path key pos < path.size := by omega
+    have boundNew : prefixWindow path key pos < key.size - pos := by omega
+    have disjoint := split_digits_distinct path key pos boundOld boundNew
+    apply disjoint
+    simpa only [differentHead, Nat.add_zero] using (Fin.ext equal : oldDigit = newDigit)
+  have dropOld : path.toList = oldDigit :: (path.drop 1).toList := by
+    simpa only [Nibbles.drop_zero, Nat.zero_add] using drop_split_nibble path 0 oldNonempty
+  have dropNew : (key.drop pos).toList = newDigit :: (key.drop (pos + 1)).toList :=
+    drop_split_nibble key pos newNonempty
+  obtain ⟨newEnc, putNew⟩ := mkLeaf_id (key.drop (pos + 1)) value
+  let newLeaf := Node.leaf (key.drop (pos + 1)) value newEnc
+  let before := (Array.replicate 16 (none : Ref)).setIfInBounds oldDigit.val (some child)
+  let slots := before.setIfInBounds newDigit.val (some newLeaf)
+  obtain ⟨branchEnc, branchDone⟩ := freshBranch_id slots ByteArray.empty
+  have sizeSlots : slots.size = 16 := by simp only [slots, before, Array.size_setIfInBounds, Array.size_replicate]
+  have oldBound : oldDigit.val < slots.size := by
+    simpa only [sizeSlots] using oldDigit.isLt
+  have beforeBound : oldDigit.val < before.size := by
+    simpa only [before, Array.size_setIfInBounds, Array.size_replicate] using oldDigit.isLt
+  have held : slots[oldDigit.val]'oldBound = some child := by
+    dsimp only [slots]
+    rw [Array.getElem_setIfInBounds_ne beforeBound different.symm]
+    simp only [before, Array.getElem_setIfInBounds_self]
+  refine ⟨slots, branchEnc, ?_, sizeSlots, ?_, ?_⟩
+  · have noMatch : ¬ (0 = path.size ∧ path.size = key.size - pos) := by omega
+    rw [cursor, differentHead, ite_eq_right noMatch]
+    simp only [Nat.add_zero, Nibbles.drop_zero, dropOld, dropNew, Nibbles.ofList_toList,
+      id_bind_eq_run, keepOld, putNew]
+    rw [branchDone, ite_eq_right (Nat.lt_irrefl _)]
+  · exact (Array.getElem?_eq_getElem oldBound).trans (congrArg some held)
+  · intro parentPath
+    rw [List.append_assoc]
+    exact congrArg (parentPath ++ ·) dropOld
 
 end STFSpec.Commit

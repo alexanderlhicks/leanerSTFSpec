@@ -410,6 +410,7 @@ no query below 32; one exact preimage query and its actual full answer at or abo
 |---|---|---|---|---|
 | `src/ethereum/forks/amsterdam/incremental_mpt.py:466–670`, C19/C23/Q60 | `update : Ref → Nibbles → ByteArray → m (Except TrieError Ref)` under plain Monad/KeccakQuery; **supplied**, every finite nominal input | None/equal leaf rebuild; unequal leaf completes old side, new side, exactly 16 branch, optional preserving prefix; matched ext descends into original child even with empty path; split suffix 1 retains original child, longer suffix wraps it; terminal branch retains all actual slots; nonterminal bounds precede selected original-child recursion and fresh parent; reached stub/bounds return bare typed error; underlying query failure is forwarded | Private bounded packed offset scan, independent copying List/HP/RLP/CPS reference and all-input full literal action equality; proper-child structural totality, maximal-prefix digit distinction and nonempty extension split; no LawfulMonad/WF/source premise | UpdateCallerProofs uses only public update_branch_oob; UpdateGuards U01–31 observes full recursive fields/errors/raw/cache/preimages/answers/state, arbitrary actual arity, empty-extension descent, all own widths 31/32/33 and joined-prefix boundaries, seeded distinct/repeated/constant full 32-byte answers, each first-query failure in both transformer orders and Count 38 versus 27; direct private helper controls colocated in Update |
 | `src/ethereum/forks/amsterdam/incremental_mpt.py:661–670`, Q60 typed IndexError adaptation | `update_branch_oob` with actual bounded key digit and unrestricted supplied arity; **supplied** (§7.0.10) | Exact `.malformed (.branchIndex index arity)` at a reached root nonterminal missing slot, with no completion/query/continuation or extra bind | Ordinary literal equation under plain Monad/KeccakQuery | Generic public-import caller; complete bounds precedence and nonlawful pure-count 1 cases |
+| `src/ethereum/forks/amsterdam/incremental_mpt.py:495–565`, C23/Q60 | Private concrete `Id` cursor law for a reached leaf split with empty local common prefix, nonempty old and new suffixes and a rebuilt old leaf wire of at least 32 bytes | The continuation receives a 16-slot branch. Its old first-nibble slot contains the shortened old path, old payload, complete fresh wire and its concrete digest | `cursor_leaf_split_tracks_old_occurrence` follows the actual branch construction and reconstructs the old key under any inherited path | Out-of-tree secured-account split control checks the actual slot, complete path, payload, wire and digest against pinned EELS (§4) |
 
 In the concrete `Id` interpretation, the private `update_replaces_present` proof
 starts from a successful present lookup and a nonempty replacement. It proves
@@ -1657,6 +1658,13 @@ Python modes agree. The cases cover leaf and extension splits, vacant branch
 slots, and common paths through an extension or a branch. The repository does
 not commit these comparisons.
 
+**Rebuilt old leaf after a split (C23/Q60).** A secured account write from the
+authenticated Amsterdam fixtures reaches a leaf with a different first local
+nibble. An out-of-tree Lean control rebuilds that local case and agrees with
+both pinned EELS modes on the old slot, complete secured key and value, and the
+rebuilt leaf's complete wire and digest. Lean completes the leaf during
+insertion. EELS hashes the rebuilt leaf during finalization.
+
 **Local reached-branch controls (Q60; supplied).** BranchCallerProofs/BranchGuards
 and branch_differential.py cover actual census/terminal dispatch, complete every-slot
 wire construction, witness raw/hash/cache gates, updated survivor top Enc, immediate
@@ -2742,8 +2750,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   List/CPS equality, original-child totality and U01–31 complete-field/effect/parser
   controls. Concrete `Id` present-key overwrite and exact preservation of other lookup
   results are supplied in §7.2. Successful updates and their ordered fold preserve
-  each present lookup at a distinct key of the same width. Insertion progress and
-  root-compatible map simulation remain open.
+  each present lookup at a distinct key of the same width. The local leaf-split
+  proof tracks the moved old leaf and its fresh encoding when the common prefix
+  is empty and the rebuilt wire is at least 32 bytes (§3). Insertion progress,
+  root-compatible map simulation and whole source finalization remain open.
   Delete and both approved laws are supplied with separate independent
   List-wire/CPS equality, private source-control metadata, strict visited/no-op
   completion and the scoped deletion-family 01–32 controls (§3). Encoded mptSet and its
