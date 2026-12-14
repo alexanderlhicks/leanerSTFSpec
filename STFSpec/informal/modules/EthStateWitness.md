@@ -68,12 +68,12 @@
 
 | EELS item | Line | Spec declaration | Notes |
 |---|---|---|---|
-| `forks/amsterdam/witness_state.py::build_code_db` | 33–35 at `59c1473d` | `STFSpec.StateWitness.CodeDB`, `CodeDB.map`, `CodeDB.Authentic`, `CodeDB.build` | Implemented. The array fold queries each complete byte string in input order and inserts it under the returned key. A later equal answer replaces the earlier value. Empty input produces an empty table. |
+| `forks/amsterdam/witness_state.py::build_code_db` | 33–35 at `59c1473d` | `STFSpec.StateWitness.CodeDB`, `CodeDB.map`, `CodeDB.Authentic`, `CodeDB.build` | Implemented. The array fold queries each complete byte string in input order and inserts it under the returned key. A later equal answer replaces the earlier value. Empty input produces an empty table. The private transport and authenticity laws are in §7. |
 | `forks/amsterdam/witness_state.py::WitnessState` | 67–81 at `59c1473d` | `WitnessBackend` | W1 construction and W10/W11 cache refinement remain open. |
 | `forks/amsterdam/witness_state.py::WitnessState._get_decoded_secure_trie` | 83–94 at `59c1473d` | Backend read-trie acquisition (no public declaration selected) | F6 and W2/W10 specify the shared successful-read memo and trigger order. Implementation and refinement remain open. |
 | `forks/amsterdam/witness_state.py::WitnessState.get_account_optional` | 96–110 at `59c1473d` | `….getAccount?` | W3 decode, key hash, lookup, then SC5 on a present leaf. Backend operation remains open. |
 | `forks/amsterdam/witness_state.py::WitnessState.get_storage` | 112–127 at `59c1473d` | `….getStorage` | W4 account prerequisite, empty-root return, then decode, key hash, lookup and SC6 on a present leaf. Backend operation remains open. |
-| `forks/amsterdam/witness_state.py::WitnessState.get_code` | 129–137 at `59c1473d` | `CodeDB.getCode` in `STFSpec/StateWitness/CodeDB.lean`, exported by the StateWitness facade | Standalone W5 read supplied (Q133). Private `getCode_emptyCodeHash` proves the reserved result. Private `getCode_nonreserved` proves the exact match on the table entry at any other hash. The actual `PreState.getCode` binding to the backend remains open. |
+| `forks/amsterdam/witness_state.py::WitnessState.get_code` | 129–137 at `59c1473d` | `CodeDB.getCode` in `STFSpec/StateWitness/CodeDB.lean`, exported by the StateWitness facade | Standalone W5 read supplied (Q133). Private `getCode_emptyCodeHash` proves the reserved result. Private `getCode_nonreserved` proves the exact match on the table entry at any other hash. The successful-read authentication law is in §7. The actual `PreState.getCode` binding to the backend remains open. |
 | `forks/amsterdam/witness_state.py::WitnessState.compute_state_root` | 139–202 at `59c1473d` | Planned `STFSpec.StateWitness.computeStateRoot` (Q139) | W6 replays the complete diff and returns the state root. The witness factory binds `PreState.stateRoot` to the partially applied helper. Implementation remains open. |
 
 EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and the trie decoder and lookup used by W2–W4. EthStateCommit owns `_decode_account_from_leaf` and storage-leaf decoding (SC5–SC6).
@@ -225,8 +225,25 @@ The historical storage baseline repeats work that the source shares by root
 
 ## 7. Contract and laws
 
-- [C] **Code database (W1).** `build_eq_reference` proves equality to the ordered list fold for every `Monad` and `KeccakQuery`. At `Id`, `authentic_build_id` proves `CodeDB.Authentic keccak256` for every input array. `lookup_build_id` proves that any raw table lookup returns the last input whose digest equals the key, or `none` when no digest matches. The proofs are private and reuse the pure `NodeDB` model and its map laws. The executable fold uses `CodeDB` and its own query and insertion step.
-- [C] **Code read (W5, Q133).** The pure read accepts any supplied constants and raw code table. It needs no coherence, authenticity or availability premise and supplies no public theorem. Private `getCode_emptyCodeHash` and `getCode_nonreserved` state its two branches (§3). No proof uses them yet. They are private, so a witness backend proof in another file can use them only once they are made public. The eventual provider can lift the complete result with `pure`. Establishing provider agreement and availability needs the separate premises below.
+- [C] **Code database (W1).** `build_eq_reference` proves equality to the
+  ordered list fold for every `Monad` and `KeccakQuery`. `build_map` transports
+  the complete build action through a map that preserves pure values, bind
+  and the Keccak query on every complete input. `authentic_build_pure` proves
+  `CodeDB.Authentic` for every input array and fixed `Id` query function.
+  `authentic_build_id` specializes this to `keccak256`. For a concrete build,
+  `lookup_build_id` identifies the last input whose digest equals the queried
+  key, or absence when no digest matches. These private proofs use the pure
+  `NodeDB` model and its map laws.
+  The executable fold uses `CodeDB` and its own query and insertion step.
+- [C] **Code read (W5, Q133).** The pure read accepts any supplied constants
+  and raw code table. The private branch equations in §3 give the exact
+  reserved result and the exact nonreserved lookup. `getCode_success_authentic`
+  proves that a successful result hashes to the requested word under a fixed
+  query function, given table authenticity and agreement of the supplied
+  empty-code hash with that function on empty bytes. `getCode_after_pure_build`
+  discharges those premises when the table and constants use the same fixed
+  `Id` query. The eventual provider can lift the complete result with `pure`.
+  Provider agreement and availability need the separate premises below.
 - [C] **Root action (W6, Q139, planned).** The witness provider's `stateRoot` field uses the complete replay action of `computeStateRoot` with its backend argument. A successful replay returns the complete hash of W6 step 5. Preserve the first reached typed witness error and the original outer query action (W9, Q55). The same result type specializes to `Id`. Backend arguments, error adaptation and replay observations retain their separate obligations.
 - [C] **Agreement up to collision.** Use `EthCommit.decode_agreement` for the
   account trie and each reached storage trie, and `EthStateCommit`'s leaf round
@@ -303,7 +320,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 ## 10. Gaps
 
-- **Backend construction and provider code access** (W1, W5). Compose the authenticated databases, parent state root and caller's constants into a backend. Connect the supplied W5 read to the actual provider using its stored constants and table. Agreement, provider availability and guest error classification remain open.
+- **Backend construction and provider code access** (W1, W5). The local
+  code build and successful-read authentication laws are supplied in §7.
+  Compose the authenticated databases, parent state root and caller's
+  constants into a backend. Connect the supplied W5 read to the actual
+  provider using its stored constants and table. Agreement, provider
+  availability and guest error classification remain open.
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **Order equivalences** (W8 step 3, which is F7, open; insert/delete groups) are unproved. A minimal example establishes step-4 order dependence [executed at `e1a316a0`]. No fixture in `tests-zkevm@v21.0.0` tests it on the account trie.
