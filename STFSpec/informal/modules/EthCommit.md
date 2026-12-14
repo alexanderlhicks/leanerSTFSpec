@@ -498,6 +498,7 @@ completion allocation and structural/Enc equality never determine changedness.
 | `src/ethereum/forks/amsterdam/incremental_mpt.py:673–777,780–821`, C19/C24/C25/Q60 | `delete : Ref → Nibbles → m (Except TrieError Ref)` under plain Monad/KeccakQuery; **supplied**, every finite nominal input | None disappears without query; leaf match removes, mismatch strictly completes; ext mismatch preserves whole child, matched ext follows original child even with empty path, drops absence or splices one immediate leaf/ext before the source guard; empty terminal bypasses collapse, nonempty terminal clears then collapses; actual missing selected slot and reached stub fail first; same-origin clean no-change propagates completed child caches and preserves the parent; changed collapse witnesses before actual survivor index and forwards underlying failure | Private bounded packed match/offset worker, independent List HP/RLP fresh-wire constructors, List-set/continuations/census reference and ordinary all-input full literal CPS action equality; original proper-child structural totality; no LawfulMonad/WF/source binder | DeleteGuards 01–32 regression/effect controls retain complete recursive fields, Enc, actual arity, error payloads, preimages, answers and state; an independent literal dirty-child collapse control pins all 89 result values and zero queries. The family map below distinguishes copied-reference regression checks, source cases and Lean-only effects; private metadata/helper guards stay in Delete |
 | `src/ethereum/forks/amsterdam/incremental_mpt.py:759–774`, Q60 | `delete_branch_oob` with actual selected bounded digit and supplied arity; **supplied** (§7.0.10) | Exact bare pure branchIndex(index,arity), before recursive query/completion or continuation | Ordinary literal root equation under plain Monad/KeccakQuery | Generic public-import client; bounds/stub precedence and nonlawful pure count 1 |
 | `src/ethereum/forks/amsterdam/incremental_mpt.py:753–757,783–786`, Q60 | `delete_terminal_clear_empty` with arbitrary supplied Enc and nonempty value; **supplied** (§7.0.10) | Clearing the terminal of the empty actual array returns exact bare pure `occupancy 0`; an already empty terminal instead preserves/completes its branch | Ordinary literal root equation under plain Monad/KeccakQuery; private reached-zero precheck precedes mkBranch forwarding bind | Generic public-import client; terminal-empty/no-change bypass and negative added-error-bind count 4 versus count 1 |
+| `src/ethereum/forks/amsterdam/incremental_mpt.py:673–821`, C24/C25/Q140 | Successful concrete `Id` `delete` with distinct equal-width deleted and retained keys and a present initial lookup at the retained key | The retained lookup returns the same complete bytes, including when a successful collapse splices a surviving child. Deletion of an absent key is within this domain | Private `successful_delete_keeps_distinct_present` reasons through the actual cursor and uses the Q140 Branch law on the reached slots after the selected write | Kernel replay checks the complete conditional statement. DeleteGuards exercises the existing mismatch, retained-branch and collapse behavior |
 
 Every visited surviving node, including mismatch/already-empty/no-change, discards
 its old own Enc and strictly completes current fields. Unvisited fields/caches are
@@ -1671,7 +1672,9 @@ this local observation supplies no public history or dirty-reentry action law.
 **Selected Branch lookup (Q140; supplied).** BranchCallerProofs invokes the
 public theorem through the Commit facade for arbitrary slots, terminal and
 bytes under the exact successful concrete lookup and construction premises in
-§7.0.11.
+§7.0.11. The owner-local Delete proof uses this law at the reached collapse
+site. Its complete-deletion statement preserves the exact successful present
+lookup at a distinct equal-width key.
 
 **Deletion/frontend control contract (Q60).** The deletion-family 01–32 map, independent
 literal collapse case, copied-reference regression checks and separate completed
@@ -2480,9 +2483,12 @@ theorem mkBranch_observes_selected_present (slots : Array Ref) (terminal : ByteA
 The selected post-edit slot and the constructed reference return the same
 complete bytes on the stated successful path, including when Branch splices
 the surviving child. The length and bound apply only to the observed path.
-Census, splice, raw encoding and witnessing proofs stay private. Delete can
-use the theorem to reason about a retained slot. A public Delete observer,
-other lookup outcomes and generic effect laws have separate scopes.
+Census, splice, raw encoding and witnessing proofs stay private. Delete's
+private `successful_delete_keeps_distinct_present` uses the theorem at the
+reached collapse site. Successful concrete `Id` deletion at a distinct
+equal-width key preserves the complete initial present lookup. A public
+Delete observer, other lookup outcomes and generic effect laws have separate
+scopes.
 
 ### 7.1 Totality [T]
 
@@ -2724,9 +2730,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 ## 10. Gaps
 
-- **Selected Branch lookup (Q140).** Section 7.0.11 supplies the one public
-  theorem. A caller through the Branch boundary for the complete deletion
-  traversal remains separate, as do a public Delete observer and generic observations.
+- **Selected Branch lookup (Q140).** Section 7.0.11 records the public Branch
+  theorem and its private use in the complete concrete Delete traversal.
+  A public Delete observer, other lookup outcomes and generic observations
+  remain separate.
 
 - **Bare mutation completion (Q60; local reached mkBranch supplied):** collapseIndex,
   complete ordinary observer/parser support, reached occupancy 0/collapseIndex emission
