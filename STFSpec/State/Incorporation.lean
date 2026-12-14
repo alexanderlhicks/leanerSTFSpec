@@ -654,7 +654,9 @@ theorem extractBlockDiff_incorporateTxIntoBlock {m : Type → Type} (tx : TxStat
     rw [← liveSlotsTx_eq] at replayed
     exact slots a visited replayed cleared oldPatch index found
 
-private theorem recordKey_membership {K : Type} [DecidableEq K] (observed : List K) (visited key : K) :
+/-- A key is in the recorded list exactly when it was observed or is the visited key. -/
+private theorem recordKey_membership {K : Type} [DecidableEq K] (observed : List K)
+    (visited key : K) :
     key ∈ recordKey observed visited ↔ key ∈ observed ∨ key = visited := by
   by_cases already : visited ∈ observed
   · rw [recordKey, ite_eq_left already]
@@ -666,7 +668,9 @@ private theorem recordKey_membership {K : Type} [DecidableEq K] (observed : List
   · rw [recordKey, ite_eq_right already]
     simp only [List.mem_append, List.mem_singleton]
 
-private theorem replayKeys_membership {K : Type} [DecidableEq K] (observed visits : List K) (key : K) :
+/-- A key is in the replayed list exactly when it was observed or visited. -/
+private theorem replayKeys_membership {K : Type} [DecidableEq K] (observed visits : List K)
+    (key : K) :
     key ∈ replayKeys observed visits ↔ key ∈ observed ∨ key ∈ visits := by
   induction visits generalizing observed with
   | nil => simp only [replayKeys, List.foldl_nil, List.not_mem_nil, or_false]
@@ -674,17 +678,24 @@ private theorem replayKeys_membership {K : Type} [DecidableEq K] (observed visit
     change key ∈ replayKeys (recordKey observed visited) rest ↔ _
     rw [induction, recordKey_membership, List.mem_cons, or_assoc]
 
+/-- Replaying visits into a well-formed index keeps it well formed. -/
 private theorem replayIndex_wf {K : Type} [Ord K] [Std.TransOrd K] [Std.LawfulEqOrd K]
     (index : WriteOrder K) (visits : List K) (wf : index.WF) : (replayIndex index visits).WF := by
   induction visits generalizing index with
   | nil => exact wf
-  | cons visited rest induction => exact induction (index.record visited) (index.wf_record visited wf)
+  | cons visited rest induction =>
+    exact induction (index.record visited) (index.wf_record visited wf)
 
+/-- For a well-formed index that agrees with a write map, the live keys of the index are
+exactly the keys present in the map. -/
 private theorem live_keys_cover {K V : Type} [Ord K] [Std.TransOrd K] [Std.LawfulEqOrd K]
-    (index : WriteOrder K) (writes : Std.ExtTreeMap K V) (wf : index.WF) (agrees : index.Agrees writes)
-    (key : K) : key ∈ index.toList.filter (fun k => writes[k]?.isSome) ↔ writes[key]?.isSome = true := by
+    (index : WriteOrder K) (writes : Std.ExtTreeMap K V) (wf : index.WF)
+    (agrees : index.Agrees writes) (key : K) :
+    key ∈ index.toList.filter (fun k ↦ writes[k]?.isSome) ↔ writes[key]?.isSome = true := by
   rw [List.mem_filter, index.mem_toList_iff key wf, agrees key, and_self]
 
+/-- Replaying the keys of an incoming map into an index that agrees with an old map gives a
+well-formed index that agrees with their union. -/
 private theorem replayIndex_agrees_union {K V : Type} [Ord K] [Std.TransOrd K] [Std.LawfulEqOrd K]
     [DecidableEq K] (index : WriteOrder K) (old incoming : Std.ExtTreeMap K V) (keys : List K)
     (wf : index.WF) (agrees : index.Agrees old)
@@ -695,8 +706,10 @@ private theorem replayIndex_agrees_union {K V : Type} [Ord K] [Std.TransOrd K] [
   intro key
   rw [Bool.eq_iff_iff, ← (replayIndex index keys).mem_toList_iff key replayWF,
     replayIndex_observes index keys wf, replayKeys_membership, index.mem_toList_iff key wf,
-    agrees key, covers key, Std.ExtTreeMap.getElem?_union, Option.isSome_or, Bool.or_eq_true, or_comm]
+    agrees key, covers key, Std.ExtTreeMap.getElem?_union, Option.isSome_or, Bool.or_eq_true,
+    or_comm]
 
+/-- Erasing the same addresses from an index and its write map preserves agreement. -/
 private theorem eraseKeys_agrees {V : Type} (index : WriteOrder Address)
     (writes : Std.ExtTreeMap Address V) (removed : List Address) (agrees : index.Agrees writes) :
     (eraseKeys index removed).Agrees (removeClears writes removed) := by
@@ -706,6 +719,7 @@ private theorem eraseKeys_agrees {V : Type} (index : WriteOrder Address)
     change (eraseKeys (index.erase address) rest).Agrees (removeClears (writes.erase address) rest)
     exact induction _ _ (index.agrees_erase_erase writes address agrees)
 
+/-- Incorporation preserves well-formedness and agreement of the account index. -/
 private theorem incorporated_account_index {m : Type → Type} (tx : TxState m)
     (old : tx.block.accountOrder.WF ∧ tx.block.accountOrder.Agrees tx.block.accountWrites)
     (incoming : tx.rev.accountOrder.WF ∧ tx.rev.accountOrder.Agrees tx.rev.accountWrites) :
@@ -714,9 +728,12 @@ private theorem incorporated_account_index {m : Type → Type} (tx : TxState m)
   exact replayIndex_agrees_union _ _ _ _ old.1 old.2
     (live_keys_cover tx.rev.accountOrder tx.rev.accountWrites incoming.1 incoming.2)
 
+/-- Incorporation preserves well-formedness and agreement of the storage-address index. -/
 private theorem incorporated_storage_address_index {m : Type → Type} (tx : TxState m)
-    (old : tx.block.storageAddressOrder.WF ∧ tx.block.storageAddressOrder.Agrees tx.block.storageWrites)
-    (incoming : tx.rev.storageAddressOrder.WF ∧ tx.rev.storageAddressOrder.Agrees tx.rev.storageWrites) :
+    (old : tx.block.storageAddressOrder.WF ∧
+      tx.block.storageAddressOrder.Agrees tx.block.storageWrites)
+    (incoming : tx.rev.storageAddressOrder.WF ∧
+      tx.rev.storageAddressOrder.Agrees tx.rev.storageWrites) :
     let b := (incorporateTxIntoBlock tx).1
     b.storageAddressOrder.WF ∧ b.storageAddressOrder.Agrees b.storageWrites := by
   let removed := tx.rev.storageClears.toList
@@ -727,16 +744,22 @@ private theorem incorporated_storage_address_index {m : Type → Type} (tx : TxS
   rw [live_keys_cover tx.rev.storageAddressOrder tx.rev.storageWrites incoming.1 incoming.2,
     Std.ExtTreeMap.getElem?_map, Option.isSome_map]
 
+/-- An optional slot index covers a patch when the index, or `WriteOrder.empty` if it is
+absent, is well formed and agrees with the patch. -/
 private def IndexCoversSlots (index : Option (WriteOrder Bytes32)) (patch : SlotMap) : Prop :=
   let order := index.getD WriteOrder.empty
   order.WF ∧ order.Agrees patch
 
-private theorem live_slots_tx_cover_patch (tx : TxRevertible) (address : Address) (patch : SlotMap)
+/-- When the transaction slot index at an address covers the transaction patch there, the
+live slots at that address are exactly the slots present in the patch. -/
+private theorem live_slots_tx_cover_patch (tx : TxRevertible) (address : Address)
+    (patch : SlotMap)
     (binding : tx.storageWrites[address]? = some patch)
     (covered : IndexCoversSlots tx.storageSlotOrder[address]? patch) :
     ∀ key, key ∈ liveSlotsTx tx address ↔ patch[key]?.isSome = true := by
   let order := tx.storageSlotOrder[address]?.getD WriteOrder.empty
-  have observed : (tx.storageSlotOrder[address]?.map WriteOrder.toList).getD [] = order.toList := by
+  have observed :
+      (tx.storageSlotOrder[address]?.map WriteOrder.toList).getD [] = order.toList := by
     unfold order
     cases tx.storageSlotOrder[address]? with
     | none => exact WriteOrder.toList_empty.symm
@@ -746,8 +769,12 @@ private theorem live_slots_tx_cover_patch (tx : TxRevertible) (address : Address
   rw [binding, Option.getD_some, observed]
   exact live_keys_cover order patch covered.1 covered.2 key
 
+/-- The slot index that seeds incorporation at an address covers the surviving block patch
+when the block slot index at an uncleared address covers the block patch there. A cleared
+address starts from the empty index and the empty patch. -/
 private theorem surviving_slot_seed_covers {m : Type → Type} (tx : TxState m) (address : Address)
-    (old : address ∉ tx.rev.storageClears.toList → ∀ patch : SlotMap, tx.block.storageWrites[address]? = some patch →
+    (old : address ∉ tx.rev.storageClears.toList → ∀ patch : SlotMap,
+      tx.block.storageWrites[address]? = some patch →
       IndexCoversSlots tx.block.storageSlotOrder[address]? patch) :
     let removed := tx.rev.storageClears.toList
     let surviving := (removeClears tx.block.storageWrites removed)[address]?
@@ -758,30 +785,38 @@ private theorem surviving_slot_seed_covers {m : Type → Type} (tx : TxState m) 
   rw [removeClears_lookup, removeClears_lookup]
   by_cases cleared : address ∈ tx.rev.storageClears.toList
   · rw [ite_eq_left cleared, ite_eq_left cleared]
-    exact ⟨WriteOrder.wf_empty, fun _ => rfl⟩
+    exact ⟨WriteOrder.wf_empty, fun _ ↦ rfl⟩
   · rw [ite_eq_right cleared, ite_eq_right cleared]
     cases existing : tx.block.storageWrites[address]? with
-    | none => exact ⟨WriteOrder.wf_empty, fun _ => rfl⟩
+    | none => exact ⟨WriteOrder.wf_empty, fun _ ↦ rfl⟩
     | some patch => exact old cleared patch existing
 
+/-- After incorporation, the slot index at an address covers its final storage patch. The
+premises are that the block slot index at an uncleared address covers the block patch
+there, that the transaction slot index covers the transaction patch, and that an address
+with a transaction patch is visited. -/
 private theorem incorporated_present_patch_slot_index {m : Type → Type} (tx : TxState m)
     (address : Address) (patch : SlotMap)
-    (old : address ∉ tx.rev.storageClears.toList → ∀ prior : SlotMap, tx.block.storageWrites[address]? = some prior →
+    (old : address ∉ tx.rev.storageClears.toList → ∀ prior : SlotMap,
+      tx.block.storageWrites[address]? = some prior →
       IndexCoversSlots tx.block.storageSlotOrder[address]? prior)
     (incoming : ∀ next : SlotMap, tx.rev.storageWrites[address]? = some next →
       IndexCoversSlots tx.rev.storageSlotOrder[address]? next)
     (visitNeeded : tx.rev.storageWrites[address]?.isSome = true →
-      address ∈ tx.rev.storageAddressOrder.toList.filter (fun a => tx.rev.storageWrites[a]?.isSome))
+      address ∈ tx.rev.storageAddressOrder.toList.filter
+        (fun a ↦ tx.rev.storageWrites[a]?.isSome))
     (binding : (incorporateTxIntoBlock tx).1.storageWrites[address]? = some patch) :
     IndexCoversSlots (incorporateTxIntoBlock tx).1.storageSlotOrder[address]? patch := by
   let removed := tx.rev.storageClears.toList
   let surviving := removeClears tx.block.storageWrites removed
   let initial := removeClears tx.block.storageSlotOrder removed
-  let visits := tx.rev.storageAddressOrder.toList.filter (fun a => tx.rev.storageWrites[a]?.isSome)
-  let oldPatch := fun (a : Address) => (surviving[a]?).isSome
+  let visits :=
+    tx.rev.storageAddressOrder.toList.filter (fun a ↦ tx.rev.storageWrites[a]?.isSome)
+  let oldPatch := fun (a : Address) ↦ (surviving[a]?).isSome
   let keys := liveSlotsTx tx.rev
   change (mergeStorageAfterClears surviving tx.rev.storageWrites)[address]? = some patch at binding
-  change IndexCoversSlots (visits.foldl (visitSlot oldPatch keys) (initial, (∅ : Seen))).1[address]? patch
+  change IndexCoversSlots
+    (visits.foldl (visitSlot oldPatch keys) (initial, (∅ : Seen))).1[address]? patch
   rw [repeatedVisits_eq_assignVisited, assignVisited_lookup]
   unfold mergeStorageAfterClears at binding
   rw [Std.ExtTreeMap.getElem?_union, Std.ExtTreeMap.getElem?_map] at binding
@@ -789,7 +824,8 @@ private theorem incorporated_present_patch_slot_index {m : Type → Type} (tx : 
   | none =>
     have unvisited : address ∉ visits := by
       intro member
-      have present : tx.rev.storageWrites[address]?.isSome = true := (List.mem_filter.mp member).2
+      have present : tx.rev.storageWrites[address]?.isSome = true :=
+        (List.mem_filter.mp member).2
       rw [new] at present
       cases present
     rw [ite_eq_right unvisited]
@@ -811,14 +847,24 @@ private theorem incorporated_present_patch_slot_index {m : Type → Type} (tx : 
     exact replayIndex_agrees_union _ _ next _ seed.1 seed.2
       (live_slots_tx_cover_patch tx.rev address next new (incoming next new))
 
+/-- Assume that the block and transaction account and storage-address indexes are well
+formed and agree with their write maps. Assume the same for the slot indexes of the
+present transaction patches and of the block patches at uncleared addresses. Then after
+incorporation, the account index, the storage-address index and the slot index of each
+present patch are well formed and agree with their write maps. Source:
+`src/ethereum/forks/amsterdam/state_tracker.py:835–846` at `59c1473d`. -/
 private theorem incorporated_order_indexes {m : Type → Type} (tx : TxState m)
     (oldAccount : tx.block.accountOrder.WF ∧ tx.block.accountOrder.Agrees tx.block.accountWrites)
     (incomingAccount : tx.rev.accountOrder.WF ∧ tx.rev.accountOrder.Agrees tx.rev.accountWrites)
-    (oldAddresses : tx.block.storageAddressOrder.WF ∧ tx.block.storageAddressOrder.Agrees tx.block.storageWrites)
-    (incomingAddresses : tx.rev.storageAddressOrder.WF ∧ tx.rev.storageAddressOrder.Agrees tx.rev.storageWrites)
+    (oldAddresses : tx.block.storageAddressOrder.WF ∧
+      tx.block.storageAddressOrder.Agrees tx.block.storageWrites)
+    (incomingAddresses : tx.rev.storageAddressOrder.WF ∧
+      tx.rev.storageAddressOrder.Agrees tx.rev.storageWrites)
     (oldSlots : ∀ address : Address, address ∉ tx.rev.storageClears.toList → ∀ patch : SlotMap,
-      tx.block.storageWrites[address]? = some patch → IndexCoversSlots tx.block.storageSlotOrder[address]? patch)
-    (incomingSlots : ∀ (address : Address) (patch : SlotMap), tx.rev.storageWrites[address]? = some patch →
+      tx.block.storageWrites[address]? = some patch →
+      IndexCoversSlots tx.block.storageSlotOrder[address]? patch)
+    (incomingSlots : ∀ (address : Address) (patch : SlotMap),
+      tx.rev.storageWrites[address]? = some patch →
       IndexCoversSlots tx.rev.storageSlotOrder[address]? patch) :
     let b := (incorporateTxIntoBlock tx).1
     (b.accountOrder.WF ∧ b.accountOrder.Agrees b.accountWrites) ∧
@@ -831,7 +877,8 @@ private theorem incorporated_order_indexes {m : Type → Type} (tx : TxState m)
   intro address patch binding
   exact incorporated_present_patch_slot_index tx address patch (oldSlots address)
     (incomingSlots address)
-    (live_keys_cover tx.rev.storageAddressOrder tx.rev.storageWrites incomingAddresses.1 incomingAddresses.2 address).mpr
+    (live_keys_cover tx.rev.storageAddressOrder tx.rev.storageWrites incomingAddresses.1
+      incomingAddresses.2 address).mpr
     binding
 
 end STFSpec.State

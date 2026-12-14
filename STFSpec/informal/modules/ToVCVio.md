@@ -31,7 +31,7 @@ Local logical support rows (not EELS operation ownership):
 | HP packing and its RLP byte width | PatriciaRlpDomain private `hpLeafWidth`, `hpExtensionWidth`, `hpEncodedWidth`, `hp_header_below_64`, `hp_encoded_size`, `hp_flag_width`, `hp_leaf_payload` and `hp_extension_payload` use the `EthCommit` packed size and flag-nibble laws and the `EthCodec` byte-size law | §4 HP flag and empty/odd/even/129/137-digit path controls | every finite nibble path |
 | Structural payload/optional widths | PatriciaRlpDomain: full numeric folds | all 16 repeated/distinct slots, full terminals/nested observations | arbitrary finite FullTree; hypothetical widths outside domain |
 | Noncircular C/D and inhabitation | PatriciaRlpDomain: two predicates/three iff laws | huge/invalid-child/joined/extent/noncanonical omissions, both symbolic directions | D bare node; C node+Fits/reference; Prop only |
-| Partial lookup observations | Private client of EthCommit lookup and PatriciaStructure | ToVCVio.Test.PatriciaPartialObservation | Supplied correspondence of partial and full shapes. A successful lookup returns the complete optional bytes. A reached stub can return an unresolved diagnostic. |
+| Partial lookup observations | Private client of EthCommit lookup and PatriciaStructure | ToVCVio.Test.PatriciaPartialObservation | Supplied correspondence of partial and full shapes. A successful lookup returns the complete optional bytes. A reached stub can return an unresolved error. |
 
 The HP flag and parity cases come from `src/ethereum/merkle_patricia_trie.py:360–392`
 at `59c1473d`. The width proof combines the `EthCommit` packing laws with the

@@ -2212,15 +2212,15 @@ orphan slot-order entry.
 
 The private `incorporated_order_indexes` law gives `WriteOrder.WF` and
 `WriteOrder.Agrees` for the resulting account index, storage-address index
-and the slot index at each present storage patch. It assumes these properties
-for both entering account and storage-address indexes, for each present
-incoming patch's slot index and for each present old patch whose address is
-outside the incoming clears. An absent slot index uses `WriteOrder.empty`.
-The incoming storage-address premise ensures a visit for every incoming patch.
-The slot proof uses the surviving patch and its index as the seed, or starts
-empty after a clear or at a new patch. At an untouched patch it uses the
-retained optional index. Tombstones, empty patches and explicit zero writes
-retain their raw presence.
+and the slot index at each present storage patch. It assumes these
+properties for the block and transaction account and storage-address
+indexes, for each present incoming patch's slot index and for each present
+old patch whose address is outside the incoming clears. An absent slot index
+uses `WriteOrder.empty`. The incoming storage-address premise ensures a
+visit for every incoming patch. The slot proof uses the surviving patch and
+its index as the seed, or starts empty after a clear or at a new patch. At
+an untouched patch it uses the retained optional index. Tombstones, empty
+patches and explicit zero writes retain their raw presence.
 
 These properties supply the local coverage needed by Q105's order clauses.
 Each extracted list contains exactly the keys of its map, each once. The full

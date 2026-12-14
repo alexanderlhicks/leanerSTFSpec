@@ -43,10 +43,12 @@ def getCode (db : CodeDB) (h : Hash32) : Except WitnessError ByteArray :=
     | some code => .ok code
     | none => .error (.missing (.code h))
 
+/-- At the supplied reserved hash, the read returns empty bytes without consulting the table. -/
 private theorem getCode_emptyCodeHash (db : CodeDB) :
     getCode consts db EMPTY_CODE_HASH = .ok ByteArray.empty :=
   ite_eq_left rfl
 
+/-- At any other hash, the read returns the table entry or the missing-code error. -/
 private theorem getCode_nonreserved (db : CodeDB) (h : Hash32) (other : h ≠ EMPTY_CODE_HASH) :
     getCode consts db h = match db.map[h]? with
       | some code => .ok code

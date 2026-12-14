@@ -338,7 +338,7 @@ remains an obligation of §7.2.
 | `src/ethereum/merkle_patricia_trie.py:325–338,407–475` | `preparedStorage_lookup_winner`, `preparedStorage_lookup_widths`, `preparedStorage_lookup_wire_size_le` | A successful concrete `Id` prepared-storage lookup comes from the last contributing raw slot in Lean's ascending order. The proof identifies its exact slot lookup, nonzero value, concrete digest path and complete wire. The path has 64 nibbles and the wire is nonempty. The wire cap follows from the U256 payload width (§7.2). |
 | `src/ethereum/state_mpt.py:113–118`, `src/ethereum/merkle_patricia_trie.py:325–338,407–475` | `preparedAccounts_lookup_winner`, `preparedAccounts_lookup_widths`, `preparedAccounts_lookup_wire_size_le` | A successful concrete `Id` prepared-account lookup comes from the last matching raw address in Lean's ascending order. The proof identifies the present account, its concrete digest path and its complete wire with the storage root computed for that address. The path has 64 nibbles and the wire is nonempty. The wire cap uses only that account's nonce (§7.2). |
 | `src/ethereum/state_mpt.py:113–118`, `src/ethereum/merkle_patricia_trie.py:193–210,252–269,407–475` | `preparedStorage_bounds`, `preparedAccounts_bounds`, `retainedAccountNoncesFit_of_present` | In concrete `Id`, every stored entry of a prepared storage map has a 64-nibble digest path and a nonempty wire of at most 33 bytes. Every stored entry of the prepared account map has a 64-nibble digest path and a nonempty wire of at most 134 bytes if, at each stored path, the account of the last matching raw address has nonce `< 2^256`. A nonce bound on every present raw account implies that premise (§7.2). |
-| `src/ethereum/merkle_patricia_trie.py:407–475,478–504,531–539` | `preparedStorage_one_nonzero`, `storageRoot_one_nonzero`, `preparedStorage_all_zero`, `storageRoot_all_zero` | One present nonzero raw slot and zero values at all other present slots give the exact singleton prepared map and the hash of its complete leaf wire. If every present slot has value zero, the prepared map is empty and the root is the supplied constant (§7.2). |
+| `src/ethereum/merkle_patricia_trie.py:213–249,325–338,407–475,478–504,531–539` | `preparedStorage_one_nonzero`, `storageRoot_one_nonzero`, `preparedStorage_all_zero`, `storageRoot_all_zero` | One present nonzero raw slot and zero values at all other present slots give the exact singleton prepared map and the hash of its complete leaf wire. If every present slot has value zero, the prepared map is empty and the root is the supplied constant (§7.2). |
 | `src/ethereum/state_mpt.py:133–161`, `src/ethereum/merkle_patricia_trie.py:325–338,407–475` | `preparedStorage_apply_one_write`, `preparedStorage_apply_one_delete` and their `storageRoot` corollaries | Use the actual raw `MathState.apply` slot effects and strict ascending slot order. The proof gives equality of the entire prepared map and rewrites the canonical root in `Id` under the local premises in §7.2. Away from the edited digest, both ordered contributor lists have the same entries. |
 
 ## 4. Tests
@@ -367,11 +367,13 @@ remains an obligation of §7.2.
   at nonce `2^256`. Both caps in §7.2 are therefore tight, and the account
   cap needs its nonce premise.
 
-  The singleton controls compare every prepared path and wire, the complete
-  top leaf wire and root, and both reached hash inputs at the EELS pin.
-  They include one nonzero slot between explicit zeros and the maximal
-  storage word. Empty controls cover absent, present-empty and all-zero
-  slot maps and check the supplied constant with zero Lean hash queries.
+  Out-of-tree comparisons with pinned EELS check the singleton and empty
+  storage roots. The singleton cases compare every prepared path and wire,
+  the complete top leaf wire and root, and both reached hash inputs. They
+  include one nonzero slot between explicit zeros and the maximal storage
+  word. The empty cases cover absent, present-empty and all-zero slot maps
+  and check the supplied constant with no Lean hash query. The repository
+  does not commit these comparisons.
 
 - **Code agreement (SC7):** `CodeAgreementCallerProofs.lean` checks all three
   field contracts, preservation under raw diff application, and agreement from
@@ -527,14 +529,13 @@ open. A direct ordered-tree fold is a separate optimization under
   They describe the prepared maps that `mathStateRoot` and `storageRoot`
   pass to `mathRoot` (EthCommit C8), which runs C7 only when the map is
   nonempty.
-- **SC4 singleton and empty storage roots (proved in `Id`).** If one
-  present nonzero slot is the only nonzero value at the selected address,
-  its secured path maps to the complete storage wire and every other
-  prepared lookup is absent. The root hashes the RLP list containing
-  that compact leaf path and the complete storage wire. When every
-  present slot is zero, the prepared map is empty and the root returns
-  the supplied empty trie constant. Both laws concern the selected
-  address’s storage map.
+- **SC4 singleton and empty storage roots (proved in `Id`).** If one present
+  nonzero slot is the only nonzero value at the selected address, its digest
+  path maps to the complete storage wire and every other prepared lookup is
+  absent. The root hashes the two-item RLP list of that compact leaf path and
+  the complete storage wire. When every present slot is zero, the prepared map
+  is empty and the root is the supplied empty trie constant. Both laws concern
+  the storage map of the selected address.
 - **One selected storage write.** Assume an explicit write at one slot,
   with no other slot writes and no storage clear at that address. In the
   concrete `Id` interpretation, the prepared map inserts the complete

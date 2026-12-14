@@ -9,7 +9,7 @@ import STFSpec.Commit.Lookup
 
 Library `ToVCVio`, private proof client. A supplied partial shape may leave a
 present subtree unresolved. Compare each successful packed lookup with the
-complete optional bytes observed in the full tree. Shape carries no claim
+complete optional bytes observed in the full tree. The shape carries no claim
 about the authenticity of a stub or of cached bytes.
 Spec guidance: `STFSpec/informal/modules/ToVCVio.md` §§3/4.
 -/
@@ -29,8 +29,10 @@ mutual
         PartialNodeShape (.extension path child) (.ext path (.hashed digest) enc)
     | branch (children : Fin 16 → Option FullTree) (terminal : Terminal) (decoded : Array Ref)
         (enc : Enc) (arity : decoded.size = 16)
-        (slots : ∀ i : Fin 16, PartialRefShape (children i) (decoded[i.val]'(by rw [arity]; exact i.isLt))) :
-        PartialNodeShape (.branch children terminal) (.branch decoded (terminal.elim ByteArray.empty Subtype.val) enc)
+        (slots : ∀ i : Fin 16,
+          PartialRefShape (children i) (decoded[i.val]'(by rw [arity]; exact i.isLt))) :
+        PartialNodeShape (.branch children terminal)
+          (.branch decoded (terminal.elim ByteArray.empty Subtype.val) enc)
 
   private inductive PartialRefShape : Option FullTree → Ref → Prop where
     | empty : PartialRefShape none none
@@ -72,10 +74,12 @@ private theorem mismatching_prefix_absent (path key : Nibbles) (child : FullTree
   rw [observe_some, lookup_extension, unmatched_prefix path key different]
   rfl
 
-private theorem partial_node_outcome {tree : FullTree} {node : Node} (shape : PartialNodeShape tree node) :
+private theorem partial_node_outcome {tree : FullTree} {node : Node}
+    (shape : PartialNodeShape tree node) :
     ∀ key, LookupResult (observe (some tree) key) (STFSpec.Commit.lookup (some node) key) := by
   induction shape using PartialNodeShape.rec
-      (motive_2 := fun tree ref _ ↦ ∀ key, LookupResult (observe tree key) (STFSpec.Commit.lookup ref key)) with
+      (motive_2 := fun tree ref _ ↦
+        ∀ key, LookupResult (observe tree key) (STFSpec.Commit.lookup ref key)) with
   | leaf path value enc =>
     intro key
     rw [STFSpec.Commit.lookup_leaf, observe_some, ToVCVio.Trie.lookup_leaf]
@@ -108,7 +112,8 @@ private theorem partial_node_outcome {tree : FullTree} {node : Node} (shape : Pa
       cases terminal with
       | none => rfl
       | some value =>
-        have nonempty : value.val.size ≠ 0 := fun h ↦ value.property (ByteArray.size_eq_zero_iff.mp h)
+        have nonempty : value.val.size ≠ 0 := fun h ↦
+          value.property (ByteArray.size_eq_zero_iff.mp h)
         simp only [Option.elim_some, nonempty, ite_false, Option.map_some, LookupResult]
     | cons digit rest =>
       have positive : 0 < key.size := by rw [← Nibbles.length_toList, whole]; simp
@@ -134,15 +139,17 @@ private theorem partial_node_outcome {tree : FullTree} {node : Node} (shape : Pa
   | present shape ih key => exact ih key
   | stub tree digest key => rw [lookup_hashed]; exact True.intro
 
-private theorem partial_lookup_outcome {tree : Option FullTree} {ref : Ref} (shape : PartialRefShape tree ref)
-    (key : Nibbles) : LookupResult (observe tree key) (STFSpec.Commit.lookup ref key) := by
+private theorem partial_lookup_outcome {tree : Option FullTree} {ref : Ref}
+    (shape : PartialRefShape tree ref) (key : Nibbles) :
+    LookupResult (observe tree key) (STFSpec.Commit.lookup ref key) := by
   cases shape with
   | empty => rw [STFSpec.Commit.lookup_none, observe_none]; rfl
   | present shape => exact partial_node_outcome shape key
   | stub tree digest => rw [lookup_hashed]; exact True.intro
 
-private theorem successful_partial_lookup {tree : Option FullTree} {ref : Ref} (shape : PartialRefShape tree ref)
-    (key : Nibbles) (value : Option ByteArray) (found : STFSpec.Commit.lookup ref key = .ok value) :
+private theorem successful_partial_lookup {tree : Option FullTree} {ref : Ref}
+    (shape : PartialRefShape tree ref) (key : Nibbles) (value : Option ByteArray)
+    (found : STFSpec.Commit.lookup ref key = .ok value) :
     value = observe tree key := by
   have outcome := partial_lookup_outcome shape key
   rw [found] at outcome
@@ -177,9 +184,11 @@ private def checkResult : Except TrieError (Option ByteArray) →
 #guard checkResult (STFSpec.Commit.lookup (some fixtureLeaf) (Nibbles.ofList [9, 1])) (.ok none)
 #guard checkResult (STFSpec.Commit.lookup (some fixtureExtension) (Nibbles.ofList [3, 5, 15]))
   (.error (.unresolved fixtureDigest))
-#guard checkResult (STFSpec.Commit.lookup (some fixtureExtension) (Nibbles.ofList [3, 4, 15])) (.ok none)
+#guard checkResult (STFSpec.Commit.lookup (some fixtureExtension) (Nibbles.ofList [3, 4, 15]))
+  (.ok none)
 #guard checkResult (STFSpec.Commit.lookup
-  (some (.ext (Nibbles.ofList [3, 5]) fixtureLeaf fixtureEncoding)) (Nibbles.ofList [3, 5, 9, 0]))
+    (some (.ext (Nibbles.ofList [3, 5]) fixtureLeaf fixtureEncoding))
+    (Nibbles.ofList [3, 5, 9, 0]))
   (.ok (some fixtureLeafValue.val))
 
 example : observe (some (.leaf fixtureLeafPath fixtureLeafValue)) fixtureLeafPath =
@@ -194,7 +203,7 @@ private def fixtureResolvedSlots (slot : Fin 16) : Option FullTree :=
   if occupiedEnd slot then some (.leaf (Nibbles.ofList []) fixtureLeafValue) else none
 
 private def fixtureDecodedSlots : Array Ref :=
-  Array.ofFn fun slot : Fin 16 =>
+  Array.ofFn fun slot : Fin 16 ↦
     if occupiedEnd slot then some (.leaf (Nibbles.ofList []) fixtureLeafValue.val fixtureEncoding)
     else none
 

@@ -601,6 +601,9 @@ private theorem retainedAccountNoncesFit_of_present (consts : HashConsts) (σ : 
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj last)
   exact nonceFits _ _ stored
 
+/-- If one present slot holds a nonzero value and every other present slot holds zero,
+the prepared storage map is the singleton from that slot's digest path to its storage
+wire. Source: `src/ethereum/merkle_patricia_trie.py:325–338,407–475` at `59c1473d`. -/
 private theorem preparedStorage_one_nonzero (σ : MathState) (addr : Address) (key : Bytes32)
     (value : U256) (present : ((σ.storage[addr]?).getD ∅)[key]? = some value)
     (nonzero : value ≠ U256.zero)
@@ -635,9 +638,12 @@ private theorem preparedStorage_one_nonzero (σ : MathState) (addr : Address) (k
     | some wire =>
       obtain ⟨other, otherValue, _, stored, otherNonzero, path, _⟩ :=
         preparedStorage_lookup_winner σ addr query wire found
-      have different : other ≠ key := fun same => matching (same ▸ path)
+      have different : other ≠ key := fun same ↦ matching (same ▸ path)
       exact False.elim (otherNonzero (otherZero other otherValue different stored))
 
+/-- Under the premises of `preparedStorage_one_nonzero`, the storage root is the hash of
+the single leaf node with the compact digest path and the storage wire. Source:
+`src/ethereum/merkle_patricia_trie.py:213–249,478–504,531–539` at `59c1473d`. -/
 private theorem storageRoot_one_nonzero (consts : HashConsts) (σ : MathState) (addr : Address)
     (key : Bytes32) (value : U256) (present : ((σ.storage[addr]?).getD ∅)[key]? = some value)
     (nonzero : value ≠ U256.zero)
@@ -662,8 +668,11 @@ private theorem storageRoot_one_nonzero (consts : HashConsts) (σ : MathState) (
   change mathRoot (m := Id) consts.emptyTrieRoot (Id.run (storageTrieMap (m := Id) σ addr)) = _
   rw [preparedStorage_one_nonzero σ addr key value present nonzero otherZero]
   change mathRoot (m := Id) consts.emptyTrieRoot entries = _
-  rw [mathRoot_id, one, ite_eq_right (by decide : (1 : Nat) ≠ 0), constructed, assembleInternalNode_leaf]
+  rw [mathRoot_id, one, ite_eq_right (by decide : (1 : Nat) ≠ 0), constructed,
+    assembleInternalNode_leaf]
 
+/-- If every present slot holds zero, the prepared storage map is empty. Source:
+`src/ethereum/merkle_patricia_trie.py:325–338,407–475` at `59c1473d`. -/
 private theorem preparedStorage_all_zero (σ : MathState) (addr : Address)
     (allZero : ∀ (key : Bytes32) (value : U256),
       ((σ.storage[addr]?).getD ∅)[key]? = some value → value = U256.zero) :
@@ -678,6 +687,8 @@ private theorem preparedStorage_all_zero (σ : MathState) (addr : Address)
       preparedStorage_lookup_winner σ addr query wire found
     exact False.elim (nonzero (allZero key value stored))
 
+/-- If every present slot holds zero, the storage root is the supplied empty trie
+constant. Source: `src/ethereum/merkle_patricia_trie.py:478–504` at `59c1473d`. -/
 private theorem storageRoot_all_zero (consts : HashConsts) (σ : MathState) (addr : Address)
     (allZero : ∀ (key : Bytes32) (value : U256),
       ((σ.storage[addr]?).getD ∅)[key]? = some value → value = U256.zero) :
