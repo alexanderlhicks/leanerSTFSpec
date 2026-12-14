@@ -325,7 +325,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::make_receipt` | 628–662 | `makeReceipt` | Supplied standalone receipt production from the frame error, cumulative gas and logs (§§4 and 7). The R-PT call at `:1072–1075` remains to be wired. |
 | `forks/amsterdam/fork.py::process_checked_system_transaction` | 665 | `processCheckedSystemTransaction` | no-code / failure ⇒ `BlockError` |
 | `forks/amsterdam/fork.py::process_unchecked_system_transaction` | 724 | `processUncheckedSystemTransaction` | errors ignored |
-| `forks/amsterdam/fork.py::apply_body` | 783–852 | `BlockAcc`, `applyBody` | The Lean product carries the three complete values used by the body. The R-AB execution sequence remains open. |
+| `forks/amsterdam/fork.py::apply_body` | 783–852 | `BlockAcc`, `applyBody` | The Lean product carries the three complete values used by the body. The private transaction scan supplies the loop at :827–828. The body caller and its other stages remain open. |
 | `forks/amsterdam/fork.py::process_general_purpose_requests` | 855 | `processGeneralPurposeRequests` | EIP-7685 + EIP-8282 |
 | `forks/amsterdam/fork.py::update_sender_state` | 924 | `updateSenderState` |  |
 | `forks/amsterdam/fork.py::disburse_gas_fees` | 965 | `disburseGasFees` |  |
@@ -1577,6 +1577,14 @@ separate obligations.
   reconstruction for an arbitrary type constructor. The client needs
   no monad instance and checks that instance search cannot infer one.
 
+- **Lazy transaction scan (R-AB).** Focused interpreted controls cover an
+  empty scan, mixed structured and typed wire entries, a reached decode
+  failure and both earlier processor failure channels. They follow all three
+  accumulator components, and check the same complete tag-2 wire in Lean
+  and pinned EELS. The two interpreter modes observe the same ordered loop
+  with a supplied processor, including the absence of a later decode after
+  its failure.
+
 - **Receipt RLP.** `ReceiptRlpControls.lean` imports only the Block facade.
   Its private clients identify the named instance, prove the §7 whole-model
   and wire-model equations and check that `logItem` is private and that instance
@@ -2410,6 +2418,18 @@ retains the complete `BlockOutput`, `BlockState m` and `BalBuilder`
 values in that order. Its projections read those values, and
 reconstructing a product from the three projections gives the original
 accumulator. These operations need no monad instance or validity premise.
+
+**Lazy transaction scan (R-AB step 3).** The private
+`foldBlockTransactions` in `STFSpec/Block/ApplyBody.lean` starts at a supplied
+index. It uses the actual decoder and calls the supplied transaction action
+with the current accumulator, decoded transaction and exact ordinal. A
+successful call passes its complete accumulator to the next iteration.
+The private `Id` laws give the complete result at the end of the array and
+for one reached iteration. Decode failure returns `.txDecode i e` and skips
+the processor. The outer internal failure and inner block error of a reached
+processor retain their payloads and each ends the scan. The remaining array
+length decreases on every recursive step. The body caller must start at zero
+and supply the actual R-PT action. EELS `fork.py:827–828`.
 
 **Transaction and receipt trie values (Q125).** Each dictionary
 accepts every optional input. At `none` the mathematical encoder
@@ -3387,7 +3407,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Negative refund counter.** `U256(gas_meter.refund_counter)` (`vm/interpreter.py`, G4) raises if the counter is negative: the cast at `:279` is proved unreachable; the one at `:312` is unresolved. `negativeRefund` is reserved for it.
 - **EEST exception labels.** Mapping `blockchain_tests` `expectException` strings to constructors (for example the legacy `gasPrice < baseFee`, which EELS raises as `InvalidBlock`, and `txDecode`) is warning-only; validity is decisive (DECISIONS Q9).
 - **`TransactionTypeContractCreationError`** is believed unreachable after RLP decoding [I]. It needs an EthCodec lemma (`Address` cannot decode from the empty string).
-- **Lazy decode order** (R-AB step 3) matters only for which error is reported. The guest output is the same; `blockchain_tests` may observe it.
+- **Lazy transaction scan** (R-AB step 3) is supplied for an arbitrary
+  starting index and supplied processor (§§3–4 and 7). The actual body must
+  start the scan at zero after both pre-execution system calls and continue
+  with the post-execution stages only on success. The R-PT processor and its
+  standalone and guest integration remain open.
 - **`create_ether` of 0 to the coinbase and origin**: the BAL and state effects of a zero-amount touch depend on `EthState`'s `modify_state` and account-deletion rules, which were not re-read here.
 - **The `SYSTEM_ADDRESS` in the BAL**: whether the system caller is recorded as touched depends on G4's `process_top_level` reads. It is not pinned down here and needs a fixture check (`test_block_access_lists_system_call_reads.py` is the likely generator).
 - **Reference evidence:** rerun load-bearing historical codec experiments against locked 0.1.6; the review environment now matches the lock, but has not exhaustively validated transaction codecs.
