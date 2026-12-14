@@ -15,6 +15,7 @@ import STFSpec.Stateless.NewPayloadSsz
 import STFSpec.Stateless.Output
 import STFSpec.Stateless.Payload
 import STFSpec.Stateless.PayloadError
+import STFSpec.Stateless.PayloadHeader
 import STFSpec.Stateless.PayloadSsz
 import STFSpec.Stateless.ProtocolFork
 import STFSpec.Stateless.RequestItemSsz
@@ -45,6 +46,7 @@ Selected schema identifiers use Fork-owned values and a private bounded nominal 
 The concrete output record, serializer and zero sentinel have complete layout, size
 and injectivity laws under the spec guidance document §§3/7. The guest outcome
 carriers project to that record.
+The private R7 assembly builds the implied header and ordered block transactions.
 `deserializeStatelessInput` implements the selected input decoder and has a private
 canonicality theorem in both directions. Request-root transport and guest
 execution remain open.
