@@ -109,8 +109,9 @@ private theorem build_map
   rw [build_eq_reference, build_eq_reference]
   exact reference_map transport pureEq bindEq queryEq _ _
 
-/-- Under any oracle instance on `Id`, the table of the reference construction from `db` equals
-the table of the pure node-database model under that oracle from the same table. -/
+/-- Under any oracle instance on `Id`, inserting `codes` into `db` with the reference construction
+gives the same table as the pure node-database model under that oracle, started from the table
+of `db`. -/
 private theorem reference_pure_map (query : KeccakQuery Id) (codes : List ByteArray)
     (db : CodeDB) :
     (@buildReference Id _ query codes db).map =
