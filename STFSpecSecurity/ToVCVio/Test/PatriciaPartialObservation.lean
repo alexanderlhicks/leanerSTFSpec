@@ -9,8 +9,9 @@ import STFSpec.Commit.Lookup
 
 Library `ToVCVio`, private proof client. A supplied partial shape may leave a
 present subtree unresolved. Compare each successful packed lookup with the
-complete optional bytes observed in the full tree. The shape carries no claim
-about the authenticity of a stub or of cached bytes.
+complete optional bytes observed in the full tree. A private path certificate
+identifies the exact lookup failure. With a supplied partial shape, the only
+such failure is a stub reached along the selected path.
 Spec guidance: `STFSpec/informal/modules/ToVCVio.md` §§3/4.
 -/
 
@@ -154,6 +155,107 @@ private theorem successful_partial_lookup {tree : Option FullTree} {ref : Ref}
   have outcome := partial_lookup_outcome shape key
   rw [found] at outcome
   exact outcome
+
+/-- A failure reached along the selected lookup path, with its exact error. -/
+private inductive SelectedFailure : Ref → Nibbles → TrieError → Prop where
+  | stub (digest : Hash32) (key : Nibbles) :
+      SelectedFailure (some (.hashed digest)) key (.unresolved digest)
+  | unavailableSlot (children : Array Ref) (terminal : ByteArray) (enc : Enc)
+      (key : Nibbles) (positive : 0 < key.size)
+      (outside : children.size ≤ (key.get ⟨0, positive⟩).val) :
+      SelectedFailure (some (.branch children terminal enc)) key
+        (.malformed (.branchIndex (key.get ⟨0, positive⟩).val children.size))
+  | extension (path : Nibbles) (child : Node) (enc : Enc) (key : Nibbles)
+      (pathMatches : path = key.take path.size) (error : TrieError)
+      (reached : SelectedFailure (some child) (key.drop path.size) error) :
+      SelectedFailure (some (.ext path child enc)) key error
+  | branch (children : Array Ref) (terminal : ByteArray) (enc : Enc)
+      (key : Nibbles) (positive : 0 < key.size)
+      (bound : (key.get ⟨0, positive⟩).val < children.size) (error : TrieError)
+      (reached : SelectedFailure (children[(key.get ⟨0, positive⟩).val]'bound) (key.drop 1) error) :
+      SelectedFailure (some (.branch children terminal enc)) key error
+
+private theorem SelectedFailure.lookup {root : Ref} {key : Nibbles} {error : TrieError}
+    (failure : SelectedFailure root key error) : STFSpec.Commit.lookup root key = .error error := by
+  induction failure with
+  | stub digest key => exact lookup_hashed digest key
+  | unavailableSlot children terminal enc key positive outside =>
+    exact lookup_branch_oob children terminal enc key positive outside
+  | extension path child enc key pathMatches error reached childError =>
+    rw [lookup_ext, ite_eq_left pathMatches, childError]
+  | branch children terminal enc key positive bound error reached childError =>
+    rw [lookup_branch_index children terminal enc key positive bound, childError]
+
+private theorem selectedFailure_of_lookup :
+    (root : Ref) → (key : Nibbles) → (error : TrieError) →
+      STFSpec.Commit.lookup root key = .error error → SelectedFailure root key error
+  | none, key, _, observed => by rw [lookup_none] at observed; contradiction
+  | some (.hashed digest), key, _, observed => by
+    rw [lookup_hashed] at observed
+    cases observed
+    exact .stub digest key
+  | some (.leaf path value enc), _, _, observed => by
+    rw [lookup_leaf path value enc] at observed
+    contradiction
+  | some (.ext path child enc), key, error, observed => by
+    rw [lookup_ext] at observed
+    by_cases pathMatches : path = key.take path.size
+    · rw [ite_eq_left pathMatches] at observed
+      exact .extension path child enc key pathMatches error
+        (selectedFailure_of_lookup (some child) (key.drop path.size) error observed)
+    · rw [ite_eq_right pathMatches] at observed
+      contradiction
+  | some (.branch children terminal enc), key, error, observed => by
+    by_cases positive : 0 < key.size
+    · by_cases bound : (key.get ⟨0, positive⟩).val < children.size
+      · rw [lookup_branch_index children terminal enc key positive bound] at observed
+        exact .branch children terminal enc key positive bound error
+          (selectedFailure_of_lookup _ (key.drop 1) error observed)
+      · have outside := Nat.le_of_not_gt bound
+        rw [lookup_branch_oob children terminal enc key positive outside] at observed
+        cases observed
+        exact .unavailableSlot children terminal enc key positive outside
+    · rw [lookup_branch_emptyKey children terminal enc key (Nat.eq_zero_of_not_pos positive)] at observed
+      contradiction
+termination_by root _ _ _ => sizeOf root
+decreasing_by
+  · simp only [Option.some.sizeOf_spec, Node.ext.sizeOf_spec]
+    omega
+  · have smaller := Array.sizeOf_getElem children (key.get ⟨0, positive⟩).val bound
+    simp only [Option.some.sizeOf_spec, Node.branch.sizeOf_spec]
+    omega
+
+private theorem lookup_failure_iff_selected (root : Ref) (key : Nibbles) (error : TrieError) :
+    STFSpec.Commit.lookup root key = .error error ↔ SelectedFailure root key error :=
+  ⟨selectedFailure_of_lookup root key error, SelectedFailure.lookup⟩
+
+private theorem partial_lookup_exact_or_blocked {tree : Option FullTree} {ref : Ref}
+    (shape : PartialRefShape tree ref) (key : Nibbles) :
+    STFSpec.Commit.lookup ref key = .ok (observe tree key) ∨
+      ∃ digest, SelectedFailure ref key (.unresolved digest) := by
+  cases result : STFSpec.Commit.lookup ref key with
+  | ok value =>
+    have exactValue := successful_partial_lookup shape key value result
+    exact .inl (congrArg Except.ok exactValue)
+  | error error =>
+    have outcome := partial_lookup_outcome shape key
+    rw [result] at outcome
+    cases error with
+    | missingRoot _ | malformed _ => exact False.elim outcome
+    | unresolved digest =>
+      exact .inr ⟨digest, (lookup_failure_iff_selected ref key _).mp result⟩
+
+private theorem partial_lookup_exact_iff_no_stub {tree : Option FullTree} {ref : Ref}
+    (shape : PartialRefShape tree ref) (key : Nibbles) :
+    STFSpec.Commit.lookup ref key = .ok (observe tree key) ↔
+      ¬ ∃ digest, SelectedFailure ref key (.unresolved digest) := by
+  constructor
+  · intro observed ⟨digest, selected⟩
+    have failure := (lookup_failure_iff_selected ref key (.unresolved digest)).mpr selected
+    rw [observed] at failure
+    contradiction
+  · intro unblocked
+    exact (partial_lookup_exact_or_blocked shape key).resolve_right unblocked
 
 private def fixtureLeafValue : PresentValue :=
   ⟨([0, 255, 0] : List UInt8).toByteArray, by decide⟩

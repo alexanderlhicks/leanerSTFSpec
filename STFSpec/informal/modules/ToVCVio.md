@@ -31,7 +31,7 @@ Local logical support rows (not EELS operation ownership):
 | HP packing and its RLP byte width | PatriciaRlpDomain private `hpLeafWidth`, `hpExtensionWidth`, `hpEncodedWidth`, `hp_header_below_64`, `hp_encoded_size`, `hp_flag_width`, `hp_leaf_payload` and `hp_extension_payload` use the `EthCommit` packed size and flag-nibble laws and the `EthCodec` byte-size law | §4 HP flag and empty/odd/even/129/137-digit path controls | every finite nibble path |
 | Structural payload/optional widths | PatriciaRlpDomain: full numeric folds | all 16 repeated/distinct slots, full terminals/nested observations | arbitrary finite FullTree; hypothetical widths outside domain |
 | Noncircular C/D and inhabitation | PatriciaRlpDomain: two predicates/three iff laws | huge/invalid-child/joined/extent/noncanonical omissions, both symbolic directions | D bare node; C node+Fits/reference; Prop only |
-| Partial lookup observations | Private client of EthCommit lookup and PatriciaStructure | ToVCVio.Test.PatriciaPartialObservation | Supplied correspondence of partial and full shapes. A successful lookup returns the complete optional bytes. A reached stub can return an unresolved error. |
+| Partial lookup observations | Private client of EthCommit lookup and PatriciaStructure | ToVCVio.Test.PatriciaPartialObservation | A private certificate characterizes each exact failure on the selected path. With a supplied partial/full shape correspondence, lookup returns the complete optional bytes exactly when the selected path reaches no stub. |
 
 The HP flag and parity cases come from `src/ethereum/merkle_patricia_trie.py:360–392`
 at `59c1473d`. The width proof combines the `EthCommit` packing laws with the
@@ -45,14 +45,17 @@ at `59c1473d`. The width proof combines the `EthCommit` packing laws with the
 
 `ToVCVio.Test.PatriciaStructure` uses public equations for prefix inverse/composition, exact leaves, extension delegation, all sixteen distinguishable child values, complete join model/index/size laws, arbitrary-tree lookup preservation and canonical preservation. Concrete cases cover absent roots/children, short/long/first/last mismatches, empty and positive extensions, every empty-prefix constructor, positive branch prefixes, deliberately noncanonical extension chains, 129-digit asymmetric joins and canonical one-child-with-terminal/two-child/positive-extension boundaries. Interpreted/native clients retain full queries, optional tags, complete value bytes and joined path/index observers.
 
-`ToVCVio.Test.PatriciaPartialObservation` compares successful packed
-lookups with the full-tree observer under a supplied partial shape. The
-proof follows each original branch index, with all sixteen slots given.
-The guards cover exact and mismatched leaves, an extension that reaches a
-stub, and an extension mismatch that skips the stub. Branch controls
-include the terminal, an empty slot and identical leaves at slots 0 and
-15. The tests compare the complete optional bytes and the exact unresolved
-digest. Authentication and derivation of the supplied shape remain open.
+`ToVCVio.Test.PatriciaPartialObservation` proves that every packed lookup
+error has an exact certificate along the selected extension and branch
+steps. The path ends at an unresolved stub or an unavailable branch slot.
+Under a supplied partial shape, every branch has sixteen slots and the
+private composition characterizes when lookup returns the full-tree
+observer's complete optional bytes. The guards cover exact and mismatched
+leaves, an extension that reaches a stub, and an extension mismatch that
+skips the stub. Branch controls include the terminal, an empty slot and
+identical leaves at slots 0 and 15. The tests compare complete optional
+bytes and the exact unresolved digest. Authentication and derivation of
+the supplied shape remain open.
 
 `ToVCVio.Test.PatriciaSupport` applies both existential laws to arbitrary canonical inputs and retains arbitrary-length leaves and full nonempty bytes containing zero/255. Concrete clients cover empty/odd/129/137 paths, terminal plus one child at 0/15 with equal values, repeated equal child trees at extremes/interior positions, all sixteen numeric slots with either terminal, nested branch/extension suffixes and complete positive prefixes. Empty/dead branches, one child without terminal and zero extensions are omitted-premise controls. Runtime clients execute specified complete keys and compare None/Some tags and complete bytes; Prop-valued laws provide no runtime witness selector.
 
