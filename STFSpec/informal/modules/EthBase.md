@@ -568,11 +568,18 @@ bucket collisions; the driver does not depend on an internal bucket layout.
 Emitted execution specializes the fold over the fixed position list. Each
 iteration calls the digit step directly with an unboxed UInt64 accumulator and
 shifts the complete 256-bit Nat observer. The shifts can still allocate.
-A comparison on authenticated prehashed witness keys checks complete map
-values and bucket loads before timing table construction. It measures small
-table construction on that workload. C1–C4, D2 fixed-byte representation cost,
-and the wider distribution and end-to-end comparisons in ARCHITECTURE §5.0
-remain open.
+An out-of-tree comparison linked the `EthBase` library built with the earlier
+`observationHashFold` callback form, which Address and Bytes32 still use, and
+with the current `List.range` fold. Each run first checks that
+`Hash32.tableHash` equals `tableHashReference` on 4,098 inputs: the zero
+value, the value with every byte 255 and 4,096 pseudo-random values. It then
+times 1,000,000 calls and retains each result. Over eight interleaved runs of
+each build on a shared host, the median cost was 5.4 µs per call with the
+callback form and 4.0 µs with the current fold. The median ratio of the
+current cost to the earlier cost, over adjacent pairs of runs, was 0.75. The
+repository does not commit this comparison. C1–C4, D2 fixed-byte
+representation cost, and the wider distribution and end-to-end comparisons in
+ARCHITECTURE §5.0 remain open.
 
 ### Implemented observation-key table support (Q84)
 

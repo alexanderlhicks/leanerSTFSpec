@@ -742,7 +742,8 @@ production provider, progress, root/authentication, resource or release result.
   complete raw effects and recorded order at each step. Source comparisons
   include normal and optimized Python. The private
   `incorporated_extracted_wf_from_inputs` theorem in the incorporation owner
-  checks the complete Q105 result under the entering premises in §7.5.
+  proves `BlockDiff.WF` of the extracted diff under the entering premises in
+  §7.5.
 - **Implemented R21 controls:** `SetCodeControls.lean` checks both supplied
   hash branches through the State facade. The cases preserve a prior raw entry
   at the empty hash, replace an existing code entry at a distinct hash, install

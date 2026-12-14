@@ -11,7 +11,8 @@ Library `ToVCVio`, private proof client. A supplied partial shape may leave a
 present subtree unresolved. Compare each successful packed lookup with the
 complete optional bytes observed in the full tree. A private path certificate
 identifies the exact lookup failure. With a supplied partial shape, the only
-such failure is a stub reached along the selected path.
+such failure is a stub reached along the selected path. The shape carries no
+claim about the authenticity of a stub or of cached bytes.
 Spec guidance: `STFSpec/informal/modules/ToVCVio.md` §§3/4.
 -/
 
@@ -172,11 +173,13 @@ private inductive SelectedFailure : Ref → Nibbles → TrieError → Prop where
   | branch (children : Array Ref) (terminal : ByteArray) (enc : Enc)
       (key : Nibbles) (positive : 0 < key.size)
       (bound : (key.get ⟨0, positive⟩).val < children.size) (error : TrieError)
-      (reached : SelectedFailure (children[(key.get ⟨0, positive⟩).val]'bound) (key.drop 1) error) :
+      (reached :
+        SelectedFailure (children[(key.get ⟨0, positive⟩).val]'bound) (key.drop 1) error) :
       SelectedFailure (some (.branch children terminal enc)) key error
 
 private theorem SelectedFailure.lookup {root : Ref} {key : Nibbles} {error : TrieError}
-    (failure : SelectedFailure root key error) : STFSpec.Commit.lookup root key = .error error := by
+    (failure : SelectedFailure root key error) :
+    STFSpec.Commit.lookup root key = .error error := by
   induction failure with
   | stub digest key => exact lookup_hashed digest key
   | unavailableSlot children terminal enc key positive outside =>
@@ -215,7 +218,8 @@ private theorem selectedFailure_of_lookup :
         rw [lookup_branch_oob children terminal enc key positive outside] at observed
         cases observed
         exact .unavailableSlot children terminal enc key positive outside
-    · rw [lookup_branch_emptyKey children terminal enc key (Nat.eq_zero_of_not_pos positive)] at observed
+    · rw [lookup_branch_emptyKey children terminal enc key
+        (Nat.eq_zero_of_not_pos positive)] at observed
       contradiction
 termination_by root _ _ _ => sizeOf root
 decreasing_by

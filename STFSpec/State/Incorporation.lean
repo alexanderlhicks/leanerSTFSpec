@@ -917,11 +917,12 @@ private theorem structural_merge (state : MathState) (old incoming : BlockDiff)
       | some account =>
         cases account with
         | none => exact False.elim (notCleared (incomingValid.1 a incomingAccount))
-        | some a' => simp
+        | some _ => simp only [ne_eq, reduceCtorEq, not_false_eq_true]
 
 private theorem incorporated_structural {m : Type → Type} (state : MathState) (tx : TxState m)
     (oldValid : BlockDiff.StructuralPremises state (extractBlockDiff tx.block))
-    (incomingValid : BlockDiff.StructuralPremises (tx.block.view state) (observedTransaction tx.rev)) :
+    (incomingValid :
+      BlockDiff.StructuralPremises (tx.block.view state) (observedTransaction tx.rev)) :
     BlockDiff.StructuralPremises state (extractBlockDiff (incorporateTxIntoBlock tx).1) := by
   rw [← tx.block.apply_extractBlockDiff state] at incomingValid
   exact (BlockDiff.structuralPremises_congr_effects state
@@ -949,19 +950,25 @@ private theorem extracted_slot_order {m : Type → Type} (b : BlockState m) (add
 private theorem incorporated_extracted_wf_from_inputs {m : Type → Type}
     (state : MathState) (tx : TxState m)
     (oldStructural : BlockDiff.StructuralPremises state (extractBlockDiff tx.block))
-    (incomingStructural : BlockDiff.StructuralPremises (tx.block.view state) (observedTransaction tx.rev))
+    (incomingStructural :
+      BlockDiff.StructuralPremises (tx.block.view state) (observedTransaction tx.rev))
     (oldAccount : tx.block.accountOrder.WF ∧ tx.block.accountOrder.Agrees tx.block.accountWrites)
     (incomingAccount : tx.rev.accountOrder.WF ∧ tx.rev.accountOrder.Agrees tx.rev.accountWrites)
-    (oldAddresses : tx.block.storageAddressOrder.WF ∧ tx.block.storageAddressOrder.Agrees tx.block.storageWrites)
-    (incomingAddresses : tx.rev.storageAddressOrder.WF ∧ tx.rev.storageAddressOrder.Agrees tx.rev.storageWrites)
-    (oldSlots : ∀ address : Address, address ∉ tx.rev.storageClears.toList → ∀ patch : SlotMap,
-      tx.block.storageWrites[address]? = some patch → IndexCoversSlots tx.block.storageSlotOrder[address]? patch)
-    (incomingSlots : ∀ (address : Address) (patch : SlotMap), tx.rev.storageWrites[address]? = some patch →
-      IndexCoversSlots tx.rev.storageSlotOrder[address]? patch) :
+    (oldAddresses : tx.block.storageAddressOrder.WF ∧
+      tx.block.storageAddressOrder.Agrees tx.block.storageWrites)
+    (incomingAddresses : tx.rev.storageAddressOrder.WF ∧
+      tx.rev.storageAddressOrder.Agrees tx.rev.storageWrites)
+    (oldSlots : ∀ address : Address, address ∉ tx.rev.storageClears.toList →
+      ∀ patch : SlotMap, tx.block.storageWrites[address]? = some patch →
+        IndexCoversSlots tx.block.storageSlotOrder[address]? patch)
+    (incomingSlots : ∀ (address : Address) (patch : SlotMap),
+      tx.rev.storageWrites[address]? = some patch →
+        IndexCoversSlots tx.rev.storageSlotOrder[address]? patch) :
     BlockDiff.WF state (extractBlockDiff (incorporateTxIntoBlock tx).1) := by
   let block := (incorporateTxIntoBlock tx).1
   obtain ⟨account, addresses, slots⟩ :=
-    incorporated_order_indexes tx oldAccount incomingAccount oldAddresses incomingAddresses oldSlots incomingSlots
+    incorporated_order_indexes tx oldAccount incomingAccount oldAddresses incomingAddresses
+      oldSlots incomingSlots
   apply (BlockDiff.wf_iff state (extractBlockDiff block)).mpr
   refine ⟨incorporated_structural state tx oldStructural incomingStructural, ?_, ?_, ?_⟩
   · rw [extractBlockDiff_accountOrder, extractBlockDiff_accountChanges]
