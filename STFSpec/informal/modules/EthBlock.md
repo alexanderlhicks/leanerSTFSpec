@@ -324,7 +324,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::check_transaction` | 481–625 | `checkTransaction` | Unimplemented. Sender recovery starts R-CT. At `:542–546`, the caller supplies the counters, selected policy and local bounds to the supplied EthVmCore capacity helper (Q110). Sections 2.5 and 2.12 specify the call and indexed result. |
 | `forks/amsterdam/fork.py::make_receipt` | 628–662 | `makeReceipt` | Supplied standalone receipt production from the frame error, cumulative gas and logs (§§4 and 7). The R-PT call at `:1072–1075` remains to be wired. |
 | `forks/amsterdam/fork.py::process_checked_system_transaction` | 665 | `processCheckedSystemTransaction` | no-code / failure ⇒ `BlockError` |
-| `forks/amsterdam/fork.py::process_unchecked_system_transaction` | 724 | `processUncheckedSystemTransaction` | The actual system action remains open. The private body prelude discards nominal returned outputs and propagates reached checked failures. |
+| `forks/amsterdam/fork.py::process_unchecked_system_transaction` | 724–780 | `processUncheckedSystemTransaction` in `STFSpec/Block/ApplyBody.lean` | Private action over a supplied checked runner. It builds the system transaction context, updates the BAL before merging state, and returns the complete nominal output and unchanged block output (§§4 and 7). The actual runner binding remains open. |
 | `forks/amsterdam/fork.py::apply_body` | 783–852 | `BlockAcc`, `applyBody` | The private `applyBodyPrefix` in `STFSpec/Block/ApplyBody.lean` supplies the order at :815–828 with checked callbacks for both actions. Initialization, the actual callbacks and the body suffix remain open. |
 | `forks/amsterdam/fork.py::process_general_purpose_requests` | 855 | `processGeneralPurposeRequests` | EIP-7685 + EIP-8282 |
 | `forks/amsterdam/fork.py::update_sender_state` | 924 | `updateSenderState` |  |
@@ -1609,6 +1609,14 @@ separate obligations.
   and a complete code write. A root failure stops before local queries.
   Reached local commitments precede a gas mismatch.
 
+- **Unchecked system action.** Focused interpreted controls compare the
+  complete system environment, nominal transaction output and reached
+  State and BAL observations with both pinned EELS modes. The supplied
+  runner exercises successful execution, a nominal halt and a reached
+  failure. A provider failure during the BAL update stops before state
+  incorporation. Lean also checks the outer internal failure and unchanged
+  block output. The tests use a supplied top-level action.
+
 - **Receipt RLP.** `ReceiptRlpControls.lean` imports only the Block facade.
   Its private clients identify the named instance, prove the §7 whole-model
   and wire-model equations and check that `logItem` is private and that instance
@@ -2454,8 +2462,23 @@ full accumulator from the reached successful call. The private
 The two complete `Id` laws carry typed block and internal failures
 through the reached branch. Neither system call runs after an earlier
 checked failure, and the scan starts only after both calls succeed.
-The actual system and transaction callbacks, opening state and body suffix
-remain caller work. EELS `fork.py:815–828`.
+Binding the private unchecked action to the top-level runner and then
+using it here remain caller work, along with the actual transaction
+action, opening state and body suffix. EELS `fork.py:815–828`.
+
+**Unchecked system action.** The private
+`processUncheckedSystemTransaction` in `STFSpec/Block/ApplyBody.lean`
+starts from a fresh `TxState` over the supplied block state. It builds
+the system transaction environment in §2.8 and runs the supplied checked
+action once. An outer internal failure retains its payload. A reached VM
+fault is routed through `ofVmFault`. A nominal runner result proceeds to
+`updateBuilderFromTx` even when its output carries a frame error.
+A BAL failure is routed through `ofBalUpdateError`. On success, the
+action incorporates the updater's returned transaction state, and returns
+the original nominal output, the complete original `BlockOutput`, the
+merged state and the reached builder. The private whole-action equation
+gives this result in the supplied monad. EELS `fork.py:724–780` and
+`state_tracker.py:804–846`.
 
 **Lazy transaction scan (R-AB step 3).** The private
 `foldBlockTransactions` in `STFSpec/Block/ApplyBody.lean` starts at a supplied
@@ -2807,10 +2830,10 @@ system fields preserves the result at a fixed system address. The raw
 records admit arbitrary supplied inputs. Private clients check these
 equations and complete reconstruction (§4).
 
-The planned `processTransaction` and `processUncheckedSystemTransaction`
-callers pass this environment, and the checked-system path delegates after
-its code check. Runner creation and child inheritance must preserve the
-address. Actual callers and source coherence remain open.
+The private `processUncheckedSystemTransaction` passes this environment
+to its supplied runner and uses the same address for the transaction origin.
+The user transaction action and checked-system caller remain open,
+along with the actual top-level runner binding and source coherence.
 
 Per operation (model-based, D25):
 
@@ -3252,9 +3275,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   1. `EthBlock` calls `updateBuilderFromTx` **first**, using the unmerged block view (Q118).
   2. On success it passes the returned transaction state to `EthState.incorporateTxIntoBlock`.
 
-  On failure the caller uses the pure Q119 `ofBalUpdateError`
-  adapter before propagating the result. Actual caller wiring and
-  CONTRACT O13 classification remain open.
+  The private unchecked system action uses the pure Q119
+  `ofBalUpdateError` adapter on a reached update failure. The other caller
+  wiring and CONTRACT O13 classification remain open.
   
   EthState §§3/7.2 supplies the read-only `preTxAccount` and `preTxStorage`
   actions, and its §3 supplies the block-level read-set observers for
@@ -3472,10 +3495,13 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **`TransactionTypeContractCreationError`** is believed unreachable after RLP decoding [I]. It needs an EthCodec lemma (`Address` cannot decode from the empty string).
 - **Body prefix** (R-AB steps 1–3) supplies the two ordered system calls
   and the scan starting at zero, with the system and transaction actions
-  supplied by the caller (§§3–4 and 7). The actual body must establish the
-  opening accumulator and BAL index zero, supply both actions and continue
-  with the post-execution stages only on success. Standalone and guest
-  integration remain open.
+  supplied by the caller (§§3–4 and 7). The private unchecked system
+  action now supplies the system environment and ordered incorporation
+  around a supplied checked runner. The actual body must establish the
+  opening accumulator and BAL index zero, bind that action to the
+  runner, supply the user transaction action and continue with the
+  post-execution stages only on success. Standalone and guest integration
+  remain open.
 - **`create_ether` of 0 to the coinbase and origin**: the BAL and state effects of a zero-amount touch depend on `EthState`'s `modify_state` and account-deletion rules, which were not re-read here.
 - **The `SYSTEM_ADDRESS` in the BAL**: whether the system caller is recorded as touched depends on G4's `process_top_level` reads. It is not pinned down here and needs a fixture check (`test_block_access_lists_system_call_reads.py` is the likely generator).
 - **Reference evidence:** rerun load-bearing historical codec experiments against locked 0.1.6; the review environment now matches the lock, but has not exhaustively validated transaction codecs.
