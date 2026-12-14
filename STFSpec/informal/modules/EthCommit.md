@@ -1,7 +1,7 @@
 # `EthCommit`: Merkle Patricia tries over bytes — mathematical root, witness decoding, partial trie, incremental root
 
 *Status: informal specification, draft; §3 lists the supplied declarations and §10 the remaining work. Date: 2026-11-22. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F4, F5, F16, F19, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D4, D5, D16, D18, D19, D20, D25 · questions: B3 (Q32/Q34), B15 (Q33/Q35), Q48, Q49, Q50, Q51, Q52, Q53, Q54, Q55, Q59, Q60, Q90; DISC-001, DISC-003, DISC-004.*
+*Navigation: interface findings F4, F5, F16, F19, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D4, D5, D16, D18, D19, D20, D25 · questions: B3 (Q32/Q34), B15 (Q33/Q35), Q48, Q49, Q50, Q51, Q52, Q53, Q54, Q55, Q59, Q60, Q90, Q140; DISC-001, DISC-003, DISC-004.*
 
 Abbreviations: `mpt:` = `merkle_patricia_trie.py`, `inc:` = `forks/amsterdam/incremental_mpt.py`, `ws:` = `forks/amsterdam/witness_state.py`. "[verified]" = read in the pinned source; "[executed]" = additionally run against the pinned EELS with `ethereum_rlp`/`ethereum_types` from the pinned environment; "[inference]" = argued, not tested. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -714,7 +714,7 @@ Supplied insertion uses the preserving completions described above.
 
 | Exact pinned EELS source | Declaration/type/domain and status | Success/effects/failure | Reference/proofs | Complete-field/generic/source controls |
 |---|---|---|---|---|
-| `src/ethereum/forks/amsterdam/incremental_mpt.py:243–257,319–349,780–821`, C18/C19/C25/Q60 | `mkBranch : Array Ref → ByteArray → m (Except TrieError Ref)` under plain Monad/KeccakQuery; **supplied**, all finite bare inputs | Reached census/terminal dispatch, witness-before-index, strict fresh completion; actual query answers retained; no public witness table or partial mutable-state result | Private all-input ordinary Array/List census and complete List-wire literal action equality beside the operation; all support and laws private | BranchCallerProofs ordinary public-import clients; BranchGuards zero occupancy at arity 16, sole survivors with trailing empty slots, complete recursive fields/raw/cache, arbitrary seeded answers, repeated calls, both transformer failure orders and a nonlawful Monad bind-shape control; branch_differential.py full typed original images, staged source observations and strict full-frame parser normal/-O |
+| `src/ethereum/forks/amsterdam/incremental_mpt.py:243–257,319–349,780–821`, C18/C19/C25/Q60 | `mkBranch : Array Ref → ByteArray → m (Except TrieError Ref)` under plain Monad/KeccakQuery; **supplied**, all finite bare inputs | Reached census/terminal dispatch, witness-before-index, strict fresh completion; actual query answers retained; no public witness table or partial mutable-state result | Private all-input ordinary Array/List census and complete List-wire literal action equality beside the operation. Q140 selects one planned public lookup theorem (§7.0.11). Census, splice, encoding and witness support stay private. | BranchCallerProofs ordinary public-import clients; BranchGuards zero occupancy at arity 16, sole survivors with trailing empty slots, complete recursive fields/raw/cache, arbitrary seeded answers, repeated calls, both transformer failure orders and a nonlawful Monad bind-shape control; branch_differential.py full typed original images, staged source observations and strict full-frame parser normal/-O |
 
 The nominal witnessing action uses supplied raw/hash, then current fields when its cache gates
 require them. A present hash bypasses all current fields. Hashless supplied raw ≥ 32 is queried without
@@ -742,8 +742,8 @@ These observations do not change the approved bare collapseIndex completion. Com
 Encodable, actual classes/Id/hash/finite-host premises remain explicit. Cached-long hashless
 retained descendants, initially dirty shapes, aliases, descendant/history observers, heap writes
 before a failure and arbitrary generic source-action coupling are not closed by equal completed
-values. No new public law/domain or whole mutation,
-WF/cache/map/root/witness/security/resource/cost/EEST/guest gate is discharged.
+values. The Q140 theorem remains to be supplied (§7.0.11). Whole mutation,
+WF/cache/map/root/witness/security/resource/cost/EEST/guest gates remain open.
 
 ### Implemented pure path operations
 
@@ -2458,6 +2458,26 @@ proof does not justify weakening public operation/model contracts. Precise
 operation-dependent source/canonical progress premises constrain correspondence/
 progress theorems, not total runtime admission.
 
+### 7.0.11 Branch observation of a selected present lookup (Q140, planned)
+
+The planned public theorem belongs to `STFSpec.Commit`.
+
+```lean
+theorem mkBranch_observes_selected_present (slots : Array Ref) (terminal : ByteArray)
+    (key : Nibbles) (positive : 0 < key.size)
+    (bound : (key.get ⟨0, positive⟩).val < slots.size) (bytes : ByteArray)
+    (present : lookup (slots[(key.get ⟨0, positive⟩).val]'bound) (key.drop 1) = .ok (some bytes))
+    (out : Ref) (success : Id.run (mkBranch (m := Id) slots terminal) = .ok out) :
+    lookup out key = .ok (some bytes)
+```
+
+The selected post-edit slot and the constructed reference return the same
+complete bytes on the stated successful path, including when Branch splices
+the surviving child. The length and bound apply only to the observed path.
+Census, splice, raw encoding and witnessing proofs stay private. Delete can
+use the theorem to reason about a retained slot. A public Delete observer,
+other lookup outcomes and generic effect laws have separate scopes.
+
 ### 7.1 Totality [T]
 
 - C12 construction is a total finite Array fold, with a total structural List reference/model.
@@ -2662,6 +2682,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - Q90: DECISIONS owns the selected single constructor `Malformed.securedPathLength` for
   secured-trie path-length failures; §3 supplies its emission by the secured
   `decodeWitnessToMpt`, with guards, caller proofs and source comparisons at `59c1473d`.
+- Q140: DECISIONS selects one public theorem for the successful selected present
+  lookup through concrete Branch construction (§7.0.11). The theorem is planned.
 
 - Q60: DECISIONS owns approved Candidate A; C18/C19/C22–C25/C29 and §§5/7.0.10
   own its reached-site/dirty-state/source/empty-value contract. Local mkBranch, its reached
@@ -2695,6 +2717,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - NEW-COMMIT-4: DECISIONS B15 (Q35) and DISC-004: memoised decoding needs a proof that it preserves accept/reject, error precedence and observations (§7.6); host-resource interaction is DISC-001 (O12 unresolved).
 
 ## 10. Gaps
+
+- **Selected Branch lookup (Q140).** Supply the one public theorem in §7.0.11
+  and check its concrete Id caller through the Branch boundary. Supporting
+  laws stay private. A public Delete observer and generic observations remain separate.
 
 - **Bare mutation completion (Q60; local reached mkBranch supplied):** collapseIndex,
   complete ordinary observer/parser support, reached occupancy 0/collapseIndex emission
