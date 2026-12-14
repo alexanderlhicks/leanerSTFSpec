@@ -49,9 +49,15 @@ private def ordinarySegment {m : Type → Type} [Monad m] [KeccakQuery m]
     | .continue next => ordinarySegment ctx fuel next
     | boundary => pure (.ok boundary)
 
+/-- On `Id`, the checked run of `ordinarySegment` with zero fuel returns the internal
+failure `fuelExhausted` at the depth of `ctx`. -/
 private theorem ordinarySegment_zero (ctx : FrameCtx) (frame : Frame) (world : VmWorld Id) :
     runVmChecked (ordinarySegment ctx 0 frame) world = .error (.fuelExhausted ctx.depth) := rfl
 
+/-- On `Id`, the checked run of `ordinarySegment` with fuel `fuel + 1` runs `step` once.
+A VM fault of the step returns that fault. A continuation runs the segment on the next
+frame with `fuel` in the reached world. Any other step result returns that result with the
+reached world. -/
 private theorem ordinarySegment_succ (ctx : FrameCtx) (fuel : Nat)
     (frame : Frame) (world : VmWorld Id) :
     runVmChecked (ordinarySegment ctx (fuel + 1) frame) world =
@@ -66,6 +72,9 @@ private theorem ordinarySegment_succ (ctx : FrameCtx) (fuel : Nat)
     obtain ⟨result, reached⟩ := pair
     cases result <;> rfl
 
+/-- On `Id`, if the checked run of `ordinarySegment` with `fuel` returns `result` without an
+internal failure, then the checked run with any `larger` fuel, where `fuel ≤ larger`,
+returns the same `result`. -/
 private theorem ordinarySegment_completed_stable (ctx : FrameCtx) (fuel larger : Nat)
     (frame : Frame) (world : VmWorld Id) (enough : fuel ≤ larger)
     (result : Except VmFault (StepResult ctx × VmWorld Id))
@@ -89,6 +98,8 @@ private theorem ordinarySegment_completed_stable (ctx : FrameCtx) (fuel larger :
         | «continue» next => exact ih larger next reached (Nat.le_of_succ_le_succ enough) completed
         | stop _ _ | revert _ _ | halt _ _ | call _ _ _ _ | create _ _ _ _ => exact completed
 
+/-- On `Id`, the checked run of `ordinarySegment` never returns a continuation. A returned
+step result is a frame exit or a child suspension. -/
 private theorem ordinarySegment_ne_continue (ctx : FrameCtx) (fuel : Nat)
     (frame next : Frame) (world reached : VmWorld Id) :
     runVmChecked (ordinarySegment ctx fuel frame) world ≠ .ok (.ok (.continue next, reached)) := by
@@ -475,11 +486,20 @@ private theorem enabled_finishes_exactly {opening : Frame} (d : MeteredDispatch 
   rw [ran]
   rfl
 
+/-- The top-level dispatch after preparation. `halt` holds the settled output of a typed
+preparation halt and the entry paid-write set. `create` holds the context, the opening
+frame and the reached paid-write set of a creation. `call` holds the same fields and the
+metered selection of a message call. -/
 private inductive TopDispatch
   | halt (output : TransactionOutput) (paid : AddrSet)
   | create (ctx : FrameCtx) (opening : Frame) (paid : AddrSet)
   | call (ctx : FrameCtx) (opening : Frame) (selection : MeteredDispatch opening) (paid : AddrSet)
 
+/-- Prepare the top frame with `prepareTopLevel`, then form its dispatch. A typed
+preparation halt gives `halt`. A creation gives `create` and runs nothing more. A message
+call runs `prepareMeteredDispatch` on the opening frame and gives `call` with its
+selection. EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:261–293`, with the call
+selection of `src/ethereum/forks/amsterdam/vm/interpreter.py:414–448`. -/
 private def prepareTopDispatch {m : Type → Type} [Monad m] [KeccakQuery m]
     (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment) (paid : AddrSet) :
     VmM m TopDispatch := do
@@ -492,6 +512,11 @@ private def prepareTopDispatch {m : Type → Type} [Monad m] [KeccakQuery m]
       let selection ← prepareMeteredDispatch env ctx opening
       pure (.call ctx opening selection reachedPaid)
 
+/-- On `Id`, the run of `prepareTopDispatch` is this case split on the run of
+`prepareTopLevel`. A VM fault propagates. A typed halt gives `halt` with its output and
+entry paid-write set in the reached world. A prepared creation gives `create` in the reached
+world. A prepared call runs `prepareMeteredDispatch` in the reached world. A VM fault of that
+run propagates, and its selection gives `call` in the final world. -/
 private theorem prepareTopDispatch_run (env : RunnerEnv Id) (be : BlockEnvironment)
     (te : TransactionEnvironment) (paid : AddrSet) (world : VmWorld Id) :
     ((prepareTopDispatch env be te paid).run world).run =

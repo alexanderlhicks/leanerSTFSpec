@@ -28,22 +28,35 @@ namespace STFSpec.Stateless
 
 open STFSpec.Base STFSpec.Block STFSpec.Codec STFSpec.Commit STFSpec.Hash
 
+/-- A trie input that maps each nibble key to its encoded value. -/
 private abbrev PositionMap := Std.ExtTreeMap Nibbles ByteArray
 
+/-- The trie key of the item at `position`: the nibble list of the RLP encoding of
+`position`. EELS keys both payload tries this way at
+`src/ethereum/forks/amsterdam/execution_engine/validation_helpers.py:37,48`. -/
 private def positionKey (position : Nat) : Nibbles :=
   bytesToNibbleList (Rlp.encode (Rlp.ofNat position))
 
+/-- Insert one encoded item under the key of the current position, then advance the
+position by one. -/
 private def positionStep {α : Type} (encode : α → ByteArray)
     (state : Nat × PositionMap) (item : α) : Nat × PositionMap :=
   (state.1 + 1, state.2.insert (positionKey state.1) (encode item))
 
+/-- Map the key of each position in `items` to the encoding of the item at that position.
+The fold starts at position 0 with an empty map. -/
 private def arrayPositionMap {α : Type} (encode : α → ByteArray)
     (items : Array α) : PositionMap :=
   (items.foldl (positionStep encode) (0, ∅)).2
 
+/-- The list reference for `arrayPositionMap`. Insert each wire under the key of its
+list index, in list order, starting from an empty map. -/
 private def referencePositionMap (wires : List ByteArray) : PositionMap :=
   wires.zipIdx.foldl (fun map (wire, position) ↦ map.insert (positionKey position) wire) ∅
 
+/-- Folding `positionStep encode` over `items` from `position` and `map` gives the map that
+inserts each encoded item under the key of its index, counted from `position`, in list
+order. -/
 private theorem positionFold_eq {α : Type} (encode : α → ByteArray) (items : List α)
     (position : Nat) (map : PositionMap) :
     (items.foldl (positionStep encode) (position, map)).2 =
@@ -55,6 +68,8 @@ private theorem positionFold_eq {α : Type} (encode : α → ByteArray) (items :
     simp only [List.foldl_cons, List.map_cons, List.zipIdx_cons, positionStep]
     exact ih _ _
 
+/-- `arrayPositionMap encode items` equals `referencePositionMap` applied to the encodings
+of `items.toList`. -/
 private theorem arrayPositionMap_eq {α : Type} (encode : α → ByteArray)
     (items : Array α) :
     arrayPositionMap encode items = referencePositionMap (items.toList.map encode) := by
@@ -68,6 +83,11 @@ variable (consts : HashConsts)
 
 local notation "EMPTY_OMMER_HASH" => consts.emptyOmmerHash
 
+/-- Assemble the header from the payload, the parent beacon block root and the given
+transactions root, withdrawals root, requests hash and block access list hash. Set the
+ommers hash to `EMPTY_OMMER_HASH`, the difficulty to 0 and the nonce to
+`FixedBytes.ofNat 0`. Take every other field from the payload.
+EELS `src/ethereum/forks/amsterdam/execution_engine/validation_helpers.py:59–85`. -/
 private def payloadHeaderFields (payload : ExecutionPayload) (parentBeaconBlockRoot : Hash32)
     (transactionsRoot withdrawalsRoot requestsHash blockAccessListHash : Hash32) : Header :=
   { parentHash := payload.parentHash
@@ -94,6 +114,13 @@ private def payloadHeaderFields (payload : ExecutionPayload) (parentBeaconBlockR
     blockAccessListHash
     slotNumber := payload.slotNumber }
 
+/-- Build the header that a payload implies. Compute in this order: the transactions root
+over the raw transaction wires, the withdrawals root over the RLP-encoded withdrawals, the
+requests hash of the encoded execution requests and the keccak hash of the raw block access
+list. Both tries use the position keys and `consts.emptyTrieRoot` as the empty root. This
+function does not reject an empty transaction wire, where EELS `root` raises. The R7
+empty-transaction check must run before it.
+EELS `src/ethereum/forks/amsterdam/execution_engine/validation_helpers.py:23–85`. -/
 private def payloadHeader {m : Type → Type} [Monad m] [KeccakQuery m]
     (payload : ExecutionPayload) (parentBeaconBlockRoot : Hash32)
     (requests : ExecutionRequests) : m Header := do
@@ -105,6 +132,8 @@ private def payloadHeader {m : Type → Type} [Monad m] [KeccakQuery m]
   pure (payloadHeaderFields consts payload parentBeaconBlockRoot transactionsRoot withdrawalsRoot
     requestsHash blockAccessListHash)
 
+/-- `payloadHeader` equals the same computation with `referencePositionMap` over the list of
+transaction wires and the list of encoded withdrawals in place of the array folds. -/
 private theorem payloadHeader_eq {m : Type → Type} [Monad m] [KeccakQuery m]
     (payload : ExecutionPayload) (parentBeaconBlockRoot : Hash32) (requests : ExecutionRequests) :
     payloadHeader (m := m) consts payload parentBeaconBlockRoot requests = (do
@@ -118,6 +147,9 @@ private theorem payloadHeader_eq {m : Type → Type} [Monad m] [KeccakQuery m]
         withdrawalsRoot requestsHash blockAccessListHash)) := by
   simp only [payloadHeader, arrayPositionMap_eq, List.map_id]
 
+/-- The header from `payloadHeaderFields` has the given transactions root, withdrawals root,
+requests hash, block access list hash and parent beacon block root. Its ommers hash is
+`EMPTY_OMMER_HASH`. -/
 private theorem payloadHeaderFields_commitments (payload : ExecutionPayload)
     (parentBeaconBlockRoot transactionsRoot withdrawalsRoot requestsHash
       blockAccessListHash : Hash32) :
@@ -128,6 +160,12 @@ private theorem payloadHeaderFields_commitments (payload : ExecutionPayload)
       h.parentBeaconBlockRoot = parentBeaconBlockRoot ∧ h.ommersHash = EMPTY_OMMER_HASH :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+/-- The header from `payloadHeaderFields` takes its parent hash, coinbase (the fee
+recipient), state root, receipt root, bloom, number, gas limit, gas used, timestamp, extra
+data, prev randao, base fee, blob gas used, excess blob gas and slot number from the
+payload. The number, gas limit, gas used, timestamp and base fee agree as natural numbers,
+and the extra data agrees as a byte array. Its difficulty is 0 and its nonce is
+`FixedBytes.ofNat 0`. -/
 private theorem payloadHeaderFields_retained (payload : ExecutionPayload)
     (parentBeaconBlockRoot transactionsRoot withdrawalsRoot requestsHash
       blockAccessListHash : Hash32) :
@@ -153,6 +191,13 @@ namespace STFSpec.Stateless
 
 open STFSpec.Base STFSpec.Block STFSpec.Codec STFSpec.Hash
 
+/-- Convert one payload transaction wire to a block transaction. An empty wire, or a wire
+whose first byte is below 192 (`0xc0`), stays a typed wire. Otherwise `decodeTransaction`
+decodes the wire, and a decoder error propagates. For such a first byte, `decodeTransaction`
+returns only a legacy transaction or an error, and the legacy transaction replaces the wire.
+The arm that keeps the wire for another decoded transaction cannot run. It stands in for the
+EELS assertion at line 96.
+EELS `src/ethereum/forks/amsterdam/execution_engine/validation_helpers.py:88–97`. -/
 private def payloadTransactionToBlockTransaction (wire : ByteArray) :
     Except TxDecodeError BlockTx :=
   match wire[0]? with
@@ -165,6 +210,8 @@ private def payloadTransactionToBlockTransaction (wire : ByteArray) :
         | _ => .typed wire)
     else .ok (.typed wire)
 
+/-- If `wire` is empty or its first byte is below 192, then the conversion keeps `wire` as a
+typed wire. -/
 private theorem payloadTransactionToBlockTransaction_typed (wire : ByteArray)
     (low : (wire[0]?.getD 0).toNat < 192) :
     payloadTransactionToBlockTransaction wire = .ok (.typed wire) := by
@@ -174,6 +221,8 @@ private theorem payloadTransactionToBlockTransaction_typed (wire : ByteArray)
     simp only [head, Option.getD_some] at low
     simp only [payloadTransactionToBlockTransaction, head, Nat.not_le.mpr low, ↓reduceIte]
 
+/-- If the conversion of `wire` fails with `error`, then the first byte of `wire` is at
+least 192 and `decodeTransaction` fails on the typed wire with the same `error`. -/
 private theorem payloadTransactionToBlockTransaction_error (wire : ByteArray)
     (error : TxDecodeError)
     (rejected : payloadTransactionToBlockTransaction wire = .error error) :
@@ -195,11 +244,16 @@ private theorem payloadTransactionToBlockTransaction_error (wire : ByteArray)
     · simp only [payloadTransactionToBlockTransaction, head, high, ↓reduceIte,
         reduceCtorEq] at rejected
 
+/-- Convert the transaction wires in list order. The wire at list index `i` has position
+`base + i`. The first failed conversion stops the scan with `PayloadError.legacyDecode`,
+its position and its decoder error. -/
 private def convertIndexed (base : Nat) (wires : List ByteArray) :
     Except PayloadError (List BlockTx) :=
   wires.zipIdx base |>.mapM fun (wire, position) ↦
     (payloadTransactionToBlockTransaction wire).mapError (.legacyDecode position)
 
+/-- On a nonempty list, `convertIndexed base` converts the head at position `base`, then
+converts the tail from position `base + 1`, and prepends the head result. -/
 private theorem convertIndexed_cons (base : Nat) (wire : ByteArray) (wires : List ByteArray) :
     convertIndexed base (wire :: wires) = (do
       let first ← (payloadTransactionToBlockTransaction wire).mapError (.legacyDecode base)
@@ -207,6 +261,9 @@ private theorem convertIndexed_cons (base : Nat) (wire : ByteArray) (wires : Lis
       pure (first :: rest)) := by
   simp only [convertIndexed, List.zipIdx_cons, List.mapM_cons]
 
+/-- If every wire in `earlierWires` converts and `wire` fails with `error`, then for every
+`suffix`, `convertIndexed base` on `earlierWires ++ wire :: suffix` fails with
+`legacyDecode` at position `base + earlierWires.length` and `error`. -/
 private theorem convertIndexed_error_at (base : Nat) (earlierWires : List ByteArray)
     (wire : ByteArray) (suffix : List ByteArray) (error : TxDecodeError)
     (earlier : ∀ previous ∈ earlierWires,
@@ -226,6 +283,10 @@ private theorem convertIndexed_error_at (base : Nat) (earlierWires : List ByteAr
     simp only [List.cons_append, convertIndexed_cons, bind, Except.bind, Except.mapError,
       accepted, later, position]
 
+/-- If `convertIndexed base wires` fails with `problem`, then `wires` splits as
+`earlierWires ++ wire :: suffix`, every wire in `earlierWires` converts, and `problem` is
+`legacyDecode (base + earlierWires.length) error`. The first byte of `wire` is at least
+192, and `decodeTransaction` fails on the typed `wire` with `error`. -/
 private theorem convertIndexed_first_error (base : Nat) (wires : List ByteArray)
     (problem : PayloadError) (rejected : convertIndexed base wires = .error problem) :
     ∃ (earlierWires : List ByteArray) (wire : ByteArray) (suffix : List ByteArray) (tag : UInt8)
@@ -273,6 +334,12 @@ private theorem convertIndexed_first_error (base : Nat) (wires : List ByteArray)
           · exact ⟨tx, first⟩
           · exact earlier previous inPrefix
 
+/-- Build the block that a payload implies. Build the header with `payloadHeader` first,
+then convert the transaction wires with `convertIndexed` from position 0. A successful
+conversion gives the block with that header, the converted transactions in order, no
+ommers and the payload withdrawals. A failed conversion returns its first error. The
+header computation also runs in that case.
+EELS `src/ethereum/forks/amsterdam/execution_engine/validation_helpers.py:100–122`. -/
 private def payloadBlock {m : Type → Type} [Monad m] [KeccakQuery m]
     (consts : HashConsts) (payload : ExecutionPayload) (parentBeaconBlockRoot : Hash32)
     (requests : ExecutionRequests) : m (Except PayloadError Block) := do
@@ -280,6 +347,8 @@ private def payloadBlock {m : Type → Type} [Monad m] [KeccakQuery m]
   pure ((convertIndexed 0 payload.transactions.toList).map fun converted ↦
     ⟨header, converted.toArray, #[], payload.withdrawals⟩)
 
+/-- `payloadBlock` equals its defining computation: build the header, then map the
+conversion result to the block. -/
 private theorem payloadBlock_eq {m : Type → Type} [Monad m] [KeccakQuery m]
     (consts : HashConsts) (payload : ExecutionPayload) (parentBeaconBlockRoot : Hash32)
     (requests : ExecutionRequests) :
@@ -288,6 +357,9 @@ private theorem payloadBlock_eq {m : Type → Type} [Monad m] [KeccakQuery m]
       pure ((convertIndexed 0 payload.transactions.toList).map fun converted ↦
         ⟨header, converted.toArray, #[], payload.withdrawals⟩)) := rfl
 
+/-- If the conversion from position 0 returns `transactions`, then `payloadBlock` builds the
+header and returns the block with that header, `transactions` in order, no ommers and the
+payload withdrawals. -/
 private theorem payloadBlock_ok {m : Type → Type} [Monad m] [KeccakQuery m]
     (consts : HashConsts) (payload : ExecutionPayload) (parentBeaconBlockRoot : Hash32)
     (requests : ExecutionRequests) (transactions : List BlockTx)
@@ -297,6 +369,8 @@ private theorem payloadBlock_ok {m : Type → Type} [Monad m] [KeccakQuery m]
       pure (.ok ⟨header, transactions.toArray, #[], payload.withdrawals⟩)) := by
   simp only [payloadBlock_eq, converted, Except.map]
 
+/-- If the conversion from position 0 fails with `problem`, then `payloadBlock` builds the
+header, discards it and returns `problem`. -/
 private theorem payloadBlock_error {m : Type → Type} [Monad m] [KeccakQuery m]
     (consts : HashConsts) (payload : ExecutionPayload) (parentBeaconBlockRoot : Hash32)
     (requests : ExecutionRequests) (problem : PayloadError)

@@ -6488,6 +6488,7 @@ namespace STFSpec.Stateless.Decoder.VariableList
 
 open STFSpec.Base STFSpec.Stateless
 
+/-- If `readFrame body = .ok rows`, then `4 * rows.length ≤ body.size`. -/
 private theorem frame_rows_le_size (body : Bytes) (rows : List Bytes)
     (accepted : readFrame body = .ok rows) : 4 * rows.length ≤ body.size := by
   rcases (readFrame_eq_ok_iff body rows).mp accepted with ⟨_, rfl⟩ | ⟨_, _, upper, _, _⟩
@@ -6495,6 +6496,8 @@ private theorem frame_rows_le_size (body : Bytes) (rows : List Bytes)
   · rw [readFrame_count body rows accepted]
     omega
 
+/-- If `decodeWitnessBody body = .ok w`, then every state row of `w` has at most 1024 bytes,
+`4 * w.state.size + 12 ≤ body.size` and `w.state.size < 2 ^ 30`. -/
 private theorem decoded_witness_row_budget (body : Bytes) (w : ExecutionWitness)
     (accepted : decodeWitnessBody body = .ok w) :
     (∀ row ∈ w.state.toList, row.size ≤ 1024) ∧
@@ -6552,6 +6555,9 @@ private theorem admitted_body (wire : ByteArray) (a : StatelessInput)
         exact ⟨requestSlice, witnessSlice, chainId, requestValue, witnessValue, rfl, request,
           witness, admitted.symm⟩
 
+/-- If `deserializeStatelessInput wire = .ok a`, then every state row of `a.witness` has at
+most 1024 bytes, `4 * a.witness.state.size + 30 ≤ wire.size` and
+`a.witness.state.size < 2 ^ 30`. -/
 private theorem admitted_node_budget (wire : ByteArray) (a : StatelessInput)
     (accepted : deserializeStatelessInput wire = .ok a) :
     (∀ row ∈ a.witness.state.toList, row.size ≤ 1024) ∧
@@ -6578,6 +6584,8 @@ namespace STFSpec.Stateless.Decoder.VariableList
 
 open STFSpec.Base STFSpec.Stateless
 
+/-- If `decodeWitnessBody body = .ok w`, then `w` has at most `maxWitnessHeaders` headers,
+and each header has at most `maxBytesPerHeader` bytes. -/
 private theorem decoded_witness_header_bounds (body : Bytes) (w : ExecutionWitness)
     (accepted : decodeWitnessBody body = .ok w) :
     w.headers.size ≤ maxWitnessHeaders ∧
@@ -6591,6 +6599,8 @@ namespace STFSpec.Stateless
 
 open STFSpec.Base STFSpec.Codec STFSpec.Stateless.Decoder
 
+/-- If `deserializeStatelessInput wire = .ok a`, then `a.witness` has at most
+`maxWitnessHeaders` headers, and each header has at most `maxBytesPerHeader` bytes. -/
 private theorem admitted_header_bounds (wire : ByteArray) (a : StatelessInput)
     (accepted : deserializeStatelessInput wire = .ok a) :
     a.witness.headers.size ≤ maxWitnessHeaders ∧
