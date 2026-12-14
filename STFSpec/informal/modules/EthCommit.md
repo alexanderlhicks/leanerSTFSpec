@@ -415,7 +415,10 @@ In the concrete `Id` interpretation, the private `update_replaces_present` proof
 starts from a successful present lookup and a nonempty replacement. It proves
 that `update` succeeds, that lookup returns the complete replacement bytes at
 the selected key, and that every other key keeps its exact lookup result.
-See §7.2 for the proof boundary.
+A separate proof, `successful_update_keeps_distinct_present`, covers any
+successful update at a distinct equal-width key, including insertion at an
+absent key. `successful_update_fold_keeps_distinct_present` extends this
+preservation to a successful ordered fold (§7.2).
 
 The offset worker retains the original key and offset while traversing branches,
 scans only the bounded extension/leaf window, and copies suffix/prefix paths when
@@ -1638,6 +1641,12 @@ fixture. Each of its seven reached account rewrites is applied independently
 to the original tree. Lean and both pinned EELS modes agree on the complete
 old and replacement wires and on the six other account lookups per rewrite.
 
+**Retaining a distinct present key (C23/Q60).** Nine ordinary insertions compare
+the complete bytes of the old, retained and new values and the complete trie
+roots before and after each write. Lean and both pinned EELS modes agree. The
+cases cover leaf and extension splits, vacant branch slots, and common paths
+through an extension or a branch.
+
 **Local reached-branch controls (Q60; supplied).** BranchCallerProofs/BranchGuards
 and branch_differential.py cover actual census/terminal dispatch, complete every-slot
 wire construction, witness raw/hash/cache gates, updated survivor top Enc, immediate
@@ -2491,6 +2500,13 @@ belongs to `EthSecurity` and remains open (D5).
   proof follows the successful path through the original children. At a
   branch, replacement preserves the slot count and changes only the selected
   slot. No representation invariant is needed for this lookup law.
+- The private successful-update preservation proof starts from
+  `lookup t retained = .ok (some wire)` and `Id.run (update t selected v) = .ok t'`.
+  If the two keys are distinct and have equal nibble lengths, then
+  `lookup t' retained = .ok (some wire)`. The proof admits any existing bare
+  trie and finite replacement bytes. It also covers a successful fold of
+  actual `update` calls when every selected key differs from the retained
+  key and has the same length. Selected keys may repeat.
 - Simulation for the **root-compatible** abstraction relation remains open. At the
   concrete Id interpretation and the complete source/representation premises:
   `represents t m → v ≠ ByteArray.empty → Id.run (update t k v) = .ok t' →
@@ -2585,8 +2601,12 @@ Extension/branch/leaf cases partition keys; the supplied update preserves C23 co
 the supplied deletion worker compresses only the reached C24/C25 cases. The compatible source
 identity/dirty-state premise is separate from nominal Enc equality. A present-key
 nonempty overwrite at concrete `Id` preserves all other complete lookup results
-and returns the replacement bytes at the selected key (§7.2). Root-compatible
-map simulation remains open. A collapse onto a stub must resolve that stub or
+and returns the replacement bytes at the selected key (§7.2). A successful
+update at a distinct equal-width key preserves the present lookup even if
+the target key was absent. The proof follows the original children and
+carries the exact value through a leaf or extension split. Equal widths
+exclude a retained leaf becoming an empty branch terminal when the selected
+key extends it. Root-compatible map simulation remains open. A collapse onto a stub must resolve that stub or
 fail, which explains order-dependent success. Witness decoding tracks the current
 path so an on-path repeat rejects a cycle. Q55's baseline enters each shared sibling occurrence separately and obtains its eligible
 raw digest before parsing; completed-node reuse is a separate B15 refinement. Preserve the source
@@ -2663,9 +2683,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   Update and exact update_branch_oob are supplied, with private all-input plain-Monad
   List/CPS equality, original-child totality and U01–31 complete-field/effect/parser
   controls. Concrete `Id` present-key overwrite and exact preservation of other
-  lookup results are supplied in §7.2. The lookup law for inserting an absent key
-  and root-compatible map simulation remain open. Delete and both approved laws
-  are supplied with separate independent List-wire/CPS equality, private
+  lookup results are supplied in §7.2. Successful updates and their ordered
+  fold now preserve each distinct equal-width present lookup. Insertion
+  progress and root-compatible map simulation remain open. Delete and both
+  approved laws are supplied with separate independent List-wire/CPS equality, private
   source-control metadata, strict visited/no-op
   completion and the scoped deletion-family 01–32 controls (§3). Encoded mptSet and its
   §7.0.10 equation are supplied with private opaque-provider/List whole-action
