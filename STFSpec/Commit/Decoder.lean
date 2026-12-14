@@ -1071,4 +1071,279 @@ private theorem positiveBranch_descend {children : Array Ref} {value : ByteArray
     have present : child ∈ children := Array.mem_of_getElem? selected
     simpa using present
 
+
+section
+variable {m n : Type → Type} [Monad m] [Monad n] [KeccakQuery m] [KeccakQuery n]
+
+/-- A map of decoder actions preserves pure values, sequencing and each complete Keccak query. -/
+private class DecoderTransportLaws (transport : (α : Type) → m α → n α) : Prop where
+  pure_eq : ∀ {α : Type} (value : α), transport α (pure value) = pure value
+  bind_eq : ∀ {α β : Type} (step : m α) (next : α → m β),
+    transport β (step >>= next) = transport α step >>= fun value => transport β (next value)
+  query_eq : ∀ preimage, transport Hash32 (KeccakQuery.keccak (m := m) preimage) =
+    KeccakQuery.keccak (m := n) preimage
+
+/-- Mapping the source action yields the target action. -/
+private def DecoderTransport (transport : (α : Type) → m α → n α) {α : Type}
+    (source : m α) (target : n α) : Prop :=
+  transport α source = target
+
+variable (transport : (α : Type) → m α → n α)
+  [laws : DecoderTransportLaws (m := m) (n := n) transport]
+
+private theorem decoderTransport_pure {α : Type} (value : α) :
+    DecoderTransport transport (pure value) (pure value) :=
+  laws.pure_eq value
+
+private theorem decoderTransport_pure_if {α : Type} (condition : Prop) [Decidable condition]
+    (yes no : α) :
+    DecoderTransport transport (if condition then pure yes else pure no)
+      (if condition then pure yes else pure no) := by
+  split <;> exact decoderTransport_pure transport _
+
+private theorem decoderTransport_bind {α β : Type}
+    {source : m α} {target : n α} {more : α → m β} {next : α → n β}
+    (first : DecoderTransport transport source target)
+    (later : ∀ a, DecoderTransport transport (more a) (next a)) :
+    DecoderTransport transport (source >>= more) (target >>= next) := by
+  unfold DecoderTransport at first later ⊢
+  rw [laws.bind_eq, first]
+  congr 1
+  funext value
+  exact later value
+
+private theorem decoderTransport_query (raw : ByteArray) :
+    DecoderTransport transport (KeccakQuery.keccak (m := m) raw)
+      (KeccakQuery.keccak (m := n) raw) :=
+  laws.query_eq raw
+
+private theorem acquire_query_transport (raw : ByteArray)
+    (source : Option Hash32 → m (Except TrieError Ref))
+    (target : Option Hash32 → n (Except TrieError Ref))
+    (next : ∀ cache, DecoderTransport transport (source cache) (target cache)) :
+    DecoderTransport transport (acquire (m := m) raw source)
+      (acquire (m := n) raw target) := by
+  by_cases short : raw.size < 32
+  · simp only [acquire, ite_eq_left short]
+    exact next none
+  · simp only [acquire, ite_eq_right short]
+    exact decoderTransport_bind transport (decoderTransport_query transport raw) (fun answer => next (some answer))
+
+private theorem resolveRef_query_transport (db : NodeDB) (item : RlpItem)
+    (source : (key : Hash32) → (raw : ByteArray) → db.map[key]? = some raw →
+      m (Except TrieError Ref))
+    (target : (key : Hash32) → (raw : ByteArray) → db.map[key]? = some raw → n (Except TrieError Ref))
+    (inlineSource : (xs : List RlpItem) → item = .list xs → m (Except TrieError Ref))
+    (inlineTarget : (xs : List RlpItem) → item = .list xs → n (Except TrieError Ref))
+    (entry : ∀ key raw h, DecoderTransport transport (source key raw h) (target key raw h))
+    (embedded : ∀ xs same, DecoderTransport transport (inlineSource xs same) (inlineTarget xs same)) :
+    DecoderTransport transport (resolveRef db item source inlineSource) (resolveRef db item target inlineTarget) := by
+  cases item with
+  | list items => exact embedded items rfl
+  | bytes bytes =>
+    delta resolveRef
+    dsimp only
+    by_cases empty : bytes.size = 0
+    · rw [ite_eq_left empty, ite_eq_left empty]
+      exact decoderTransport_pure transport _
+    · rw [ite_eq_right empty, ite_eq_right empty]
+      cases Hash32.ofBytes? (Bytes.ofByteArray bytes) with
+      | none => exact decoderTransport_pure transport _
+      | some key =>
+        dsimp only
+        have both := entry key
+        generalize sourceEq : source key = sourceEntry at both ⊢
+        generalize targetEq : target key = targetEntry at both ⊢
+        clear sourceEq targetEq
+        revert sourceEntry targetEntry
+        cases db.map[key]? with
+        | none =>
+          intro _ _ _
+          exact decoderTransport_pure transport _
+        | some raw =>
+          intro _ _ selected
+          exact selected raw rfl
+
+private theorem resolveChildren_query_transport (items : List RlpItem)
+    (source : (item : RlpItem) → item ∈ items → m (Except TrieError Ref))
+    (target : (item : RlpItem) → item ∈ items → n (Except TrieError Ref))
+    (slots : ∀ item member, DecoderTransport transport (source item member) (target item member)) :
+    DecoderTransport transport (resolveChildren items source) (resolveChildren items target) := by
+  induction items with
+  | nil => exact decoderTransport_pure transport _
+  | cons item rest ih =>
+    simp only [resolveChildren_cons]
+    apply decoderTransport_bind transport (slots item List.mem_cons_self)
+    intro outcome
+    cases outcome with
+    | error err => exact decoderTransport_pure transport _
+    | ok ref =>
+      refine decoderTransport_bind transport (ih _ _ (fun child member => slots child (List.mem_cons_of_mem item member))) ?_
+      intro tail
+      exact decoderTransport_pure transport _
+
+private theorem interpret_inline_query_transport (db : NodeDB)
+    (source : (key : Hash32) → (raw : ByteArray) → db.map[key]? = some raw →
+      m (Except TrieError Ref))
+    (target : (key : Hash32) → (raw : ByteArray) → db.map[key]? = some raw → n (Except TrieError Ref))
+    (items : List RlpItem) (valid : Rlp.Encodable (.list items))
+    (child : ∀ (answer : Option Hash32),
+      DecoderTransport transport
+        (interpret (m := m) db source (.list items) valid
+          ⟨Rlp.encode (.list items), answer⟩)
+        (interpret (m := n) db target (.list items) valid ⟨Rlp.encode (.list items), answer⟩)) :
+    DecoderTransport transport
+      (acquire (m := m) (Rlp.encode (.list items)) fun answer =>
+        match hparse : Rlp.decode (Rlp.encode (.list items)) with
+        | .error _ => False.elim (by
+            have roundtrip := Rlp.decode_encode (.list items) valid
+            rw [roundtrip] at hparse
+            contradiction)
+        | .ok parsed => interpret (m := m) db source parsed
+            (Rlp.decode_success_encodable (Rlp.encode (.list items)) parsed hparse)
+            ⟨Rlp.encode (.list items), answer⟩)
+      (acquire (m := n) (Rlp.encode (.list items)) fun answer =>
+        match hparse : Rlp.decode (Rlp.encode (.list items)) with
+        | .error _ => False.elim (by
+            have roundtrip := Rlp.decode_encode (.list items) valid
+            rw [roundtrip] at hparse
+            contradiction)
+        | .ok parsed => interpret (m := n) db target parsed
+            (Rlp.decode_success_encodable (Rlp.encode (.list items)) parsed hparse)
+            ⟨Rlp.encode (.list items), answer⟩) := by
+  refine acquire_query_transport transport _ _ _ ?_
+  intro answer
+  have roundtrip := Rlp.decode_encode (.list items) valid
+  split
+  · next error failed =>
+    rw [roundtrip] at failed
+    contradiction
+  · next parsed success =>
+    rw [roundtrip] at success
+    cases success
+    exact child answer
+
+private theorem interpret_query_transport (db : NodeDB)
+    (source : (key : Hash32) → (raw : ByteArray) → db.map[key]? = some raw →
+      m (Except TrieError Ref))
+    (target : (key : Hash32) → (raw : ByteArray) → db.map[key]? = some raw → n (Except TrieError Ref))
+    (entry : ∀ key raw h, DecoderTransport transport (source key raw h) (target key raw h))
+    (item : RlpItem) (valid : Rlp.Encodable item) (enc : Enc) :
+    DecoderTransport transport (interpret (m := m) db source item valid enc)
+      (interpret (m := n) db target item valid enc) := by
+  revert valid enc
+  refine (measure (fun node : RlpItem => sizeOf node)).wf.induction
+    (C := fun node => ∀ nodeValid encoding,
+      DecoderTransport transport
+        (interpret (m := m) db source node nodeValid encoding)
+        (interpret (m := n) db target node nodeValid encoding)) item ?_
+  intro item ih valid enc
+  cases item with
+  | bytes bytes =>
+    simp only [interpret.eq_1]
+    split <;> exact decoderTransport_pure transport _
+  | list children =>
+    have memberProjection (child : RlpItem) (member : child ∈ children) :
+        ∀ childValid encoding,
+          DecoderTransport transport
+            (interpret (m := m) db source child childValid encoding)
+            (interpret (m := n) db target child childValid encoding) := by
+      refine ih child ?_
+      change sizeOf child < sizeOf (RlpItem.list children)
+      have smaller := List.sizeOf_lt_of_mem member
+      simp only [RlpItem.list.sizeOf_spec]
+      omega
+    by_cases pair : ∃ first second, children = [first, second]
+    · rcases pair with ⟨first, second, rfl⟩
+      cases first with
+      | list nested =>
+        simp only [interpret.eq_2]
+        exact decoderTransport_pure transport _
+      | bytes compact =>
+        simp only [interpret.eq_3]
+        cases compactShape : compactToNibbles compact with
+        | error error => exact decoderTransport_pure transport _
+        | ok decoded =>
+          rcases decoded with ⟨path, leaf⟩
+          by_cases isLeaf : leaf = true
+          · cases second <;> simp only [isLeaf, ite_true] <;> exact decoderTransport_pure transport _
+          · by_cases empty : path.size = 0
+            · simp only [isLeaf, empty, ite_true]
+              exact decoderTransport_pure transport _
+            · simp only [isLeaf, empty, ite_false]
+              refine decoderTransport_bind transport ?_ ?_
+              · refine resolveRef_query_transport transport db second source target _ _ entry ?_
+                intro items same
+                subst second
+                have member : RlpItem.list items ∈ [RlpItem.bytes compact, .list items] := by simp
+                have itemValid := child_encodable _ valid _ member
+                exact interpret_inline_query_transport transport db source target items itemValid
+                  (fun _ => memberProjection (.list items) member itemValid _)
+              · intro result
+                split <;> exact decoderTransport_pure transport _
+    · simp only [interpret.eq_4 db _ enc children valid (by
+        intro first second _ same _
+        exact pair ⟨first, second, same⟩)]
+      split
+      · refine decoderTransport_bind transport ?_ ?_
+        · refine resolveChildren_query_transport transport (children.take 16) _ _ ?_
+          intro child member
+          refine resolveRef_query_transport transport db child source target _ _ entry ?_
+          intro items same
+          subst child
+          have itemValid := child_encodable _ valid _ (List.mem_of_mem_take member)
+          exact interpret_inline_query_transport transport db source target items itemValid
+            (fun _ => memberProjection (.list items) (List.mem_of_mem_take member) itemValid _)
+        · intro result
+          split
+          · exact decoderTransport_pure transport _
+          · split <;> exact decoderTransport_pure_if transport _ _ _
+      · exact decoderTransport_pure transport _
+
+private theorem decodeEntry_query_transport (db : NodeDB) (onPath : Std.TreeSet Hash32 compare)
+    (key : Hash32) (raw : ByteArray) (present : db.map[key]? = some raw) :
+    DecoderTransport transport (decodeEntry (m := m) db onPath key raw present)
+      (decodeEntry (m := n) db onPath key raw present) := by
+  by_cases cycle : onPath.contains key = true
+  · simp only [entry_cycle db onPath key raw present cycle]
+    exact decoderTransport_pure transport _
+  · have fresh := Bool.eq_false_iff.mpr cycle
+    simp only [entry_fresh db onPath key raw present fresh]
+    refine acquire_query_transport transport raw _ _ ?_
+    intro cache
+    split
+    · exact decoderTransport_pure transport _
+    · refine interpret_query_transport transport db _ _ ?_ _ _ _
+      intro child bytes stored
+      exact decodeEntry_query_transport db (onPath.insert key) child bytes stored
+termination_by (db.map.keys.filter (fun key => !onPath.contains key)).length
+decreasing_by
+  apply remaining_insert_lt
+  · simp [Std.HashMap.contains_eq_isSome_getElem?, present]
+  · exact Bool.eq_false_iff.mpr (by assumption)
+
+/-- Transport the complete root decoder on the same database and root key. -/
+private theorem decodeRoot_query_transport (emptyRoot : Hash32) (db : NodeDB) (root : Hash32) :
+    DecoderTransport transport (decodeRoot (m := m) emptyRoot db root)
+      (decodeRoot (m := n) emptyRoot db root) := by
+  simp only [decodeRoot]
+  split
+  · exact decoderTransport_pure transport _
+  · split
+    · exact decoderTransport_pure transport _
+    · exact decodeEntry_query_transport transport db _ root _ _
+
+/-- Transport the complete witness decoder with the same secured flag. -/
+private theorem decodeWitness_query_transport (emptyRoot : Hash32) (db : NodeDB)
+    (root : Hash32) (secured : Bool) :
+    DecoderTransport transport
+      (decodeWitnessToMpt (m := m) emptyRoot db root secured)
+      (decodeWitnessToMpt (m := n) emptyRoot db root secured) := by
+  simp only [decodeWitnessToMpt_eq]
+  exact decoderTransport_bind transport (decodeRoot_query_transport transport emptyRoot db root)
+    (fun _ => decoderTransport_pure transport _)
+
+
+end
+
 end STFSpec.Commit
