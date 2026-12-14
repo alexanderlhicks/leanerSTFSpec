@@ -1346,4 +1346,139 @@ private theorem decodeWitness_query_transport (emptyRoot : Hash32) (db : NodeDB)
 
 end
 
+
+private def carriesEncoding (node : Node) (expected : Enc) : Prop :=
+  match node with
+  | .hashed _ => False
+  | .leaf _ _ enc | .ext _ _ enc | .branch _ _ enc => enc = expected
+
+section
+variable [query : KeccakQuery Id]
+
+private theorem interpret_id_keeps_encoding (db : NodeDB)
+    (entry : (key : Hash32) → (raw : ByteArray) → db.map[key]? = some raw →
+      Id (Except TrieError Ref))
+    (item : RlpItem) (valid : Rlp.Encodable item) (enc : Enc) (node : Node)
+    (success : interpret (m := Id) db entry item valid enc = .ok (some node)) :
+    carriesEncoding node enc := by
+  cases item with
+  | bytes bytes =>
+    rw [interpret.eq_1] at success
+    split at success
+    · change (Except.ok none : Except TrieError Ref) = .ok (some node) at success
+      cases success
+    · contradiction
+  | list children =>
+    by_cases pair : ∃ first second, children = [first, second]
+    · rcases pair with ⟨first, second, rfl⟩
+      cases first with
+      | list nested => rw [interpret.eq_2] at success; contradiction
+      | bytes compact =>
+        rw [interpret.eq_3] at success
+        cases compactShape : compactToNibbles compact with
+        | error error => simp [compactShape] at success
+        | ok decoded =>
+          rcases decoded with ⟨path, leaf⟩
+          by_cases isLeaf : leaf = true
+          · cases second with
+            | list nested => simp [compactShape, isLeaf] at success
+            | bytes value =>
+              simp only [compactShape, isLeaf, ite_true] at success
+              have same : Except.ok (some (.leaf path value enc) : Ref) = .ok (some node) := success
+              cases same
+              rfl
+          · by_cases empty : path.size = 0
+            · simp [compactShape, isLeaf, empty] at success
+            · simp only [compactShape, isLeaf, ite_false, empty, id_bind_pure_action] at success
+              have childValid := child_encodable [RlpItem.bytes compact, second] valid second (by simp)
+              let inline (items : List RlpItem) (same : second = .list items) :=
+                acquire (m := Id) (Rlp.encode (.list items)) fun answer =>
+                  match hparse : Rlp.decode (Rlp.encode (.list items)) with
+                  | .error _ => False.elim (by
+                    have roundtrip := Rlp.decode_encode second childValid
+                    rw [same] at roundtrip
+                    rw [roundtrip] at hparse
+                    contradiction)
+                  | .ok parsed => interpret db entry parsed
+                    (Rlp.decode_success_encodable (Rlp.encode (.list items)) parsed hparse)
+                    ⟨Rlp.encode (.list items), answer⟩
+              generalize resolveRef db second entry inline = reached at success
+              cases reached with
+              | error failure => contradiction
+              | ok child =>
+                cases child with
+                | none => contradiction
+                | some found =>
+                  cases found with
+                  | leaf => contradiction
+                  | ext => contradiction
+                  | hashed => cases success; rfl
+                  | branch => cases success; rfl
+    · rw [interpret.eq_4 db entry enc children valid (by
+        intro first second _ same _
+        exact pair ⟨first, second, same⟩)] at success
+      split at success
+      · rename_i length
+        generalize resolveChildren (m := Id) (children.take 16) _ = reached at success
+        cases reached with
+        | error failure => contradiction
+        | ok refs =>
+          simp only [id_bind_pure_action] at success
+          let value := match children[16]'(by omega) with
+            | .bytes bytes => bytes
+            | .list _ => ByteArray.empty
+          let occupied := (refs.filter Option.isSome).length + (if value.size = 0 then 0 else 1)
+          change (if occupied < 2 then Except.error (.malformed (.occupancy occupied))
+            else Except.ok (some (.branch refs.toArray value enc))) =
+            (Except.ok (some node) : Except TrieError Ref) at success
+          split at success
+          · contradiction
+          · cases success; rfl
+      · contradiction
+
+private theorem decodeEntry_id_keeps_encoding (db : NodeDB) (onPath : Std.TreeSet Hash32 compare)
+    (key : Hash32) (raw : ByteArray) (present : db.map[key]? = some raw) (node : Node)
+    (success : decodeEntry (m := Id) db onPath key raw present = .ok (some node)) :
+    carriesEncoding node ⟨raw, if raw.size < 32 then none else
+      some (KeccakQuery.keccak (m := Id) raw)⟩ := by
+  by_cases cycle : onPath.contains key = true
+  · rw [entry_cycle db onPath key raw present cycle] at success
+    contradiction
+  · rw [entry_fresh db onPath key raw present (Bool.eq_false_iff.mpr cycle)] at success
+    by_cases short : raw.size < 32
+    · rw [acquire_short _ _ short] at success
+      rw [ite_eq_left short]
+      split at success
+      · contradiction
+      · exact interpret_id_keeps_encoding db _ _ _ _ node success
+    · rw [acquire_long _ _ (Nat.le_of_not_gt short), id_bind_pure_action] at success
+      rw [ite_eq_right short]
+      split at success
+      · contradiction
+      · exact interpret_id_keeps_encoding db _ _ _ _ node success
+
+private theorem decodeRoot_id_keeps_encoding (emptyRoot : Hash32) (db : NodeDB)
+    (key : Hash32) (node : Node) (success : decodeRoot (m := Id) emptyRoot db key = .ok (some node)) :
+    ∃ raw, db.map[key]? = some raw ∧
+      carriesEncoding node ⟨raw, if raw.size < 32 then none else
+        some (KeccakQuery.keccak (m := Id) raw)⟩ := by
+  unfold decodeRoot at success
+  split at success
+  · change (Except.ok none : Except TrieError Ref) = .ok (some node) at success
+    cases success
+  · split at success
+    · contradiction
+    · next raw present =>
+      exact ⟨raw, present, decodeEntry_id_keeps_encoding db ∅ key raw present node success⟩
+
+private theorem authentic_decoded_root_cache (emptyRoot : Hash32) (db : NodeDB)
+    (authentic : NodeDB.Authentic (KeccakQuery.keccak (m := Id)) db)
+    (key : Hash32) (node : Node) (success : decodeRoot (m := Id) emptyRoot db key = .ok (some node)) :
+    ∃ raw, db.map[key]? = some raw ∧
+      carriesEncoding node ⟨raw, if raw.size < 32 then none else some key⟩ := by
+  obtain ⟨raw, present, encoding⟩ := decodeRoot_id_keeps_encoding emptyRoot db key node success
+  rw [authentic key raw present] at encoding
+  exact ⟨raw, present, encoding⟩
+
+end
 end STFSpec.Commit
