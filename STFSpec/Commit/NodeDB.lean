@@ -190,5 +190,50 @@ theorem run_buildReference_error {m : Type → Type} {ε : Type}
   rw [buildReference_cons, hquery]
   simp only [ExceptT.run_bind, ExceptT.run_mk, pure_bind]
 
+
+private theorem build_id_model_with_query (answer : ByteArray → Hash32) (rows : Array ByteArray) :
+    @build Id _ ⟨answer⟩ rows = model answer rows.toList ⟨{}⟩ := by
+  letI : KeccakQuery Id := ⟨answer⟩
+  rw [build_eq_reference]
+  simp only [buildReference, model, List.foldl_eq_foldlM]
+  rfl
+
+private theorem fold_last_match {α : Type} (accepts : α → Bool) (entries : List α)
+    (previous : Option α) :
+    entries.foldl (fun found raw => if accepts raw then some raw else found) previous =
+      (entries.reverse.find? accepts).or previous := by
+  induction entries generalizing previous with
+  | nil => rfl
+  | cons head tail ih =>
+    simp only [List.foldl_cons, List.reverse_cons, List.find?_append, List.find?_singleton]
+    rw [ih]
+    cases tail.reverse.find? accepts <;> cases accepts head <;> rfl
+
+private theorem lookup_build_id_last_match (answer : ByteArray → Hash32)
+    (rows : Array ByteArray) (key : Hash32) :
+    (@build Id _ ⟨answer⟩ rows).map[key]? =
+      rows.toList.reverse.find? (fun raw => decide (answer raw = key)) := by
+  rw [build_id_model_with_query, lookup_model, Std.HashMap.getElem?_empty]
+  simpa only [decide_eq_true_eq, Option.or_none] using
+    (fold_last_match (fun raw => decide (answer raw = key)) rows.toList none)
+
+private theorem shadowed_input_shares_digest (answer : ByteArray → Hash32)
+    (rows : Array ByteArray) (raw : ByteArray) (supplied : raw ∈ rows.toList)
+    (shadowed : (@build Id _ ⟨answer⟩ rows).map[answer raw]? ≠ some raw) :
+    ∃ retained, (@build Id _ ⟨answer⟩ rows).map[answer raw]? = some retained ∧
+      retained ∈ rows.toList ∧ raw ≠ retained ∧ answer raw = answer retained := by
+  let matchesDigest := fun candidate => decide (answer candidate = answer raw)
+  cases selected : rows.toList.reverse.find? matchesDigest with
+  | none =>
+    have absent := List.find?_eq_none.mp selected raw (List.mem_reverse.mpr supplied)
+    exact False.elim (absent (decide_eq_true rfl))
+  | some retained =>
+    have lookup : (@build Id _ ⟨answer⟩ rows).map[answer raw]? = some retained :=
+      (lookup_build_id_last_match answer rows (answer raw)).trans selected
+    have member := List.mem_reverse.mp (List.mem_of_find?_eq_some selected)
+    have different : raw ≠ retained := fun same => shadowed (lookup.trans (congrArg some same.symm))
+    have sameDigest := List.find?_some (p := matchesDigest) selected
+    exact ⟨retained, lookup, member, different, (of_decide_eq_true sameDigest).symm⟩
+
 end NodeDB
 end STFSpec.Commit

@@ -754,7 +754,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   discharge no C18/C19/canonicality/map/security/W1/S2/R2/G/C1–C4/O12/guest/EEST gate; whole
   update/root cache scheduling remains open under §6/B15, and no host policy is selected.
 
-- **Implemented slice:** C12 raw construction, ordered reference/model laws, full last-write lookup and concrete Id authenticity (§3). Decoder/root/cache/security composition and generic oracle coupling remain open; the finite complete-map and sibling tests do not discharge C1–C4 or R4.
+- **Implemented slice:** C12 supplies raw construction, ordered reference and
+  model laws, full last-write lookup and concrete `Id` authenticity (§3).
+  A fixed-query private law identifies the last matching input directly
+  and connects a shadowed input to the distinct row retained under the
+  same answer. Decoder, root, cache and security composition, generic
+  oracle coupling, C1–C4 and R4 remain open.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
