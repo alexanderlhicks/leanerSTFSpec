@@ -76,32 +76,94 @@ private theorem build_eq_reference {m : Type → Type} [Monad m] [KeccakQuery m]
     (codes : Array ByteArray) : build (m := m) codes = buildReference codes.toList ⟨{}⟩ := by
   simp only [build, buildReference, ← Array.foldlM_toList]
 
-private theorem reference_id_map_eq_model (codes : List ByteArray) (db : CodeDB) :
-    (buildReference (m := Id) codes db).map =
-      (Commit.NodeDB.model keccak256 codes ⟨db.map⟩).map := by
+private theorem reference_map
+    {m n : Type → Type} [Monad m] [Monad n] [KeccakQuery m] [KeccakQuery n]
+    (transport : (α : Type) → m α → n α)
+    (pureEq : ∀ {α : Type} (value : α), transport α (pure value) = pure value)
+    (bindEq : ∀ {α β : Type} (step : m α) (next : α → m β),
+      transport β (step >>= next) = transport α step >>= fun value => transport β (next value))
+    (queryEq : ∀ input, transport Hash32 (KeccakQuery.keccak (m := m) input) =
+      KeccakQuery.keccak (m := n) input)
+    (codes : List ByteArray) (db : CodeDB) :
+    transport CodeDB (buildReference (m := m) codes db) = buildReference (m := n) codes db := by
+  induction codes generalizing db with
+  | nil => exact pureEq db
+  | cons code rest ih =>
+    simp only [buildReference, List.foldlM_cons, insertCode] at ih ⊢
+    simp only [bindEq, pureEq, queryEq, ih]
+
+private theorem build_map
+    {m n : Type → Type} [Monad m] [Monad n] [KeccakQuery m] [KeccakQuery n]
+    (transport : (α : Type) → m α → n α)
+    (pureEq : ∀ {α : Type} (value : α), transport α (pure value) = pure value)
+    (bindEq : ∀ {α β : Type} (step : m α) (next : α → m β),
+      transport β (step >>= next) = transport α step >>= fun value => transport β (next value))
+    (queryEq : ∀ input, transport Hash32 (KeccakQuery.keccak (m := m) input) =
+      KeccakQuery.keccak (m := n) input)
+    (codes : Array ByteArray) :
+    transport CodeDB (build (m := m) codes) = build (m := n) codes := by
+  rw [build_eq_reference, build_eq_reference]
+  exact reference_map transport pureEq bindEq queryEq _ _
+
+private theorem reference_pure_map (query : KeccakQuery Id) (codes : List ByteArray) (db : CodeDB) :
+    (@buildReference Id _ query codes db).map =
+      (Commit.NodeDB.model query.keccak codes ⟨db.map⟩).map := by
   induction codes generalizing db with
   | nil => rfl
   | cons code codes ih =>
-    change (buildReference (m := Id) codes ⟨db.map.insert (keccak256 code) code⟩).map =
-      (Commit.NodeDB.model keccak256 codes ⟨db.map.insert (keccak256 code) code⟩).map
-    exact ih ⟨db.map.insert (keccak256 code) code⟩
+    change (@buildReference Id _ query codes ⟨db.map.insert (query.keccak code) code⟩).map =
+      (Commit.NodeDB.model query.keccak codes ⟨db.map.insert (query.keccak code) code⟩).map
+    exact ih ⟨db.map.insert (query.keccak code) code⟩
 
-private theorem authentic_build_id (codes : Array ByteArray) :
-    Authentic keccak256 (build (m := Id) codes) := by
+private theorem reference_id_map_eq_model (codes : List ByteArray) (db : CodeDB) :
+    (buildReference (m := Id) codes db).map =
+      (Commit.NodeDB.model keccak256 codes ⟨db.map⟩).map :=
+  reference_pure_map (inferInstance : KeccakQuery Id) codes db
+
+private theorem authentic_build_pure (query : KeccakQuery Id) (codes : Array ByteArray) :
+    Authentic query.keccak (@build Id _ query codes) := by
+  letI : KeccakQuery Id := query
   rw [build_eq_reference]
   intro hash code found
-  rw [reference_id_map_eq_model] at found
-  have empty : Commit.NodeDB.Authentic keccak256 ⟨{}⟩ := by
+  rw [reference_pure_map] at found
+  have empty : Commit.NodeDB.Authentic query.keccak ⟨{}⟩ := by
     intro key entry lookup
     simp only [Std.HashMap.getElem?_empty] at lookup
     contradiction
-  exact Commit.NodeDB.authentic_model keccak256 codes.toList ⟨{}⟩ empty hash code found
+  exact Commit.NodeDB.authentic_model query.keccak codes.toList ⟨{}⟩ empty hash code found
+
+private theorem authentic_build_id (codes : Array ByteArray) :
+    Authentic keccak256 (build (m := Id) codes) :=
+  authentic_build_pure (inferInstance : KeccakQuery Id) codes
 
 private theorem lookup_build_id (codes : Array ByteArray) (key : Hash32) :
     (build (m := Id) codes).map[key]? = codes.toList.foldl
       (fun previous code ↦ if keccak256 code = key then some code else previous) none := by
   rw [build_eq_reference, reference_id_map_eq_model, Commit.NodeDB.lookup_model,
     Std.HashMap.getElem?_empty]
+
+private theorem getCode_success_authentic (query : KeccakQuery Id)
+    (consts : HashConsts) (db : CodeDB) (sameEmpty : consts.emptyCodeHash = query.keccak ByteArray.empty)
+    (authentic : Authentic query.keccak db) (h : Hash32) (code : ByteArray)
+    (success : getCode consts db h = .ok code) :
+    query.keccak code = h := by
+  by_cases reserved : h = consts.emptyCodeHash
+  · rw [reserved, getCode_emptyCodeHash] at success
+    cases success
+    exact sameEmpty.symm.trans reserved.symm
+  · rw [getCode_nonreserved consts db h reserved] at success
+    cases found : db.map[h]? with
+    | none => rw [found] at success; contradiction
+    | some entry =>
+      rw [found] at success
+      cases success
+      exact authentic h _ found
+
+private theorem getCode_after_pure_build
+    (query : KeccakQuery Id) (codes : Array ByteArray) (h : Hash32) (code : ByteArray)
+    (success : getCode (@HashConsts.query Id _ query) (@build Id _ query codes) h = .ok code) :
+    query.keccak code = h :=
+  getCode_success_authentic query _ _ rfl (authentic_build_pure query codes) h code success
 
 end CodeDB
 end STFSpec.StateWitness

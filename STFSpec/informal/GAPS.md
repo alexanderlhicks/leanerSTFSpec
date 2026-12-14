@@ -863,7 +863,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthStateWitness`](modules/EthStateWitness.md)
 
-- **Backend construction and provider code access** (W1, W5). Compose the authenticated databases, parent state root and caller's constants into a backend. Connect the supplied W5 read to the actual provider using its stored constants and table. Agreement, provider availability and guest error classification remain open.
+- **Backend construction and provider code access** (W1, W5). The local
+  code build and successful-read authentication laws are supplied in §7.
+  Compose the authenticated databases, parent state root and caller's
+  constants into a backend. Connect the supplied W5 read to the actual
+  provider using its stored constants and table. Agreement, provider
+  availability and guest error classification remain open.
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **Order equivalences** (W8 step 3, which is F7, open; insert/delete groups) are unproved. A minimal example establishes step-4 order dependence [executed at `e1a316a0`]. No fixture in `tests-zkevm@v21.0.0` tests it on the account trie.
