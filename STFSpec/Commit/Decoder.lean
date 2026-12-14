@@ -678,4 +678,83 @@ private theorem interpret_branch_with_unavailable_children {m : Type → Type}
       exact resolveRef_absent_or_missing db entry (references slot) inline (missing slot)
     exact one _ itemEq _
 
+set_option maxHeartbeats 1600000 in
+/-- Sixteen separately resolved child fields, a byte terminal and the existing occupancy
+check determine the complete branch and preserve its original encoding. -/
+private theorem interpret_branch_with_resolved_slots {m : Type → Type}
+    [Monad m] [LawfulMonad m] [KeccakQuery m] (db : NodeDB)
+    (entry : (hash : Hash32) → (raw : ByteArray) → db.map[hash]? = some raw →
+      m (Except TrieError Ref))
+    (wire : Fin 16 → RlpItem) (terminal : ByteArray) (enc : Enc)
+    (fits : Rlp.Encodable (.list (List.ofFn wire ++ [.bytes terminal])))
+    (children : Fin 16 → Ref)
+    (exactSlot : ∀ (slot : Fin 16) (slotFits : Rlp.Encodable (wire slot)),
+      resolveRef db (wire slot) entry (fun fields same ↦
+        acquire (Rlp.encode (.list fields)) fun answer ↦
+          interpret db entry (.list fields) (same ▸ slotFits) ⟨Rlp.encode (.list fields), answer⟩) =
+        pure (.ok (children slot)))
+    (occupied : 2 ≤ ((List.ofFn children).filter Option.isSome).length +
+      (if terminal.size = 0 then 0 else 1)) :
+    interpret db entry (.list (List.ofFn wire ++ [.bytes terminal])) fits enc =
+      pure (.ok (some (.branch (Array.ofFn children) terminal enc))) := by
+  let items := List.ofFn wire ++ [.bytes terminal]
+  have size : items.length = 17 := by simp [items]
+  have different (first second : RlpItem) (pair : Rlp.Encodable (.list [first, second])) :
+      items = [first, second] → HEq fits pair → False := by
+    intro same _
+    have lengths := congrArg List.length same
+    rw [size] at lengths
+    cases lengths
+  change interpret db entry (.list items) fits enc = _
+  rw [interpret.eq_4 db entry enc items fits different, dite_eq_left size]
+  have taken : items.take 16 = List.ofFn wire := by
+    change (List.ofFn wire ++ [RlpItem.bytes terminal]).take 16 = _
+    simpa only [List.length_ofFn] using
+      (List.take_append_length (l₁ := List.ofFn wire) (l₂ := [.bytes terminal]))
+  have last : items[16]'(by rw [size]; decide) = .bytes terminal := by
+    simp [items]
+  rw [last]
+  have childCount : (items.take 16).length = (List.ofFn children).length := by
+    rw [taken, List.length_ofFn, List.length_ofFn]
+  rw [resolveChildren_pure_at_each_slot (items.take 16) (List.ofFn children) _ childCount]
+  · simp only [pure_bind]
+    rw [ite_eq_right (Nat.not_lt.mpr occupied), List.toArray_ofFn] <;> rfl
+  · intro index bound
+    have inRange : index < 16 := by simpa only [taken, List.length_ofFn] using bound
+    let slot : Fin 16 := ⟨index, inRange⟩
+    have atSlot : (items.take 16)[index]? = some (wire slot) := by
+      rw [taken, List.getElem?_eq_getElem (by simpa only [List.length_ofFn] using inRange),
+        List.getElem_ofFn]
+    rw [List.getElem?_eq_getElem bound] at atSlot
+    have itemEq := Option.some.inj atSlot
+    rw [List.getElem_ofFn]
+    have resolved (item : RlpItem) (same : item = wire slot) (member : item ∈ items) :
+        resolveRef db item entry (fun fields shape ↦
+          acquire (Rlp.encode (.list fields)) fun answer ↦
+            match parsed : Rlp.decode (Rlp.encode (.list fields)) with
+            | .error _ => False.elim (by
+                have valid := Rlp.decode_encode item (child_encodable items fits item member)
+                rw [shape] at valid
+                rw [valid] at parsed
+                contradiction)
+            | .ok actual => interpret db entry actual
+                (Rlp.decode_success_encodable _ _ parsed) ⟨Rlp.encode (.list fields), answer⟩) =
+          pure (.ok (children slot)) := by
+      subst item
+      have slotFits := child_encodable items fits (wire slot) member
+      refine Eq.trans ?_ (exactSlot slot slotFits)
+      congr 1
+      funext fields shape
+      congr 1
+      funext answer
+      have valid := Rlp.decode_encode (.list fields) (shape ▸ slotFits)
+      split
+      · next error parsed => rw [valid] at parsed; contradiction
+      · next actual parsed =>
+        have read := Except.ok.inj (parsed.symm.trans valid)
+        subst actual
+        rfl
+    exact resolved _ itemEq
+      (List.mem_of_mem_take (List.mem_of_getElem (i := index) (h := bound) rfl))
+
 end STFSpec.Commit
