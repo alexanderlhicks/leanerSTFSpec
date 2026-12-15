@@ -269,10 +269,13 @@ open STFSpec.Codec
 EELS `src/ethereum/forks/amsterdam/fork.py:113` at the pin. -/
 private abbrev WithdrawalScale := {scale : U256 // scale.toNat = 10 ^ 9}
 
-/-- Convert a withdrawal's unsigned amount to Wei using the selected factor. -/
+/-- Convert a withdrawal's unsigned amount to wei using the selected factor. -/
 private def withdrawalWei (scale : WithdrawalScale) (withdrawal : Withdrawal) : U256 :=
   U256.ofNat (withdrawal.amount.toNat * scale.val.toNat)
 
+/-- The wei amount is the exact product of the Gwei amount and the selected factor. The
+product stays below `2 ^ 256` because the amount is below `2 ^ 64` and the factor is
+`10 ^ 9`. -/
 private theorem withdrawalWei_exact (scale : WithdrawalScale) (withdrawal : Withdrawal) :
     (withdrawalWei scale withdrawal).toNat = withdrawal.amount.toNat * scale.val.toNat := by
   apply U256.toNat_ofNat_of_lt
@@ -283,24 +286,31 @@ private theorem withdrawalWei_exact (scale : WithdrawalScale) (withdrawal : With
 /-- Append the complete encoded withdrawal value, then credit the account.
 EELS `src/ethereum/forks/amsterdam/fork.py:1106–1113` at the pin. -/
 private def creditWithdrawal {m : Type → Type} [Monad m] (scale : WithdrawalScale)
-    (encoded : Array ByteArray) (withdrawal : Withdrawal) : STFSpec.State.StateM m (Array ByteArray) := do
+    (encoded : Array ByteArray) (withdrawal : Withdrawal) :
+    STFSpec.State.StateM m (Array ByteArray) := do
   let next := encoded.push (Rlp.encodeOf withdrawal)
   createEther withdrawal.address (withdrawalWei scale withdrawal)
   pure next
 
+/-- Credit the withdrawals in order and collect their encoded values in the same order. The
+first State error stops the fold. EELS `src/ethereum/forks/amsterdam/fork.py:1106–1113` at
+the pin. -/
 private def collectWithdrawals {m : Type → Type} [Monad m] (scale : WithdrawalScale)
     (withdrawals : Array Withdrawal) : STFSpec.State.StateM m (Array ByteArray) :=
   withdrawals.foldlM (creditWithdrawal scale) #[]
 
+/-- `collectWithdrawals` is the list fold of `creditWithdrawal` over the withdrawals. -/
 private theorem collectWithdrawals_list {m : Type → Type} [Monad m] (scale : WithdrawalScale)
     (withdrawals : Array Withdrawal) :
     collectWithdrawals (m := m) scale withdrawals =
       withdrawals.toList.foldlM (creditWithdrawal scale) #[] :=
   Array.foldlM_toList.symm
 
-/-- Use one fresh transaction for the ordered credits. Then update the BAL at the
-supplied index and incorporate the observed transaction. The caller attaches the
-ordered encoded values to its block output.
+/-- Use one fresh transaction for the ordered credits. A State error routes through
+`ofStateError` before any BAL work. Otherwise update the BAL at the index already set in
+`builder`. A BAL error routes through `ofBalUpdateError`, and success incorporates the
+observed transaction. The caller stores the encoded values as `BlockOutput.withdrawalValues`,
+which `collectCommitments` keys by position (R-TRIE).
 EELS `src/ethereum/forks/amsterdam/fork.py:1096–1115` and
 `src/ethereum/forks/amsterdam/state_tracker.py:804–858` at the pin. -/
 private def applyWithdrawalBatch {m : Type → Type} [Monad m] (scale : WithdrawalScale)

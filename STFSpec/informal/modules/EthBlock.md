@@ -313,7 +313,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | EELS item | Line | Spec declaration | Notes |
 |---|---|---|---|
 | `forks/amsterdam/fork.py::EMPTY_OMMER_HASH` | 102 | `HashConsts.emptyOmmerHash` (`EthBase`) | `keccak256 (rlp [])`, supplied by the caller under F20 (D5, F2); the literal `1dcc4de8…9347` (computed at pin) is its `Id` value, checked by `#guard` |
-| `forks/amsterdam/fork.py::GWEI_TO_WEI` | 113 | `gweiToWei` | 10^9; withdrawal amounts |
+| `forks/amsterdam/fork.py::GWEI_TO_WEI` | 113 | private `WithdrawalScale` in `STFSpec/Block/ApplyBody.lean` | Caller-supplied `U256` factor whose value is exactly 10^9. It converts withdrawal amounts. |
 | `forks/amsterdam/fork.py::ChainContext` | 138–150 | `ChainContext` | Supplied raw chain ID, ordered block hashes and parent variant (§§3–7). |
 | `forks/amsterdam/fork.py::BlockChain` | 155–163 | `BlockChain σ` | Supplied raw full-state driver data with a class-free state carrier (§§3–7). |
 | `forks/amsterdam/fork.py::get_last_256_block_hashes` | 188–225 | `getLast256BlockHashes` | Supplied ordered parent-hash suffix and one latest header hash. An empty history returns an empty array without a query (§§4 and 7). |
@@ -325,12 +325,12 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::make_receipt` | 628–662 | `makeReceipt` | Supplied standalone receipt production from the frame error, cumulative gas and logs (§§4 and 7). The R-PT call at `:1072–1075` remains to be wired. |
 | `forks/amsterdam/fork.py::process_checked_system_transaction` | 665 | `processCheckedSystemTransaction` | no-code / failure ⇒ `BlockError` |
 | `forks/amsterdam/fork.py::process_unchecked_system_transaction` | 724–780 | `processUncheckedSystemTransaction` in `STFSpec/Block/ApplyBody.lean` | Private action over a supplied checked runner. It builds the system transaction context, updates the BAL before merging state, and returns the complete nominal output and unchanged block output (§§4 and 7). The actual runner binding remains open. |
-| `forks/amsterdam/fork.py::apply_body` | 783–852 | `BlockAcc`, `applyBody` | The private `applyBodyPrefix` in `STFSpec/Block/ApplyBody.lean` supplies the order at :815–828 with checked callbacks for both actions. The private withdrawal batch shares this owner. Initialization, the actual callbacks and the post-execution caller remain open. |
+| `forks/amsterdam/fork.py::apply_body` | 783–852 | `BlockAcc`, `applyBody` | The private `applyBodyPrefix` in `STFSpec/Block/ApplyBody.lean` supplies the order at :815–828 with checked callbacks for both actions. The private `applyWithdrawalBatch` in the same file supplies the step at :835. Initialization, the actual callbacks and the body suffix remain open. |
 | `forks/amsterdam/fork.py::process_general_purpose_requests` | 855 | `processGeneralPurposeRequests` | EIP-7685 + EIP-8282 |
 | `forks/amsterdam/fork.py::update_sender_state` | 924 | `updateSenderState` |  |
 | `forks/amsterdam/fork.py::disburse_gas_fees` | 965 | `disburseGasFees` |  |
 | `forks/amsterdam/fork.py::process_transaction` | 1004 | `processTransaction` | Unimplemented. R-PT admits the chain ID before R-CT |
-| `forks/amsterdam/fork.py::process_withdrawals` | 1096–1115 | `processWithdrawals` and private `applyWithdrawalBatch` | The private worker supplies ordered withdrawal values and credits, one BAL update at the supplied index, and one incorporation. The body caller still supplies the selected scale, installs the final index and attaches the encoded array (§§4 and 7). |
+| `forks/amsterdam/fork.py::process_withdrawals` | 1096–1115 | `processWithdrawals` and private `applyWithdrawalBatch` | The private worker supplies ordered withdrawal values and credits, one BAL update at the supplied index, and one incorporation. The body caller still supplies the selected scale, installs `n + 1` and attaches the encoded array (§§4 and 7). |
 | `forks/amsterdam/fork.py::check_gas_limit` | 1118 | `STFSpec.Block.checkGasLimit` | Discharged on the Q103 positive-factor domain. See the source-to-Lean row below. |
 | `forks/amsterdam/blocks.py::Withdrawal` | 38–66 | `Withdrawal` | raw carrier, forward RLP model and certified SSZ dictionary supplied below |
 | `forks/amsterdam/blocks.py::Header` | 72 | `Header` | raw 23-field carrier supplied below |
@@ -1613,7 +1613,8 @@ separate obligations.
   batch, repeated credits to one address, a zero credit to an absent account,
   and a first witness failure before a later credit. They compare complete
   encoded values, balances, BAL observations at the supplied index and reached
-  account reads. A Lean control checks the exact conversion of the largest U64.
+  account reads. The repository does not commit these controls. The private
+  `withdrawalWei_exact` proves the conversion exact for every amount.
 
 - **Block RLP size (R-EB).** An out-of-tree comparison checks the size and
   complete encoded block of 12 authenticated Amsterdam payloads against pinned
@@ -2503,7 +2504,7 @@ action incorporates the updater's returned transaction state, and returns
 the original nominal output, the complete original `BlockOutput`, the
 merged state and the reached builder. The private whole-action equation
 gives this result in the supplied monad. EELS `fork.py:724–780` and
-`state_tracker.py:804–846`.
+`state_tracker.py:804–858`.
 
 **Withdrawal batch (R-AB step 5).** The private `applyWithdrawalBatch`
 in `STFSpec/Block/ApplyBody.lean` takes the certified Gwei-to-wei factor and a
