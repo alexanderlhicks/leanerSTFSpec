@@ -1,7 +1,7 @@
 # `EthStateless`: the stateless guest (bytes → bytes), payload validation and header chain
 
-*Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer, zero sentinel, selected input decoder with its canonicality proof, execution request group encoder, R7 direct block-hash check and ordered versioned-hash guard, nominal payload error carrier and guest outcome projection supplied. Guest execution remains open. Date: 2026-12-15. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F4, F13, F14, F18, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D13, D14, D18, D19 · questions: B12 (Q4), Q5, Q6/Q20, Q80, Q81, Q87, Q88, Q141, Q142, O2, O13.*
+*Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer, zero sentinel, selected input decoder with its canonicality proof, execution request group encoder, R7 direct block-hash check, ordered versioned-hash guard and checked adapter with its member law, nominal payload error carrier and guest outcome projection supplied. Guest execution remains open. Date: 2026-12-15. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Navigation: interface findings F1, F2, F4, F13, F14, F18, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D13, D14, D18, D19 · questions: B12 (Q4), Q5, Q6/Q20, Q80, Q81, Q87, Q88, Q141, Q142, Q143, O2, O13.*
 
 Source references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** marks a claim checked by reading the pinned source or by running the pinned EELS or the pinned fixtures (environment and reproduction: [REVIEW §2](../REVIEW.md)); **[I]** marks an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -85,7 +85,15 @@ at `59c1473d` [V: read] in order.
    the reached source result for that case, with other source and host-resource
    obligations retained in §§7 and 10.
 3. `is_valid_versioned_hashes` (`:45–67`): decode **every** transaction with `decode_transaction` (`transactions.py:557–582`); any failure (unknown type byte, `assert tx[0] ≤ 0xFE`, RLP error, `RecursionError` from deep nesting) → `False` (`except Exception`, `new_payload.py:55–63`). Otherwise concatenate `blob_versioned_hashes` of blob transactions in order and compare with `versioned_hashes` as sequences. So, on the guest path, **every** deterministic payload-transaction decode failure is reported in *this* phase, as `invalidVersionedHashes` (O6), and `EthBlock`'s `txDecode` constructors are reachable only from a standalone `executeBlock` (EthBlock R-TX-DEC). The same catch-all also absorbs host failures (`MemoryError`, `RecursionError`), which then look like O6 (DISC-006; O12 stays unresolved, DISC-001);
+   Q143 supplies the named `checkVersionedHashes` alias for the Lean
+   caller. It preserves the first decoder error and its transaction index
+   in `invalidVersionedHashes (some (index, error))`. With successful decodes,
+   a different hash sequence gives `invalidVersionedHashes none`.
 4. `_payload_block` (`validation_helpers.py:100–122`): the block's transactions are the raw bytes, except that a transaction whose first byte is ≥ `0xC0` becomes a decoded `LegacyTransaction` (`:88–97`), `ommers = ()`, withdrawals as given;
+   The caller uses the Q143 member law after a successful check. Every wire
+   that reaches the later legacy decoder already has a successful result from
+   that same decoder. The private block action keeps the header computation
+   before conversion.
 5. `execute_block(block, pre_state, chain_context)` (`execution_engine/new_payload.py:122–127` at `59c1473d` [V: read], owned by `EthBlock`), whose `BlockDiff` and the block are returned.
 
 The payload's BAL bytes are only hashed at this level; `execute_block` compares the hash of the *computed* BAL with the header's (`fork.py:355–356`). Execution requests are committed only through `requests_hash` in the header, hence through `block_hash` (docstring `types.py:215–218`).
@@ -120,7 +128,7 @@ The payload's BAL bytes are only hashed at this level; `execute_block` compares 
 | `forks/amsterdam/stateless_guest.py::deserialize_stateless_input` | 26–38 | `deserializeStatelessInput` (`STFSpec/Stateless/InputDecode.lean`) | R2 prefix diagnostics and selected typed body runtime. §4 complete controls and §7 canonicality and witness row bounds |
 | `forks/amsterdam/stateless_guest.py::run_stateless_guest` | 53–64 | `runStatelessGuest{,Checked}` | open |
 | `forks/amsterdam/execution_engine/new_payload.py::is_valid_block_hash` | 23–42 | `isValidBlockHash` in `STFSpec/Stateless/PayloadHeader.lean` | The public Q142 check returns false for an empty transaction wire before any oracle request. Otherwise it compares the hash of the implied header with the advertised value. §7 gives its two private action equations. |
-| `forks/amsterdam/execution_engine/new_payload.py::is_valid_versioned_hashes` | 45–67 | `isValidVersionedHashes` and private `checkVersionedHashes` (`STFSpec/Stateless/VersionedHashes.lean`) | Both use the ordered EthBlock decoder and exact hash sequence comparison. The private adapter retains a reached decode error as a `PayloadError`. See §4 controls and §7 laws. |
+| `forks/amsterdam/execution_engine/new_payload.py::is_valid_versioned_hashes` | 45–67 | `isValidVersionedHashes` and `checkVersionedHashes` in `STFSpec/Stateless/VersionedHashes.lean` | Both use the ordered EthBlock decoder and exact hash sequence comparison. The named check retains the reached `PayloadError` and supplies the Q143 member law. See §4 controls and §7 laws. |
 | `forks/amsterdam/execution_engine/new_payload.py::execute_new_payload_request` | 70 | `executeNewPayloadRequest` | backend-generic |
 | `forks/amsterdam/execution_engine/types.py::MAX_EXTRA_DATA_BYTES` | 33 | `maxExtraDataBytes : Nat` | supplied transparent alias of `Fork.Amsterdam.MAX_EXTRA_DATA_BYTES` (F8); payload SSZ limit |
 | `forks/amsterdam/execution_engine/types.py::ExecutionPayload` | 39–72 | `ExecutionPayload` (`STFSpec/Stateless/Payload.lean`) | supplied exact unrestricted nineteen-field carrier and actual progressive Q81 dictionary/certificates below |
@@ -663,6 +671,18 @@ in both interpreter modes. They cover successful sequences, complete mismatches
 and first decode failures, including competing malformed wires. The checks
 compare every reached wire and successful blob hash. They also check the exact
 Lean decoder diagnostic at the reported index.
+
+**Checked R7 handoff controls (Q143).** Out-of-tree controls use the actual
+Boolean, checked adapter and private block constructor. They check a complete
+legacy wire, first indexed decoder failure ahead of a later empty wire and
+a requested-sequence mismatch, and a mismatch after successful decoding.
+The two compiled ownership prototypes also agree on the reached Q142 query
+trace. An out-of-tree direct `VersionedHashes` client checks both declaration types.
+An out-of-tree facade control exercises the named check on a repeated legacy
+wire and a blob transaction, an indexed unsupported wire before a malformed
+one, and a complete hash-sequence mismatch. Both pinned interpreter modes agree
+with the Boolean and the reached decoder order. The enclosing R7 precedence and composition
+checks remain work for that caller.
 
 **Protocol fork metadata controls.**
 `STFSpec/Conformance/Stateless/ProtocolForkCallerProofs.lean` imports the public
@@ -1218,6 +1238,7 @@ def payloadTransactionToBlockTransaction : ByteArray → Except TxDecodeError Bl
 def payloadBlock (consts : HashConsts) : ExecutionPayload → Hash32 → ExecutionRequests → m (Except PayloadError Block) -- internal
 def isValidBlockHash (consts : HashConsts) : ExecutionPayload → Hash32 → ExecutionRequests → m Bool           -- public, Q142
 def isValidVersionedHashes : NewPayloadRequest → Bool                                   -- public
+def checkVersionedHashes (req : NewPayloadRequest) : Except PayloadError Unit              -- public (Q143)
 def executeNewPayloadRequest (consts : HashConsts) (req : NewPayloadRequest) (pre : PreState m)
     (ctx : ChainContext) :
     m (CheckedResult StatelessError (BlockDiff × Block))                               -- public (both backends)
@@ -1871,11 +1892,29 @@ an outcome as input, makes no queries and selects no validation phase.
   A private collector law preserves the first failed index and codec error.
   The public Boolean returns false on that failure and compares only after
   success. The empty transaction array succeeds exactly when the requested
-  hash array is empty. The private `checkVersionedHashes` returns
+  hash array is empty. The supplied private checked worker returns
   `invalidVersionedHashes (some (index, error))` for exactly that collector
   failure and `invalidVersionedHashes none` exactly when the collector
   succeeds with a different sequence. Its success test equals the public
-  Boolean. The enclosing R7 empty-wire guard remains separate.
+  Boolean. Its erasure and exact diagnostic laws stay private. The enclosing
+  R7 empty-wire guard remains separate.
+- [C] **L-versioned-member (Q143, supplied).**
+  `STFSpec.Stateless.VersionedHashes` exposes the §5 checked alias and one law.
+
+  ```lean
+  theorem checkVersionedHashes_ok_member (req : NewPayloadRequest)
+      (accepted : checkVersionedHashes req = .ok ()) :
+      ∀ wire ∈ req.executionPayload.transactions.toList,
+        ∃ tx, decodeTransaction (.typed wire) = .ok tx
+  ```
+
+  The private decoder list and collector laws supply the witness for each
+  actual wire. A private argument in `PayloadHeader` uses the failing
+  conversion's wire and exact decoder error. On checked success, its witness
+  has a successful result from the same deterministic decoder, so that
+  conversion error is unreachable. The block action still runs the leading
+  header computation. Host-resource correspondence and semantic execution
+  remain separate.
 - [C] **L-witness-preparation** (R5/W1, supplied): with an already selected
   parent and caller-acquired constants, `prepareWitness` runs `NodeDB.build`
   on `witness.state`, projects `parent.stateRoot`, then runs `CodeDB.build`
@@ -1926,6 +1965,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **D5** (provisional, broad): every keccak here goes through `KeccakQuery`: the header-chain hashes (R4), the block-hash check (`isValidBlockHash`), the transactions/withdrawals trie roots in `payloadHeader`, the BAL hash and the witness DB builds (F18). See `EthSecurity`.
 - Q141 selects the named EthBlock readers used by R4. Q142 selects the raw
   block-hash guard and two action equations owned by R7 and §§5 and 7.
+- Q143 selects the named checked versioned-hash adapter and the actual-wire
+  decoder law. `VersionedHashes` keeps its current dependencies. The
+  enclosing caller and its private block construction belong in
+  `PayloadHeader`. See §§5 and 7.
 - **Q88**. The selected `deserializeStatelessInput` supplies the exact canonical
   success domain (§7). CONTRACT O1 governs guest routing of each rejection.
   Generic `Ssz.decode` remains open (EthCodec §10).
@@ -1954,11 +1997,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **R7 payload errors and versioned hashes.** The nominal `PayloadError` carrier
   and the Boolean with its private whole-sequence law are supplied (§§3–5 and 7).
-  The private versioned-hash adapter supplies the selected diagnostic (§7).
+  The named versioned-hash adapter supplies the selected diagnostic (§7).
   The private implied header, indexed conversion and block assembly are supplied
   under §§3–4 and 7. The public Q142 block-hash check and its two private
-  action equations are supplied. Adapter use in R7, enclosing validation order,
-  outcome routing and the payload execution caller remain open.
+  action equations are supplied. Q143 supplies the checked alias and its one
+  public member law. Enclosing validation order, outcome routing and the
+  payload execution caller remain open.
   Optimized-source agreement at the reserved envelope tag and the O12 host
   obligations remain separate (DISC-001/006).
 
