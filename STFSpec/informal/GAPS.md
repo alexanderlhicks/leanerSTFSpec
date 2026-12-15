@@ -880,17 +880,17 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   the adapter. Stable Id results do not prove generic stateful or failing-query
   equivalence.
 - **History condition** (W7) depends on an `EthState` invariant whose formal statement for a pure provider is not settled.
-- **Read-memo implementation and refinement (F6).** Implement the W2/W10
-  policy without changing semantic State or choosing a public memo type here.
-  Run it in the chosen outer pure `StateM` carrier and prove comparison to
-  the mathematical `PreState Id` under the fixed-context invariant. Prove
-  error precedence and preserve fresh W6 replay acquisitions. Representation,
-  the TrieError adapter, relative costs, replacement checks, backend
-  availability and W1/S2 remain open.
+- **Read-memo integration and refinement (F6).** The private W2 acquisition
+  and raw secured path read are supplied under the fixed-context invariant.
+  Connect W3, W4 and the W5 code read to the runtime provider. Prove the
+  complete ordered comparison with the mathematical `PreState Id`, including
+  the address cache, leaf adapters and rollback scope. Keep W6 replay
+  acquisitions fresh. Outer runtime construction and projection, relative
+  costs, replacement checks, backend availability and W1/S2 remain open.
 - **Leaf-failure fidelity.** CONTRACT O4(e) records the SC5/SC6 failures. Implement the error adapters and the order in W3–W4. X1 tracks the individual failure sites.
 - **Exponential decode on DAG witnesses** (`EthCommit` C17) remains a host-resource question (DISC-004, DISC-001, O12 unresolved). The single-node RLP-nesting probes exceed guest SSZ admission and establish no admitted-guest divergence (DISC-001). Deep chains of trie nodes no longer give the recorded recursion-output divergence once every decode here is secured (Q90, below; EthCommit C17); executable memory costs remain separate. Q55's total mathematical baseline and any unselected B15 memo remain unreconciled with the remaining host-resource behavior.
 - **Witness root replay (W6, Q139).** Implement the planned root-only helper and bind the existing provider field directly to its partial application (§§5 and 7). Establish the backend argument and factory receiver. The error adapter, F6 memo realization, F7 order and Q55 observations remain separate.
-- **Backend decoding after the re-pin (GAPS-CROSSCUTTING X16).** Apply Q90 in the backend by using `decodeWitnessToMpt … (secured := true)` or `decodeRoot` followed by the Q90 check. The TrieError-to-WitnessError adapter must map `.malformed .securedPathLength` to O4(b). Storage reads must use the strict SC6 decoder.
+- **Backend decoding after the re-pin (GAPS-CROSSCUTTING X16).** W2 uses `decodeWitnessToMpt` with secured validation. The TrieError-to-WitnessError adapter must map `.malformed .securedPathLength` to O4(b). Storage reads must use the strict SC6 decoder. W6 still owns its fresh secured replay acquisitions.
 - **No fixtures** for malformed nodes, cycles, non-canonical encodings, malformed account or storage leaves, or balance overflow from witness data.
 
 ### [`EthVmCore`](modules/EthVmCore.md)
