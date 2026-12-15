@@ -81,7 +81,7 @@ The payload's BAL bytes are only hashed at this level; `execute_block` compares 
 | `forks/amsterdam/stateless_guest.py::deserialize_stateless_input` | 26–38 | `deserializeStatelessInput` (`STFSpec/Stateless/InputDecode.lean`) | R2 prefix diagnostics and selected typed body runtime. §4 complete controls and §7 canonicality and witness row bounds |
 | `forks/amsterdam/stateless_guest.py::run_stateless_guest` | 53–64 | `runStatelessGuest{,Checked}` | open |
 | `forks/amsterdam/execution_engine/new_payload.py::is_valid_block_hash` | 23 | `isValidBlockHash` | |
-| `forks/amsterdam/execution_engine/new_payload.py::is_valid_versioned_hashes` | 45–67 | `isValidVersionedHashes` (`STFSpec/Stateless/VersionedHashes.lean`) | supplied R7 guard using the actual ordered EthBlock decoder and exact hash sequence comparison; §4 complete input and direct controls and §7 law |
+| `forks/amsterdam/execution_engine/new_payload.py::is_valid_versioned_hashes` | 45–67 | `isValidVersionedHashes` and private `checkVersionedHashes` (`STFSpec/Stateless/VersionedHashes.lean`) | Both use the ordered EthBlock decoder and exact hash sequence comparison. The private adapter retains a reached decode error as a `PayloadError`. See §4 controls and §7 laws. |
 | `forks/amsterdam/execution_engine/new_payload.py::execute_new_payload_request` | 70 | `executeNewPayloadRequest` | backend-generic |
 | `forks/amsterdam/execution_engine/types.py::MAX_EXTRA_DATA_BYTES` | 33 | `maxExtraDataBytes : Nat` | supplied transparent alias of `Fork.Amsterdam.MAX_EXTRA_DATA_BYTES` (F8); payload SSZ limit |
 | `forks/amsterdam/execution_engine/types.py::ExecutionPayload` | 39–72 | `ExecutionPayload` (`STFSpec/Stateless/Payload.lean`) | supplied exact unrestricted nineteen-field carrier and actual progressive Q81 dictionary/certificates below |
@@ -608,6 +608,12 @@ archived body with two blob transactions both pass this guard. Two SSZ inputs
 derived from the second body fail it by reversing the distinct hashes or
 appending a repeated hash. These checks cover only input decoding and the
 versioned-hash guard.
+
+Out-of-tree differential controls compare the private adapter with pinned EELS
+in both interpreter modes. They cover successful sequences, complete mismatches
+and first decode failures, including competing malformed wires. The checks
+compare every reached wire and successful blob hash. They also check the exact
+Lean decoder diagnostic at the reported index.
 
 **Protocol fork metadata controls.**
 `STFSpec/Conformance/Stateless/ProtocolForkCallerProofs.lean` imports the public
@@ -1779,7 +1785,11 @@ an outcome as input, makes no queries and selects no validation phase.
   A private collector law preserves the first failed index and codec error.
   The public Boolean returns false on that failure and compares only after
   success. The empty transaction array succeeds exactly when the requested
-  hash array is empty. The enclosing R7 empty-wire guard remains separate.
+  hash array is empty. The private `checkVersionedHashes` returns
+  `invalidVersionedHashes (some (index, error))` for exactly that collector
+  failure and `invalidVersionedHashes none` exactly when the collector
+  succeeds with a different sequence. Its success test equals the public
+  Boolean. The enclosing R7 empty-wire guard remains separate.
 - [R] **L-constants** (F20): prove the acquisition and effect order in R5 as implementation equations, and prove preservation of one supplied record through witness construction, both payload-header constructions, block entry and context consumers. Check these equations with a synthetic oracle whose constants differ from literals (§4). Generic interpretation coupling remains D5/X7.
 - [R] **L-backend-generic**: `executeNewPayloadRequest` uses `pre` only through the `PreState m` operations (it forwards the same `consts` to `executeBlock` after ordered payload checks). This is what `EthSecurity` needs to move from the witness backend to the full-state backend.
 - **L-hint-equivalence:** retired for this input under CONTRACT §2/O5 and P1. Backend-generic agreement and sender-recovery correctness remain separate obligations.
@@ -1839,10 +1849,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **R7 payload errors and versioned hashes.** The nominal `PayloadError` carrier
   and the Boolean with its private whole-sequence law are supplied (§§3–5 and 7).
+  The private versioned-hash adapter supplies the selected diagnostic (§7).
   The private implied header, indexed conversion and block assembly are supplied
-  under §§3–4 and 7. The raw block-hash policy, enclosing validation order,
-  outcome routing and the payload execution caller remain open. Optimized-source agreement at the reserved
-  envelope tag and the O12 host obligations remain separate (DISC-001/006).
+  under §§3–4 and 7. The raw block-hash policy, adapter use in R7, enclosing
+  validation order, outcome routing and payload execution remain open.
+  Optimized-source agreement at the reserved envelope tag and the O12 host
+  obligations remain separate (DISC-001/006).
 
 - **Implemented protocol fork metadata.** The complete 21-constructor carrier,
   total forward tag observation and private complete facade proofs/guards are supplied

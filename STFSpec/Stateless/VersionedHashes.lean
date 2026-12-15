@@ -4,6 +4,7 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 
 import STFSpec.Block.TransactionEnvelope
 import STFSpec.Stateless.Payload
+import STFSpec.Stateless.PayloadError
 
 set_option autoImplicit false
 set_option relaxedAutoImplicit false
@@ -12,7 +13,8 @@ set_option relaxedAutoImplicit false
 # Payload versioned hashes
 
 Library `EthStateless`. The guard decodes each reached transaction and compares
-its complete ordered blob-hash sequence with the request.
+its complete ordered blob-hash sequence with the request. The private adapter
+also retains a reached decode failure as a typed payload diagnostic.
 Spec guidance: `STFSpec/informal/modules/EthStateless.md` R7 and §7.
 -/
 
@@ -90,5 +92,48 @@ private theorem versionedHashes_iff (req : NewPayloadRequest) :
     simp [hRuntime, hModel, Except.map] at observed ⊢
   rw [← observed]
   exact ⟨fun h => congrArg Array.toList h, Array.toList_inj.mp⟩
+
+private def checkVersionedHashes (req : NewPayloadRequest) : Except PayloadError Unit :=
+  match collectHashes req.executionPayload.transactions with
+  | .error (index, error) => .error (.invalidVersionedHashes (some (index, error)))
+  | .ok hashes =>
+    if hashes == req.versionedHashes then .ok () else .error (.invalidVersionedHashes none)
+
+private theorem checkVersionedHashes_erases (req : NewPayloadRequest) :
+    (checkVersionedHashes req).isOk = isValidVersionedHashes req := by
+  delta checkVersionedHashes isValidVersionedHashes
+  cases collectHashes req.executionPayload.transactions with
+  | error failure =>
+    cases failure
+    rfl
+  | ok hashes =>
+    change (if hashes == req.versionedHashes then (Except.ok () : Except PayloadError Unit)
+      else .error (.invalidVersionedHashes none)).isOk = (hashes == req.versionedHashes)
+    cases hashes == req.versionedHashes <;> rfl
+
+private theorem checkVersionedHashes_decoder_failure (req : NewPayloadRequest)
+    (index : Nat) (error : TxDecodeError) :
+    checkVersionedHashes req = .error (.invalidVersionedHashes (some (index, error))) ↔
+      collectHashes req.executionPayload.transactions = .error (index, error) := by
+  cases observed : collectHashes req.executionPayload.transactions with
+  | error failure =>
+    obtain ⟨atIndex, decodeError⟩ := failure
+    simp [checkVersionedHashes, observed]
+  | ok hashes =>
+    cases same : hashes == req.versionedHashes <;> simp [checkVersionedHashes, observed, same]
+
+private theorem checkVersionedHashes_mismatch (req : NewPayloadRequest) :
+    checkVersionedHashes req = .error (.invalidVersionedHashes none) ↔
+      ∃ (hashes : Array VersionedHash), collectHashes req.executionPayload.transactions = .ok hashes ∧
+        hashes.toList ≠ req.versionedHashes.toList := by
+  cases observed : collectHashes req.executionPayload.transactions with
+  | error failure =>
+    obtain ⟨atIndex, decodeError⟩ := failure
+    simp [checkVersionedHashes, observed]
+  | ok hashes =>
+    by_cases same : hashes = req.versionedHashes
+    · simp [checkVersionedHashes, observed, same]
+    · simp [checkVersionedHashes, observed, same]
+
 
 end STFSpec.Stateless
