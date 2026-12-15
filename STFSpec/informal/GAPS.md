@@ -882,10 +882,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **History condition** (W7) depends on an `EthState` invariant whose formal statement for a pure provider is not settled.
 - **Read-memo implementation and refinement (F6).** Implement the W2/W10
   policy without changing semantic State or choosing a public memo type here.
-  Realize it through pure `PreState Id`, prove the fixed-context invariant and
-  error precedence, and keep W6's acquisitions fresh. Representation, the
-  TrieError adapter, relative costs, replacement checks and backend availability
-  remain open. No W1 or S2 gate is discharged.
+  Run it in the chosen outer pure `StateM` carrier and prove comparison to
+  the mathematical `PreState Id` under the fixed-context invariant. Prove
+  error precedence and preserve fresh W6 replay acquisitions. Representation,
+  the TrieError adapter, relative costs, replacement checks, backend
+  availability and W1/S2 remain open.
 - **Leaf-failure fidelity.** CONTRACT O4(e) records the SC5/SC6 failures. Implement the error adapters and the order in W3–W4. X1 tracks the individual failure sites.
 - **Exponential decode on DAG witnesses** (`EthCommit` C17) remains a host-resource question (DISC-004, DISC-001, O12 unresolved). The single-node RLP-nesting probes exceed guest SSZ admission and establish no admitted-guest divergence (DISC-001). Deep chains of trie nodes no longer give the recorded recursion-output divergence once every decode here is secured (Q90, below; EthCommit C17); executable memory costs remain separate. Q55's total mathematical baseline and any unselected B15 memo remain unreconciled with the remaining host-resource behavior.
 - **Witness root replay (W6, Q139).** Implement the planned root-only helper and bind the existing provider field directly to its partial application (§§5 and 7). Establish the backend argument and factory receiver. The error adapter, F6 memo realization, F7 order and Q55 observations remain separate.
@@ -1549,10 +1550,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   check, base-fee helper, private equations and focused controls are
   supplied (§§3–5 and 7). The private header validator transports the four
   local premises and uses the reached gas-limit and base-fee results.
-  No committed declaration builds `ExcessBlobGasDivisors` or
-  `HeaderBaseFeeDivisors` for the Amsterdam constants, so the R-EB caller must
-  supply both proofs. The ordered R-EB call and a public configuration contract
-  remain open.
+  The private admission call takes `ExcessBlobGasDivisors` and
+  `HeaderBaseFeeDivisors` from its caller. The Amsterdam proof construction,
+  environment assembly and a public configuration contract remain open.
 
 - **Maximum execution gas fee (R-CT).** The standalone product and its private
   checks are supplied (§§3–5 and 7). The inclusion caller must integrate the
@@ -1628,8 +1628,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   Execution, resource/C1–C4, security and readiness gates remain open.
 
 - **Nominal header errors.** The private fixed-Amsterdam validator supplies
-  the predicates, order and header arithmetic (§§3–4 and 7). The ordered
-  block entry and routing into guest outcomes remain open.
+  the predicates, order and header arithmetic (§§3–4 and 7). The private
+  admission call preserves the reached error. Routing into guest outcomes
+  remains open.
 
 - **Raw headers:** R-HDR storage and the nine common parent projections are supplied
   with private complete arbitrary clients and finite native/interpreted/source
@@ -1662,7 +1663,13 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **Block parameters:** the raw three-field `BlockParams` is supplied (§3), with all five R-F1 source quantities owned by EthFork. Actual block-size and header consumers, selected Fork configuration, coherence and index adequacy remain open.
-- **System addresses and budgets:** the raw ten-field `SystemAddrs` is supplied (§3); actual system-call/request consumers, use of the supplied F8 projection at both runner entries and construction/source coherence remain open. Controls must vary the supplied address independently of the F20 topic, through user and unchecked/checked system paths; unchanged checked-system guard/error ordering and request processing remain separate.
+- **System addresses and budgets:** the raw ten-field `SystemAddrs` and
+  the private checked and unchecked actions with a supplied runner are
+  available (§§3–4 and 7). Actual runner binding, use of the supplied F8
+  projection at the user transaction runner entry, request processing and
+  construction/source coherence remain open. Controls must vary the
+  supplied address independently of the F20 topic through user and
+  unchecked/checked system paths.
 - **Transaction parameters:** the raw three-field `TxParams` is supplied (§3); the Q111 helper reads the two access floor-token fields. Admission callers, selected Fork configuration and coherence and blob-budget premises remain open.
 - **F20 implementation/refinement:** acquire and thread the F20 record, prove constructor/context preservation and wrapper effect order, and establish backend coherence. DECISIONS §6 records the design; these production obligations remain open.
 - **Typed root consumers (Q53):** Q97 supplies the already-RLP withdrawal
@@ -1706,10 +1713,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Complexity**: the BAL build cost with `ExtTreeMap` is expected to be O(N log N), but no `Std` cost theorem exists (ARCHITECTURE §5.0). Trie roots are built from scratch per block (EthCommit's cost) and not measured.
 - **Not specified here (owned elsewhere)**: EIP-7702 authorization processing (`set_delegation`, G4); settlement internals and the 2-D gas meter (G4); `NewPayloadRequest` → `Block` conversion, `is_valid_block_hash` and versioned-hash checks (G6); account and storage trie roots (G3).
 - **Block RLP size (R-EB step 1).** The private size gate and final BAL
-  index implication are supplied (§§3–4 and 7). The ordered entry must
-  call the gate before header validation and use the accepted size for
-  the index argument. The packed fold materializes one legacy transaction
-  wire at a time. Composed cost and host-resource evidence remain open.
+  index implication are supplied (§§3–4 and 7). Private block admission
+  calls the gate before header validation and uses the accepted size for
+  the final index proof. The packed fold materializes one legacy transaction
+  wire at a time. Environment assembly, body integration, composed cost
+  and host-resource evidence remain open.
 - **Post-body commitments** (R-EB steps 6–9) are supplied for a reached
   accumulator (§§3–4 and 7). The actual body caller must supply that
   accumulator. Source trie and witness-root correspondence, provider
@@ -1753,11 +1761,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   the R4 boundary (§7). R3 and the O2 and O11 obligations remain
   separate.
 
-- **R5 witness preparation.** The private database stage and ordered
-  action law are supplied (§§3–4 and 7). The guest still needs to pass its
-  acquired constants and validated parent into the stage, initialize the
-  actual witness backend, and call payload execution. The F6 memo and
-  witness error routing remain separate.
+- **R5 witness preparation.** The private database stage and post-header
+  F20 action are supplied (§§3–4 and 7). The guest still needs to call
+  R4, pass its actual result, initialize the witness backend and call
+  payload execution. The F6 memo and witness error routing remain open.
 
 - **R7 payload errors and versioned hashes.** The nominal `PayloadError` carrier
   and the Boolean with its private whole-sequence law are supplied (§§3–5 and 7).
@@ -1865,7 +1872,15 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Order of `legacyDecode`.** `_payload_transaction_to_block_transaction` asserts the decoded type is legacy; after `is_valid_versioned_hashes` succeeds this is believed dead [I]; unproved.
 - **Input hint retirement.** CONTRACT §2/O5 and P1 retire this module's L-hint-equivalence obligation. This supplies no sender-recovery proof or backend/security theorem; the other owners' migration remains X16 work.
 - **Error-constructor fidelity is untestable by fixtures** (R8); only reading and `core` cases check it.
-- **F20 implementation/refinement:** implement L-constants and establish witness, provider and context coherence at the R5 boundary. DECISIONS §6 records the design; production refinement and generic oracle coupling remain open.
+- **F6 witness runtime.** Connect the actual R5 witness caller to one fresh
+  outer pure-state run and the existing result projection. Provider wiring,
+  cache representation and refinement, root replay and whole-guest agreement
+  remain open (EthStateWitness §10).
+- **F20 implementation/refinement.** The private post-header action supplies
+  acquisition and preservation through witness preparation. Connect the
+  actual guest caller, provider and context consumers under L-constants.
+  DECISIONS §6 records the design. Production refinement and generic
+  oracle coupling remain open.
 - **Consumer seams.** The exact `Faithful` statement evm-asm and pancaketh want (bytes-level equality versus `classify`-level) is not agreed with them; toolchain skew (they are on v4.33.x) is not addressed here.
 - **Upstream churn.** `ExecutionPayloadHeader`/`NewPayloadRequestHeader` are TODO scaffolding (`stateless.py:76–98`) and EIP-7709 may empty `headers`; either change alters this module's wire types.
 - **Re-pin to `tests-zkevm@v21.0.6` (GAPS-CROSSCUTTING X16).** This module's raw input and hint-only guidance follow CONTRACT §2/O5 and P1 (§3–§7); no caller, guest or sender recovery is implemented. EthBlock, EthVmCore, EthSecurity and EthConformance retain their separately owned execution/hint migration, together with COMPOSITION's historical hint-adapter paragraphs. Public cryptographic key types elsewhere are outside this input slice. **Request encoding:** `execution_engine/requests.py` uses `REQUEST_ITEM_TYPES` and `SszContainer.encode_bytes` (PR #3658); the §3 `_encode_*` rows are absent. The fixed-size containers retain the field order of the old encoders, so bytes are unchanged [by reading at `59c1473d`; not run]. **Renames:** `PreviousForkHeader` is `PreviousHeader`, and `validate_headers` names `MAX_WITNESS_HEADERS` (still 256) (PR #3655). **Corpus facts:** the §4 facts and zero-sentinel list retain their stated pins; recomputing the v21.0.0 figures is EthConformance's re-pin item.
