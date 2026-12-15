@@ -1580,8 +1580,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   and ancestor authentication remain open.
 
 - **Raw chain context.** The three-field carrier and its private field
-  checks are supplied (§§3–5 and 7). The R-EB execution and VM environment
-  handoff and the EthStateless authenticated-history caller remain open.
+  checks are supplied (§§3–5 and 7). Connect the private R-EB body entry to
+  execution. The EthStateless authenticated-history caller remains open.
 
 - **Block access list:** the six raw records, outer array alias, six forward
   RLP models, typed hash and standalone Q101 gas-limit validator are supplied
@@ -1685,12 +1685,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Body prefix** (R-AB steps 1–3) supplies the two ordered system calls
   and the scan starting at zero, with the system and transaction actions
   supplied by the caller (§§3–4 and 7). The private unchecked system
-  action now supplies the system environment and ordered incorporation
-  around a supplied checked runner. The actual body must establish the
-  opening accumulator and BAL index zero, bind that action to the
-  runner, supply the user transaction action and continue with the
-  post-execution stages only on success. Standalone and guest integration
-  remain open.
+  action supplies the system environment and ordered incorporation around a
+  supplied checked runner. The actual body must use the prepared accumulator
+  at BAL index zero, bind the system action to the runner, and supply the user
+  transaction action. Continue with the post-execution stages only on success.
+  Standalone and guest integration remain open.
 - **Withdrawal batch** (R-AB step 5) supplies the private ordered credits,
   complete encoded values, BAL update and incorporation (§§3–4 and 7).
   The body caller still supplies the selected scale, installs `n + 1` at
@@ -1708,8 +1707,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   index implication are supplied (§§3–4 and 7). Private block admission
   calls the gate before header validation and uses the accepted size for
   the final index proof. The packed fold materializes one legacy transaction
-  wire at a time. Environment assembly, body integration, composed cost
-  and host-resource evidence remain open.
+  wire at a time. Composed cost and host-resource evidence remain open.
+- **Prepared body entry (R-EB/R-AB).** The private environment projection and
+  initial accumulator carry the admitted state and final BAL index proof
+  (§§3–4 and 7). The ordered caller still needs to pass them into the actual
+  body and use the proof when setting the final index.
 - **Post-body commitments** (R-EB steps 6–9) are supplied for a reached
   accumulator (§§3–4 and 7). The actual body caller must supply that
   accumulator. Source trie and witness-root correspondence, provider

@@ -183,14 +183,20 @@ at this boundary (Q121). EELS `transactions.py:448` and `fork.py:589–623`.
 1. `len (rlp block) > cfg.block.maxRlpBlockSize` [8 388 608] raises `rlpSizeExceeded` (EIP-7934).
 2. `validateHeader cfg consts ctx.parentHeader header`.
 3. `ommers ≠ []` raises `ommersNotEmpty`.
-4. Build the `BlockState` over `preState` and `consts`. Assemble the block environment from `ctx` and the header, with that state and a fresh `BalBuilder` for execution.
-5. `applyBody`.
+4. Build the `BlockState` over `preState` and `consts`. The block environment takes the chain ID and complete ordered history from `ctx` and its other nine fields from the header. Carry state and a fresh `BalBuilder` in the body accumulator.
+5. Start `applyBody` with the empty block output from R-AB. Pass the final BAL index bound from admission to the body.
 6. `diff := extractBlockDiff`. Compute `stateRoot := preState.stateRoot diff` (O4 errors propagate here, **before any root comparison**).
 7. Compute the transaction root, receipt root, bloom, withdrawals root, requests hash and BAL hash.
 8. Compare `max(blockGasUsed, blockStateGasUsed)` with `gasUsed` first (EIP-7778/8037). Then compare `transactionsRoot`, `stateRoot`, `receiptRoot`, `bloom`, `withdrawalsRoot`, `blobGasUsed`, `requestsHash` and `blockAccessListHash` in that order. Each has its own `…Mismatch` constructor.
 9. Return `diff`.
 
 ### 2.8 Body (R-AB, `apply_body`, `fork.py:783–852`), in order
+
+Initialize the block output before the first system call (`fork.py:813–819`).
+Start the four gas counters at zero, with empty transaction, receipt and
+withdrawal value arrays, an empty log rope, and empty requests and BAL.
+The arrays represent the source's empty unsecured tries and empty receipt-key
+tuple (`vm/__init__.py:98–114`).
 
 1. `processUncheckedSystemTransaction beaconRoots parentBeaconBlockRoot` (EIP-4788), at BAL index 0.
 2. `processUncheckedSystemTransaction historyStorage blockHashes.last` (EIP-2935). An empty `blockHashes` is `IndexError` in EELS; the spec names it `missingParentHash`. It is unreachable on the guest path, where O3a precedes it.
@@ -318,14 +324,15 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::BlockChain` | 155–163 | `BlockChain σ` | Supplied raw full-state driver data with a class-free state carrier (§§3–7). |
 | `forks/amsterdam/fork.py::get_last_256_block_hashes` | 188–225 | `getLast256BlockHashes` | Supplied ordered parent-hash suffix and one latest header hash. An empty history returns an empty array without a query (§§4 and 7). |
 | `forks/amsterdam/fork.py::state_transition` | 228 | `stateTransition` | full-state path only (blockchain_tests) |
-| `forks/amsterdam/fork.py::execute_block` | 267–358 | `executeBlock` | Private `prepareBlockEntry` in `STFSpec/Block/ExecuteBlock.lean` supplies admission and fresh block state at :292–301. Private `checkBlockExecutionResult` supplies the post-body sequence at :324–358. Environment assembly and the ordered caller remain open. |
+| `forks/amsterdam/fork.py::execute_block` | 267–358 | `executeBlock` | Private `prepareBlockEntry` in `STFSpec/Block/ExecuteBlock.lean` supplies admission and fresh block state at :292–301. Private `prepareBlockBody` assembles the environment and initial accumulator. Private `checkBlockExecutionResult` supplies the post-body sequence at :324–358. The ordered caller remains open. |
+| R-EB/R-AB body entry | `fork.py:301–323,813–819`; `vm/__init__.py:43–61,98–114`; `block_access_lists.py:305–333` | Private `blockEnvironmentAtEntry`, `initialBodyAccumulator` and `prepareBlockBody` in `STFSpec/Block/ExecuteBlock.lean` | Pure body entry supplies all eleven environment fields, the admitted state, the empty output and index-zero builder, and the admitted final BAL index proof (§§4 and 7). |
 | `forks/amsterdam/fork.py::calculate_base_fee_per_gas` | 361–421 | `calculateBaseFeePerGas` | Supplied Q114 two-record helper with the four local proof arguments. The Lean equation follows the source by computing the target before the Q103 limit check. It returns `BlockError.header .gasLimit` on its false result. |
 | `forks/amsterdam/fork.py::validate_header` | 424–478 | `validateHeader`, `HeaderError` | The private Amsterdam-domain validator in `STFSpec/Block/ExecuteBlock.lean` checks R-VH in order, preserving the gas-limit rejection at `:389` and the checked blob arithmetic in `vm/gas.py:886–934`. Private block admission calls it after the size check. |
 | `forks/amsterdam/fork.py::check_transaction` | 481–625 | `checkTransaction` | Unimplemented. Sender recovery starts R-CT. At `:542–546`, the caller supplies the counters, selected policy and local bounds to the supplied EthVmCore capacity helper (Q110). Sections 2.5 and 2.12 specify the call and indexed result. |
 | `forks/amsterdam/fork.py::make_receipt` | 628–662 | `makeReceipt` | Supplied standalone receipt production from the frame error, cumulative gas and logs (§§4 and 7). The R-PT call at `:1072–1075` remains to be wired. |
 | `forks/amsterdam/fork.py::process_checked_system_transaction` | 665 | `processCheckedSystemTransaction` | no-code / failure ⇒ `BlockError` |
 | `forks/amsterdam/fork.py::process_unchecked_system_transaction` | 724–780 | `processUncheckedSystemTransaction` in `STFSpec/Block/ApplyBody.lean` | Private action over a supplied checked runner. It builds the system transaction context, updates the BAL before merging state, and returns the complete nominal output and unchanged block output (§§4 and 7). The actual runner binding remains open. |
-| `forks/amsterdam/fork.py::apply_body` | 783–852 | `BlockAcc`, `applyBody` | The private `applyBodyPrefix` in `STFSpec/Block/ApplyBody.lean` supplies the order at :815–828 with checked callbacks for both actions. The private `applyWithdrawalBatch` in the same file supplies the step at :835. Initialization, the actual callbacks and the body suffix remain open. |
+| `forks/amsterdam/fork.py::apply_body` | 783–852 | `BlockAcc`, `applyBody` | The private `applyBodyPrefix` in `STFSpec/Block/ApplyBody.lean` supplies the order at :815–828 with checked callbacks for both actions. The private `applyWithdrawalBatch` in the same file supplies the step at :835. Integration with the prepared accumulator, the actual callbacks and the body suffix remain open. |
 | `forks/amsterdam/fork.py::process_general_purpose_requests` | 855 | `processGeneralPurposeRequests` | EIP-7685 + EIP-8282 |
 | `forks/amsterdam/fork.py::update_sender_state` | 924 | `updateSenderState` |  |
 | `forks/amsterdam/fork.py::disburse_gas_fees` | 965 | `disburseGasFees` |  |
@@ -1634,6 +1641,15 @@ separate obligations.
   after admission. The repository does not commit the observer or this
   control.
 
+- **Block environment and body entry (R-EB/R-AB).** An out-of-tree observer
+  compares three admitted Lean blocks with pinned EELS in both interpreter
+  modes before the first system call. It checks all eleven fields, including
+  ordered, duplicate and empty history, and all four zero counters. It checks
+  the empty output collections, builder and complete prior header-query
+  preimage. EELS controls also check the source trie defaults and empty receipt
+  keys. Lean checks the retained state and all four provider operations, the
+  final BAL index proof, and a raw 258-entry history preserved in order.
+
 - **Post-body commitments (R-EB).** Five out-of-tree archived body
   projections check the complete implied header and BAL wire bytes, all 45
   checked fields and the ordered local Keccak inputs and answers with the
@@ -2585,6 +2601,15 @@ rejection and the complete accepted-size continuation under bare `Monad`.
 The continuation preserves the first reached header or ommer error.
 EELS `fork.py:292–301`.
 
+**Block environment and initial accumulator (R-EB/R-AB).** The private
+`blockEnvironmentAtEntry_eq` gives the complete eleven-field projection.
+`prepareBlockBody_eq` gives the whole result from the supplied entry. It keeps
+`entry.state`, installs the empty output and `BalBuilder.empty`, and carries
+`entry.finalBalIndexFits` for `block.transactions.size + 1 < 2 ^ 32`. Both
+equations are definitional. Construction needs no monad instance and makes no
+provider or hash call. The actual body caller owns the subsequent actions.
+EELS `fork.py:301–323,813–819`.
+
 **Block commitments after body execution (R-EB steps 6–9).** The private
 `checkBlockExecutionResult` extracts the reached accumulator's block diff
 and calls its own pre-state root action with that exact diff. A reached
@@ -3483,8 +3508,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   and ancestor authentication remain open.
 
 - **Raw chain context.** The three-field carrier and its private field
-  checks are supplied (§§3–5 and 7). The R-EB execution and VM environment
-  handoff and the EthStateless authenticated-history caller remain open.
+  checks are supplied (§§3–5 and 7). Connect the private R-EB body entry to
+  execution. The EthStateless authenticated-history caller remains open.
 
 - **Block access list:** the six raw records, outer array alias, six forward
   RLP models, typed hash and standalone Q101 gas-limit validator are supplied
@@ -3588,12 +3613,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Body prefix** (R-AB steps 1–3) supplies the two ordered system calls
   and the scan starting at zero, with the system and transaction actions
   supplied by the caller (§§3–4 and 7). The private unchecked system
-  action now supplies the system environment and ordered incorporation
-  around a supplied checked runner. The actual body must establish the
-  opening accumulator and BAL index zero, bind that action to the
-  runner, supply the user transaction action and continue with the
-  post-execution stages only on success. Standalone and guest integration
-  remain open.
+  action supplies the system environment and ordered incorporation around a
+  supplied checked runner. The actual body must use the prepared accumulator
+  at BAL index zero, bind the system action to the runner, and supply the user
+  transaction action. Continue with the post-execution stages only on success.
+  Standalone and guest integration remain open.
 - **Withdrawal batch** (R-AB step 5) supplies the private ordered credits,
   complete encoded values, BAL update and incorporation (§§3–4 and 7).
   The body caller still supplies the selected scale, installs `n + 1` at
@@ -3611,8 +3635,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   index implication are supplied (§§3–4 and 7). Private block admission
   calls the gate before header validation and uses the accepted size for
   the final index proof. The packed fold materializes one legacy transaction
-  wire at a time. Environment assembly, body integration, composed cost
-  and host-resource evidence remain open.
+  wire at a time. Composed cost and host-resource evidence remain open.
+- **Prepared body entry (R-EB/R-AB).** The private environment projection and
+  initial accumulator carry the admitted state and final BAL index proof
+  (§§3–4 and 7). The ordered caller still needs to pass them into the actual
+  body and use the proof when setting the final index.
 - **Post-body commitments** (R-EB steps 6–9) are supplied for a reached
   accumulator (§§3–4 and 7). The actual body caller must supply that
   accumulator. Source trie and witness-root correspondence, provider
