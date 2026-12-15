@@ -1647,9 +1647,11 @@ separate obligations.
   modes before the first system call. It checks all eleven fields, including
   ordered, duplicate and empty history, and all four zero counters. It checks
   the empty output collections, builder and complete prior header-query
-  preimage. EELS controls also check the source trie defaults and empty receipt
-  keys. Lean checks the retained state and all four provider operations, the
-  final BAL index proof, and a raw 258-entry history preserved in order.
+  preimage. Out-of-tree EELS controls also check the source trie defaults and
+  empty receipt keys. Out-of-tree Lean controls check the retained state and
+  all four provider operations, the final BAL index proof, and a raw 258-entry
+  history preserved in order. The repository does not commit the observer or
+  these controls.
 
 - **Post-body commitments (R-EB).** Five out-of-tree archived body
   projections check the complete implied header and BAL wire bytes, all 45
