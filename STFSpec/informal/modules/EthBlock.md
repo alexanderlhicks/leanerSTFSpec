@@ -875,24 +875,25 @@ self-consistency. The existing header lane compares complete native and
 interpreted forward RLP for six source-admitted inputs through the direct
 and matching parent dictionaries (§4). General source reflection,
 conversion and host allocation remain premises. The history observer uses
-the direct Amsterdam encoding for its latest header. Header typed decoding,
-ordered fallback, validation, parent authentication and actual guest and
-cost obligations remain open.
+the direct Amsterdam encoding for its latest header. Ordered fallback,
+validation, parent authentication and actual guest and cost obligations
+remain open.
 
-### Planned typed header RLP readers (Q141)
+### Supplied typed header RLP readers (Q141)
 
-Implement the two named dictionaries and raw graph laws in
-`STFSpec/Block/HeaderRlpDecode.lean`. Export the §5 declarations through the
-Block facade. Use the forward header models and the released EthCodec typed
-RLP operations. A caller can install the chosen
-dictionary with a local `letI` for `Rlp.decodeTo`. Importing the facade leaves
-instance search for both readers unset. The exact raw graph laws apply to every
-raw RLP item and every value of the relevant carrier. Q47 still governs the
-assembled field list and its outer bound for the derived encoded-wire inverse.
-EELS `src/ethereum/forks/amsterdam/blocks.py:72–270`,
-`src/ethereum/forks/bpo5/blocks.py:71–247`, and
-`src/ethereum/forks/amsterdam/stateless.py:219–227`. The typed wire operation
-follows locked `ethereum_rlp/rlp.py:162–171` (0.1.6).
+The Block facade exports the two named dictionaries and their exact raw
+graph laws from `STFSpec/Block/HeaderRlpDecode.lean` (§§5 and 7). The readers
+use the forward header models and the EthCodec typed operations. A caller can
+choose a dictionary with local `letI` for `Rlp.decodeTo`. Facade import leaves
+instance search for both carriers unset.
+
+| EELS operation | Lean declaration | Domain, result and checks | Evidence |
+|---|---|---|---|
+| Amsterdam `blocks.py:72–270`, `forks/bpo5/blocks.py:71–247` and typed `ethereum_rlp/rlp.py:162–171,217–229` (0.1.6) | `Header.rlpDecode` and `PrevHeader.rlpDecode` | Check the complete arity with `Rlp.toFields`, then read typed fields in order. Both readers share the 21-field prefix. Amsterdam then reads the BAL hash and slot number. Preserve the existing raw Codec diagnostics and all admitted values. | The two complete raw graph laws (§7) and focused facade and source comparisons (§4) cover both variants. |
+
+EELS `src/ethereum/forks/amsterdam/stateless.py:219–227` uses both source
+schemas for fallback. The Lean fallback and its ordered effects remain in
+EthStateless R4. Q47 governs the assembled encoded-wire inverse.
 
 ### Implemented header gas-limit check
 
@@ -1735,13 +1736,14 @@ separate obligations.
   types, including Boolean/float rejection under ordinary and optimized Python.
   These are raw typed-carrier controls; no fixture or header-admission result follows.
 
-- **Typed header RLP readers (Q141).** Private prototypes check both complete
-  raw graph laws and reconstruction of accepted canonical wire bytes. Pinned
-  source controls in both interpreter modes cover all 44 field positions,
-  outer shape and arity, leading-zero integers, fixed-width errors and the
-  first reached field error. The tracked readers and laws still need complete
-  facade, source and exact-wire controls, including arbitrary `extraData` and
-  two invalid fields in one otherwise well-shaped item. EthStateless §4 owns
+- **Typed header RLP readers (Q141).** The focused Block facade clients use the
+  actual dictionaries and both complete raw graph laws. Two complete accepted
+  pinned wires retain all fields, including 321 bytes of `extraData`. The
+  145 interpreted checks cover all 44 field positions, outer shape, arity
+  before the first field, two wrong fields, canonical integer zero,
+  leading-zero and width failure order. Rejected fields compare exact Lean
+  diagnostics and the corresponding first source rejection in both Python
+  assertion modes. These are bounded reader controls. EthStateless §4 owns
   witness-chain order tests.
 
 - **Header forward RLP.** The private public-facade clients and complete 133
@@ -2053,7 +2055,7 @@ def ParentHeader.parentHash : ParentHeader → Hash32
 instance Header.instRlpEncode : Codec.RlpEncode Header
 instance PrevHeader.instRlpEncode : Codec.RlpEncode PrevHeader
 instance ParentHeader.instRlpEncode : Codec.RlpEncode ParentHeader
--- Planned Q141 exports. A caller selects either dictionary locally.
+-- Supplied Q141 exports. A caller selects either dictionary locally.
 @[instance_reducible] def Header.rlpDecode : RlpDecode Header
 @[instance_reducible] def PrevHeader.rlpDecode : RlpDecode PrevHeader
 
@@ -2893,7 +2895,7 @@ Their private clients compose public Codec wire/size laws and retain complete
 assembled Encodable for the raw inverse. The unconditional forward model
 admits every raw value and imposes no validation premise.
 
-The planned Q141 graph laws state exact raw item equality in both directions.
+The two Q141 graph laws state exact raw item equality in both directions.
 On success each scalar inverse reconstructs its original field item and the
 reader reconstructs the complete ordered list. In the reverse direction, the
 reader admits every field of the corresponding forward model. Amsterdam reuses
@@ -3547,9 +3549,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   wire/size/domain clients and 133 interpreted mathematical controls are supplied
   there. The existing header lane supplies bounded native and interpreted
   forward-wire comparisons for six source-admitted typed inputs (§4). The
-  history observer supplies the latest-history-header hash. Q141 specifies the
-  named typed readers and exact raw graph laws (§§3, 5 and 7). Their
-  implementation, ordered previous-fork fallback, header validation, parent
+  history observer supplies the latest-history-header hash. The two Q141 named
+  typed readers, exact raw graph laws and focused controls are supplied
+  (§§3–5 and 7). Ordered previous-fork fallback, header validation, parent
   authentication and the block and guest callers remain open. General source
   and host correspondence, execution, resource and readiness also remain open.
 

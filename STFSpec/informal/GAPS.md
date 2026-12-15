@@ -1637,9 +1637,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   wire/size/domain clients and 133 interpreted mathematical controls are supplied
   there. The existing header lane supplies bounded native and interpreted
   forward-wire comparisons for six source-admitted typed inputs (§4). The
-  history observer supplies the latest-history-header hash. Q141 specifies the
-  named typed readers and exact raw graph laws (§§3, 5 and 7). Their
-  implementation, ordered previous-fork fallback, header validation, parent
+  history observer supplies the latest-history-header hash. The two Q141 named
+  typed readers, exact raw graph laws and focused controls are supplied
+  (§§3–5 and 7). Ordered previous-fork fallback, header validation, parent
   authentication and the block and guest callers remain open. General source
   and host correspondence, execution, resource and readiness also remain open.
 
@@ -1741,9 +1741,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 ### [`EthStateless`](modules/EthStateless.md)
 
 - **Guest outcome projection.** `HeaderError`, `StatelessError`, `GuestOutcome`
-  and the result projection are supplied (§§3–5 and 7). The Q141 reader
-  implementation and the R4 decoder and chain validation remain open, along
-  with error routing, the classifier and checked guest composition.
+  and the result projection are supplied (§§3–5 and 7). EthBlock supplies the
+  Q141 named readers and their raw graph laws. The R4 adapter and chain
+  validation, error routing, classifier and checked guest composition remain
+  open.
   Successful R2 admission proves the header count and byte bounds used at
   the R4 boundary (§7). R3 and the O2 and O11 obligations remain
   separate.
