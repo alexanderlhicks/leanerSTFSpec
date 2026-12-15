@@ -1,6 +1,6 @@
 # Conditional correctness of the complete guest
 
-*Status: conditional proof plan. Date: 2026-12-11.*
+*Status: conditional proof plan. Date: 2026-12-15.*
 
 Reviewed against `tests-zkevm@v21.0.0`, commit `e1a316a06fc3d3e0a5da36fdc78580811e9d8a36`, on 2026-09-28. The pin has since moved to `tests-zkevm@v21.0.6`, commit `59c1473ddfba341babaeca1c97a50e996f639a0b` (DECISIONS P1); the deltas that affect this plan are re-pin items in the owning modules' §10 (GAPS-CROSSCUTTING X16). This is the shared contract for the spec guidance documents. It states a proof plan and its unproved premises; it does **not** certify that the current draft, or a future implementation merely following it, is already complete or sound. [REVIEW](REVIEW.md) records the remaining gates.
 
@@ -1236,7 +1236,7 @@ seams, consumer coherence and generic oracle coupling remain open.
 - `.ok (.error e)`: a validation/backend fault, projected according to its guest phase;
 - `.error i`: spec-internal failure, retained by the checked guest.
 
-Every hashing interface is parametric in `{m} [Monad m] [KeccakQuery m]`, and execution specialises to `m := Id` (D5). The monadic form is `CheckedT ε m := ExceptT ε (ExceptT InternalError m)`, whose `.run.run` gives `m (CheckedResult ε α)`. The adapter `runVmChecked : VmM m (Except InternalError α) → VmWorld m → m (CheckedResult VmFault (α × VmWorld m))` converts without swapping meanings. EthVmRunner §3/§5/§7 supplies the class-free `RunM` alias, Monad-only `runVmChecked` and sole ordinary `runVmChecked_eq` law: one literal base bind followed by one pure, without a lawful-monad/hash/WF/coherence premise. Actual callers and wiring the local F11 producer into CALL and CREATE remain open. The following complete routing results describe Id; for arbitrary m use the literal public equation, retaining base effects and failures:
+Every hashing interface is parametric in `{m} [Monad m] [KeccakQuery m]`. Concrete reference execution specialises to `m := Id` (D5). The concrete witness runtime uses the internal F6 carrier with the same Keccak interpretation (EthStateless R5). The monadic form is `CheckedT ε m := ExceptT ε (ExceptT InternalError m)`, whose `.run.run` gives `m (CheckedResult ε α)`. The adapter `runVmChecked : VmM m (Except InternalError α) → VmWorld m → m (CheckedResult VmFault (α × VmWorld m))` converts without swapping meanings. EthVmRunner §3/§5/§7 supplies the class-free `RunM` alias, Monad-only `runVmChecked` and sole ordinary `runVmChecked_eq` law: one literal base bind followed by one pure, without a lawful-monad/hash/WF/coherence premise. Actual callers and wiring the local F11 producer into CALL and CREATE remain open. The following complete routing results describe Id; for arbitrary m use the literal public equation, retaining base effects and failures:
 
 ```text
 action w = .error vf                    => .ok (.error vf)

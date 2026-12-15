@@ -882,10 +882,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **History condition** (W7) depends on an `EthState` invariant whose formal statement for a pure provider is not settled.
 - **Read-memo implementation and refinement (F6).** Implement the W2/W10
   policy without changing semantic State or choosing a public memo type here.
-  Realize it through pure `PreState Id`, prove the fixed-context invariant and
-  error precedence, and keep W6's acquisitions fresh. Representation, the
-  TrieError adapter, relative costs, replacement checks and backend availability
-  remain open. No W1 or S2 gate is discharged.
+  Run it in the chosen outer pure `StateM` carrier and prove comparison to
+  the mathematical `PreState Id` under the fixed-context invariant. Prove
+  error precedence and preserve fresh W6 replay acquisitions. Representation,
+  the TrieError adapter, relative costs, replacement checks, backend
+  availability and W1/S2 remain open.
 - **Leaf-failure fidelity.** CONTRACT O4(e) records the SC5/SC6 failures. Implement the error adapters and the order in W3–W4. X1 tracks the individual failure sites.
 - **Exponential decode on DAG witnesses** (`EthCommit` C17) remains a host-resource question (DISC-004, DISC-001, O12 unresolved). The single-node RLP-nesting probes exceed guest SSZ admission and establish no admitted-guest divergence (DISC-001). Deep chains of trie nodes no longer give the recorded recursion-output divergence once every decode here is secured (Q90, below; EthCommit C17); executable memory costs remain separate. Q55's total mathematical baseline and any unselected B15 memo remain unreconciled with the remaining host-resource behavior.
 - **Witness root replay (W6, Q139).** Implement the planned root-only helper and bind the existing provider field directly to its partial application (§§5 and 7). Establish the backend argument and factory receiver. The error adapter, F6 memo realization, F7 order and Q55 observations remain separate.
@@ -1847,6 +1848,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Order of `legacyDecode`.** `_payload_transaction_to_block_transaction` asserts the decoded type is legacy; after `is_valid_versioned_hashes` succeeds this is believed dead [I]; unproved.
 - **Input hint retirement.** CONTRACT §2/O5 and P1 retire this module's L-hint-equivalence obligation. This supplies no sender-recovery proof or backend/security theorem; the other owners' migration remains X16 work.
 - **Error-constructor fidelity is untestable by fixtures** (R8); only reading and `core` cases check it.
+- **F6 witness runtime.** Connect the actual R5 witness caller to one fresh
+  outer pure-state run and the existing result projection. Provider wiring,
+  cache representation and refinement, root replay and whole-guest agreement
+  remain open (EthStateWitness §10).
+
 - **F20 implementation/refinement:** implement L-constants and establish witness, provider and context coherence at the R5 boundary. DECISIONS §6 records the design; production refinement and generic oracle coupling remain open.
 - **Consumer seams.** The exact `Faithful` statement evm-asm and pancaketh want (bytes-level equality versus `classify`-level) is not agreed with them; toolchain skew (they are on v4.33.x) is not addressed here.
 - **Upstream churn.** `ExecutionPayloadHeader`/`NewPayloadRequestHeader` are TODO scaffolding (`stateless.py:76–98`) and EIP-7709 may empty `headers`; either change alters this module's wire types.
