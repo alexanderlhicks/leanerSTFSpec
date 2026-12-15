@@ -10,7 +10,7 @@ The raw block configuration, runner environment projection and raw intrinsic gas
 Calldata token count, deposit extraction, requests hash, logs bloom, both execution gas-fee calculations and the standalone header gas-limit and base-fee helpers are supplied.
 Standalone intrinsic pricing, static admission, receipt production and envelope codecs, the nonce check, access-list classification, and transaction envelope codecs and hashes are supplied. Block execution remains open.
 Date: 2026-12-11. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q106, Q110, Q111, Q112, Q113, Q114, Q118, Q119, Q121, Q125, Q134.*
+*Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q106, Q110, Q111, Q112, Q113, Q114, Q118, Q119, Q121, Q125, Q134, Q144.*
 
 Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** means read in the pinned source; **[I]** means an inference that has not been checked by running code. EELS `Uint` is `Nat`; `U64`, `U256`, `U32` are the `EthBase` fixed-width types. In `ethereum-types` 0.4.1, fixed-width constructors, `+` and `*` **raise `OverflowError`** when out of range, and every unsigned `-` raises when the result would be negative (`ethereum_types/numeric.py:44–47, 103–128`) [V]. Nothing wraps unless it calls `wrapping_*`. Where such a raise is reachable, this spec names it as an explicit constructor (§2.12). EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -230,7 +230,7 @@ at this boundary (Q121). EELS `transactions.py:448` and `fork.py:589–623`.
 
 - **R-WD** (`:1096–1115`). One `TxState` covers all withdrawals. For each `i`, `trieSet wdTrie (rlp i) (rlp wd)` and `createEther wd.address (amount · 10⁹)`. Then incorporate once, at BAL index `n + 1`.
 - **R-RQ** (EIP-7685, `:855–921`; `requests.py`). The requests are built in ascending type order:
-  1. deposits: scan the receipts **in the recorded receipt_keys order (transaction order, not sorted RLP keys)**, decoding each, for logs whose `address = cfg.system.depositContract` and whose `topics[0] = DEPOSIT_EVENT_SIGNATURE_HASH`. Each such log gives `extractDepositData data`, and the results are concatenated. They are appended as `0x00 ++ concat` only if non-empty;
+  1. deposits: scan the receipts **in the recorded receipt_keys order (transaction order, not sorted RLP keys)**, decoding each (Q144), for logs whose `address = cfg.system.depositContract` and whose `topics[0] = DEPOSIT_EVENT_SIGNATURE_HASH`. Each such log gives `extractDepositData data`, and the results are concatenated. They are appended as `0x00 ++ concat` only if non-empty;
   2. four checked system calls with empty calldata: withdrawal requests `0x01` (EIP-7002), consolidations `0x02` (EIP-7251), builder deposits `0x03` and builder exits `0x04` (**EIP-8282, present at the pin**). Each appends `type ++ returnData` if the return data is non-empty.
 
   `extractDepositData` (`requests.py:170`) raises `deposit .length` unless `len = 576`. Then it checks the five head offsets against `160, 256, 320, 384, 512` and the five length words against `48, 32, 8, 96, 8`, in that order, each with its own `deposit` constructor. It returns `pubkey ++ wc ++ amount ++ sig ++ index` (192 bytes). `computeRequestsHash rs = sha256 (concat (map sha256 rs))` (`:307–328`), using every complete 32-byte inner digest in supplied list order. The standalone hash does not filter, sort, deduplicate or validate request prefixes; those production rules belong to the caller. Empty requests are retained. The existing pure `EthHash.sha256` provider applies; D5 adds no SHA query effect. All finite inputs use Q46's total extension; source/FIPS agreement separately requires every inner `8 * request.size < 2^64` and outer `8 * (32 * rs.length) < 2^64`, plus host/API premises, with no new runtime guard.
@@ -392,7 +392,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/requests.py::SIGNATURE_SIZE` | 158 | literal `96` in `extractDepositData`; no public declaration | 96 |
 | `forks/amsterdam/requests.py::INDEX_SIZE` | 163 | literal `8` in `extractDepositData`; no public declaration | 8 |
 | `forks/amsterdam/requests.py::extract_deposit_data` | 170–271 | `extractDepositData : ByteArray → Except DepositError ByteArray` | Supplied on every finite input; eleven ordered checks, R-RQ; complete result/size laws below |
-| `forks/amsterdam/requests.py::parse_deposit_requests` | 274–304 | `parseDepositRequests` | Not yet implemented. The §5 signature reads receipts. A private control in §4 mirrors the source log filter on captured receipt logs. |
+| `forks/amsterdam/requests.py::parse_deposit_requests` | 274–304 | `parseDepositRequests` | Q144 selects the ordered receipt scan and its local produced-value certificate. The parser and the producer proof remain open. |
 | `forks/amsterdam/requests.py::compute_requests_hash` | 307–328 | `computeRequestsHash : List ByteArray → Hash32` | Supplied ordered complete SHA-256-of-digests result law; no request validation; Q46/host limits below |
 | `forks/amsterdam/block_access_lists.py::StorageChange` | 34 | `StorageChange` | raw carrier supplied below |
 | `forks/amsterdam/block_access_lists.py::BalanceChange` | 61 | `BalanceChange` | raw carrier supplied below |
@@ -2299,7 +2299,9 @@ def validateHeader (cfg) (consts : HashConsts) : ParentHeader → Header → Blo
 -- bloom, requests
 def logsBloom {m : Type → Type} [Monad m] [KeccakQuery m] : Array Vm.Core.Log → m Bloom
 def extractDepositData : ByteArray → Except DepositError ByteArray
-def parseDepositRequests (cfg) : BlockOutput → Except BlockError ByteArray
+def ProducedReceiptValues : Array ByteArray → Prop
+def parseDepositRequests (cfg) (out : BlockOutput)
+    (produced : ProducedReceiptValues out.receiptValues) : Except BlockError ByteArray
 def computeRequestsHash : List ByteArray → Hash32
 -- BAL (§6)
 structure StorageChange where
@@ -2552,6 +2554,18 @@ values, merged block and reached builder. The complete checked action
 equation needs only `Monad`. Installing the index and attaching the encoded
 array to the output remain caller steps. EELS `fork.py:113,1096–1115` and
 `state_tracker.py:804–858`.
+
+**Produced receipt values (Q144).** The parser takes a local proposition
+on the complete dense receipt array. It relates the ordered array to a
+sequence of produced transaction and receipt records through the existing
+receipt encoder and trie value interpretation. The certificate requires
+assembled Q47 for every actual receipt, including legacy. R-AB initialization
+supplies the empty certificate. The R-PT caller must prove assembled Q47 for
+each reached receipt and preserve the certificate when appending it.
+The parser decodes each reached receipt and processes its logs before
+advancing. The source relation also establishes that every recorded ordinal
+key finds the corresponding receipt. The complete scan laws and producer
+proof remain open. EELS `requests.py:274–304`.
 
 **Lazy transaction scan (R-AB step 3).** The private
 `foldBlockTransactions` in `STFSpec/Block/ApplyBody.lean` starts at a supplied
@@ -3613,6 +3627,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Negative refund counter.** `U256(gas_meter.refund_counter)` (`vm/interpreter.py`, G4) raises if the counter is negative: the cast at `:279` is proved unreachable; the one at `:312` is unresolved. `negativeRefund` is reserved for it.
 - **EEST exception labels.** Mapping `blockchain_tests` `expectException` strings to constructors (for example the legacy `gasPrice < baseFee`, which EELS raises as `InvalidBlock`, and `txDecode`) is warning-only; validity is decisive (DECISIONS Q9).
 - **`TransactionTypeContractCreationError`** is believed unreachable after RLP decoding [I]. It needs an EthCodec lemma (`Address` cannot decode from the empty string).
+- **Deposit receipt scan (Q144).** Implement the ordered parser and transport the
+  assembled producer certificate from R-AB and R-PT (§§5 and 7). The request
+  stage still needs the parser result before the four checked system calls.
 - **Body prefix** (R-AB steps 1–3) supplies the two ordered system calls
   and the scan starting at zero, with the system and transaction actions
   supplied by the caller (§§3–4 and 7). The private unchecked system
