@@ -8,6 +8,8 @@ import STFSpec.Block.BlockConfig
 import STFSpec.Block.SystemAddrs
 import STFSpec.Block.TransactionEnvelope
 import STFSpec.Block.WithdrawalRlp
+import STFSpec.State.AccountDefault
+import STFSpec.State.Code
 import STFSpec.State.EtherUpdates
 import STFSpec.State.Incorporation
 import STFSpec.State.TransactionInitialization
@@ -21,9 +23,10 @@ import STFSpec.Vm.Runner.Output
 Library `EthBlock`. Run the two supplied system actions before the transaction
 scan. The scan decodes each reached entry and runs the supplied transaction
 action before advancing. The unchecked system action builds a fresh transaction
-context and incorporates the supplied runner result. The withdrawal batch
-credits the ordered entries before BAL update and incorporation. EELS
-`src/ethereum/forks/amsterdam/fork.py:724–780,815–828,1096–1115`.
+context and incorporates the supplied runner result. The checked action first
+reads the target's code and checks the frame result of the reached unchecked call.
+The withdrawal batch credits the ordered entries before BAL update and incorporation.
+EELS `src/ethereum/forks/amsterdam/fork.py:665–780,815–828,1096–1115`.
 Spec guidance: `STFSpec/informal/modules/EthBlock.md` R-AB and §§3–4, 7.
 -/
 
@@ -262,6 +265,63 @@ private theorem processUncheckedSystemTransaction_run {m : Type → Type} [Monad
           | .error fault => pure (.ok (.error (BlockError.ofBalUpdateError fault)))
           | .ok (builder, observed) =>
             pure (.ok (.ok (output, acc.1, (incorporateTxIntoBlock observed).1, builder)))) := rfl
+
+/-- Read the target account and its code through a fresh transaction state over `state`.
+The code read sees prior deployments in the block. The caller discards the returned
+transaction state. EELS `src/ethereum/forks/amsterdam/fork.py:689–701` at the pin. -/
+private def readCheckedSystemCode {m : Type → Type} [Monad m]
+    (state : BlockState m) (target : Address) : m (Except StateError (ByteArray × TxState m)) :=
+  let inspect : STFSpec.State.StateM m ByteArray := do
+    let account ← getAccount target
+    getCode account.codeHash
+  (inspect.run (TxState.new state)).run
+
+/-- Check the target code, then run the unchecked system transaction over the original
+accumulator. A State fault is adapted with `ofStateError`. Empty code raises
+`systemContractNoCode`. A reached unchecked failure passes through. If the unchecked
+action returns with a frame error, raise `systemContractFailed`. Otherwise return its
+complete output and reached accumulator.
+EELS `src/ethereum/forks/amsterdam/fork.py:665–721` at the pin. -/
+private def processCheckedSystemTransaction {m : Type → Type} [Monad m] (config : BlockConfig m)
+    (env : BlockEnvironment) (acc : BlockAcc m) (target : Address) (data : ByteArray)
+    (execute : RunnerEnv m → BlockEnvironment → TransactionEnvironment → AddrSet → VmWorld m →
+      m (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld m))) :
+    BlockM m (TransactionOutput × BlockAcc m) :=
+  ExceptT.mk (ExceptT.mk do
+    match ← readCheckedSystemCode acc.2.1 target with
+    | .error fault => pure (.ok (.error (BlockError.ofStateError fault)))
+    | .ok (code, _) =>
+      if code.size = 0 then
+        pure (.ok (.error (.systemContractNoCode target)))
+      else
+        match ← (processUncheckedSystemTransaction config env acc target data execute).run.run with
+        | .error fault => pure (.error fault)
+        | .ok (.error fault) => pure (.ok (.error fault))
+        | .ok (.ok (output, reached)) =>
+          if output.error.isSome then pure (.ok (.error (.systemContractFailed target)))
+          else pure (.ok (.ok (output, reached))))
+
+/-- The complete checked run reads code before entering the unchecked action. The incoming
+accumulator supplies the unchecked action's state. Frame errors are classified only
+after the unchecked action finishes. The equation holds by `rfl`. -/
+private theorem processCheckedSystemTransaction_run {m : Type → Type} [Monad m]
+    (config : BlockConfig m) (env : BlockEnvironment) (acc : BlockAcc m) (target : Address)
+    (data : ByteArray)
+    (execute : RunnerEnv m → BlockEnvironment → TransactionEnvironment → AddrSet → VmWorld m →
+      m (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld m))) :
+    (processCheckedSystemTransaction config env acc target data execute).run.run =
+      (do
+        match ← readCheckedSystemCode acc.2.1 target with
+        | .error fault => pure (.ok (.error (BlockError.ofStateError fault)))
+        | .ok (code, _) =>
+          if code.size = 0 then pure (.ok (.error (.systemContractNoCode target)))
+          else
+            match ← (processUncheckedSystemTransaction config env acc target data execute).run.run with
+            | .error fault => pure (.error fault)
+            | .ok (.error fault) => pure (.ok (.error fault))
+            | .ok (.ok (output, reached)) =>
+              if output.error.isSome then pure (.ok (.error (.systemContractFailed target)))
+              else pure (.ok (.ok (output, reached)))) := rfl
 
 open STFSpec.Codec
 
