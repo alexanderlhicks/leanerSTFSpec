@@ -781,6 +781,371 @@ private theorem updateBuilderFromTx_action {m : Type → Type} [Monad m]
         | .error error => pure (.error error)
         | .ok builder => pure (.ok (builder, observed))) := rfl
 
+private theorem runMemoBind {ε α β : Type} (action : ExceptT ε Id α)
+    (continuation : α → ExceptT ε Id β) :
+    (action >>= continuation).run = ExceptT.bindCont continuation action.run := rfl
+
+private def MemoMatchesAt (builder : BalBuilder) (tx : TxState Id) (address : Address) : Prop :=
+  ∀ value : Option Account, builder.indexStartAccounts[(builder.index, address)]? = some value →
+    preTxAccount tx address = .ok value
+
+private theorem memoizedAccountLookup (builder : BalBuilder) (tx : TxState Id) (address : Address)
+    (value : Option Account) (after : BalBuilder)
+    (success : (memoizedAccount builder tx address).run = .ok (value, after)) :
+    after.index = builder.index ∧
+      after.indexStartAccounts[(builder.index, address)]? = some value ∧
+      (∀ key : U32 × Address, key ≠ (builder.index, address) →
+        after.indexStartAccounts[key]? = builder.indexStartAccounts[key]?) ∧
+      (MemoMatchesAt builder tx address → preTxAccount tx address = .ok value) := by
+  unfold memoizedAccount at success
+  dsimp only at success
+  cases previous : builder.indexStartAccounts[(builder.index, address)]? with
+  | some prior =>
+    rw [previous] at success
+    cases success
+    exact ⟨rfl, previous, fun _ _ ↦ rfl, fun valid ↦ valid value previous⟩
+  | none =>
+    rw [previous, runMemoBind] at success
+    change ExceptT.bindCont (fun account ↦ pure (account, { builder with
+      indexStartAccounts := builder.indexStartAccounts.insert (builder.index, address) account }))
+      ((preTxAccount tx address).mapError BalUpdateError.state) = _ at success
+    cases read : preTxAccount tx address with
+    | error error =>
+      rw [read] at success
+      cases success
+    | ok account =>
+      rw [read] at success
+      cases success
+      refine ⟨rfl, ?_, ?_, fun _ ↦ rfl⟩
+      · simp only [Std.ExtTreeMap.getElem?_insert, Std.compare_eq_iff_eq, ite_true]
+      · intro key other
+        simp only [Std.ExtTreeMap.getElem?_insert, Std.compare_eq_iff_eq,
+          ite_eq_right (Ne.symm other)]
+
+private theorem nonceKeepsAccountMemo (builder after : BalBuilder) (address : Address)
+    (pre post : Account)
+    (success : (updateNonce (m := Id) builder address pre post).run = .ok after) :
+    after.index = builder.index ∧ after.indexStartAccounts = builder.indexStartAccounts := by
+  by_cases same : pre.nonce = post.nonce
+  · simp only [updateNonce, same, ite_true] at success
+    cases success
+    exact ⟨rfl, rfl⟩
+  · simp only [updateNonce, same, ite_false] at success
+    cases converted : U64.ofNat? post.nonce with
+    | none =>
+      rw [converted] at success
+      cases success
+    | some nonce =>
+      rw [converted] at success
+      cases success
+      exact ⟨rfl, rfl⟩
+
+private theorem accountWriteKeepsMemo (builder after : BalBuilder) (tx observed : TxState Id)
+    (address : Address) (postValue : Option Account)
+    (success : (accountWrite builder tx address postValue).run = .ok (after, observed)) :
+    ∃ (value : Option Account) (memo : BalBuilder),
+      (memoizedAccount builder tx address).run = .ok (value, memo) ∧
+      after.index = memo.index ∧ after.indexStartAccounts = memo.indexStartAccounts ∧
+        observed.block = tx.block ∧ observed.rev = tx.rev := by
+  simp only [accountWrite, runMemoBind] at success
+  cases original : (memoizedAccount builder tx address).run with
+  | error error =>
+    rw [original] at success
+    cases success
+  | ok pair =>
+    obtain ⟨prior, memo⟩ := pair
+    rw [original] at success
+    let pre := prior.getD (emptyAccount tx.block.consts)
+    let post := postValue.getD (emptyAccount tx.block.consts)
+    let balance := if pre.balance = post.balance then memo.removeBalanceChange address memo.index
+      else memo.addBalanceChange address memo.index post.balance
+    have balanceFrame : balance.index = memo.index ∧
+        balance.indexStartAccounts = memo.indexStartAccounts := by
+      unfold balance
+      split <;> exact ⟨rfl, rfl⟩
+    change ExceptT.bindCont (fun edited : BalBuilder ↦
+      (if pre.codeHash = post.codeHash then
+        pure (edited.removeCodeChange address edited.index, tx)
+      else do
+        let (code, next) ← stateResult ((getCode post.codeHash).run tx).run
+        pure (edited.addCodeChange address edited.index code, next) :
+          ExceptT BalUpdateError Id (BalBuilder × TxState Id)))
+      (updateNonce (m := Id) balance address pre post).run = _ at success
+    cases nonce : (updateNonce (m := Id) balance address pre post).run with
+    | error error =>
+      rw [nonce] at success
+      cases success
+    | ok edited =>
+      rw [nonce] at success
+      have ⟨index, accounts⟩ := nonceKeepsAccountMemo _ _ _ _ _ nonce
+      have editedIndex := index.trans balanceFrame.1
+      have editedAccounts := accounts.trans balanceFrame.2
+      change ((if pre.codeHash = post.codeHash then
+        pure (edited.removeCodeChange address edited.index, tx)
+      else do
+        let (code, next) ← stateResult ((getCode post.codeHash).run tx).run
+        pure (edited.addCodeChange address edited.index code, next) :
+          ExceptT BalUpdateError Id (BalBuilder × TxState Id)).run) = _ at success
+      by_cases same : pre.codeHash = post.codeHash
+      · rw [ite_eq_left same] at success
+        cases success
+        exact ⟨prior, memo, rfl, editedIndex, editedAccounts, rfl, rfl⟩
+      · rw [ite_eq_right same, runMemoBind] at success
+        change ExceptT.bindCont (fun pair : ByteArray × TxState Id ↦
+          (pure (edited.addCodeChange address edited.index pair.1, pair.2) :
+            ExceptT BalUpdateError Id (BalBuilder × TxState Id)))
+          (((getCode post.codeHash).run tx).run.mapError BalUpdateError.state) = _ at success
+        cases read : ((getCode post.codeHash).run tx).run with
+        | error error =>
+          rw [read] at success
+          cases success
+        | ok pair =>
+          obtain ⟨code, reached⟩ := pair
+          rw [read] at success
+          have frames := getCode_frames tx post.codeHash code reached read
+          cases success
+          exact ⟨prior, memo, rfl, editedIndex, editedAccounts, frames.1, frames.2.1⟩
+
+private theorem memoizedStorageFrame (builder after : BalBuilder) (tx : TxState Id)
+    (address : Address) (slot : Bytes32) (value : U256)
+    (success : (memoizedStorage builder tx address slot).run = .ok (value, after)) :
+    after.index = builder.index ∧ after.indexStartAccounts = builder.indexStartAccounts := by
+  unfold memoizedStorage at success
+  dsimp only at success
+  cases previous : builder.indexStartStorage[(builder.index, address, slot)]? with
+  | some prior =>
+    rw [previous] at success
+    cases success
+    exact ⟨rfl, rfl⟩
+  | none =>
+    rw [previous, runMemoBind] at success
+    change ExceptT.bindCont (fun answer ↦ pure (answer, { builder with
+      indexStartStorage :=
+        builder.indexStartStorage.insert (builder.index, address, slot) answer }))
+      ((preTxStorage tx address slot).mapError BalUpdateError.state) = _ at success
+    cases read : preTxStorage tx address slot with
+    | error error =>
+      rw [read] at success
+      cases success
+    | ok prior =>
+      rw [read] at success
+      cases success
+      exact ⟨rfl, rfl⟩
+
+private theorem visitSlotFrame (tx : TxState Id) (address : Address)
+    (values : Std.ExtTreeMap Bytes32 U256) (builder after : BalBuilder) (slot : Bytes32)
+    (success : (visitSlot tx address values builder slot).run = .ok after) :
+    after.index = builder.index ∧ after.indexStartAccounts = builder.indexStartAccounts := by
+  unfold visitSlot at success
+  cases write : values[slot]? with
+  | none =>
+    rw [write] at success
+    cases success
+    exact ⟨rfl, rfl⟩
+  | some post =>
+    rw [write, runMemoBind] at success
+    cases fetched : (memoizedStorage builder tx address slot).run with
+    | error error =>
+      rw [fetched] at success
+      cases success
+    | ok pair =>
+      obtain ⟨prior, memo⟩ := pair
+      rw [fetched] at success
+      have frame := memoizedStorageFrame _ _ _ _ _ _ fetched
+      change ((if prior = post then
+          pure (memo.removeStorageWrite address (U256.ofNat slot.toNat) memo.index)
+        else pure (memo.addStorageWrite address (U256.ofNat slot.toNat) memo.index post) :
+          ExceptT BalUpdateError Id BalBuilder).run) = .ok after at success
+      split at success <;> (cases success; exact frame)
+
+private theorem storageFoldFrame {α : Type}
+    (step : BalBuilder → α → ExceptT BalUpdateError Id BalBuilder)
+    (one : ∀ before after item, (step before item).run = .ok after →
+      after.index = before.index ∧ after.indexStartAccounts = before.indexStartAccounts)
+    (items : List α) (before after : BalBuilder)
+    (success : (items.foldlM step before).run = .ok after) :
+    after.index = before.index ∧ after.indexStartAccounts = before.indexStartAccounts := by
+  induction items generalizing before with
+  | nil =>
+    change Except.ok before = .ok after at success
+    cases success
+    exact ⟨rfl, rfl⟩
+  | cons item rest ih =>
+    rw [List.foldlM_cons, runMemoBind] at success
+    cases selected : (step before item).run with
+    | error error =>
+      rw [selected] at success
+      cases success
+    | ok next =>
+      rw [selected] at success
+      obtain ⟨index, entries⟩ := one _ _ _ selected
+      obtain ⟨lastIndex, lastEntries⟩ := ih next success
+      exact ⟨lastIndex.trans index, lastEntries.trans entries⟩
+
+private theorem visitStorageFrame (tx : TxState Id) (before after : BalBuilder) (address : Address)
+    (success : (visitStorage tx before address).run = .ok after) :
+    after.index = before.index ∧ after.indexStartAccounts = before.indexStartAccounts := by
+  unfold visitStorage at success
+  cases write : tx.rev.storageWrites[address]? with
+  | none =>
+    rw [write] at success
+    cases success
+    exact ⟨rfl, rfl⟩
+  | some values =>
+    rw [write] at success
+    exact storageFoldFrame _ (fun b n slot h ↦ visitSlotFrame _ _ _ b n slot h) _ _ _ success
+
+private theorem fixedBlockPreTxAccount (before after : TxState Id) (address : Address)
+    (same : after.block = before.block) :
+    preTxAccount after address = preTxAccount before address := by
+  cases before
+  cases after
+  cases same
+  rfl
+
+private theorem accountWriteKeepsSelectedMemo (builder after : BalBuilder)
+    (tx observed : TxState Id) (edited queried : Address) (postValue : Option Account)
+    (valid : MemoMatchesAt builder tx queried)
+    (success : (accountWrite builder tx edited postValue).run = .ok (after, observed)) :
+    after.index = builder.index ∧ observed.rev = tx.rev ∧ MemoMatchesAt after observed queried ∧
+      ((queried = edited ∨ (builder.indexStartAccounts[(builder.index, queried)]?).isSome = true) →
+        (after.indexStartAccounts[(after.index, queried)]?).isSome = true) := by
+  obtain ⟨prior, memo, filled, afterIndex, afterEntries, sameBlock, sameRev⟩ :=
+    accountWriteKeepsMemo _ _ _ _ _ _ success
+  obtain ⟨memoIndex, selected, others, selectedAnswer⟩ := memoizedAccountLookup _ _ _ _ _ filled
+  refine ⟨afterIndex.trans memoIndex, sameRev, ?_, ?_⟩
+  · intro value found
+    rw [fixedBlockPreTxAccount _ _ _ sameBlock]
+    rw [afterIndex, afterEntries, memoIndex] at found
+    by_cases same : queried = edited
+    · subst queried
+      rw [selected] at found
+      cases found
+      exact selectedAnswer valid
+    · have offKey : (builder.index, queried) ≠ (builder.index, edited) :=
+        fun equal ↦ same (congrArg Prod.snd equal)
+      rw [others _ offKey] at found
+      exact valid value found
+  · rw [afterIndex, afterEntries, memoIndex]
+    intro present
+    by_cases same : queried = edited
+    · subst queried
+      rw [selected]
+      rfl
+    · have offKey : (builder.index, queried) ≠ (builder.index, edited) :=
+        fun equal ↦ same (congrArg Prod.snd equal)
+      rw [others _ offKey]
+      exact present.resolve_left same
+
+private theorem visitKeepsSelectedMemo (running reached : BalBuilder × TxState Id)
+    (edited queried : Address) (valid : MemoMatchesAt running.1 running.2 queried)
+    (success : (visitAccount running edited).run = .ok reached) :
+    reached.1.index = running.1.index ∧ reached.2.rev = running.2.rev ∧
+      MemoMatchesAt reached.1 reached.2 queried ∧
+      (((running.1.indexStartAccounts[(running.1.index, queried)]?).isSome = true ∨
+        (queried = edited ∧ (running.2.rev.accountWrites[queried]?).isSome = true)) →
+        (reached.1.indexStartAccounts[(reached.1.index, queried)]?).isSome = true) := by
+  unfold visitAccount at success
+  cases found : running.2.rev.accountWrites[edited]? with
+  | none =>
+    rw [found] at success
+    cases success
+    refine ⟨rfl, rfl, valid, ?_⟩
+    rintro (present | ⟨same, present⟩)
+    · exact present
+    · subst queried
+      rw [found] at present
+      cases present
+  | some post =>
+    rw [found] at success
+    obtain ⟨sameIndex, sameRev, afterValid, afterPresent⟩ :=
+      accountWriteKeepsSelectedMemo _ _ _ _ _ _ _ valid success
+    refine ⟨sameIndex, sameRev, afterValid, ?_⟩
+    rintro (present | ⟨same, _⟩)
+    · exact afterPresent (.inr present)
+    · exact afterPresent (.inl same)
+
+private theorem accountFoldKeepsSelectedMemo (running reached : BalBuilder × TxState Id)
+    (queried : Address) (addresses : List Address)
+    (valid : MemoMatchesAt running.1 running.2 queried)
+    (success : (addresses.foldlM visitAccount running).run = .ok reached) :
+    reached.1.index = running.1.index ∧ MemoMatchesAt reached.1 reached.2 queried ∧
+      (((running.1.indexStartAccounts[(running.1.index, queried)]?).isSome = true ∨
+        (queried ∈ addresses ∧ (running.2.rev.accountWrites[queried]?).isSome = true)) →
+        (reached.1.indexStartAccounts[(reached.1.index, queried)]?).isSome = true) := by
+  induction addresses generalizing running with
+  | nil =>
+    change Except.ok running = .ok reached at success
+    cases success
+    refine ⟨rfl, valid, ?_⟩
+    rintro (present | ⟨inNil, _⟩)
+    · exact present
+    · cases inNil
+  | cons first later ih =>
+    rw [List.foldlM_cons, runMemoBind] at success
+    cases step : (visitAccount running first).run with
+    | error error =>
+      rw [step] at success
+      cases success
+    | ok result =>
+      rw [step] at success
+      obtain ⟨nextIndex, sameRev, nextValid, nextPresent⟩ :=
+        visitKeepsSelectedMemo _ _ _ _ valid step
+      obtain ⟨afterIndex, afterValid, afterPresent⟩ := ih result nextValid success
+      refine ⟨afterIndex.trans nextIndex, afterValid, ?_⟩
+      rintro (present | ⟨listed, write⟩)
+      · exact afterPresent (.inl (nextPresent (.inl present)))
+      · rcases List.mem_cons.mp listed with selected | inLater
+        · exact afterPresent (.inl (nextPresent (.inr ⟨selected, write⟩)))
+        · have nextWrite : (result.2.rev.accountWrites[queried]?).isSome = true := by
+            rw [sameRev]
+            exact write
+          exact afterPresent (.inr ⟨inLater, nextWrite⟩)
+
+private theorem updateBuilderSuppliesSelectedValue (builder after : BalBuilder)
+    (tx finalTx : TxState Id) (address : Address) (valid : MemoMatchesAt builder tx address)
+    (listed : address ∈ tx.rev.accountOrder.toList)
+    (write : tx.rev.accountWrites[address]?.isSome = true)
+    (success : updateBuilderFromTx builder tx = .ok (after, finalTx)) :
+    after.index = builder.index ∧
+    ∃ (value : Option Account), after.indexStartAccounts[(builder.index, address)]? = some value ∧
+      preTxAccount finalTx address = .ok value := by
+  cases accounts : (tx.rev.accountOrder.toList.foldlM visitAccount (builder, tx)).run with
+  | error error =>
+    delta updateBuilderFromTx at success
+    rw [accounts] at success
+    cases success
+  | ok pair =>
+    obtain ⟨afterAccounts, reached⟩ := pair
+    delta updateBuilderFromTx at success
+    rw [accounts] at success
+    change (match (reached.rev.storageAddressOrder.toList.foldlM
+      (visitStorage reached) afterAccounts).run with
+      | .error error => Except.error error
+      | .ok finalBuilder => Except.ok (finalBuilder, reached)) = _ at success
+    cases storage : (reached.rev.storageAddressOrder.toList.foldlM (visitStorage reached)
+        afterAccounts).run with
+    | error error =>
+      rw [storage] at success
+      cases success
+    | ok finalBuilder =>
+      rw [storage] at success
+      obtain ⟨index, entries⟩ := storageFoldFrame _ (visitStorageFrame reached) _ _ _ storage
+      obtain ⟨keptIndex, correct, present⟩ := accountFoldKeepsSelectedMemo _ _ _ _ valid accounts
+      have recorded := present (.inr ⟨listed, write⟩)
+      cases success
+      have sameIndex := index.trans keptIndex
+      refine ⟨sameIndex, ?_⟩
+      rw [← sameIndex]
+      cases actual : after.indexStartAccounts[(after.index, address)]? with
+      | none =>
+        rw [← index, ← entries, actual] at recorded
+        cases recorded
+      | some value =>
+        refine ⟨value, rfl, correct value ?_⟩
+        rw [← index, ← entries]
+        exact actual
+
 end UpdaterChecks
 
 end STFSpec.Block

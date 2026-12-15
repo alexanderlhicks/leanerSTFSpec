@@ -164,7 +164,7 @@ ordinary raw `TxState m`, without a class or validity premise.
 
 | Source or model requirement | Lean declaration | Complete local behavior | Laws and controls |
 |---|---|---|---|
-| `src/ethereum/forks/amsterdam/state_tracker.py:823–858` at the pin, successful post-BAL State stage | `incorporateTxIntoBlock {m : Type → Type} (tx : TxState m) : BlockState m × TxState m` | Merge every raw effect and the three read sets. Retain the block context and replay recorded live order with the §7.5 clear and optional-index rules. Return the block and its fresh transaction. This pure action makes no provider call and has no failure result. | Complete view, context, read and reset laws. Full extraction uses the local premises in §7.5. Private laws preserve account, storage-address and per-patch slot index coverage under their entering index premises. Facade and pinned history controls in §4. |
+| `src/ethereum/forks/amsterdam/state_tracker.py:823–858` at the pin, successful post-BAL State stage | `incorporateTxIntoBlock {m : Type → Type} (tx : TxState m) : BlockState m × TxState m` | Merge every raw effect and the three read sets. Retain the block context and replay recorded live order with the §7.5 clear and optional-index rules. Return the block and its fresh transaction. This pure action makes no provider call and has no failure result. | Complete view, context, read and reset laws. Full extraction uses the local premises in §7.5. Private laws preserve the three index domains and prove extracted `BlockDiff.WF` from the entering structural and index premises (§7.5). Facade and pinned history controls in §4. |
 | Q120 list model of the four cumulative writes and B1 metadata | `BlockDiff.merge (old incoming : BlockDiff) : BlockDiff` | Merge every effect under incoming overwrite and clearing. Replay the recorded list model, retaining optional slot metadata at untouched addresses. Total on all finite raw diffs. | `MathState.apply_merge` proves the complete raw value equation. `IncorporationControls.lean` compares every field, including tombstones, zero slots and omitted order. |
 
 ### Implemented original storage read and model observer
@@ -740,7 +740,10 @@ production provider, progress, root/authentication, resource or release result.
   present-empty reintroduction, clear without a patch, then recreation.
   The Lean controls start at the successful post-BAL transaction and check
   complete raw effects and recorded order at each step. Source comparisons
-  include normal and optimized Python.
+  include normal and optimized Python. The private
+  `incorporated_extracted_wf_from_inputs` theorem in the incorporation owner
+  proves `BlockDiff.WF` of the extracted diff under the entering premises in
+  §7.5.
 - **Implemented R21 controls:** `SetCodeControls.lean` checks both supplied
   hash branches through the State facade. The cases preserve a prior raw entry
   at the empty hash, replace an existing code entry at a distinct hash, install
@@ -1934,8 +1937,9 @@ provider branch. The mathematical base is otherwise unrestricted.
 - **Lifecycle:** `(incorporateTxIntoBlock t).1.view σ₀ = t.view σ₀` (the transaction view becomes the block view); transient storage and `createdAccounts` are empty in the returned transaction state; block read sets are the unions. This rests on `(σ.apply d₁).apply d₂ = σ.apply (d₁.merge d₂)`.
 - **Diff law:** `BlockState.apply_extractBlockDiff` discharges exactly
   `σ₀.apply (extractBlockDiff b) = b.view σ₀` definitionally, for every raw σ₀/b
-  and arbitrary m without class premises. The separate
-  `BlockDiff.WF σ₀ (extractBlockDiff b)` target remains open (§7.4).
+  and arbitrary m without class premises. Section 7.5 gives conditional
+  extracted-diff well-formedness after R25. The reachable extraction claim
+  still requires the live producer premises.
 - **Observation laws for the BAL and witness:** every `(a,k)` whose pending transaction write is dropped by `destroyStorage` is in `storageReads` from then on (write→read conversion; a write dropped by `restoreTxState` leaves no read, R24); every account written through `modifyState` was read in the same transaction.
 
 ### 7.3 Pre-state contract obligations
@@ -2222,11 +2226,19 @@ its index as the seed, or starts empty after a clear or at a new patch. At
 an untouched patch it uses the retained optional index. Tombstones, empty
 patches and explicit zero writes retain their raw presence.
 
-These properties supply the local coverage needed by Q105's order clauses.
-Each extracted list contains exactly the keys of its map, each once. The full
-predicate also requires Q105's structural premises. B1 source agreement
-requires the surviving observations and selected visits to match source
-insertion order. F7 governs the witness replay order separately.
+The private `incorporated_extracted_wf_from_inputs` law proves
+`BlockDiff.WF σ₀ (extractBlockDiff (incorporateTxIntoBlock t).1)` from these
+entering index premises and two Q58 premises. The old extracted block diff
+must satisfy `StructuralPremises` over `σ₀`. The observed incoming transaction
+must satisfy it over `t.block.view σ₀`. An incoming tombstone requires an
+incoming clear, which removes any old patch at that address. An incoming patch
+requires a live final account, including when the patch is empty. If only an
+old patch survives, a replacement account is live or the old post-account
+remains present. The proof combines these effect clauses with the three
+resulting index domains and uses no initial `MathState.WF` premise.
+
+B1 source agreement requires the surviving observations and selected visits
+to match source insertion order. F7 governs the witness replay order separately.
 
 ### Informal correctness argument
 
@@ -2324,10 +2336,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 ## 10. Gaps
 
-- **R25 incorporation (Q120):** §7.5 proves local index coverage from the
-  entering order premises. Establish those premises along the live producer
-  and prove reachable B1 source history. Q105's reachable structural premises,
-  the EthBlock caller, F7 and CONTRACT O13 retain their own obligations.
+- **R25 incorporation (Q120):** §7.5 proves extracted diff well-formedness
+  from the entering structural and index premises. Establish those premises
+  along the live producer and prove reachable B1 source history. The EthBlock
+  caller, F7 and CONTRACT O13 retain their own obligations.
 
 - **Bounded component support:** §3 records the supplied standalone account reads
   and predicates, code read and installation, storage reads and write, account write,
