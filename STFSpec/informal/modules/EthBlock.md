@@ -16,7 +16,7 @@ Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless anoth
 
 ## 1. Purpose
 
-`EthBlock` is layer L5 (ARCHITECTURE §2). It specifies the block-level types (headers, blocks, the five transaction types, receipts, logs, withdrawals, execution requests, block access lists), their signing and hashing, static and state-dependent transaction validity, header validation against the parent, and the block pipeline `executeBlock → applyBody → processTransaction`, including system calls, withdrawals, EIP-7685 requests, gas settlement and fee payment, receipts, the logs bloom, the transaction/receipt/withdrawal tries and the EIP-7928 block access list (BAL). It provides the seam `executeBlock {m} [Monad m] [KeccakQuery m] : … → PreState m → … → m (CheckedResult BlockError BlockDiff)` (§5), run in `BlockM m := CheckedT BlockError m` (F14; `CheckedT` is owned by `EthVmRunner`). Under the broad D5 scope every keccak here (signing and transaction hashes, sender addresses, the parent-header hash, the bloom, the BAL hash, the transaction/receipt/withdrawal trie roots and `emptyOmmerHash`) goes through `KeccakQuery`; the public entry point (`EthStateless`, via `EthFork`) uses `m := Id`. It is **fork-parametric**: every Amsterdam constant it needs arrives in a `BlockConfig` record (§5). `EthFork` supplies the Amsterdam value and the precompile table. It also defines the generic `stateTransition` over a state carrier, which `EthConformance` instantiates with the full-state backend for `blockchain_tests`.
+`EthBlock` is layer L5 (ARCHITECTURE §2). It specifies the block-level types (headers, blocks, the five transaction types, receipts, logs, withdrawals, execution requests, block access lists), their signing and hashing, static and state-dependent transaction validity, header validation against the parent, and the block pipeline `executeBlock → applyBody → processTransaction`, including system calls, withdrawals, EIP-7685 requests, gas settlement and fee payment, receipts, the logs bloom, the transaction/receipt/withdrawal tries and the EIP-7928 block access list (BAL). It provides the seam `executeBlock {m} [Monad m] [KeccakQuery m] : … → PreState m → … → m (CheckedResult BlockError BlockDiff)` (§5), run in `BlockM m := CheckedT BlockError m` (F14; `CheckedT` is owned by `EthVmRunner`). Under the broad D5 scope every keccak here (signing and transaction hashes, sender addresses, the parent-header hash, the bloom, the BAL hash, the transaction/receipt/withdrawal trie roots and `emptyOmmerHash`) goes through `KeccakQuery`. The concrete reference uses `m := Id`. The concrete witness runtime instantiates the same seam at the internal F6 carrier (EthStateless R5). It is **fork-parametric**: every Amsterdam constant it needs arrives in a `BlockConfig` record (§5). `EthFork` supplies the Amsterdam value and the precompile table. It also defines the generic `stateTransition` over a state carrier, which `EthConformance` instantiates with the full-state backend for `blockchain_tests`.
 
 ## 2. Requirements
 
@@ -325,12 +325,12 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::BlockChain` | 155–163 | `BlockChain σ` | Supplied raw full-state driver data with a class-free state carrier (§§3–7). |
 | `forks/amsterdam/fork.py::get_last_256_block_hashes` | 188–225 | `getLast256BlockHashes` | Supplied ordered parent-hash suffix and one latest header hash. An empty history returns an empty array without a query (§§4 and 7). |
 | `forks/amsterdam/fork.py::state_transition` | 228 | `stateTransition` | full-state path only (blockchain_tests) |
-| `forks/amsterdam/fork.py::execute_block` | 267–358 | `executeBlock` | Private `checkBlockRlpSize` in `STFSpec/Block/ExecuteBlock.lean` supplies the initial size gate at :292–293. Private `checkBlockExecutionResult` supplies the post-body sequence at :324–358. The ordered caller remains open. |
+| `forks/amsterdam/fork.py::execute_block` | 267–358 | `executeBlock` | Private `prepareBlockEntry` in `STFSpec/Block/ExecuteBlock.lean` supplies admission and fresh block state at :292–301. Private `checkBlockExecutionResult` supplies the post-body sequence at :324–358. Environment assembly and the ordered caller remain open. |
 | `forks/amsterdam/fork.py::calculate_base_fee_per_gas` | 361–421 | `calculateBaseFeePerGas` | Supplied Q114 two-record helper with the four local proof arguments. The Lean equation follows the source by computing the target before the Q103 limit check. It returns `BlockError.header .gasLimit` on its false result. |
-| `forks/amsterdam/fork.py::validate_header` | 424–478 | `validateHeader`, `HeaderError` | The private Amsterdam-domain validator in `STFSpec/Block/ExecuteBlock.lean` checks R-VH in order, preserving the gas-limit rejection at `:389` and the checked blob arithmetic in `vm/gas.py:886–934`. The ordered R-EB call remains open. |
+| `forks/amsterdam/fork.py::validate_header` | 424–478 | `validateHeader`, `HeaderError` | The private Amsterdam-domain validator in `STFSpec/Block/ExecuteBlock.lean` checks R-VH in order, preserving the gas-limit rejection at `:389` and the checked blob arithmetic in `vm/gas.py:886–934`. Private block admission calls it after the size check. |
 | `forks/amsterdam/fork.py::check_transaction` | 481–625 | `checkTransaction` | Unimplemented. Sender recovery starts R-CT. At `:542–546`, the caller supplies the counters, selected policy and local bounds to the supplied EthVmCore capacity helper (Q110). Sections 2.5 and 2.12 specify the call and indexed result. |
 | `forks/amsterdam/fork.py::make_receipt` | 628–662 | `makeReceipt` | Supplied standalone receipt production from the frame error, cumulative gas and logs (§§4 and 7). The R-PT call at `:1072–1075` remains to be wired. |
-| `forks/amsterdam/fork.py::process_checked_system_transaction` | 665 | `processCheckedSystemTransaction` | no-code / failure ⇒ `BlockError` |
+| `forks/amsterdam/fork.py::process_checked_system_transaction` | 665–721 | `processCheckedSystemTransaction` in `STFSpec/Block/ApplyBody.lean` | Private action with a throwaway code precheck, followed by the unchecked action on the original accumulator (§§4 and 7). Request processing still needs to call this action. |
 | `forks/amsterdam/fork.py::process_unchecked_system_transaction` | 724–780 | `processUncheckedSystemTransaction` in `STFSpec/Block/ApplyBody.lean` | Private action over a supplied checked runner. It builds the system transaction context, updates the BAL before merging state, and returns the complete nominal output and unchanged block output (§§4 and 7). The actual runner binding remains open. |
 | `forks/amsterdam/fork.py::apply_body` | 783–852 | `BlockAcc`, `applyBody` | The private `applyBodyPrefix` in `STFSpec/Block/ApplyBody.lean` supplies the order at :815–828 with checked callbacks for both actions. The private `applyWithdrawalBatch` in the same file supplies the step at :835. Initialization, the actual callbacks and the body suffix remain open. |
 | `forks/amsterdam/fork.py::process_general_purpose_requests` | 855 | `processGeneralPurposeRequests` | EIP-7685 + EIP-8282 |
@@ -1067,9 +1067,10 @@ ownership ([EthFork §2–§3](EthFork.md#2-requirements)).
 
 EthFork §3 supplies the concrete R-F2 value and its full-field controls.
 The raw Block projection forwards the supplied address below. Selected
-Fork assembly, system-call and request consumers, context inheritance and
-source coherence remain open (F8). The future producers pass the context
-address to `emitTransferLog` after the Frame (EthVmCore §§3 and 7).
+Fork assembly, request consumers, actual runner callers, context
+inheritance and source coherence remain open (F8). The future
+producers pass the context address to `emitTransferLog` after the
+Frame (EthVmCore §§3 and 7).
 
 ### Supplied block configuration and runner projection
 
@@ -1647,6 +1648,16 @@ separate obligations.
   limit and rejection one byte over it. The repository does not commit this
   comparison or these controls.
 
+- **Block admission and initialization (R-EB).** An out-of-tree observer
+  compares five Lean and pinned EELS results in both interpreter modes.
+  The cases reach fresh state, nonempty ommers, a parent-hash mismatch,
+  an early header error and an oversized block. The controls compare all
+  three reached parent-hash preimages in full and the two empty query traces.
+  A separate out-of-tree Lean control checks the fresh state with supplied
+  synthetic constants and exercises all four retained provider operations
+  after admission. The repository does not commit the observer or this
+  control.
+
 - **Post-body commitments (R-EB).** Five out-of-tree archived body
   projections check the complete implied header and BAL wire bytes, all 45
   checked fields and the ordered local Keccak inputs and answers with the
@@ -1664,6 +1675,15 @@ separate obligations.
   provider failure during the BAL update stops before state incorporation.
   The out-of-tree Lean controls also check the outer internal failure and the
   unchanged block output. They use a supplied top-level action. The
+  repository does not commit these controls.
+
+- **Checked system action.** Out-of-tree interpreted controls compare
+  the target account and code reads, reached runner calls, and complete
+  returned bytes or selected error with pinned EELS in both interpreter
+  modes. They cover empty or missing code, provider failures and a nominal
+  frame halt after incorporation. Out-of-tree Lean controls check visibility
+  of code deployed earlier in the block, the discarded precheck reads and both
+  checked runner failure channels. They supply the top-level runner. The
   repository does not commit these controls.
 
 - **Receipt RLP.** `ReceiptRlpControls.lean` imports only the Block facade.
@@ -2549,6 +2569,18 @@ merged state and the reached builder. The private whole-action equation
 gives this result in the supplied monad. EELS `fork.py:724–780` and
 `state_tracker.py:804–858`.
 
+**Checked system action.** The private `processCheckedSystemTransaction`
+first runs `getAccount` and then `getCode` in a fresh `TxState` over the
+accumulator's block state. It forwards a reached State fault through
+`ofStateError` and rejects empty code with `systemContractNoCode target`.
+With nonempty code it discards that `TxState` and passes the original
+accumulator to the unchecked action. Both failure channels of that
+action retain their payload. After a nominal result with a frame error,
+it returns `systemContractFailed target`. On success it returns the
+unchecked action's complete output and accumulator. The private
+whole-action equation gives the exact bind order in the supplied monad.
+EELS `fork.py:665–721`.
+
 **Withdrawal batch (R-AB step 5).** The private `applyWithdrawalBatch`
 in `STFSpec/Block/ApplyBody.lean` takes the certified Gwei-to-wei factor and a
 builder already set to the caller's index. Its conversion equation covers
@@ -2606,6 +2638,17 @@ for every raw `Block`. The private `checkBlockRlpSize` returns
 contributes at least one byte, so an accepted block has a fitting final
 BAL index when the limit's successor fits U32. Amsterdam's 8,388,608-byte
 cap supplies that premise. EELS `fork.py:292–293`, `blocks.py:276–324`.
+
+**Block admission and initialization (R-EB steps 1–3 and start of step 4).**
+Private `prepareBlockEntry` first checks the encoded size. On acceptance it
+validates the header with the supplied constants and local arithmetic
+premises, then checks that the ommer list is empty. Success returns
+`BlockState.new` with the supplied provider and constants, plus the bound
+for the final BAL index. The index proof uses the accepted size and the
+bound on the configured size limit. Two ordinary action laws cover size
+rejection and the complete accepted-size continuation under bare `Monad`.
+The continuation preserves the first reached header or ommer error.
+EELS `fork.py:292–301`.
 
 **Block commitments after body execution (R-EB steps 6–9).** The private
 `checkBlockExecutionResult` extracts the reached accumulator's block diff
@@ -3205,7 +3248,7 @@ interpretation of host limits. EELS
 - **Order.** `validateHeader` returns the error of the first failing check in R-VH order, and similarly for R-VT, R-CT and R-EB. State these as equations that unfold one check at a time. The R-PT equations expose the BAL index and trie write before chain-ID admission, then the first chain-ID failure or the call to R-CT. [R]
 - **Sender recovery (unimplemented).** On the domain admitted by R-PT 3, prove agreement with the reached R-SIG and R-SENDER source operations under the signing-encoding, oracle and curve-adapter premises. Preserve the order of signature checks, the complete signing digest and recovery inputs, and the address hash on the full unprefixed key after successful recovery. [C][R]
 - **Seam.** `executeBlock cfg consts b ps ctx` depends on `ps` only through the `PreState m` operations. At `m := Id`, a **successful witness execution** over `ps` is simulated by a progressive full backend of σ, assuming `Models ps σ`, code authenticity, reachable caller invariants, and agreement on every successful answer; the post-state root agrees or yields a named hash collision. This is the directional block-level agreement obligation for EthSecurity (COMPOSITION §5), not equality of success and failure for arbitrary `Models` providers. [R][S] The oracle coupling at generic `m` is open (D5).
-- **Constants lifetime (F20).** Prove the acquisition and effect order in §2.7 as implementation equations. The kernel preserves the supplied record in `BlockState.new`; context consumers read the stored fields, including under synthetic constants differing from the Id literals. These laws are unimplemented; generic oracle and backend coupling remains D5/X7. [R]
+- **Constants lifetime (F20).** Private block admission passes the supplied record to `BlockState.new`. The standalone wrapper's acquisition and provider-factory order law, and the law that context consumers read the stored fields (including under synthetic constants that differ from the Id literals), are unimplemented. Generic oracle and backend coupling remains D5/X7. [R]
 - **Determinism and totality.** Every function here is total. The only recursion is structural over the transaction, withdrawal, log and BAL arrays, apart from the runner calls, whose totality is `EthVmRunner`'s obligation (O11). [T]
 - **Conservation** (generic, a hypothesis on `cfg`; discharged for Amsterdam in `EthFork`): the sum of balance changes over sender, coinbase and burn in one transaction is 0 when the frame's value transfers are counted. [C] The strategy is open (Gaps).
 
@@ -3486,10 +3529,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   check, base-fee helper, private equations and focused controls are
   supplied (§§3–5 and 7). The private header validator transports the four
   local premises and uses the reached gas-limit and base-fee results.
-  No committed declaration builds `ExcessBlobGasDivisors` or
-  `HeaderBaseFeeDivisors` for the Amsterdam constants, so the R-EB caller must
-  supply both proofs. The ordered R-EB call and a public configuration contract
-  remain open.
+  The private admission call takes `ExcessBlobGasDivisors` and
+  `HeaderBaseFeeDivisors` from its caller. The Amsterdam proof construction,
+  environment assembly and a public configuration contract remain open.
 
 - **Maximum execution gas fee (R-CT).** The standalone product and its private
   checks are supplied (§§3–5 and 7). The inclusion caller must integrate the
@@ -3565,8 +3607,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   Execution, resource/C1–C4, security and readiness gates remain open.
 
 - **Nominal header errors.** The private fixed-Amsterdam validator supplies
-  the predicates, order and header arithmetic (§§3–4 and 7). The ordered
-  block entry and routing into guest outcomes remain open.
+  the predicates, order and header arithmetic (§§3–4 and 7). The private
+  admission call preserves the reached error. Routing into guest outcomes
+  remains open.
 
 - **Raw headers:** R-HDR storage and the nine common parent projections are supplied
   with private complete arbitrary clients and finite native/interpreted/source
@@ -3600,7 +3643,13 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **Block parameters:** the raw three-field `BlockParams` is supplied (§3), with all five R-F1 source quantities owned by EthFork. Actual block-size and header consumers, selected Fork configuration, coherence and index adequacy remain open.
-- **System addresses and budgets:** the raw ten-field `SystemAddrs` is supplied (§3); actual system-call/request consumers, use of the supplied F8 projection at both runner entries and construction/source coherence remain open. Controls must vary the supplied address independently of the F20 topic, through user and unchecked/checked system paths; unchanged checked-system guard/error ordering and request processing remain separate.
+- **System addresses and budgets:** the raw ten-field `SystemAddrs` and
+  the private checked and unchecked actions with a supplied runner are
+  available (§§3–4 and 7). Actual runner binding, use of the supplied F8
+  projection at the user transaction runner entry, request processing and
+  construction/source coherence remain open. Controls must vary the
+  supplied address independently of the F20 topic through user and
+  unchecked/checked system paths.
 - **Transaction parameters:** the raw three-field `TxParams` is supplied (§3); the Q111 helper reads the two access floor-token fields. Admission callers, selected Fork configuration and coherence and blob-budget premises remain open.
 - **F20 implementation/refinement:** acquire and thread the F20 record, prove constructor/context preservation and wrapper effect order, and establish backend coherence. DECISIONS §6 records the design; these production obligations remain open.
 - **Typed root consumers (Q53):** Q97 supplies the already-RLP withdrawal
@@ -3644,10 +3693,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Complexity**: the BAL build cost with `ExtTreeMap` is expected to be O(N log N), but no `Std` cost theorem exists (ARCHITECTURE §5.0). Trie roots are built from scratch per block (EthCommit's cost) and not measured.
 - **Not specified here (owned elsewhere)**: EIP-7702 authorization processing (`set_delegation`, G4); settlement internals and the 2-D gas meter (G4); `NewPayloadRequest` → `Block` conversion, `is_valid_block_hash` and versioned-hash checks (G6); account and storage trie roots (G3).
 - **Block RLP size (R-EB step 1).** The private size gate and final BAL
-  index implication are supplied (§§3–4 and 7). The ordered entry must
-  call the gate before header validation and use the accepted size for
-  the index argument. The packed fold materializes one legacy transaction
-  wire at a time. Composed cost and host-resource evidence remain open.
+  index implication are supplied (§§3–4 and 7). Private block admission
+  calls the gate before header validation and uses the accepted size for
+  the final index proof. The packed fold materializes one legacy transaction
+  wire at a time. Environment assembly, body integration, composed cost
+  and host-resource evidence remain open.
 - **Post-body commitments** (R-EB steps 6–9) are supplied for a reached
   accumulator (§§3–4 and 7). The actual body caller must supply that
   accumulator. Source trie and witness-root correspondence, provider
