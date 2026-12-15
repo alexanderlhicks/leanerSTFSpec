@@ -1044,9 +1044,10 @@ ownership ([EthFork §2–§3](EthFork.md#2-requirements)).
 
 EthFork §3 supplies the concrete R-F2 value and its full-field controls.
 The raw Block projection forwards the supplied address below. Selected
-Fork assembly, system-call and request consumers, context inheritance and
-source coherence remain open (F8). The future producers pass the context
-address to `emitTransferLog` after the Frame (EthVmCore §§3 and 7).
+Fork assembly, request consumers, actual runner callers, context
+inheritance and source coherence remain open (F8). The future
+producers pass the context address to `emitTransferLog` after the
+Frame (EthVmCore §§3 and 7).
 
 ### Supplied block configuration and runner projection
 
@@ -1657,9 +1658,10 @@ separate obligations.
   the target account and code reads, reached runner calls, and complete
   returned bytes or selected error with pinned EELS in both interpreter
   modes. They cover empty or missing code, provider failures and a nominal
-  frame halt after incorporation. The Lean controls check visibility of code
-  deployed earlier in the block, the discarded precheck reads and both
-  checked runner failure channels. They supply the top-level runner.
+  frame halt after incorporation. Out-of-tree Lean controls check visibility
+  of code deployed earlier in the block, the discarded precheck reads and both
+  checked runner failure channels. They supply the top-level runner. The
+  repository does not commit these controls.
 
 - **Receipt RLP.** `ReceiptRlpControls.lean` imports only the Block facade.
   Its private clients identify the named instance, prove the §7 whole-model
@@ -2524,17 +2526,18 @@ merged state and the reached builder. The private whole-action equation
 gives this result in the supplied monad. EELS `fork.py:724–780` and
 `state_tracker.py:804–858`.
 
-
 **Checked system action.** The private `processCheckedSystemTransaction`
-first runs `getAccount` and then `getCode` in a fresh transaction tracker.
-It forwards a reached State fault through `ofStateError` and rejects empty
-code with `systemContractNoCode target`. With nonempty code it discards
-that tracker and passes the original accumulator to the unchecked action.
-Both failure channels of that action retain their payload. After a nominal
-result with a frame error, it returns `systemContractFailed target`. On
-success it returns the unchecked action's complete output and accumulator.
-The private whole-action equation gives the exact bind order in the
-supplied monad. EELS `fork.py:665–721`.
+first runs `getAccount` and then `getCode` in a fresh `TxState` over the
+accumulator's block state. It forwards a reached State fault through
+`ofStateError` and rejects empty code with `systemContractNoCode target`.
+With nonempty code it discards that `TxState` and passes the original
+accumulator to the unchecked action. Both failure channels of that
+action retain their payload. After a nominal result with a frame error,
+it returns `systemContractFailed target`. On success it returns the
+unchecked action's complete output and accumulator. The private
+whole-action equation gives the exact bind order in the supplied monad.
+EELS `fork.py:665–721`.
+
 **Withdrawal batch (R-AB step 5).** The private `applyWithdrawalBatch`
 in `STFSpec/Block/ApplyBody.lean` takes the certified Gwei-to-wei factor and a
 builder already set to the caller's index. Its conversion equation covers
@@ -3585,7 +3588,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Block parameters:** the raw three-field `BlockParams` is supplied (§3), with all five R-F1 source quantities owned by EthFork. Actual block-size and header consumers, selected Fork configuration, coherence and index adequacy remain open.
 - **System addresses and budgets:** the raw ten-field `SystemAddrs` and
   the private checked and unchecked actions with a supplied runner are
-  available (§§3–4 and 7). Actual runner binding, request processing and
+  available (§§3–4 and 7). Actual runner binding, use of the supplied F8
+  projection at the user transaction runner entry, request processing and
   construction/source coherence remain open. Controls must vary the
   supplied address independently of the F20 topic through user and
   unchecked/checked system paths.

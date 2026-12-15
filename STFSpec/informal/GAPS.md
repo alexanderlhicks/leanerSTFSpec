@@ -1663,7 +1663,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Block parameters:** the raw three-field `BlockParams` is supplied (§3), with all five R-F1 source quantities owned by EthFork. Actual block-size and header consumers, selected Fork configuration, coherence and index adequacy remain open.
 - **System addresses and budgets:** the raw ten-field `SystemAddrs` and
   the private checked and unchecked actions with a supplied runner are
-  available (§§3–4 and 7). Actual runner binding, request processing and
+  available (§§3–4 and 7). Actual runner binding, use of the supplied F8
+  projection at the user transaction runner entry, request processing and
   construction/source coherence remain open. Controls must vary the
   supplied address independently of the F20 topic through user and
   unchecked/checked system paths.

@@ -268,7 +268,8 @@ private theorem processUncheckedSystemTransaction_run {m : Type → Type} [Monad
 
 /-- Read the target account and its code through a fresh transaction state over `state`.
 The code read sees prior deployments in the block. The caller discards the returned
-transaction state. EELS `src/ethereum/forks/amsterdam/fork.py:689–701` at the pin. -/
+transaction state. A provider failure returns the State error.
+EELS `src/ethereum/forks/amsterdam/fork.py:689–701` at the pin. -/
 private def readCheckedSystemCode {m : Type → Type} [Monad m]
     (state : BlockState m) (target : Address) : m (Except StateError (ByteArray × TxState m)) :=
   let inspect : STFSpec.State.StateM m ByteArray := do
@@ -316,7 +317,8 @@ private theorem processCheckedSystemTransaction_run {m : Type → Type} [Monad m
         | .ok (code, _) =>
           if code.size = 0 then pure (.ok (.error (.systemContractNoCode target)))
           else
-            match ← (processUncheckedSystemTransaction config env acc target data execute).run.run with
+            match ←
+                (processUncheckedSystemTransaction config env acc target data execute).run.run with
             | .error fault => pure (.error fault)
             | .ok (.error fault) => pure (.ok (.error fault))
             | .ok (.ok (output, reached)) =>
