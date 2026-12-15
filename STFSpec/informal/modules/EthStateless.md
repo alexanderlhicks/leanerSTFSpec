@@ -1,6 +1,6 @@
 # `EthStateless`: the stateless guest (bytes → bytes), payload validation and header chain
 
-*Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer, zero sentinel, selected input decoder with its canonicality proof, execution request group encoder, R7 ordered versioned-hash guard, nominal payload error carrier and guest outcome projection supplied. Guest execution remains open. Date: 2026-12-15. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer, zero sentinel, selected input decoder with its canonicality proof, execution request group encoder, R7 direct block-hash check and ordered versioned-hash guard, nominal payload error carrier and guest outcome projection supplied. Guest execution remains open. Date: 2026-12-15. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F4, F13, F14, F18, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D13, D14, D18, D19 · questions: B12 (Q4), Q5, Q6/Q20, Q80, Q81, Q87, Q88, Q141, Q142, O2, O13.*
 
 Source references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** marks a claim checked by reading the pinned source or by running the pinned EELS or the pinned fixtures (environment and reproduction: [REVIEW §2](../REVIEW.md)); **[I]** marks an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -66,7 +66,7 @@ at `59c1473d` [V: read] in order.
 1. If any payload transaction is the empty byte string, raise `InvalidBlock`
    (`new_payload.py:104–105`). The Lean caller returns `PayloadError.emptyTransaction`
    at the first such index before entering the block-hash check.
-2. Require `is_valid_block_hash` (`:23–42`). The planned direct Lean helper
+2. Require `is_valid_block_hash` (`:23–42`). The direct Lean helper
    `isValidBlockHash` first checks for an empty transaction wire and returns
    `pure false` before any local Keccak query if it finds one (Q142). Otherwise,
    build the implied header with `_payload_header` (`validation_helpers.py:23–85`).
@@ -119,7 +119,7 @@ The payload's BAL bytes are only hashed at this level; `execute_block` compares 
 | `forks/amsterdam/stateless_guest.py::_default_failed_stateless_output` | 41–50 | `zeroSentinel` (`STFSpec/Stateless/Output.lean`) | supplied; §7 complete field and byte equations; §4 controls |
 | `forks/amsterdam/stateless_guest.py::deserialize_stateless_input` | 26–38 | `deserializeStatelessInput` (`STFSpec/Stateless/InputDecode.lean`) | R2 prefix diagnostics and selected typed body runtime. §4 complete controls and §7 canonicality and witness row bounds |
 | `forks/amsterdam/stateless_guest.py::run_stateless_guest` | 53–64 | `runStatelessGuest{,Checked}` | open |
-| `forks/amsterdam/execution_engine/new_payload.py::is_valid_block_hash` | 23–42 | `isValidBlockHash` (planned) | Q142 selects the direct empty-wire rejection and the reached header comparison. §7 specifies both complete raw action equations. |
+| `forks/amsterdam/execution_engine/new_payload.py::is_valid_block_hash` | 23–42 | `isValidBlockHash` in `STFSpec/Stateless/PayloadHeader.lean` | The public Q142 check returns false for an empty transaction wire before any oracle request. Otherwise it compares the hash of the implied header with the advertised value. §7 gives its two private action equations. |
 | `forks/amsterdam/execution_engine/new_payload.py::is_valid_versioned_hashes` | 45–67 | `isValidVersionedHashes` and private `checkVersionedHashes` (`STFSpec/Stateless/VersionedHashes.lean`) | Both use the ordered EthBlock decoder and exact hash sequence comparison. The private adapter retains a reached decode error as a `PayloadError`. See §4 controls and §7 laws. |
 | `forks/amsterdam/execution_engine/new_payload.py::execute_new_payload_request` | 70 | `executeNewPayloadRequest` | backend-generic |
 | `forks/amsterdam/execution_engine/types.py::MAX_EXTRA_DATA_BYTES` | 33 | `maxExtraDataBytes : Nat` | supplied transparent alias of `Fork.Amsterdam.MAX_EXTRA_DATA_BYTES` (F8); payload SSZ limit |
@@ -621,16 +621,14 @@ the decoded-value bridge remain open (§10).
   header digest is an observer value. The repository does not commit these
   comparisons, and the assembly declarations are private.
 
-- **Raw R7 block-hash boundary (Q142).** An out-of-tree comparison runs pinned
-  EELS in both interpreter modes against a guarded Lean prototype. An empty
-  wire alone and an empty wire after a valid wire both return false with no
-  Keccak request. The transaction-free case and two other admitted
-  controls compare complete ordered query preimages and answers. The Lean
-  comparison receives the caller-acquired F20 empty trie root. Pinned EELS
-  hashes the empty trie locally when that root is reached. The repository
-  does not commit this comparison or the prototype. The tracked direct helper
-  still needs those controls, its complete action laws and an enclosing R7
-  precedence case combining an empty wire with a wrong block hash.
+- **Raw R7 block-hash boundary (Q142).** Out-of-tree controls compare the
+  public Lean helper with pinned EELS in both interpreter modes. An empty
+  wire alone and an empty wire after a valid wire both return false with
+  no Keccak request. The transaction-free case and two other admitted
+  controls compare 12 ordered query pairs with 3,716 complete preimage
+  bytes. Lean receives the caller-acquired F20 empty trie root. Pinned EELS
+  hashes the empty trie locally when it reaches that root. The enclosing
+  R7 precedence control for an empty wire and a wrong block hash remains open.
 
 **Payload transaction root controls.** `PayloadTransactionsRootControls.lean`
 checks the complete roots of seven captured payloads from the pinned EEST
@@ -1217,7 +1215,7 @@ def encodeExecutionRequests : ExecutionRequests → Array ByteArray             
 def payloadHeader (consts : HashConsts) : ExecutionPayload → Hash32 → ExecutionRequests → m Header            -- internal, total; trie roots queried
 def payloadTransactionToBlockTransaction : ByteArray → Except TxDecodeError BlockTx     -- internal
 def payloadBlock (consts : HashConsts) : ExecutionPayload → Hash32 → ExecutionRequests → m (Except PayloadError Block) -- internal
-def isValidBlockHash (consts : HashConsts) : ExecutionPayload → Hash32 → ExecutionRequests → m Bool           -- public, planned Q142
+def isValidBlockHash (consts : HashConsts) : ExecutionPayload → Hash32 → ExecutionRequests → m Bool           -- public, Q142
 def isValidVersionedHashes : NewPayloadRequest → Bool                                   -- public
 def executeNewPayloadRequest (consts : HashConsts) (req : NewPayloadRequest) (pre : PreState m)
     (ctx : ChainContext) :
@@ -1845,8 +1843,9 @@ an outcome as input, makes no queries and selects no validation phase.
   give the complete byte sequence. The inverse
   `decodeExecutionRequests ∘ encodeExecutionRequests = .ok` (`EthConformance`)
   remains open.
-- [C] **L-payload-header (Q142, planned).** Under plain `Monad` and
-  `KeccakQuery`, use the guard `p.transactions.any (fun tx => tx.size == 0)`.
+- [C] **L-payload-header (Q142).** The two private checked action equations
+  use plain `Monad` and `KeccakQuery`. The guard is
+  `p.transactions.any (fun tx => tx.size == 0)`.
   If `∃ tx ∈ p.transactions, tx.size = 0`, the complete action is
   `isValidBlockHash consts p pbr rq = pure false`. If
   `∀ tx ∈ p.transactions, tx.size ≠ 0`, the complete action is
@@ -1956,10 +1955,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   and the Boolean with its private whole-sequence law are supplied (§§3–5 and 7).
   The private versioned-hash adapter supplies the selected diagnostic (§7).
   The private implied header, indexed conversion and block assembly are supplied
-  under §§3–4 and 7. Q142 specifies the direct block-hash guard and its two
-  action equations. The helper implementation and proofs, adapter use in R7,
-  enclosing validation order, outcome routing and payload execution caller
-  remain open.
+  under §§3–4 and 7. The public Q142 block-hash check and its two private
+  action equations are supplied. Adapter use in R7, enclosing validation order,
+  outcome routing and the payload execution caller remain open.
   Optimized-source agreement at the reserved envelope tag and the O12 host
   obligations remain separate (DISC-001/006).
 
