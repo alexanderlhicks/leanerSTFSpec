@@ -93,12 +93,19 @@ private theorem versionedHashes_iff (req : NewPayloadRequest) :
   rw [← observed]
   exact ⟨fun h => congrArg Array.toList h, Array.toList_inj.mp⟩
 
+/-- Check the requested versioned hashes and keep a decode failure as a diagnostic. The first
+decode failure, at transaction `index` with `error`, gives
+`invalidVersionedHashes (some (index, error))`. A successful collection that differs from
+`req.versionedHashes` gives `invalidVersionedHashes none`. EELS returns `False` in both cases
+and has no counterpart of the index and error. EELS
+`src/ethereum/forks/amsterdam/execution_engine/new_payload.py:45–67` at the pin. -/
 private def checkVersionedHashes (req : NewPayloadRequest) : Except PayloadError Unit :=
   match collectHashes req.executionPayload.transactions with
   | .error (index, error) => .error (.invalidVersionedHashes (some (index, error)))
   | .ok hashes =>
     if hashes == req.versionedHashes then .ok () else .error (.invalidVersionedHashes none)
 
+/-- `checkVersionedHashes` succeeds exactly when the public `isValidVersionedHashes` is `true`. -/
 private theorem checkVersionedHashes_erases (req : NewPayloadRequest) :
     (checkVersionedHashes req).isOk = isValidVersionedHashes req := by
   delta checkVersionedHashes isValidVersionedHashes
@@ -111,29 +118,31 @@ private theorem checkVersionedHashes_erases (req : NewPayloadRequest) :
       else .error (.invalidVersionedHashes none)).isOk = (hashes == req.versionedHashes)
     cases hashes == req.versionedHashes <;> rfl
 
+/-- `checkVersionedHashes` returns `invalidVersionedHashes (some (index, error))` exactly when
+collecting the hashes fails at `index` with `error`. -/
 private theorem checkVersionedHashes_decoder_failure (req : NewPayloadRequest)
     (index : Nat) (error : TxDecodeError) :
     checkVersionedHashes req = .error (.invalidVersionedHashes (some (index, error))) ↔
       collectHashes req.executionPayload.transactions = .error (index, error) := by
   cases observed : collectHashes req.executionPayload.transactions with
   | error failure =>
-    obtain ⟨atIndex, decodeError⟩ := failure
+    obtain ⟨_, _⟩ := failure
     simp [checkVersionedHashes, observed]
   | ok hashes =>
     cases same : hashes == req.versionedHashes <;> simp [checkVersionedHashes, observed, same]
 
+/-- `checkVersionedHashes` returns `invalidVersionedHashes none` exactly when collecting the
+hashes succeeds with a sequence that differs from `req.versionedHashes`. -/
 private theorem checkVersionedHashes_mismatch (req : NewPayloadRequest) :
     checkVersionedHashes req = .error (.invalidVersionedHashes none) ↔
-      ∃ (hashes : Array VersionedHash), collectHashes req.executionPayload.transactions = .ok hashes ∧
-        hashes.toList ≠ req.versionedHashes.toList := by
+      ∃ (hashes : Array VersionedHash),
+        collectHashes req.executionPayload.transactions = .ok hashes ∧
+          hashes.toList ≠ req.versionedHashes.toList := by
   cases observed : collectHashes req.executionPayload.transactions with
   | error failure =>
-    obtain ⟨atIndex, decodeError⟩ := failure
     simp [checkVersionedHashes, observed]
   | ok hashes =>
-    by_cases same : hashes = req.versionedHashes
-    · simp [checkVersionedHashes, observed, same]
-    · simp [checkVersionedHashes, observed, same]
-
+    by_cases same : hashes = req.versionedHashes <;>
+      simp [checkVersionedHashes, observed, same]
 
 end STFSpec.Stateless
