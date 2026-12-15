@@ -41,6 +41,8 @@ def depositEventSignatureHash : Base.Hash32 :=
   Base.Hash32.ofBytes32
     (Base.FixedBytes.ofNat 0x649bbc62d0e31342afea4e5cd82d4049e7e1ee912fc0889aa790803be39038c5)
 
+/-- The deposit event topic is the 32 big-endian bytes of the EELS constant, most significant
+first. -/
 private theorem depositEventSignatureHash_bytes :
     depositEventSignatureHash.toBytes.toList =
       [0x64, 0x9b, 0xbc, 0x62, 0xd0, 0xe3, 0x13, 0x42,
