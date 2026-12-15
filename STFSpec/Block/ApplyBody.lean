@@ -179,9 +179,16 @@ private theorem applyBodyPrefix_run (system : SystemAddrs) (env : BlockEnvironme
   generalize (runBodySystemPrelude system env acc runSystem).run.run = outcome
   rcases outcome with fail | ⟨error | reached⟩ <;> rfl
 
-
 open STFSpec.State
 
+/-- Build the transaction environment of a system call to `target` with call data `data`.
+The origin is the configured system address, and the call is not a creation. The gas limit
+and the execution grant are the configured system gas, and the gas price is the block base
+fee. The state gas reservoir is the storage-set cost times the configured maximum number of
+storage writes for each call. The value and the calldata floor are zero. The access lists, the
+blob hashes and the authorizations are empty. The index in the block and the transaction hash
+are absent.
+EELS `src/ethereum/forks/amsterdam/fork.py:750–772` at the pin. -/
 private def systemTransactionEnvironment {m : Type → Type} [Monad m] (config : BlockConfig m)
     (env : BlockEnvironment) (target : Address) (data : ByteArray) : TransactionEnvironment where
   origin := config.system.systemAddress
@@ -201,6 +208,16 @@ private def systemTransactionEnvironment {m : Type → Type} [Monad m] (config :
   indexInBlock := none
   txHash := none
 
+/-- Run one system call to `target` with call data `data` through the supplied `execute`.
+The call uses `systemTransactionEnvironment`, the empty address set and a world over a fresh
+transaction state on the block state of `acc`. An internal failure of `execute` passes
+through, and a VM fault becomes `BlockError.ofVmFault`. On success, the definition updates
+the BAL builder of `acc` from the reached transaction state, and an update error becomes
+`BlockError.ofBalUpdateError`. Then `incorporateTxIntoBlock` merges the observed transaction
+into the block state. The result is the call output with the unchanged block output, the
+merged block state and the updated builder. EELS
+`src/ethereum/forks/amsterdam/fork.py:724–780` and
+`src/ethereum/forks/amsterdam/state_tracker.py:804–858` at the pin. -/
 private def processUncheckedSystemTransaction {m : Type → Type} [Monad m] (config : BlockConfig m)
     (env : BlockEnvironment) (acc : BlockAcc m) (target : Address) (data : ByteArray)
     (execute : RunnerEnv m → BlockEnvironment → TransactionEnvironment → AddrSet → VmWorld m →
@@ -219,8 +236,16 @@ private def processUncheckedSystemTransaction {m : Type → Type} [Monad m] (con
         let next := (incorporateTxIntoBlock observed).1
         pure (.ok (.ok (output, acc.1, next, builder))))
 
-private theorem processUncheckedSystemTransaction_run {m : Type → Type} [Monad m] (config : BlockConfig m)
-    (env : BlockEnvironment) (acc : BlockAcc m) (target : Address) (data : ByteArray)
+/-- The checked run of `processUncheckedSystemTransaction` calls `execute` on
+`systemTransactionEnvironment`, the empty address set and a world over `TxState.new acc.2.1`.
+An internal failure passes through, and a VM fault becomes `BlockError.ofVmFault`. After a
+successful call, `updateBuilderFromTx` runs on the builder of `acc`, and an update error
+becomes `BlockError.ofBalUpdateError`. Success returns the output with `acc.1`, the first
+component of `incorporateTxIntoBlock observed` and the new builder. The equation holds by
+`rfl`. -/
+private theorem processUncheckedSystemTransaction_run {m : Type → Type} [Monad m]
+    (config : BlockConfig m) (env : BlockEnvironment) (acc : BlockAcc m) (target : Address)
+    (data : ByteArray)
     (execute : RunnerEnv m → BlockEnvironment → TransactionEnvironment → AddrSet → VmWorld m →
       m (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld m))) :
     (processUncheckedSystemTransaction config env acc target data execute).run.run =

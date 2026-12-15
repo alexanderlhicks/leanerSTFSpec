@@ -1594,28 +1594,32 @@ separate obligations.
   the transaction scan at index zero. A nominal returned frame halt does not
   end the prefix. The repository does not commit these controls.
 
-- **Block RLP size (R-EB).** A focused exact-owner observer compares the
-  size and complete encoded block of 12 authenticated Amsterdam payloads
-  with pinned EELS in both interpreter modes. These cover 9,829 wire
-  bytes, nine legacy and five typed transactions, and two withdrawals.
-  Controls exercise typed byte-string prefix boundaries, acceptance at
-  the exact size limit and rejection one byte below it.
+- **Block RLP size (R-EB).** An out-of-tree comparison checks the size and
+  complete encoded block of 12 authenticated Amsterdam payloads against pinned
+  EELS in both interpreter modes. These cover 9,829 wire bytes, nine legacy
+  and five typed transactions, and two withdrawals. Out-of-tree controls
+  exercise typed byte-string prefix boundaries, acceptance at the exact size
+  limit and rejection one byte over it. The repository does not commit this
+  comparison or these controls.
 
-- **Post-body commitments (R-EB).** Five archived body projections check
-  the complete implied header and BAL wire bytes, all 45 checked fields and
-  the ordered local Keccak inputs and answers with the archived state-root
-  result supplied. Direct controls check the exact extracted diff received
-  by the root provider, including a deletion tombstone, its recorded order
-  and a complete code write. A root failure stops before local queries.
-  Reached local commitments precede a gas mismatch.
+- **Post-body commitments (R-EB).** Five out-of-tree archived body
+  projections check the complete implied header and BAL wire bytes, all 45
+  checked fields and the ordered local Keccak inputs and answers with the
+  archived state-root result supplied. Out-of-tree direct controls check the
+  exact extracted diff received by the root provider, including a deletion
+  tombstone, its recorded order and a complete code write. The repository
+  does not commit these controls. The private `checkBlockExecutionResult`
+  laws prove that a root failure stops before local queries and that reached
+  local commitments precede a gas mismatch (§7).
 
-- **Unchecked system action.** Focused interpreted controls compare the
-  complete system environment, nominal transaction output and reached
-  State and BAL observations with both pinned EELS modes. The supplied
-  runner exercises successful execution, a nominal halt and a reached
-  failure. A provider failure during the BAL update stops before state
-  incorporation. Lean also checks the outer internal failure and unchanged
-  block output. The tests use a supplied top-level action.
+- **Unchecked system action.** Out-of-tree interpreted controls compare the
+  complete system environment, nominal transaction output and reached State
+  and BAL observations with both pinned EELS modes. The supplied runner
+  exercises successful execution, a nominal halt and a reached failure. A
+  provider failure during the BAL update stops before state incorporation.
+  The out-of-tree Lean controls also check the outer internal failure and the
+  unchanged block output. They use a supplied top-level action. The
+  repository does not commit these controls.
 
 - **Receipt RLP.** `ReceiptRlpControls.lean` imports only the Block facade.
   Its private clients identify the named instance, prove the §7 whole-model
