@@ -6483,3 +6483,130 @@ private theorem deserializeStatelessInput_ok_iff (wire : ByteArray) (a : Statele
     exact full_inverse_from_children a support actual_payload_inverse actual_aggregate_inverse
 
 end STFSpec.Stateless.Decoder.Canonicality
+
+namespace STFSpec.Stateless.Decoder.VariableList
+
+open STFSpec.Base STFSpec.Stateless
+
+/-- If `readFrame body = .ok rows`, then `4 * rows.length ≤ body.size`. -/
+private theorem frame_rows_le_size (body : Bytes) (rows : List Bytes)
+    (accepted : readFrame body = .ok rows) : 4 * rows.length ≤ body.size := by
+  rcases (readFrame_eq_ok_iff body rows).mp accepted with ⟨_, rfl⟩ | ⟨_, _, upper, _, _⟩
+  · simp
+  · rw [readFrame_count body rows accepted]
+    omega
+
+/-- If `decodeWitnessBody body = .ok w`, then every state row of `w` has at most 1024 bytes,
+`4 * w.state.size + 12 ≤ body.size` and `w.state.size < 2 ^ 30`. -/
+private theorem decoded_witness_row_budget (body : Bytes) (w : ExecutionWitness)
+    (accepted : decodeWitnessBody body = .ok w) :
+    (∀ row ∈ w.state.toList, row.size ≤ 1024) ∧
+      4 * w.state.size + 12 ≤ body.size ∧ w.state.size < 2 ^ 30 := by
+  obtain ⟨fields, decoded, valid, rfl⟩ := (decodeWitness_exact body w).mp accepted
+  obtain ⟨_, _, _, _, _, readState, _, _⟩ := (readWitnessLists_layout body fields).mp decoded
+  have rows := frame_rows_le_size _ _ readState
+  have ⟨stateExtent, _, wholeExtent, endBound, _⟩ := witness_slices_extents body fields decoded
+  have count : (witnessOfLists fields).state.size = fields.state.length := by
+    change (fields.state.map Bytes.toByteArray).toArray.size = fields.state.length
+    simp only [List.size_toArray, List.length_map]
+  refine ⟨valid.1, ?_, ?_⟩
+  · rw [count]
+    omega
+  · rw [count]
+    omega
+
+end STFSpec.Stateless.Decoder.VariableList
+
+namespace STFSpec.Stateless
+
+open STFSpec.Base STFSpec.Codec STFSpec.Stateless.Decoder
+
+/-- If `deserializeStatelessInput wire = .ok a`, then `InputFrame.readFrame` splits the body
+after the schema identifier into a request slice, a witness slice and a chain id. The two
+slices decode, and `a` is the input built from the decoded request, the decoded witness and
+the chain id. -/
+private theorem admitted_body (wire : ByteArray) (a : StatelessInput)
+    (accepted : deserializeStatelessInput wire = .ok a) :
+    ∃ requestSlice witnessSlice chainId request witness,
+      InputFrame.readFrame
+          ((Bytes.ofByteArray wire).extract schemaIdSize (Bytes.ofByteArray wire).size) =
+        .ok (requestSlice, witnessSlice, chainId) ∧
+      decodeRequest requestSlice = .ok request ∧
+      VariableList.decodeWitnessBody witnessSlice = .ok witness ∧
+      a = ⟨request, witness, chainId⟩ := by
+  obtain ⟨_, _, admitted⟩ :=
+    prefix_success wire a ((Canonicality.production_ok_iff wire a).mp accepted)
+  cases frame : InputFrame.readFrame
+      ((Bytes.ofByteArray wire).extract schemaIdSize (Bytes.ofByteArray wire).size) with
+  | error error => simp only [decodeBody, bind, Except.bind, frame, reduceCtorEq] at admitted
+  | ok triple =>
+    obtain ⟨requestSlice, witnessSlice, chainId⟩ := triple
+    cases request : decodeRequest requestSlice with
+    | error error =>
+      simp only [decodeBody, bind, Except.bind, frame, request, reduceCtorEq] at admitted
+    | ok requestValue =>
+      cases witness : VariableList.decodeWitnessBody witnessSlice with
+      | error error =>
+        simp only [decodeBody, bind, Except.bind, frame, request, witness,
+          reduceCtorEq] at admitted
+      | ok witnessValue =>
+        simp only [decodeBody, bind, Except.bind, frame, request, witness, pure, Except.pure,
+          Except.ok.injEq] at admitted
+        exact ⟨requestSlice, witnessSlice, chainId, requestValue, witnessValue, rfl, request,
+          witness, admitted.symm⟩
+
+/-- If `deserializeStatelessInput wire = .ok a`, then every state row of `a.witness` has at
+most 1024 bytes, `4 * a.witness.state.size + 30 ≤ wire.size` and
+`a.witness.state.size < 2 ^ 30`. -/
+private theorem admitted_node_budget (wire : ByteArray) (a : StatelessInput)
+    (accepted : deserializeStatelessInput wire = .ok a) :
+    (∀ row ∈ a.witness.state.toList, row.size ≤ 1024) ∧
+      4 * a.witness.state.size + 30 ≤ wire.size ∧ a.witness.state.size < 2 ^ 30 := by
+  let input := Bytes.ofByteArray wire
+  let body := input.extract schemaIdSize input.size
+  obtain ⟨rq, wi, chain, r, w, frame, -, witness, rfl⟩ := admitted_body wire a accepted
+  obtain ⟨_, _, start, upper, _, slice, _⟩ :=
+    (InputFrame.readFrame_eq_ok_iff body rq wi chain).mp frame
+  have wiSize : wi.size = body.size - InputFrame.witnessStart body := by
+    rw [slice, Bytes.size_extract, Nat.min_self]
+  have bodySize : body.size = wire.size - 2 := by
+    dsimp only [body, input]
+    rw [Bytes.size_extract, Nat.min_self, Bytes.size_ofByteArray]
+    rfl
+  obtain ⟨width, budget, internalCount⟩ :=
+    VariableList.decoded_witness_row_budget wi w witness
+  change _ ∧ 4 * w.state.size + 30 ≤ wire.size ∧ _
+  exact ⟨width, by omega, internalCount⟩
+
+end STFSpec.Stateless
+
+namespace STFSpec.Stateless.Decoder.VariableList
+
+open STFSpec.Base STFSpec.Stateless
+
+/-- If `decodeWitnessBody body = .ok w`, then `w` has at most `maxWitnessHeaders` headers,
+and each header has at most `maxBytesPerHeader` bytes. -/
+private theorem decoded_witness_header_bounds (body : Bytes) (w : ExecutionWitness)
+    (accepted : decodeWitnessBody body = .ok w) :
+    w.headers.size ≤ maxWitnessHeaders ∧
+      (∀ header ∈ w.headers.toList, header.size ≤ maxBytesPerHeader) := by
+  obtain ⟨_, _, valid, rfl⟩ := (decodeWitness_exact body w).mp accepted
+  exact valid.2.2
+
+end STFSpec.Stateless.Decoder.VariableList
+
+namespace STFSpec.Stateless
+
+open STFSpec.Base STFSpec.Codec STFSpec.Stateless.Decoder
+
+/-- If `deserializeStatelessInput wire = .ok a`, then `a.witness` has at most
+`maxWitnessHeaders` headers, and each header has at most `maxBytesPerHeader` bytes. -/
+private theorem admitted_header_bounds (wire : ByteArray) (a : StatelessInput)
+    (accepted : deserializeStatelessInput wire = .ok a) :
+    a.witness.headers.size ≤ maxWitnessHeaders ∧
+      (∀ header ∈ a.witness.headers.toList, header.size ≤ maxBytesPerHeader) := by
+  obtain ⟨_, witnessSlice, _, _, witnessValue, -, -, witness, rfl⟩ :=
+    admitted_body wire a accepted
+  exact VariableList.decoded_witness_header_bounds witnessSlice witnessValue witness
+
+end STFSpec.Stateless

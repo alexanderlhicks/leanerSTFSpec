@@ -1,6 +1,6 @@
 # `EthVmRunner`: message-call and create execution, child frames, precompile dispatch, termination
 
-*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, raw precompile adapter, local Q138 precompile adapter, private message selection and nested creation stages, top-level value-transfer charge, authorization fold, top-level frame preparation with the shared Q132 price, local checked preparation rollback (Q137), and checked post-dispatch output projection (R-TOP-3) supplied. Date: 2026-12-11. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, raw precompile adapter, local Q138 precompile adapter, private message selection and nested creation stages, top-level value-transfer charge, authorization fold, top-level frame preparation with the shared Q132 price, local checked preparation rollback (Q137), checked post-dispatch output projection (R-TOP-3), private top dispatch and private ordinary segment supplied. Date: 2026-12-14. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F3, F8, F10, F11, F12, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D13, D14, D17, D22, D23, D24, D26 · questions: B11/Q28, B12/Q4, B14, F11, Q6/Q20, Q83, Q91, Q108, Q121, Q129, Q137, Q138.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference not yet checked by proof or execution. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -226,9 +226,9 @@ Preserve it through execution and use the internal settled result at resume
 | `forks/amsterdam/vm/interpreter.py::TransactionOutput` | 86 | `structure TransactionOutput` | Raw carrier supplied. The local top-level paths retain the Nat refund abstraction (Q66). The actual returned refund range remains open. |
 | `forks/amsterdam/vm/interpreter.py::charge_value_transfer_to_non_alive_account` | 119 | `chargeValueTransferToNonAliveAccount` | Standalone charge using the Q132 new-account price, with complete private result checks (§§4–5 and 7). |
 | `forks/amsterdam/vm/interpreter.py::create_evm` | 133–232 | `createEvm` in `STFSpec/Vm/Runner/CreateEvm.lean` | Supplied preparation with typed halts inside `VmM`. Copies the supplied VM config and system address into immutable context (F8). The creation charge reads the Q132 new-account observer. |
-| `forks/amsterdam/vm/interpreter.py::process_top_level` | 235 | `processTopLevelChecked` | The internal `prepareTopLevel` in `STFSpec/Vm/Runner/TopPreparation.lean` supplies :261–288 and the Q137 halt pair. `Internal.projectTopLevelOutput` in `STFSpec/Vm/Runner/TopOutput.lean` supplies the projection of :295–321 with a returned baseline bound and the existing refund diagnostic. Dispatch, tracing and the full checked entry remain open (§7). |
+| `forks/amsterdam/vm/interpreter.py::process_top_level` | 235 | `processTopLevelChecked` | The internal `prepareTopLevel` in `STFSpec/Vm/Runner/TopPreparation.lean` supplies :261–288 and the Q137 halt pair. `Internal.projectTopLevelOutput` in `STFSpec/Vm/Runner/TopOutput.lean` supplies the projection of :295–321 with a returned baseline bound and the existing refund diagnostic. Private `prepareTopDispatch` supplies the reached preparation-to-dispatch handoff in `STFSpec/Vm/Runner/MessageDispatch.lean`. Execution after that handoff, tracing and the full checked entry remain open (§7). |
 | `forks/amsterdam/vm/interpreter.py::process_create` | 324 | `processCreate` | |
-| `forks/amsterdam/vm/interpreter.py::process_call` | 395 | `processCall`, `prepareMessageTransfer`, `runFrame`, `runPrecompile` | The supplied preparation covers :414–431, before dispatch. The loop becomes `runFrame`. |
+| `forks/amsterdam/vm/interpreter.py::process_call` | 395 | `processCall`, `prepareMessageTransfer`, `runFrame`, `runPrecompile` | The supplied preparation covers :414–431, before dispatch. The ordinary segment below covers repeated fetches through the first frame exit or child suspension. |
 | `forks/amsterdam/vm/eoa_delegation.py::SET_CODE_TX_MAGIC` | 35 | `SET_CODE_TX_MAGIC : Bytes := 0x05` | |
 | `forks/amsterdam/vm/eoa_delegation.py::NULL_ADDRESS` | 39 | `NULL_ADDRESS : Address := 0` | Supplied in `STFSpec/Vm/Runner/SetDelegation.lean`. |
 | `forks/amsterdam/vm/eoa_delegation.py::recover_authority` | 112 | `recoverAuthority` | Supplied in `STFSpec/Vm/Runner/RecoverAuthority.lean`. Direct `Secp256k1.recover` dependency (D26) and ordered diagnostics and query actions (Q129, R-AUTH-1). |
@@ -425,8 +425,40 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:414–448` | Private `prepareAndDispatch` in the same module | Bind the actual `prepareMessageTransfer`. Its fault skips selection. On success use its reached frame and world and keep its entry snapshot. This is the local selection, not the loop or composed `processCall`. |
 | `vm/interpreter.py:414–448,450–468` and `vm/__init__.py:221,226–228` at the pin, with F11 and Q138 | Private `prepareMeteredDispatch` and `MeteredDispatch.nonTopReady?` in the same module | Prepare and select once, retaining the reached meter's equality to the opening meter before selection. Prove complete lawful-action erasure to `prepareAndDispatch`. Only a selected completion can supply the F11 carrier and separate return-grant bound. The two opening premises and the composed caller remain open. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:295–321,432–448,450–468` and `vm/gas.py:558–591` at the pin | Private `MeteredDispatch.projectSelectedTop?` in the same module | Use the exact selected result and a proof that the opening baseline fits the supplied transaction reservoir. An ordinary handoff returns `none`. A disabled or enabled completion uses `projectTopLevelOutput` without replaying any action. A reached refund conversion fault is a selected error inside `some`. |
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:261–293,414–448` | Private `prepareTopDispatch` in the same module | Run checked preparation once. Return its typed halt and entry paid set, keep a successful creation handoff before creation effects, or pass the reached call context and opening frame to metered dispatch once. The result retains the successfully prepared paid set. Both actions use the reached world and propagate outer VM faults. |
+
+### Supplied private ordinary segment
+
+| Pinned EELS source | Lean declaration | Domain, effects and ordered failures |
+|---|---|---|
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:438–445` | Private `ordinarySegment` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Follow the actual fetched step in one immutable context. Each continuation passes the reached frame and world to the next iteration. The first frame exit or child suspension returns its exact indexed result and reached world. The supplied fuel counts each attempted fetch, including the final one. Zero fuel produces the F14 internal diagnostic at the current depth before any fetch. A fetched VM fault propagates through the existing VM action. |
 
 ## 4. Tests
+
+- **Private top preparation and dispatch.** The same-owner `Id` law proves the
+  complete result and world of preparation, including the typed halt, a
+  successful creation handoff, and a reached call through the existing
+  selector. Out-of-tree controls cover address collision, creation before
+  reset, a nonzero transfer to the IDENTITY precompile, an ordinary nonzero
+  transfer, and a reached State fault during transfer. An out-of-tree run of
+  an authenticated signed Amsterdam STOP transaction checks the prepared
+  ordinary frame through its receipt and ordered provider observations. The
+  repository does not commit these controls, and `prepareTopDispatch` is
+  private.
+
+- **Private ordinary segment.** Same-owner laws at `Id` prove the zero fuel
+  result, the complete routing of a single fetch, exclusion of a returned
+  continuation, and preservation of a completed result with more fuel.
+  Out-of-tree controls check STOP at the final fuel unit, end of code, invalid
+  opcode, out-of-gas and REVERT. In the reached STATICCALL suspension they
+  check the held PC and stack, target and gas grant, ordered provider reads
+  and the transient write performed by the ordinary prefix. A fuel cut one
+  unit earlier performs neither account read. Out-of-tree typed controls check
+  the complete missing-witness payload and the distinct depth-tagged fuel
+  failure. An out-of-tree variant of the signed STOP transaction control in
+  `GoldenStopTransactionControls.lean` uses the private segment and keeps the
+  existing receipt and provider checks. The repository does not commit these
+  controls, and `ordinarySegment` is private.
 
 - **Message entry preparation.** `MessageEntryControls.lean` checks the
   complete literal run equation with only `Monad`, plus actual State transfers
@@ -1013,6 +1045,15 @@ pinned value and the separately coherent F20 topic. This adds no admission
 predicate on arbitrary raw RunnerEnv/FrameCtx, Step/Exec, independent gas laws or
 StateT actions.
 
+**Private ordinary segment (supplied).** Structural recursion decreases the
+explicit Nat fuel only on a reached continuation. At `Id`, the zero and
+successor equations characterize the complete action through `runVmChecked`.
+A VM fault keeps its exact payload inside the checked result. A successful
+frame exit or suspension keeps the exact reached world. Increasing fuel
+preserves a completed result, including a typed VM fault. The segment stops
+at the first child request. The caller still supplies settlement, child
+execution, resumption and the per-frame policy.
+
 **Structural** [T]: the mutual definition is accepted by `termination_by` with the measure of R-TERM-1 (G3). No `partial`, no global fuel, no helper without its own measure.
 
 **Settlement** [C]: after `processCall`/`processCreate` returns `r` with `r.error = some _`: for non-top frames, `ChildSettled r.frame true` (spill 0, refund 0, reservoir = baseline, committed spill 0 for non-top frames), the transaction state equals the snapshot taken at entry of that call (processCall) or of the create (processCreate), and observations are a superset of those at entry (EthState). On `r.error = none`, the non-top child satisfies `ChildSettled r.frame false`. Top-level settlement has its separate entry/committed-spill law. Halts additionally have `r.frame.gasMeter.gasLeft = 0` and `r.output = ∅`.
@@ -1107,6 +1148,14 @@ opening potential bound separately through the meter equality. Apply
 `toNonTop` for F11 and `returned_le_grant` for the additional bound, retaining
 the exact selected result. The reached premises and actual caller proofs
 remain open.
+
+**Private top dispatch handoff (supplied).** The complete `Id` equation for
+`prepareTopDispatch` binds checked preparation before inspecting the creation
+flag. A typed halt returns the original paid set and the restored world. A
+successful creation retains its context, opening frame, paid set and world
+for R-CRE-1. A successful call uses that world for `prepareMeteredDispatch`;
+its result carries the original opening frame and reached selection. The
+private handoff leaves execution and final output projection to the caller.
 
 **Authorization recovery (Q129, supplied).** The operation follows the
 R-AUTH-1 branches in `eoa_delegation.py:132–152` at `59c1473d`. The two
@@ -1281,9 +1330,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Checked preparation-halt paid-write result (Q137):** the internal helper
   supplies the checked pair in R-TOP-2 and returns the successful preparation
-  unchanged. Compose it with dispatch and the R-TOP-3 projection. Prove
-  the pinned ordinary and system caller projection with the reached reads and restored State. This does not
-  require equality with a retained mutable source set alias.
+  unchanged. The private top dispatch handoff supplies the reached creation
+  and call inputs. Wire them into execution and the R-TOP-3 projection.
+  Prove the pinned ordinary and system caller projection with the reached
+  reads and restored State. Q137 specifies the returned set at the call
+  boundary.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
   exact reached outer fault at Id and the empty-list bypass. Checked forwarding
@@ -1341,7 +1392,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
-- **Termination is unproved.** The measure is a design; no recursive runner definition exists. §3 lists the supplied declarations. G2 (whole-iteration progress), G3 (structural termination), G4–G6 (soundness, completeness/monotonicity, sufficiency) and G7 (internal-error freedom) are all "planned". The Φ argument in §7 is an inference from reading `gas.py` and the handlers.
+- **Recursive runner termination.** The private ordinary segment terminates
+  on its supplied fuel and stops at the first child suspension (§7). The
+  recursive runner still needs the staged measure and the proof that a
+  complete parent iteration, including child execution and resume, decreases
+  Φ. G2–G7 remain open for the composed runner and guest.
 - **Φ + 1 per frame is only a candidate.** It relies on "every continuing opcode costs ≥ 1 execution gas" and "a child returns ≤ the potential it was granted", neither proved; the stipend accounting (2300 returned through `restore_child_gas` on preflight failure, or inside `sub_call` to the child) is covered only by the inequality `transfer cost − stipend = 9000`.
 - **Top-level refund range.** The R-TOP-3 helper supplies the local
   check and existing conversion fault. The private selected projection

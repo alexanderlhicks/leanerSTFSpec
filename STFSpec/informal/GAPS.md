@@ -1429,9 +1429,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Checked preparation-halt paid-write result (Q137):** the internal helper
   supplies the checked pair in R-TOP-2 and returns the successful preparation
-  unchanged. Compose it with dispatch and the R-TOP-3 projection. Prove
-  the pinned ordinary and system caller projection with the reached reads and restored State. This does not
-  require equality with a retained mutable source set alias.
+  unchanged. The private top dispatch handoff supplies the reached creation
+  and call inputs. Wire them into execution and the R-TOP-3 projection.
+  Prove the pinned ordinary and system caller projection with the reached
+  reads and restored State. Q137 specifies the returned set at the call
+  boundary.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
   exact reached outer fault at Id and the empty-list bypass. Checked forwarding
@@ -1489,7 +1491,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
-- **Termination is unproved.** The measure is a design; no recursive runner definition exists. §3 lists the supplied declarations. G2 (whole-iteration progress), G3 (structural termination), G4–G6 (soundness, completeness/monotonicity, sufficiency) and G7 (internal-error freedom) are all "planned". The Φ argument in §7 is an inference from reading `gas.py` and the handlers.
+- **Recursive runner termination.** The private ordinary segment terminates
+  on its supplied fuel and stops at the first child suspension (§7). The
+  recursive runner still needs the staged measure and the proof that a
+  complete parent iteration, including child execution and resume, decreases
+  Φ. G2–G7 remain open for the composed runner and guest.
 - **Φ + 1 per frame is only a candidate.** It relies on "every continuing opcode costs ≥ 1 execution gas" and "a child returns ≤ the potential it was granted", neither proved; the stipend accounting (2300 returned through `restore_child_gas` on preflight failure, or inside `sub_call` to the child) is covered only by the inequality `transfer cost − stipend = 9000`.
 - **Top-level refund range.** The R-TOP-3 helper supplies the local
   check and existing conversion fault. The private selected projection
@@ -1674,7 +1680,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Negative refund counter.** `U256(gas_meter.refund_counter)` (`vm/interpreter.py`, G4) raises if the counter is negative: the cast at `:279` is proved unreachable; the one at `:312` is unresolved. `negativeRefund` is reserved for it.
 - **EEST exception labels.** Mapping `blockchain_tests` `expectException` strings to constructors (for example the legacy `gasPrice < baseFee`, which EELS raises as `InvalidBlock`, and `txDecode`) is warning-only; validity is decisive (DECISIONS Q9).
 - **`TransactionTypeContractCreationError`** is believed unreachable after RLP decoding [I]. It needs an EthCodec lemma (`Address` cannot decode from the empty string).
-- **Lazy decode order** (R-AB step 3) matters only for which error is reported. The guest output is the same; `blockchain_tests` may observe it.
+- **Body prefix** (R-AB steps 1–3) supplies the two ordered system calls
+  and the scan starting at zero, with the system and transaction actions
+  supplied by the caller (§§3–4 and 7). The actual body must establish the
+  opening accumulator and BAL index zero, supply both actions and continue
+  with the post-execution stages only on success. Standalone and guest
+  integration remain open.
 - **`create_ether` of 0 to the coinbase and origin**: the BAL and state effects of a zero-amount touch depend on `EthState`'s `modify_state` and account-deletion rules, which were not re-read here.
 - **The `SYSTEM_ADDRESS` in the BAL**: whether the system caller is recorded as touched depends on G4's `process_top_level` reads. It is not pinned down here and needs a fixture check (`test_block_access_lists_system_call_reads.py` is the likely generator).
 - **Reference evidence:** rerun load-bearing historical codec experiments against locked 0.1.6; the review environment now matches the lock, but has not exhaustively validated transaction codecs.
@@ -1717,12 +1728,15 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Guest outcome projection.** `HeaderError`, `StatelessError`, `GuestOutcome`
   and the result projection are supplied (§§3–5 and 7). The header decoder and
   chain validation, error routing, classifier and checked guest composition
-  remain open. R3 and the O2 and O11 obligations remain separate.
+  remain open. Successful R2 admission now proves the header count and byte
+  bounds used at the R4 boundary (§7). R3 and the O2 and O11 obligations remain
+  separate.
 
 - **R7 payload errors and versioned hashes.** The nominal `PayloadError` carrier
   and the Boolean with its private whole-sequence law are supplied (§§3–5 and 7).
-  Producer and adapter integration, the enclosing order, outcome routing and
-  payload execution remain open. Optimized-source agreement at the reserved
+  The private implied header, indexed conversion and block assembly are supplied
+  under §§3–4 and 7. The raw block-hash policy, enclosing validation order,
+  outcome routing and the payload execution caller remain open. Optimized-source agreement at the reserved
   envelope tag and the O12 host obligations remain separate (DISC-001/006).
 
 - **Implemented protocol fork metadata.** The complete 21-constructor carrier,
@@ -1796,8 +1810,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   rootability proofs are supplied in §3/§4/§7. The selected R2 decoder supplies
   exact prefix diagnostics and whole-value controls. Its ordinary canonicality
   proof composes the actual payload and aggregate inverses with the witness,
-  request and input layouts. The generic Q87/Q88 decoder, source serialization
-  agreement, transport from successful decoding to request-root support,
+  request and input layouts. The private witness row-width and count bounds
+  follow from successful decoding (§7). The generic Q87/Q88 decoder, source
+  serialization agreement and transport from successful decoding to request-root support,
   request-root computation and O2, caller/guest execution, errors/fuel/F20/D5/backend/S2,
   source-host agreement and resource/security/cost/readiness obligations remain open.
   Other owners' X16 execution/hint migration remains separate, as recorded below.

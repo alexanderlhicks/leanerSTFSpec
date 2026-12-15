@@ -1,0 +1,175 @@
+/-
+Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
+-/
+
+import STFSpec.Block.BlockAcc
+import STFSpec.Block.SystemAddrs
+import STFSpec.Block.TransactionEnvelope
+import STFSpec.Vm.Core.Environments
+import STFSpec.Vm.Runner.Output
+
+/-!
+# Apply an Amsterdam block body
+
+Library `EthBlock`. Run the two supplied system actions before the transaction
+scan. The scan decodes each reached entry and runs the supplied transaction
+action before advancing. EELS `src/ethereum/forks/amsterdam/fork.py:815–828`.
+Spec guidance: `STFSpec/informal/modules/EthBlock.md` R-AB and §§3–4, 7.
+-/
+
+namespace STFSpec.Block
+
+open STFSpec.Vm.Runner
+
+/-- Scan the block transactions from `index`. Decode the entry at each index with
+`decodeTransaction`, then run `process` on the accumulator, the decoded transaction and the
+index. A decoder failure throws `BlockError.txDecode` with the index and the decoder
+error. After the last entry, return the accumulator.
+EELS `src/ethereum/forks/amsterdam/fork.py:827–828`. -/
+private def foldBlockTransactions {m : Type → Type} [Monad m] (transactions : Array BlockTx)
+    (process : BlockAcc m → Transaction → Nat → BlockM m (BlockAcc m))
+    (index : Nat) (acc : BlockAcc m) : BlockM m (BlockAcc m) :=
+  if hasNext : index < transactions.size then
+    match decodeTransaction transactions[index] with
+    | .error fault => throw (.txDecode index fault)
+    | .ok tx => do
+      let reached ← process acc tx index
+      foldBlockTransactions transactions process (index + 1) reached
+  else pure acc
+termination_by transactions.size - index
+
+/-- On `Id`, if `index` is at least the size of `transactions`, then the checked run of the
+scan returns `acc`. -/
+private theorem foldBlockTransactions_done (transactions : Array BlockTx)
+    (process : BlockAcc Id → Transaction → Nat → BlockM Id (BlockAcc Id))
+    (index : Nat) (acc : BlockAcc Id) (done : transactions.size ≤ index) :
+    ((foldBlockTransactions transactions process index acc).run.run) = .ok (.ok acc) := by
+  rw [foldBlockTransactions, dite_eq_right (Nat.not_lt_of_ge done)]
+  rfl
+
+/-- On `Id`, if `index` is below the size of `transactions`, then the scan first decodes the
+entry at `index`. A decoder failure gives the block error `txDecode` with `index` and the
+decoder error. Otherwise the scan runs `process` once on the accumulator, the decoded
+transaction and `index`. An internal failure or a block error of `process` ends the scan
+with that result. A reached accumulator continues the scan from `index + 1`. -/
+private theorem foldBlockTransactions_next (transactions : Array BlockTx)
+    (process : BlockAcc Id → Transaction → Nat → BlockM Id (BlockAcc Id))
+    (index : Nat) (acc : BlockAcc Id) (hasNext : index < transactions.size) :
+    ((foldBlockTransactions transactions process index acc).run.run) =
+      match decodeTransaction transactions[index] with
+      | .error fault => .ok (.error (.txDecode index fault))
+      | .ok tx => match (process acc tx index).run.run with
+        | .error internal => .error internal
+        | .ok (.error block) => .ok (.error block)
+        | .ok (.ok reached) =>
+          (foldBlockTransactions transactions process (index + 1) reached).run.run := by
+  rw [foldBlockTransactions, dite_eq_left hasNext]
+  cases decodeTransaction transactions[index] with
+  | error fault => rfl
+  | ok tx =>
+    change _ = (show CheckedResult BlockError (BlockAcc Id) from
+      match (process acc tx index).run.run with
+      | .error internal => .error internal
+      | .ok (.error block) => .ok (.error block)
+      | .ok (.ok reached) =>
+        (foldBlockTransactions transactions process (index + 1) reached).run.run)
+    rw [ExceptT.run_bind, ExceptT.run_bind]
+    generalize (process acc tx index).run.run = observed
+    cases observed with
+    | error internal => rfl
+    | ok result => cases result <;> rfl
+
+open STFSpec.Base STFSpec.Vm.Core
+
+/-- Run the two system actions that precede the transaction scan. First run `runSystem` at
+the beacon roots address with the parent beacon block root as data. Then run it at the
+history storage address with the last entry of `blockHashes`, the parent hash, as data.
+If `blockHashes` is empty, the second action does not run, and the prelude throws
+`BlockError.missingParentHash`. Discard both transaction outputs and return the reached
+accumulator. EELS `src/ethereum/forks/amsterdam/fork.py:815–825`. -/
+private def runBodySystemPrelude {m : Type → Type} [Monad m] (system : SystemAddrs)
+    (env : BlockEnvironment) (acc : BlockAcc m)
+    (runSystem : BlockAcc m → Address → ByteArray → BlockM m (TransactionOutput × BlockAcc m)) :
+    BlockM m (BlockAcc m) := do
+  let (_, afterBeacon) ←
+    runSystem acc system.beaconRoots env.parentBeaconBlockRoot.toBytes.toByteArray
+  match env.blockHashes.back? with
+  | none => throw .missingParentHash
+  | some parent => do
+    let (_, afterHistory) ←
+      runSystem afterBeacon system.historyStorage parent.toBytes.toByteArray
+    pure afterHistory
+
+/-- On `Id`, the checked run of the prelude is this case split. An internal failure or a
+block error of the beacon roots action ends the run. Otherwise an empty `blockHashes` gives
+`missingParentHash`. Otherwise the history storage action runs on the reached accumulator.
+Its internal failure or block error ends the run, and its success returns its reached
+accumulator. -/
+private theorem runBodySystemPrelude_run (system : SystemAddrs) (env : BlockEnvironment)
+    (acc : BlockAcc Id)
+    (runSystem : BlockAcc Id → Address → ByteArray → BlockM Id (TransactionOutput × BlockAcc Id)) :
+    (runBodySystemPrelude system env acc runSystem).run.run =
+      match (runSystem acc system.beaconRoots
+          env.parentBeaconBlockRoot.toBytes.toByteArray).run.run with
+      | .error fault => .error fault
+      | .ok (.error error) => .ok (.error error)
+      | .ok (.ok (_, afterBeacon)) =>
+        match env.blockHashes.back? with
+        | none => .ok (.error .missingParentHash)
+        | some parent =>
+          match (runSystem afterBeacon system.historyStorage
+              parent.toBytes.toByteArray).run.run with
+          | .error fault => .error fault
+          | .ok (.error error) => .ok (.error error)
+          | .ok (.ok (_, reached)) => .ok (.ok reached) := by
+  rw [runBodySystemPrelude, ExceptT.run_bind, ExceptT.run_bind]
+  generalize
+    (runSystem acc system.beaconRoots env.parentBeaconBlockRoot.toBytes.toByteArray).run.run =
+      outcome
+  rcases outcome with fail | ⟨error | ⟨output, afterBeacon⟩⟩
+  · rfl
+  · rfl
+  · cases env.blockHashes.back? with
+    | none => rfl
+    | some hash =>
+      change ((runSystem afterBeacon system.historyStorage hash.toBytes.toByteArray >>=
+        fun result ↦ pure result.2).run.run) =
+        (show CheckedResult BlockError (BlockAcc Id) from
+          match (runSystem afterBeacon system.historyStorage hash.toBytes.toByteArray).run.run with
+          | .error fault => .error fault
+          | .ok (.error error) => .ok (.error error)
+          | .ok (.ok (_, reached)) => .ok (.ok reached))
+      rw [ExceptT.run_bind, ExceptT.run_bind]
+      generalize
+        (runSystem afterBeacon system.historyStorage hash.toBytes.toByteArray).run.run = history
+      rcases history with fail | ⟨error | ⟨used, afterHistory⟩⟩ <;> rfl
+
+/-- Run the system prelude, then scan the transactions from index 0 with
+`processTransaction` on the reached accumulator. This prefix ends after the transaction
+loop. EELS `src/ethereum/forks/amsterdam/fork.py:815–828`. -/
+private def applyBodyPrefix {m : Type → Type} [Monad m] (system : SystemAddrs)
+    (env : BlockEnvironment) (transactions : Array BlockTx) (acc : BlockAcc m)
+    (runSystem : BlockAcc m → Address → ByteArray → BlockM m (TransactionOutput × BlockAcc m))
+    (processTransaction : BlockAcc m → Transaction → Nat → BlockM m (BlockAcc m)) :
+    BlockM m (BlockAcc m) := do
+  let reached ← runBodySystemPrelude system env acc runSystem
+  foldBlockTransactions transactions processTransaction 0 reached
+
+/-- On `Id`, the checked run of the prefix runs the prelude first. An internal failure or a
+block error of the prelude ends the run. Otherwise the scan runs from index 0 on the reached
+accumulator. -/
+private theorem applyBodyPrefix_run (system : SystemAddrs) (env : BlockEnvironment)
+    (transactions : Array BlockTx) (acc : BlockAcc Id)
+    (runSystem : BlockAcc Id → Address → ByteArray → BlockM Id (TransactionOutput × BlockAcc Id))
+    (processTransaction : BlockAcc Id → Transaction → Nat → BlockM Id (BlockAcc Id)) :
+    (applyBodyPrefix system env transactions acc runSystem processTransaction).run.run =
+      match (runBodySystemPrelude system env acc runSystem).run.run with
+      | .error fault => .error fault
+      | .ok (.error error) => .ok (.error error)
+      | .ok (.ok reached) =>
+        (foldBlockTransactions transactions processTransaction 0 reached).run.run := by
+  rw [applyBodyPrefix, ExceptT.run_bind, ExceptT.run_bind]
+  generalize (runBodySystemPrelude system env acc runSystem).run.run = outcome
+  rcases outcome with fail | ⟨error | reached⟩ <;> rfl
+
+end STFSpec.Block

@@ -18,8 +18,10 @@ import STFSpec.Vm.Instructions.Dispatch
 import STFSpec.Vm.Runner.Environment
 import STFSpec.Vm.Runner.MessageEntry
 import STFSpec.Vm.Runner.RunCertifiedPrecompile
+import STFSpec.Vm.Runner.RunChecked
 import STFSpec.Vm.Runner.Settlement
 import STFSpec.Vm.Runner.TopOutput
+import STFSpec.Vm.Runner.TopPreparation
 
 /-!
 # Private message dispatch
@@ -34,7 +36,91 @@ Spec guidance: `STFSpec/informal/modules/EthVmRunner.md` R-CALL-3, R-CRE-1/2, R-
 namespace STFSpec.Vm.Runner.Internal
 open STFSpec.Base STFSpec.Hash STFSpec.State STFSpec.Vm.Core STFSpec.Vm.Runner
 open STFSpec.Vm.Instructions
-  (ChildOutcome CreateRequest childCtxOfCreate childFrame resumeAfterCreate)
+  (ChildOutcome CreateRequest StepResult childCtxOfCreate childFrame resumeAfterCreate step)
+
+/-- Follow fetched continuations until the first frame exit or child suspension.
+Each fetched action consumes one unit of fuel, including the boundary action.
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:438–445`. -/
+private def ordinarySegment {m : Type → Type} [Monad m] [KeccakQuery m]
+    (ctx : FrameCtx) : Nat → Frame → VmM m (Except InternalError (StepResult ctx))
+  | 0, _ => pure (.error (.fuelExhausted ctx.depth))
+  | fuel + 1, frame => do
+    match ← step ctx frame with
+    | .continue next => ordinarySegment ctx fuel next
+    | boundary => pure (.ok boundary)
+
+/-- On `Id`, the checked run of `ordinarySegment` with zero fuel returns the internal
+failure `fuelExhausted` at the depth of `ctx`. -/
+private theorem ordinarySegment_zero (ctx : FrameCtx) (frame : Frame) (world : VmWorld Id) :
+    runVmChecked (ordinarySegment ctx 0 frame) world = .error (.fuelExhausted ctx.depth) := rfl
+
+/-- On `Id`, the checked run of `ordinarySegment` with fuel `fuel + 1` runs `step` once.
+A VM fault of the step returns that fault. A continuation runs the segment on the next
+frame with `fuel` in the reached world. Any other step result returns that result with the
+reached world. -/
+private theorem ordinarySegment_succ (ctx : FrameCtx) (fuel : Nat)
+    (frame : Frame) (world : VmWorld Id) :
+    runVmChecked (ordinarySegment ctx (fuel + 1) frame) world =
+      match ((step ctx frame).run world).run with
+      | .error fault => .ok (.error fault)
+      | .ok (.continue next, reached) => runVmChecked (ordinarySegment ctx fuel next) reached
+      | .ok (boundary, reached) => .ok (.ok (boundary, reached)) := by
+  rw [runVmChecked_eq, ordinarySegment, StateT.run_bind, ExceptT.run_bind]
+  cases observed : ((step ctx frame).run world).run with
+  | error _ => rfl
+  | ok pair =>
+    obtain ⟨result, reached⟩ := pair
+    cases result <;> rfl
+
+/-- On `Id`, if the checked run of `ordinarySegment` with `fuel` returns `result` without an
+internal failure, then the checked run with any `larger` fuel, where `fuel ≤ larger`,
+returns the same `result`. -/
+private theorem ordinarySegment_completed_stable (ctx : FrameCtx) (fuel larger : Nat)
+    (frame : Frame) (world : VmWorld Id) (enough : fuel ≤ larger)
+    (result : Except VmFault (StepResult ctx × VmWorld Id))
+    (completed : runVmChecked (ordinarySegment ctx fuel frame) world = .ok result) :
+    runVmChecked (ordinarySegment ctx larger frame) world = .ok result := by
+  induction fuel generalizing larger frame world with
+  | zero =>
+    rw [ordinarySegment_zero] at completed
+    cases completed
+  | succ fuel ih =>
+    cases larger with
+    | zero => omega
+    | succ larger =>
+      rw [ordinarySegment_succ] at completed ⊢
+      generalize ((step ctx frame).run world).run = outcome at completed ⊢
+      cases outcome with
+      | error _ => exact completed
+      | ok pair =>
+        obtain ⟨boundary, reached⟩ := pair
+        cases boundary with
+        | «continue» next => exact ih larger next reached (Nat.le_of_succ_le_succ enough) completed
+        | stop _ _ | revert _ _ | halt _ _ | call _ _ _ _ | create _ _ _ _ => exact completed
+
+/-- On `Id`, the checked run of `ordinarySegment` never returns a continuation. A returned
+step result is a frame exit or a child suspension. -/
+private theorem ordinarySegment_ne_continue (ctx : FrameCtx) (fuel : Nat)
+    (frame next : Frame) (world reached : VmWorld Id) :
+    runVmChecked (ordinarySegment ctx fuel frame) world ≠ .ok (.ok (.continue next, reached)) := by
+  induction fuel generalizing frame world with
+  | zero =>
+    rw [ordinarySegment_zero]
+    intro impossible
+    cases impossible
+  | succ fuel ih =>
+    rw [ordinarySegment_succ]
+    cases ((step ctx frame).run world).run with
+    | error _ =>
+      intro impossible
+      cases impossible
+    | ok pair =>
+      obtain ⟨boundary, after⟩ := pair
+      cases boundary with
+      | «continue» rest => exact ih rest after
+      | stop _ _ | revert _ _ | halt _ _ | call _ _ _ _ | create _ _ _ _ =>
+        intro impossible
+        cases impossible
 
 /-- The local handoff for a reached message frame. Ordinary execution keeps the
 pre-transfer snapshot. A disabled hit has no result payload. -/
@@ -399,6 +485,64 @@ private theorem enabled_finishes_exactly {opening : Frame} (d : MeteredDispatch 
   unfold MeteredDispatch.nonTopReady? MeteredDispatch.selectedResult?
   rw [ran]
   rfl
+
+/-- The top-level dispatch after preparation. `halt` holds the settled output of a typed
+preparation halt and the entry paid-write set. `create` holds the context, the opening
+frame and the reached paid-write set of a creation. `call` holds the same fields and the
+metered selection of a message call. -/
+private inductive TopDispatch
+  | halt (output : TransactionOutput) (paid : AddrSet)
+  | create (ctx : FrameCtx) (opening : Frame) (paid : AddrSet)
+  | call (ctx : FrameCtx) (opening : Frame) (selection : MeteredDispatch opening) (paid : AddrSet)
+
+/-- Prepare the top frame with `prepareTopLevel`, then form its dispatch. A typed
+preparation halt gives `halt`. A creation gives `create` and runs nothing more. A message
+call runs `prepareMeteredDispatch` on the opening frame and gives `call` with its
+selection. EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:261–293`, with the call
+selection of `src/ethereum/forks/amsterdam/vm/interpreter.py:414–448`. -/
+private def prepareTopDispatch {m : Type → Type} [Monad m] [KeccakQuery m]
+    (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment) (paid : AddrSet) :
+    VmM m TopDispatch := do
+  match ← prepareTopLevel env be te paid with
+  | .error (output, entryPaid) => pure (.halt output entryPaid)
+  | .ok (ctx, opening, reachedPaid) =>
+    if te.isCreate then
+      pure (.create ctx opening reachedPaid)
+    else
+      let selection ← prepareMeteredDispatch env ctx opening
+      pure (.call ctx opening selection reachedPaid)
+
+/-- On `Id`, the run of `prepareTopDispatch` is this case split on the run of
+`prepareTopLevel`. A VM fault propagates. A typed halt gives `halt` with its output and
+entry paid-write set in the reached world. A prepared creation gives `create` in the reached
+world. A prepared call runs `prepareMeteredDispatch` in the reached world. A VM fault of that
+run propagates, and its selection gives `call` in the final world. -/
+private theorem prepareTopDispatch_run (env : RunnerEnv Id) (be : BlockEnvironment)
+    (te : TransactionEnvironment) (paid : AddrSet) (world : VmWorld Id) :
+    ((prepareTopDispatch env be te paid).run world).run =
+      match ((prepareTopLevel env be te paid).run world).run with
+      | .error fault => .error fault
+      | .ok (.error (output, entryPaid), reached) => .ok (.halt output entryPaid, reached)
+      | .ok (.ok (ctx, opening, reachedPaid), reached) =>
+        if te.isCreate then .ok (.create ctx opening reachedPaid, reached)
+        else (((prepareMeteredDispatch env ctx opening).run reached).run).map
+          (fun (selection, final) ↦ (.call ctx opening selection reachedPaid, final)) := by
+  rw [prepareTopDispatch, StateT.run_bind, ExceptT.run_bind]
+  generalize ((prepareTopLevel env be te paid).run world).run = prepared
+  rcases prepared with fault | ⟨received, reached⟩
+  · rfl
+  · rcases received with ⟨output, entryPaid⟩ | ⟨ctx, opening, reachedPaid⟩
+    · rfl
+    · cases create : te.isCreate
+      · change (StateT.run (do
+            let selection ← prepareMeteredDispatch env ctx opening
+            pure (TopDispatch.call ctx opening selection reachedPaid)) reached).run =
+          (((prepareMeteredDispatch env ctx opening).run reached).run).map
+            (fun (selection, final) ↦ (.call ctx opening selection reachedPaid, final))
+        rw [StateT.run_bind, ExceptT.run_bind]
+        generalize ((prepareMeteredDispatch env ctx opening).run reached).run = dispatched
+        cases dispatched <;> rfl
+      · rfl
 
 /-- Project the selected completion, without running any part of the message
 again. An ordinary handoff has no output. A selected refund fault is still
