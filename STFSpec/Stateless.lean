@@ -7,6 +7,7 @@ import STFSpec.Stateless.ExecutionRequestsSsz
 import STFSpec.Stateless.ExecutionRequestsWire
 import STFSpec.Stateless.ExecutionWitness
 import STFSpec.Stateless.ExecutionWitnessSsz
+import STFSpec.Stateless.Guest
 import STFSpec.Stateless.GuestOutcome
 import STFSpec.Stateless.Input
 import STFSpec.Stateless.InputDecode
@@ -46,6 +47,7 @@ Selected schema identifiers use Fork-owned values and a private bounded nominal 
 The concrete output record, serializer and zero sentinel have complete layout, size
 and injectivity laws under the spec guidance document §§3/7. The guest outcome
 carriers project to that record.
+The private R5 stage prepares the witness databases for the selected parent.
 The private R7 assembly builds the implied header and ordered block transactions.
 `deserializeStatelessInput` implements the selected input decoder and has a private
 canonicality theorem in both directions. Request-root transport and guest

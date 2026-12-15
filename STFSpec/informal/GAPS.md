@@ -1732,6 +1732,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   bounds used at the R4 boundary (§7). R3 and the O2 and O11 obligations remain
   separate.
 
+- **R5 witness preparation.** The private database stage and ordered
+  action law are supplied (§§3–4 and 7). The guest still needs to pass its
+  acquired constants and validated parent into the stage, initialize the
+  actual witness backend, and call payload execution. The F6 memo and
+  witness error routing remain separate.
+
 - **R7 payload errors and versioned hashes.** The nominal `PayloadError` carrier
   and the Boolean with its private whole-sequence law are supplied (§§3–5 and 7).
   The private implied header, indexed conversion and block assembly are supplied
