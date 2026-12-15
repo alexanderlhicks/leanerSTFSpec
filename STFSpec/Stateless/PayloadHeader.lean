@@ -4,6 +4,7 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 
 import STFSpec.Block.Block
 import STFSpec.Block.Header
+import STFSpec.Block.HeaderRlp
 import STFSpec.Block.RequestsHash
 import STFSpec.Block.TransactionEnvelope
 import STFSpec.Block.WithdrawalRlp
@@ -18,9 +19,10 @@ set_option relaxedAutoImplicit false
 /-!
 # Implied execution payload header and block
 
-Library `EthStateless`. Build the ordered R7 commitments before projecting the
-complete Amsterdam header and converting the ordered block transactions. EELS
-`src/ethereum/forks/amsterdam/execution_engine/validation_helpers.py:23–122`.
+Library `EthStateless`. Build the ordered R7 commitments and project the
+Amsterdam header. Check its advertised hash or convert the block transactions.
+EELS `src/ethereum/forks/amsterdam/execution_engine/validation_helpers.py:23–122`
+and `src/ethereum/forks/amsterdam/execution_engine/new_payload.py:23–42`.
 Spec guidance: `STFSpec/informal/modules/EthStateless.md` R7 and §§3–4, 7.
 -/
 
@@ -182,6 +184,48 @@ private theorem payloadHeaderFields_retained (payload : ExecutionPayload)
   have timestamp : (U256.ofNat payload.timestamp.toNat).toNat = payload.timestamp.toNat :=
     U256.toNat_ofNat_of_lt (Nat.lt_trans payload.timestamp.toNat_lt (by decide))
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, timestamp, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- Compare the advertised block hash with the hash of the implied header.
+An empty transaction wire returns false before any query. An empty
+transaction array proceeds to the comparison. EELS
+`src/ethereum/forks/amsterdam/execution_engine/new_payload.py:23–42` at the pin. -/
+def isValidBlockHash {m : Type → Type} [Monad m] [KeccakQuery m]
+    (payload : ExecutionPayload) (parentBeaconBlockRoot : Hash32)
+    (requests : ExecutionRequests) : m Bool :=
+  if payload.transactions.any (fun transaction ↦ transaction.size == 0) then
+    pure false
+  else do
+    let header ← payloadHeader consts payload parentBeaconBlockRoot requests
+    let digest ← KeccakQuery.keccak (Rlp.encodeOf header)
+    pure (digest == payload.blockHash)
+
+/-- If some transaction wire is empty, `isValidBlockHash` returns `false` without queries. -/
+private theorem isValidBlockHash_of_emptyTransaction {m : Type → Type} [Monad m] [KeccakQuery m]
+    (payload : ExecutionPayload) (parentBeaconBlockRoot : Hash32)
+    (requests : ExecutionRequests)
+    (empty : ∃ transaction ∈ payload.transactions, transaction.size = 0) :
+    isValidBlockHash (m := m) consts payload parentBeaconBlockRoot requests = pure false := by
+  obtain ⟨transaction, member, zero⟩ := empty
+  have found : payload.transactions.any (fun transaction ↦ transaction.size == 0) = true :=
+    Array.any_eq_true'.2 ⟨transaction, member, beq_iff_eq.mpr zero⟩
+  rw [isValidBlockHash, found]
+  rfl
+
+/-- If every transaction wire is nonempty, `isValidBlockHash` builds the implied header,
+hashes its RLP encoding once and compares the digest with `payload.blockHash`. -/
+private theorem isValidBlockHash_of_nonemptyTransactions {m : Type → Type} [Monad m]
+    [KeccakQuery m] (payload : ExecutionPayload) (parentBeaconBlockRoot : Hash32)
+    (requests : ExecutionRequests)
+    (nonempty : ∀ transaction ∈ payload.transactions, transaction.size ≠ 0) :
+    isValidBlockHash (m := m) consts payload parentBeaconBlockRoot requests = (do
+      let header ← payloadHeader consts payload parentBeaconBlockRoot requests
+      let digest ← KeccakQuery.keccak (Rlp.encodeOf header)
+      pure (digest == payload.blockHash)) := by
+  have absent : payload.transactions.any (fun transaction ↦ transaction.size == 0) = false :=
+    Array.any_eq_false'.2 fun transaction member zero ↦
+      nonempty transaction member (beq_iff_eq.mp zero)
+  rw [isValidBlockHash, absent]
+  rfl
 
 end
 
