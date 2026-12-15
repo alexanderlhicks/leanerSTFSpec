@@ -9,6 +9,7 @@ import STFSpec.Block.BlockAcc
 import STFSpec.Block.BlockAccessListHash
 import STFSpec.Block.BlockError
 import STFSpec.Block.BlockParams
+import STFSpec.Block.ChainContext
 import STFSpec.Block.GasLimit
 import STFSpec.Block.HeaderRlp
 import STFSpec.Block.LogsBloom
@@ -18,6 +19,7 @@ import STFSpec.Block.WithdrawalRlp
 import STFSpec.Commit.Root
 import STFSpec.State.BlockExtraction
 import STFSpec.State.BlockInitialization
+import STFSpec.Vm.Core.Environments
 
 /-!
 # Execute an Amsterdam block
@@ -736,5 +738,66 @@ private theorem checkBlockExecutionResult_gasMismatch {m : Type → Type} [Monad
         let _ ← collectCommitments state.consts acc.1 root
         return .error .gasUsedMismatch) := by
   simp only [checkBlockExecutionResult, gasMismatchFirst header acc.1 _ mismatch, Except.map]
+
+open STFSpec.Vm.Core (BlockEnvironment)
+
+/-- The block environment at block entry, without the block state and the BAL builder. It takes
+the chain ID and the ordered prior block hashes from `ctx` and the other nine fields from
+`header`. This is EELS `src/ethereum/forks/amsterdam/fork.py:303–317` at the pin, which builds
+`vm.BlockEnvironment`. -/
+private def blockEnvironmentAtEntry (ctx : ChainContext) (header : Header) : BlockEnvironment :=
+  { chainId := ctx.chainId
+    blockGasLimit := header.gasLimit
+    blockHashes := ctx.blockHashes
+    coinbase := header.coinbase
+    number := header.number
+    baseFeePerGas := header.baseFeePerGas
+    time := header.timestamp
+    prevRandao := header.prevRandao
+    excessBlobGas := header.excessBlobGas
+    parentBeaconBlockRoot := header.parentBeaconBlockRoot
+    slotNumber := header.slotNumber }
+
+/-- `blockEnvironmentAtEntry` lists its eleven fields in `BlockEnvironment` order. -/
+private theorem blockEnvironmentAtEntry_eq (ctx : ChainContext) (header : Header) :
+    blockEnvironmentAtEntry ctx header =
+      ⟨ctx.chainId, header.gasLimit, ctx.blockHashes, header.coinbase, header.number,
+        header.baseFeePerGas, header.timestamp, header.prevRandao, header.excessBlobGas,
+        header.parentBeaconBlockRoot, header.slotNumber⟩ := rfl
+
+/-- The body accumulator at block entry: an empty `BlockOutput`, the supplied block state and an
+empty BAL builder. The output fields follow the `BlockOutput` defaults in EELS
+`src/ethereum/forks/amsterdam/vm/__init__.py:98–114` at the pin. Lean stores encoded trie
+values in arrays, so the three empty unsecured tries start as empty arrays and the empty
+`receipt_keys` tuple has no separate field. -/
+private def initialBodyAccumulator {m : Type → Type} (state : BlockState m) : BlockAcc m :=
+  (⟨0, 0, 0, #[], #[], #[], .empty, U64.zero, #[], #[]⟩, state, BalBuilder.empty)
+
+/-- The result of preparing the block body: the block environment, the body accumulator and the
+final BAL index bound carried from block entry. -/
+private structure PreparedBlockBody (m : Type → Type) (block : Block) where
+  /-- The block environment at block entry. -/
+  environment : BlockEnvironment
+  /-- The body accumulator over the block state, empty at block entry. -/
+  accumulator : BlockAcc m
+  /-- The final BAL index `block.transactions.size + 1` fits in 32 bits. -/
+  finalBalIndexFits : block.transactions.size + 1 < 2 ^ 32
+
+/-- Prepare the block body from a successful block entry. The environment comes from `ctx` and
+`block.header`. The accumulator holds the entry state, and the final BAL index bound is the
+entry's bound. -/
+private def prepareBlockBody {m : Type → Type} (ctx : ChainContext) (block : Block)
+    (entry : PreparedBlockEntry m block) : PreparedBlockBody m block :=
+  let environment := blockEnvironmentAtEntry ctx block.header
+  ⟨environment, initialBodyAccumulator entry.state, entry.finalBalIndexFits⟩
+
+/-- `prepareBlockBody` keeps the entry state and the final BAL index bound, and starts from
+the entry environment and an empty output and builder. -/
+private theorem prepareBlockBody_eq {m : Type → Type} (ctx : ChainContext) (block : Block)
+    (entry : PreparedBlockEntry m block) :
+    prepareBlockBody ctx block entry =
+      ⟨blockEnvironmentAtEntry ctx block.header,
+        (⟨0, 0, 0, #[], #[], #[], .empty, U64.zero, #[], #[]⟩, entry.state, BalBuilder.empty),
+        entry.finalBalIndexFits⟩ := rfl
 
 end STFSpec.Block
