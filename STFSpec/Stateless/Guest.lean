@@ -2,16 +2,19 @@
 Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 -/
 
+import STFSpec.Block.ChainContext
 import STFSpec.Block.Header
 import STFSpec.Commit.NodeDB
 import STFSpec.StateWitness.CodeDB
 import STFSpec.Stateless.ExecutionWitness
+import STFSpec.Stateless.GuestOutcome
 
 /-!
 # Stateless guest composition
 
 Library `EthStateless`. The witness preparation stage builds the two databases
-for the selected parent and carries the caller's hash constants.
+for the selected parent and carries the caller's hash constants. The private
+post-validation stage selects the last header and acquires that record.
 Spec guidance: `STFSpec/informal/modules/EthStateless.md` R5.
 Reference: `src/ethereum/forks/amsterdam/stateless.py:282–286` at the pin.
 -/
@@ -51,5 +54,41 @@ private theorem prepareWitness_eq {m : Type → Type} [Monad m] [KeccakQuery m]
       let stateRoot := parent.stateRoot
       let codes ← CodeDB.build witness.codes
       pure ⟨nodes, stateRoot, codes, consts⟩) := rfl
+
+private def prepareAfterHeaders {m : Type → Type} [Monad m] [KeccakQuery m]
+    (checked : Except HeaderError (Array ParentHeader × Array Hash32))
+    (chainId : U64) (witness : ExecutionWitness) :
+    m (Except StatelessError (ChainContext × PreparedWitness)) :=
+  match checked with
+  | .error problem => pure (.error (.headers problem))
+  | .ok (headers, hashes) =>
+    match headers.back? with
+    | none => pure (.error .missingParentHeader)
+    | some parent => do
+      let context : ChainContext := ⟨chainId, hashes, parent⟩
+      let consts ← HashConsts.query
+      let prepared ← prepareWitness consts witness parent
+      pure (.ok (context, prepared))
+
+private theorem prepareAfterHeaders_error {m : Type → Type} [Monad m] [KeccakQuery m]
+    (problem : HeaderError) (chainId : U64) (witness : ExecutionWitness) :
+    prepareAfterHeaders (m := m) (.error problem) chainId witness =
+      pure (.error (.headers problem)) := rfl
+
+private theorem prepareAfterHeaders_noParent {m : Type → Type} [Monad m] [KeccakQuery m]
+    (headers : Array ParentHeader) (hashes : Array Hash32) (empty : headers.back? = none)
+    (chainId : U64) (witness : ExecutionWitness) :
+    prepareAfterHeaders (m := m) (.ok (headers, hashes)) chainId witness =
+      pure (.error .missingParentHeader) := by
+  simp only [prepareAfterHeaders, empty]
+
+private theorem prepareAfterHeaders_parent {m : Type → Type} [Monad m] [KeccakQuery m]
+    (headers : Array ParentHeader) (hashes : Array Hash32) (parent : ParentHeader)
+    (selected : headers.back? = some parent) (chainId : U64) (witness : ExecutionWitness) :
+    prepareAfterHeaders (m := m) (.ok (headers, hashes)) chainId witness = (do
+      let consts ← HashConsts.query
+      let prepared ← prepareWitness consts witness parent
+      pure (.ok (⟨chainId, hashes, parent⟩, prepared))) := by
+  simp only [prepareAfterHeaders, selected]
 
 end STFSpec.Stateless
