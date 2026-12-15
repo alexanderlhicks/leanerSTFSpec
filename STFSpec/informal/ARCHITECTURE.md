@@ -1,6 +1,6 @@
 # Spec architecture
 
-*Status: current (v2.6, 2026-12-11). Decision statuses and question dispositions are owned by [DECISIONS](DECISIONS.md); the acceptance criteria are in [REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks). Project status is in the README.*
+*Status: current (v2.6, 2026-12-15). Decision statuses and question dispositions are owned by [DECISIONS](DECISIONS.md); the acceptance criteria are in [REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks). Project status is in the README.*
 
 This document is the intended breakdown of the spec: the libraries, what each may depend on, the data structures each starts with, the *boundary* each must preserve when its implementation changes, and the properties to be proved. It follows [`CONTRIBUTING.md`](../../CONTRIBUTING.md): EEST zkevm conformance is mandatory and decisive, legibility is first-class, and performance comes from asymptotically good data structures. Everything here is a design contract, not a proved result; for example, the source-checked gas accounting in §5.5 is evidence for a proof obligation, not a termination theorem.
 
@@ -1768,6 +1768,35 @@ the selection. EthCommit §7.0.11 owns the exact statement.
 
 The selected law leaves census, splice, encoding and witness support private.
 Branch and Delete retain their existing runtime contracts.
+
+**Witness header reader options (Q141).** DECISIONS Q141 owns the selection.
+EthBlock §§5 and 7 own the public readers and raw graph laws. EthStateless
+R4 and R5 own the caller sequence and the hash-constant acquisition boundary.
+
+| Option | Reader boundary | Effect on callers |
+|---|---|---|
+| A. Named dictionaries | Export two named `RlpDecode` dictionaries and their full raw graph laws. | A caller selects the dictionary explicitly for the generic Codec operation. |
+| B. Registered instances | Register the two typed readers and expose their full raw graph laws. | A caller gets the chosen readers through instance search after an import. |
+| C. Direct raw readers | Export two raw-item functions and their full raw graph laws. | A generic wire caller supplies a local dictionary adapter. |
+
+Each option keeps the same ordered field reads and uses the existing Codec
+errors. Q47 retains the assembled wire premise. When R4 and R-VH both reach
+their parent queries, each retains its supplied oracle answer even if the raw
+and re-encoded preimages are equal.
+
+**Raw payload block-hash options (Q142).** DECISIONS Q142 owns the selection.
+EthStateless R7 and §7 own the raw Boolean and complete action laws. The
+private implied header can use the existing total mathematical trie model.
+
+| Option | Direct helper boundary | Effect on callers |
+|---|---|---|
+| A. Total equality | Compare the hash of the total implied header on every raw payload. | Source equality requires nonempty transaction elements. |
+| B. Guarded equality | Return `pure false` for an empty transaction element, otherwise run header equality. | The existing Boolean signature admits every finite raw payload. |
+| C. Local proof argument | Require evidence of nonempty transaction elements before header equality. | Callers prove or separately check the property before calling. |
+
+The preceding indexed R7 guard keeps its place. The transaction-free case
+reaches header equality. Q47 and the source and host-resource premises remain
+with the operations that use them.
 
 ## 12. Not yet decided
 
