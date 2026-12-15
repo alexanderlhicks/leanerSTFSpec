@@ -111,8 +111,9 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
   empty root, retries after a missing root, rejection of malformed RLP,
   reuse after a reached lookup failure and a present two-byte leaf. The
   partial-root and present-leaf checks compare the complete 83- and 38-byte
-  preimages and digests with pinned EELS. The source probes record full
-  hash preimages and memo keys on cold and warm reads.
+  preimages and digests with pinned EELS. Out-of-tree EELS source probes
+  record full hash preimages and memo keys on cold and warm reads. The
+  repository does not commit these checks or probes.
 
 - **F6 implementation controls to add.** Check fresh-backend isolation, reuse of
   an equal read root across addresses and read kinds, and a failed acquisition

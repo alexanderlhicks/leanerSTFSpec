@@ -8,8 +8,8 @@ import STFSpec.Commit.Lookup
 /-!
 # Witness trie reads
 
-Library `EthStateWitness`. Acquire a secured read trie for a selected root and
-look up the key through one private success-only memo. Spec guidance:
+Library `EthStateWitness`. Acquire a secured read trie for a selected root through one
+private success-only memo, then look up the hashed key. Spec guidance:
 `STFSpec/informal/modules/EthStateWitness.md` W2, W10 and §7.
 -/
 
@@ -17,10 +17,15 @@ namespace STFSpec.StateWitness.WitnessBackend
 
 open STFSpec.Base STFSpec.Commit STFSpec.Hash
 
+/-- The fixed context of every read: the caller's hash constants and the witness node
+database. -/
 private structure ReadContext where
+  /-- The caller-acquired hash constants (F20). -/
   consts : HashConsts
+  /-- The node database built from the witness state. -/
   nodes : NodeDB
 
+/-- The success-only read memo, keyed by trie root (F6). -/
 private abbrev ReadMemo := Std.HashMap Hash32 IncrementalMPT
 
 section
@@ -28,6 +33,9 @@ section
 variable (ctx : ReadContext)
 local notation "EMPTY_TRIE_ROOT" => ctx.consts.emptyTrieRoot
 
+/-- Decode the secured trie at `root` from the node database, with no memo. EELS also passes
+`default=b""`, which reads never consult.
+EELS `src/ethereum/forks/amsterdam/witness_state.py:87–93` at the pin. -/
 private def freshReadTrie (root : Hash32) : Except TrieError IncrementalMPT :=
   Id.run (decodeWitnessToMpt EMPTY_TRIE_ROOT ctx.nodes root true)
 
@@ -57,9 +65,12 @@ private def readTriePath (ctx : ReadContext) (root : Hash32) (key : ByteArray) :
     let digest ← KeccakQuery.keccak key
     return .ok (lookup trie.root (bytesToNibbleList digest.toBytes.toByteArray))
 
+/-- Every memo entry is the successful fresh decode of its root. -/
 private def ReadMemo.Sound (ctx : ReadContext) (memo : ReadMemo) : Prop :=
   ∀ root trie, memo[root]? = some trie → freshReadTrie ctx root = .ok trie
 
+/-- On a hit, `acquireReadTrie` returns the stored trie and keeps the memo. On a miss it
+decodes the root, keeps the memo after a failure and inserts the trie after a success. -/
 private theorem acquireReadTrie_run (ctx : ReadContext) (root : Hash32) (memo : ReadMemo) :
     (acquireReadTrie ctx root).run memo =
       match memo[root]? with
@@ -69,10 +80,12 @@ private theorem acquireReadTrie_run (ctx : ReadContext) (root : Hash32) (memo : 
         | .error problem => (.error problem, memo)
         | .ok trie => (.ok trie, memo.insert root trie) := rfl
 
+/-- The empty memo is sound. -/
 private theorem ReadMemo.empty_sound (ctx : ReadContext) : ReadMemo.Sound ctx ∅ := by
   intro root trie stored
   simp at stored
 
+/-- Inserting the successful fresh decode of `root` into a sound memo keeps it sound. -/
 private theorem ReadMemo.insert_sound (ctx : ReadContext) (memo : ReadMemo) (root : Hash32)
     (trie : IncrementalMPT) (sound : ReadMemo.Sound ctx memo)
     (fresh : freshReadTrie ctx root = .ok trie) : ReadMemo.Sound ctx (memo.insert root trie) := by
@@ -89,6 +102,8 @@ private theorem ReadMemo.insert_sound (ctx : ReadContext) (memo : ReadMemo) (roo
     exact fresh
   · exact sound _ _ (by simpa only [ite_eq_right same] using stored)
 
+/-- From a sound memo, `acquireReadTrie` returns the fresh decode of `root` and leaves a sound
+memo. -/
 private theorem acquireReadTrie_correct (ctx : ReadContext) (root : Hash32) (memo : ReadMemo)
     (sound : ReadMemo.Sound ctx memo) :
     let result := (acquireReadTrie ctx root).run memo
@@ -101,22 +116,29 @@ private theorem acquireReadTrie_correct (ctx : ReadContext) (root : Hash32) (mem
     | error _ => exact ⟨rfl, sound⟩
     | ok trie => exact ⟨rfl, ReadMemo.insert_sound ctx memo root trie sound obtained⟩
 
+/-- `readTriePath` acquires the trie, then looks up the hashed key in it. An acquisition
+failure returns with the reached memo. -/
 private theorem readTriePath_run (ctx : ReadContext) (root : Hash32) (key : ByteArray)
     (memo : ReadMemo) :
     (readTriePath ctx root key).run memo =
       let (reply, reached) := (acquireReadTrie ctx root).run memo
       (reply.map fun trie ↦
-        lookup trie.root (bytesToNibbleList (Id.run (KeccakQuery.keccak key)).toBytes.toByteArray), reached) := by
+        lookup trie.root
+          (bytesToNibbleList (Id.run (KeccakQuery.keccak key)).toBytes.toByteArray),
+        reached) := by
   rw [readTriePath, StateT.run_bind]
   generalize equation : (acquireReadTrie ctx root).run memo = observed
   obtain ⟨reply, reached⟩ := observed
   cases reply <;> rfl
 
+/-- From a sound memo, `readTriePath` returns the lookup of the hashed `key` in the fresh
+decode of `root`, or its decode error, and leaves a sound memo. -/
 private theorem readTriePath_correct (ctx : ReadContext) (root : Hash32) (key : ByteArray)
     (memo : ReadMemo) (sound : ReadMemo.Sound ctx memo) :
     let result := (readTriePath ctx root key).run memo
     result.1 = (freshReadTrie ctx root).map (fun trie ↦
-      lookup trie.root (bytesToNibbleList (Id.run (KeccakQuery.keccak key)).toBytes.toByteArray)) ∧
+      lookup trie.root
+        (bytesToNibbleList (Id.run (KeccakQuery.keccak key)).toBytes.toByteArray)) ∧
       ReadMemo.Sound ctx result.2 := by
   rw [readTriePath_run]
   have agrees := acquireReadTrie_correct ctx root memo sound
@@ -128,6 +150,7 @@ private theorem readTriePath_correct (ctx : ReadContext) (root : Hash32) (key : 
         (bytesToNibbleList (Id.run (KeccakQuery.keccak key)).toBytes.toByteArray))) agrees.1,
       agrees.2⟩
 
+/-- On a memo miss, a failed decode of `root` returns its error and keeps the memo. -/
 private theorem readTriePath_failed_acquisition (ctx : ReadContext) (root : Hash32)
     (key : ByteArray) (memo : ReadMemo) (problem : TrieError)
     (cold : memo[root]? = none) (failure : freshReadTrie ctx root = .error problem) :
@@ -135,6 +158,7 @@ private theorem readTriePath_failed_acquisition (ctx : ReadContext) (root : Hash
   rw [readTriePath_run]
   simp only [acquireReadTrie_run, cold, failure, Except.map]
 
+/-- On a memo miss, a successful decode of `root` is inserted into the memo. -/
 private theorem readTriePath_keeps_cold_success (ctx : ReadContext) (root : Hash32)
     (key : ByteArray) (memo : ReadMemo) (trie : IncrementalMPT)
     (cold : memo[root]? = none) (fresh : freshReadTrie ctx root = .ok trie) :

@@ -11,6 +11,7 @@ import STFSpec.StateWitness.WitnessBackend
 Witness-state backend: node and code databases, and a `PreState` over the partial trie.
 
 Library `EthStateWitness`. Its allowed dependencies are listed in `scripts/boundaries.toml`
-(see `STFSpec/informal/ARCHITECTURE.md` §3). This facade provides the code database and checks the private witness trie reads.
+(see `STFSpec/informal/ARCHITECTURE.md` §3). This facade provides the code database and builds
+the private witness trie reads.
 Spec guidance: `STFSpec/informal/modules/EthStateWitness.md`.
 -/
