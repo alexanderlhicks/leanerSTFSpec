@@ -323,7 +323,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::validate_header` | 424–478 | `validateHeader`, `HeaderError` | The private Amsterdam-domain validator in `STFSpec/Block/ExecuteBlock.lean` checks R-VH in order, preserving the gas-limit rejection at `:389` and the checked blob arithmetic in `vm/gas.py:886–934`. The ordered R-EB call remains open. |
 | `forks/amsterdam/fork.py::check_transaction` | 481–625 | `checkTransaction` | Unimplemented. Sender recovery starts R-CT. At `:542–546`, the caller supplies the counters, selected policy and local bounds to the supplied EthVmCore capacity helper (Q110). Sections 2.5 and 2.12 specify the call and indexed result. |
 | `forks/amsterdam/fork.py::make_receipt` | 628–662 | `makeReceipt` | Supplied standalone receipt production from the frame error, cumulative gas and logs (§§4 and 7). The R-PT call at `:1072–1075` remains to be wired. |
-| `forks/amsterdam/fork.py::process_checked_system_transaction` | 665 | `processCheckedSystemTransaction` | no-code / failure ⇒ `BlockError` |
+| `forks/amsterdam/fork.py::process_checked_system_transaction` | 665–721 | `processCheckedSystemTransaction` in `STFSpec/Block/ApplyBody.lean` | Private action with a throwaway code precheck, followed by the unchecked action on the original accumulator (§§4 and 7). Request processing still needs to call this action. |
 | `forks/amsterdam/fork.py::process_unchecked_system_transaction` | 724–780 | `processUncheckedSystemTransaction` in `STFSpec/Block/ApplyBody.lean` | Private action over a supplied checked runner. It builds the system transaction context, updates the BAL before merging state, and returns the complete nominal output and unchanged block output (§§4 and 7). The actual runner binding remains open. |
 | `forks/amsterdam/fork.py::apply_body` | 783–852 | `BlockAcc`, `applyBody` | The private `applyBodyPrefix` in `STFSpec/Block/ApplyBody.lean` supplies the order at :815–828 with checked callbacks for both actions. The private `applyWithdrawalBatch` in the same file supplies the step at :835. Initialization, the actual callbacks and the body suffix remain open. |
 | `forks/amsterdam/fork.py::process_general_purpose_requests` | 855 | `processGeneralPurposeRequests` | EIP-7685 + EIP-8282 |
@@ -1643,6 +1643,14 @@ separate obligations.
   unchanged block output. They use a supplied top-level action. The
   repository does not commit these controls.
 
+- **Checked system action.** Out-of-tree interpreted controls compare
+  the target account and code reads, reached runner calls, and complete
+  returned bytes or selected error with pinned EELS in both interpreter
+  modes. They cover empty or missing code, provider failures and a nominal
+  frame halt after incorporation. The Lean controls check visibility of code
+  deployed earlier in the block, the discarded precheck reads and both
+  checked runner failure channels. They supply the top-level runner.
+
 - **Receipt RLP.** `ReceiptRlpControls.lean` imports only the Block facade.
   Its private clients identify the named instance, prove the §7 whole-model
   and wire-model equations and check that `logItem` is private and that instance
@@ -2506,6 +2514,17 @@ merged state and the reached builder. The private whole-action equation
 gives this result in the supplied monad. EELS `fork.py:724–780` and
 `state_tracker.py:804–858`.
 
+
+**Checked system action.** The private `processCheckedSystemTransaction`
+first runs `getAccount` and then `getCode` in a fresh transaction tracker.
+It forwards a reached State fault through `ofStateError` and rejects empty
+code with `systemContractNoCode target`. With nonempty code it discards
+that tracker and passes the original accumulator to the unchecked action.
+Both failure channels of that action retain their payload. After a nominal
+result with a frame error, it returns `systemContractFailed target`. On
+success it returns the unchecked action's complete output and accumulator.
+The private whole-action equation gives the exact bind order in the
+supplied monad. EELS `fork.py:665–721`.
 **Withdrawal batch (R-AB step 5).** The private `applyWithdrawalBatch`
 in `STFSpec/Block/ApplyBody.lean` takes the certified Gwei-to-wei factor and a
 builder already set to the caller's index. Its conversion equation covers
@@ -3543,7 +3562,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **Block parameters:** the raw three-field `BlockParams` is supplied (§3), with all five R-F1 source quantities owned by EthFork. Actual block-size and header consumers, selected Fork configuration, coherence and index adequacy remain open.
-- **System addresses and budgets:** the raw ten-field `SystemAddrs` is supplied (§3); actual system-call/request consumers, use of the supplied F8 projection at both runner entries and construction/source coherence remain open. Controls must vary the supplied address independently of the F20 topic, through user and unchecked/checked system paths; unchanged checked-system guard/error ordering and request processing remain separate.
+- **System addresses and budgets:** the raw ten-field `SystemAddrs` and
+  the private checked and unchecked actions with a supplied runner are
+  available (§§3–4 and 7). Actual runner binding, request processing and
+  construction/source coherence remain open. Controls must vary the
+  supplied address independently of the F20 topic through user and
+  unchecked/checked system paths.
 - **Transaction parameters:** the raw three-field `TxParams` is supplied (§3); the Q111 helper reads the two access floor-token fields. Admission callers, selected Fork configuration and coherence and blob-budget premises remain open.
 - **F20 implementation/refinement:** acquire and thread the F20 record, prove constructor/context preservation and wrapper effect order, and establish backend coherence. DECISIONS §6 records the design; these production obligations remain open.
 - **Typed root consumers (Q53):** Q97 supplies the already-RLP withdrawal
