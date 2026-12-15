@@ -8,6 +8,7 @@ import STFSpec.Block.Block
 import STFSpec.Block.BlockAcc
 import STFSpec.Block.BlockAccessListHash
 import STFSpec.Block.BlockError
+import STFSpec.Block.ChainContext
 import STFSpec.Block.BlockParams
 import STFSpec.Block.GasLimit
 import STFSpec.Block.HeaderRlp
@@ -18,6 +19,7 @@ import STFSpec.Block.WithdrawalRlp
 import STFSpec.Commit.Root
 import STFSpec.State.BlockExtraction
 import STFSpec.State.BlockInitialization
+import STFSpec.Vm.Core.Environments
 
 /-!
 # Execute an Amsterdam block
@@ -736,5 +738,50 @@ private theorem checkBlockExecutionResult_gasMismatch {m : Type → Type} [Monad
         let _ ← collectCommitments state.consts acc.1 root
         return .error .gasUsedMismatch) := by
   simp only [checkBlockExecutionResult, gasMismatchFirst header acc.1 _ mismatch, Except.map]
+
+end STFSpec.Block
+
+namespace STFSpec.Block
+
+open STFSpec.Base STFSpec.State STFSpec.Vm.Core
+
+private def blockEnvironmentAtEntry (ctx : ChainContext) (header : Header) : BlockEnvironment :=
+  { chainId := ctx.chainId
+    blockGasLimit := header.gasLimit
+    blockHashes := ctx.blockHashes
+    coinbase := header.coinbase
+    number := header.number
+    baseFeePerGas := header.baseFeePerGas
+    time := header.timestamp
+    prevRandao := header.prevRandao
+    excessBlobGas := header.excessBlobGas
+    parentBeaconBlockRoot := header.parentBeaconBlockRoot
+    slotNumber := header.slotNumber }
+
+private theorem blockEnvironmentAtEntry_eq (ctx : ChainContext) (header : Header) :
+    blockEnvironmentAtEntry ctx header =
+      ⟨ctx.chainId, header.gasLimit, ctx.blockHashes, header.coinbase, header.number,
+        header.baseFeePerGas, header.timestamp, header.prevRandao, header.excessBlobGas,
+        header.parentBeaconBlockRoot, header.slotNumber⟩ := rfl
+
+private def initialBodyAccumulator {m : Type → Type} (state : BlockState m) : BlockAcc m :=
+  (⟨0, 0, 0, #[], #[], #[], .empty, U64.zero, #[], #[]⟩, state, BalBuilder.empty)
+
+private structure PreparedBlockBody (m : Type → Type) (block : Block) where
+  environment : BlockEnvironment
+  accumulator : BlockAcc m
+  finalBalIndexFits : block.transactions.size + 1 < 2 ^ 32
+
+private def prepareBlockBody {m : Type → Type} (ctx : ChainContext) (block : Block)
+    (entry : PreparedBlockEntry m block) : PreparedBlockBody m block :=
+  let environment := blockEnvironmentAtEntry ctx block.header
+  ⟨environment, initialBodyAccumulator entry.state, entry.finalBalIndexFits⟩
+
+private theorem prepareBlockBody_eq {m : Type → Type} (ctx : ChainContext) (block : Block)
+    (entry : PreparedBlockEntry m block) :
+    prepareBlockBody ctx block entry =
+      ⟨blockEnvironmentAtEntry ctx block.header,
+        (⟨0, 0, 0, #[], #[], #[], .empty, U64.zero, #[], #[]⟩, entry.state, BalBuilder.empty),
+        entry.finalBalIndexFits⟩ := rfl
 
 end STFSpec.Block
