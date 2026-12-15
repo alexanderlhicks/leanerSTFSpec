@@ -75,9 +75,9 @@
 |---|---|---|---|
 | `forks/amsterdam/witness_state.py::build_code_db` | 33–35 at `59c1473d` | `STFSpec.StateWitness.CodeDB`, `CodeDB.map`, `CodeDB.Authentic`, `CodeDB.build` | Implemented. The array fold queries each complete byte string in input order and inserts it under the returned key. A later equal answer replaces the earlier value. Empty input produces an empty table. The private transport and authenticity laws are in §7. |
 | `forks/amsterdam/witness_state.py::WitnessState` | 67–81 at `59c1473d` | `WitnessBackend` | W1 construction and W10/W11 cache refinement remain open. |
-| `forks/amsterdam/witness_state.py::WitnessState._get_decoded_secure_trie` | 83–94 at `59c1473d` | Backend read-trie acquisition (no public declaration selected) | F6 and W2/W10 specify the shared successful-read memo and trigger order. Implementation and refinement remain open. |
-| `forks/amsterdam/witness_state.py::WitnessState.get_account_optional` | 96–110 at `59c1473d` | `….getAccount?` | W3 decode, key hash, lookup, then SC5 on a present leaf. Backend operation remains open. |
-| `forks/amsterdam/witness_state.py::WitnessState.get_storage` | 112–127 at `59c1473d` | `….getStorage` | W4 account prerequisite, empty-root return, then decode, key hash, lookup and SC6 on a present leaf. Backend operation remains open. |
+| `forks/amsterdam/witness_state.py::WitnessState._get_decoded_secure_trie` | 83–94 at `59c1473d` | Private `acquireReadTrie` in `STFSpec/StateWitness/WitnessBackend.lean` | The fixed-context memo reuses a stored trie or performs a fresh secured acquisition. A successful miss inserts the complete trie. A failed miss preserves the memo and the decoder error. |
+| `forks/amsterdam/witness_state.py::WitnessState.get_account_optional` | 96–110 at `59c1473d` | `….getAccount?` | W3 decode, key hash, lookup, then SC5 on a present leaf. The private `readTriePath` supplies acquisition and the secured raw path walk (`incremental_mpt.py:366–402`). The provider operation remains open. |
+| `forks/amsterdam/witness_state.py::WitnessState.get_storage` | 112–127 at `59c1473d` | `….getStorage` | W4 account prerequisite, empty-root return, then decode, key hash, lookup and SC6 on a present leaf. The private `readTriePath` supplies acquisition and the secured raw path walk (`incremental_mpt.py:366–402`). The provider operation remains open. |
 | `forks/amsterdam/witness_state.py::WitnessState.get_code` | 129–137 at `59c1473d` | `CodeDB.getCode` in `STFSpec/StateWitness/CodeDB.lean`, exported by the StateWitness facade | Standalone W5 read supplied (Q133). Private `getCode_emptyCodeHash` proves the reserved result. Private `getCode_nonreserved` proves the exact match on the table entry at any other hash. The successful-read authentication law is in §7. The actual `PreState.getCode` binding to the backend remains open. |
 | `forks/amsterdam/witness_state.py::WitnessState.compute_state_root` | 139–202 at `59c1473d` | Planned `STFSpec.StateWitness.computeStateRoot` (Q139) | W6 replays the complete diff and returns the state root. The witness factory binds `PreState.stateRoot` to the partially applied helper. Implementation remains open. |
 
@@ -106,6 +106,14 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
 - **`core` `#guard` cases:** a malformed storage trie never accessed (accepted); a malformed account-trie node off every path (rejected, even for a block that reads no account before root computation); a storage read of an account without storage (no decode); account-trie delete whose collapse needs a stub sibling, with the insertion ordered before and after it (W8 step 4); a pure storage clear of an untouched-account address (step 3); `getAccount?` failure surfacing first in `getStorage`; missing code; history condition: a root computation whose `accountChanges` address was never looked up (EELS uses `EMPTY_TRIE_ROOT`; documents why W7's precondition matters).
 - **Differential:** against `EthStateFull` on complete witnesses (identical roots); against EELS `WitnessState` on random pruned witnesses (bug-finding).
 
+- **Raw memoized reads (W2/W10).** Out-of-tree checks use the actual private
+  read helper and the shipped decoder and path walker. They exercise an
+  empty root, retries after a missing root, rejection of malformed RLP,
+  reuse after a reached lookup failure and a present two-byte leaf. The
+  partial-root and present-leaf checks compare the complete 83- and 38-byte
+  preimages and digests with pinned EELS. The source probes record full
+  hash preimages and memo keys on cold and warm reads.
+
 - **F6 implementation controls to add.** Check fresh-backend isolation, reuse of
   an equal read root across addresses and read kinds, and a failed acquisition
   retried before any key hash. Check that a successful acquisition stays recorded
@@ -132,7 +140,8 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
   unresolved child after the slot hash. A third input reports the missing root
   before hashing the slot. A direct read of slot 24 using the complete proof
   checks the present leaf and all 32 decoded bytes. These checks use fresh
-  calls to the shipped providers. The backend and memo controls above remain open.
+  calls to the shipped providers. The integrated account and storage memo
+  controls above remain open.
 
 - **Singleton storage replay (W6).** Seven derived writes use the three
   archived inputs. Each write targets one slot of a present account with
@@ -196,6 +205,10 @@ lookup conjunct to the stored record. This does not weaken authentication, the
 Id-run decoder/thunk premise, arbitrary structurally WF/code-authentic model
 quantification, root agreement or the collision alternative.
 
+The private read stage uses an outer pure `StateM` table for one fixed
+node database and constants record. Its callers supply the read root and
+complete key. They still own account and storage routing and leaf adapters.
+
 The planned internal F6 runtime will supply `PreState (StateM cache)` for the reached
 concrete witness execution. Here `cache` stands for the still-open private
 representation. The record's existing fields and their result types are used
@@ -237,7 +250,7 @@ sets `stateRoot := computeStateRoot backend` for the supplied helper argument.
 | Type | Representation | Invariant | Persistence | Complexity |
 |---|---|---|---|---|
 | `NodeDB`, `CodeDB` | `Std.HashMap`, built linearly | `NodeDB.Authentic`/`CodeDB.Authentic` (keys are hashes of values; separate predicates, F4) | read-only shared | build expected O(n) + one keccak per entry |
-| read-trie memo (F6) | Outer pure `StateM` carrier. Representation open. | A hit agrees with fresh secured byte-default acquisition in its fixed backend context | A fresh cache per reached witness execution (W10, EthStateless R5) | Relative costs and replacement checks open |
+| read-trie memo (F6) | Private `HashMap Hash32 IncrementalMPT` in pure `StateM` for the supplied raw read stage. | A hit agrees with fresh secured byte-default acquisition in its fixed backend context | A fresh cache per reached witness execution (W10, EthStateless R5) | Relative costs and replacement checks open |
 | historical read baseline | Account thunk and fresh storage decoding | Compare stable Id results with fresh acquisition | Not the selected F6 representation | Repeats reached storage decoding |
 | root computation | `EthCommit.IncrementalMPT` per changed trie | as `EthCommit` | functional, linear use | O(u · d) node rebuilds for `u` updates |
 
@@ -293,6 +306,13 @@ The historical storage baseline repeats work that the source shares by root
   A resolved path alone is insufficient when eager decoding finds a malformed
   off-path node. Authenticated absence is success (ARCHITECTURE §5.3).
 - [R] **Concrete Id refinement to EELS:** under concrete Id, coherent constants and pinned-host premises, for any sequence of provider calls made by `EthBlock` execution satisfying `AccountWritesLookedUp`, each call's result (value, or failure) equals EELS's; hence the guest's boolean is the same (W9, W11).
+- [C] **Raw read-memo laws.** The private empty memo satisfies the fixed-context
+  invariant. Acquisition preserves it and returns the same result as a fresh
+  secured decode. A hit returns the original table. A failed miss keeps the
+  complete acquisition error and table. The raw read runs the existing hash
+  lift and lookup after acquisition. A successful miss retains exactly its
+  inserted table through every reached path result. On a sound memo, the
+  complete staged read result agrees with a fresh concrete decode and lookup.
 - [C] **F6 read-memo refinement.** Each entry must equal a fresh successful
   acquisition in the same fixed concrete context through the separately owed
   error adapter. Prove the invariant from an empty memo through each insertion,
@@ -361,15 +381,15 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   the adapter. Stable Id results do not prove generic stateful or failing-query
   equivalence.
 - **History condition** (W7) depends on an `EthState` invariant whose formal statement for a pure provider is not settled.
-- **Read-memo implementation and refinement (F6).** Implement the W2/W10
-  policy without changing semantic State or choosing a public memo type here.
-  Run it in the chosen outer pure `StateM` carrier and prove comparison to
-  the mathematical `PreState Id` under the fixed-context invariant. Prove
-  error precedence and preserve fresh W6 replay acquisitions. Representation,
-  the TrieError adapter, relative costs, replacement checks, backend
-  availability and W1/S2 remain open.
+- **Read-memo integration and refinement (F6).** The private W2 acquisition
+  and raw secured path read are supplied under the fixed-context invariant.
+  Connect W3, W4 and the W5 code read to the runtime provider. Prove the
+  complete ordered comparison with the mathematical `PreState Id`, including
+  the address cache, leaf adapters and rollback scope. Keep W6 replay
+  acquisitions fresh. Outer runtime construction and projection, relative
+  costs, replacement checks, backend availability and W1/S2 remain open.
 - **Leaf-failure fidelity.** CONTRACT O4(e) records the SC5/SC6 failures. Implement the error adapters and the order in W3–W4. X1 tracks the individual failure sites.
 - **Exponential decode on DAG witnesses** (`EthCommit` C17) remains a host-resource question (DISC-004, DISC-001, O12 unresolved). The single-node RLP-nesting probes exceed guest SSZ admission and establish no admitted-guest divergence (DISC-001). Deep chains of trie nodes no longer give the recorded recursion-output divergence once every decode here is secured (Q90, below; EthCommit C17); executable memory costs remain separate. Q55's total mathematical baseline and any unselected B15 memo remain unreconciled with the remaining host-resource behavior.
 - **Witness root replay (W6, Q139).** Implement the planned root-only helper and bind the existing provider field directly to its partial application (§§5 and 7). Establish the backend argument and factory receiver. The error adapter, F6 memo realization, F7 order and Q55 observations remain separate.
-- **Backend decoding after the re-pin (GAPS-CROSSCUTTING X16).** Apply Q90 in the backend by using `decodeWitnessToMpt … (secured := true)` or `decodeRoot` followed by the Q90 check. The TrieError-to-WitnessError adapter must map `.malformed .securedPathLength` to O4(b). Storage reads must use the strict SC6 decoder.
+- **Backend decoding after the re-pin (GAPS-CROSSCUTTING X16).** W2 uses `decodeWitnessToMpt` with secured validation. The TrieError-to-WitnessError adapter must map `.malformed .securedPathLength` to O4(b). Storage reads must use the strict SC6 decoder. W6 still owns its fresh secured replay acquisitions.
 - **No fixtures** for malformed nodes, cycles, non-canonical encodings, malformed account or storage leaves, or balance overflow from witness data.
