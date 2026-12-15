@@ -1939,9 +1939,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 ## 10. Gaps
 
 - **Guest outcome projection.** `HeaderError`, `StatelessError`, `GuestOutcome`
-  and the result projection are supplied (§§3–5 and 7). The Q141 reader
-  implementation and the R4 decoder and chain validation remain open, along
-  with error routing, the classifier and checked guest composition.
+  and the result projection are supplied (§§3–5 and 7). EthBlock supplies the
+  Q141 named readers and their raw graph laws. The R4 adapter and chain
+  validation, error routing, classifier and checked guest composition remain
+  open.
   Successful R2 admission proves the header count and byte bounds used at
   the R4 boundary (§7). R3 and the O2 and O11 obligations remain
   separate.
