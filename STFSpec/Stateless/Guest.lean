@@ -14,9 +14,9 @@ import STFSpec.Stateless.GuestOutcome
 
 Library `EthStateless`. The witness preparation stage builds the two databases
 for the selected parent and carries the caller's hash constants. The private
-post-validation stage selects the last header and acquires that record.
+post-header stage selects the last header and acquires the hash constants record.
 Spec guidance: `STFSpec/informal/modules/EthStateless.md` R5.
-Reference: `src/ethereum/forks/amsterdam/stateless.py:282–286` at the pin.
+Reference: `src/ethereum/forks/amsterdam/stateless.py:274–286` at the pin.
 -/
 
 namespace STFSpec.Stateless
@@ -55,6 +55,11 @@ private theorem prepareWitness_eq {m : Type → Type} [Monad m] [KeccakQuery m]
       let codes ← CodeDB.build witness.codes
       pure ⟨nodes, stateRoot, codes, consts⟩) := rfl
 
+/-- Continue after the R4 header check. A header error is returned without queries. An empty
+header array rejects with `missingParentHeader` without queries. Otherwise the last header is
+the parent. The stage builds the chain context, acquires the hash constants once (F20) and
+then prepares the witness for that parent. The constant acquisition has no EELS step. EELS
+`src/ethereum/forks/amsterdam/stateless.py:274–286` at the pin. -/
 private def prepareAfterHeaders {m : Type → Type} [Monad m] [KeccakQuery m]
     (checked : Except HeaderError (Array ParentHeader × Array Hash32))
     (chainId : U64) (witness : ExecutionWitness) :
@@ -70,11 +75,14 @@ private def prepareAfterHeaders {m : Type → Type} [Monad m] [KeccakQuery m]
       let prepared ← prepareWitness consts witness parent
       pure (.ok (context, prepared))
 
+/-- A header error is returned as `.headers` without queries. -/
 private theorem prepareAfterHeaders_error {m : Type → Type} [Monad m] [KeccakQuery m]
     (problem : HeaderError) (chainId : U64) (witness : ExecutionWitness) :
     prepareAfterHeaders (m := m) (.error problem) chainId witness =
       pure (.error (.headers problem)) := rfl
 
+/-- If the header array has no last element, the stage rejects with `missingParentHeader`
+without queries. -/
 private theorem prepareAfterHeaders_noParent {m : Type → Type} [Monad m] [KeccakQuery m]
     (headers : Array ParentHeader) (hashes : Array Hash32) (empty : headers.back? = none)
     (chainId : U64) (witness : ExecutionWitness) :
@@ -82,6 +90,8 @@ private theorem prepareAfterHeaders_noParent {m : Type → Type} [Monad m] [Kecc
       pure (.error .missingParentHeader) := by
   simp only [prepareAfterHeaders, empty]
 
+/-- If the last header is `parent`, the stage acquires the hash constants once, then prepares
+the witness for `parent` and returns the chain context of `chainId`, `hashes` and `parent`. -/
 private theorem prepareAfterHeaders_parent {m : Type → Type} [Monad m] [KeccakQuery m]
     (headers : Array ParentHeader) (hashes : Array Hash32) (parent : ParentHeader)
     (selected : headers.back? = some parent) (chainId : U64) (witness : ExecutionWitness) :
