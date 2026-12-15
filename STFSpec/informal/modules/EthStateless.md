@@ -1,7 +1,7 @@
 # `EthStateless`: the stateless guest (bytes → bytes), payload validation and header chain
 
 *Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer, zero sentinel, selected input decoder with its canonicality proof, execution request group encoder, R7 ordered versioned-hash guard, nominal payload error carrier and guest outcome projection supplied. Guest execution remains open. Date: 2026-12-15. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F4, F6, F13, F14, F18, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D13, D14, D18, D19 · questions: B12 (Q4), Q5, Q6/Q20, Q80, Q81, Q87, Q88, O2, O13.*
+*Navigation: interface findings F1, F2, F4, F6, F13, F14, F18, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D13, D14, D18, D19 · questions: B12 (Q4), Q5, Q6/Q20, Q80, Q81, Q87, Q88, Q141, Q142, O2, O13.*
 
 Source references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** marks a claim checked by reading the pinned source or by running the pinned EELS or the pinned fixtures (environment and reproduction: [REVIEW §2](../REVIEW.md)); **[I]** marks an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -22,11 +22,29 @@ Limits that must be enforced by decoding, not later: witness state nodes ≤ `MA
 
 **R3. Request root (O2).** `computeNewPayloadRequestRoot` must return SSZ `hash_tree_root(new_payload_request)` (`stateless.py:210–216`). It is outside the inner handler in EELS (`stateless.py:261–263`), so a failure there gives the sentinel. In the spec it is a total function of a decoded value, so O2 has no reachable constructor; the spec must *prove* this ([T] L-root) rather than silently drop the row, and adds a constructor only if that proof fails (DECISIONS §3, O2). L-root must discharge the two candidate sites that the failure ledger (maintained outside this repository) leaves unresolved at `stateless.py:216` (the `hash_tree_root()` call and the `Hash32(…)` constructor). The only EELS test reaching O2 monkeypatches `hash_tree_root` to raise (`tests/json_loader/test_stateless_guest.py:558–578` [V]); it has no spec analogue.
 
-**R4. Header chain (O3, O3a).** `validateHeaders` must follow `stateless.py:230–252` [V] exactly:
-1. assert `len ≤ 256` (defensive: unreachable from valid SSZ; CONTRACT §4 precedence);
-2. decode **every** header first, each by `_decode_header` (`:219–227`): try the Amsterdam `Header`, and on `rlp.DecodingError` only, the previous-fork header `forks/bpo5/blocks.py::Header` (owned by `EthBlock`). The first failing header (in list order) fails the phase;
-3. compute `block_hashes[i] = keccak256(encoded_headers[i])` of the **raw bytes** (not a re-encoding);
-4. for `i ≥ 1`, require `headers[i].parent_hash = block_hashes[i-1]`, failing at the first `i`.
+**R4. Header chain (O3, O3a).** `validateHeaders` follows `stateless.py:230–252`
+[V] in order.
+
+1. Check `len ≤ 256`. R2 already establishes this bound on valid SSZ input.
+   See CONTRACT §4 for failure precedence.
+2. Decode every header first, in list order (`_decode_header`, `:219–227`). Select
+   EthBlock's named `Header.rlpDecode` for the Amsterdam attempt, then select
+   `PrevHeader.rlpDecode` on `rlp.DecodingError` only (Q141). Use the existing
+   generic Codec operation with the dictionary selected for each attempt. If
+   both attempts fail, retain both errors in the first failing header's
+   indexed diagnostic.
+3. Query `KeccakQuery` on each supplied raw header wire in list order to obtain
+   `block_hashes`.
+4. Require `headers[i].parent_hash = block_hashes[i-1]` for `i ≥ 1`. Report
+   the first mismatch.
+
+For a successful wire, canonical raw decoding supplies an `Rlp.Encodable`
+item and its exact re-encoding. The corresponding Q141 graph law identifies
+that item with the selected header's forward model. The forward wire round
+trip assumes Q47 for the whole assembled header. R4 hashes the supplied wire.
+When R4 and R-VH both reach their parent queries, R-VH hashes the selected
+parent's re-encoding and each action retains its own supplied answer.
+Empty input returns empty decoded headers and hashes, with no local query.
 
 Because all decodes precede all contiguity checks, a malformed header at position j beats a contiguity break at i < j. The previous-fork fallback is what admits the BPO2→Amsterdam transition parent: in the pinned corpus 186 guest records in `for_bpo2toamsterdamattime15k` have a last witness header that does not decode as an Amsterdam header [V].
 
@@ -54,9 +72,30 @@ An **empty** header list passes `validate_headers`, and EELS then fails on `deco
 
 **R6. No fork-activation check.** The spec must **not** check the payload timestamp against fork activation, following `stateless.py:267–269` ("A real implementation MUST do these checks!"). This is recorded as an explicit exclusion (CONTRACT §5; Gaps).
 
-**R7. `execute_new_payload_request` (`execution_engine/new_payload.py:70–127` at `59c1473d` [V: read]).** In order:
-1. if any payload transaction is the empty byte string → `InvalidBlock("Empty transaction in payload")`;
-2. `is_valid_block_hash` (`:23–42`): build the implied header with `_payload_header` (`validation_helpers.py:23–85`): transactions root and withdrawals root as unsecured tries keyed by `rlp(Uint(i))` (with `rlp(withdrawal)` values), `requests_hash = compute_requests_hash(encode_execution_requests(requests))`, `block_access_list_hash = keccak256(payload.block_access_list)` of the **raw bytes**, the fixed post-merge fields (`ommers_hash = EMPTY_OMMER_HASH`, in the spec `HashConsts.emptyOmmerHash`, F2; `difficulty = 0`, `nonce = 0^8`), and the rest copied from the payload; then require `keccak256(rlp(header)) = payload.block_hash`. Any exception while building the header returns `False` [V]; in the spec `payloadHeader` is total on decoded values [I], so `isValidBlockHash` is an equality test;
+**R7. `execute_new_payload_request`.** Follow `execution_engine/new_payload.py:70–127`
+at `59c1473d` [V: read] in order.
+
+1. If any payload transaction is the empty byte string, raise `InvalidBlock`
+   (`new_payload.py:104–105`). The Lean caller returns `PayloadError.emptyTransaction`
+   at the first such index before entering the block-hash check.
+2. Require `is_valid_block_hash` (`:23–42`). The planned direct Lean helper
+   `isValidBlockHash` first checks for an empty transaction wire and returns
+   `pure false` before any local Keccak query if it finds one (Q142). Otherwise,
+   build the implied header with `_payload_header` (`validation_helpers.py:23–85`).
+   Compute the transaction and withdrawal roots as unsecured tries keyed by
+   `rlp(Uint(i))`, with raw transaction wires and `rlp(withdrawal)` values. Then
+   compute `requests_hash` from the encoded request groups and hash the raw
+   `payload.block_access_list` bytes. Set the fixed post-merge `ommers_hash`
+   from `HashConsts.emptyOmmerHash` (F2), `difficulty` to zero and `nonce` to
+   eight zero bytes. Use the supplied parent beacon block root and retain the
+   remaining payload fields as specified by the source. Compare
+   `keccak256(rlp(header))` with `payload.block_hash`. Report `invalidBlockHash`
+   if the comparison fails.
+   An empty transaction list reaches this comparison. EELS returns false
+   for a reached header-construction exception [V]. The private mathematical
+   `payloadHeader` can remain total. The explicit empty-wire check preserves
+   the reached source result for that case, with other source and host-resource
+   obligations retained in §§7 and 10.
 3. `is_valid_versioned_hashes` (`:45–67`): decode **every** transaction with `decode_transaction` (`transactions.py:557–582`); any failure (unknown type byte, `assert tx[0] ≤ 0xFE`, RLP error, `RecursionError` from deep nesting) → `False` (`except Exception`, `new_payload.py:55–63`). Otherwise concatenate `blob_versioned_hashes` of blob transactions in order and compare with `versioned_hashes` as sequences. So, on the guest path, **every** deterministic payload-transaction decode failure is reported in *this* phase, as `invalidVersionedHashes` (O6), and `EthBlock`'s `txDecode` constructors are reachable only from a standalone `executeBlock` (EthBlock R-TX-DEC). The same catch-all also absorbs host failures (`MemoryError`, `RecursionError`), which then look like O6 (DISC-006; O12 stays unresolved, DISC-001);
 4. `_payload_block` (`validation_helpers.py:100–122`): the block's transactions are the raw bytes, except that a transaction whose first byte is ≥ `0xC0` becomes a decoded `LegacyTransaction` (`:88–97`), `ommers = ()`, withdrawals as given;
 5. `execute_block(block, pre_state, chain_context)` (`execution_engine/new_payload.py:122–127` at `59c1473d` [V: read], owned by `EthBlock`), whose `BlockDiff` and the block are returned.
@@ -85,20 +124,20 @@ The payload's BAL bytes are only hashed at this level; `execute_block` compares 
 | `forks/amsterdam/stateless.py::StatelessInput` | 144–165 | `StatelessInput` (`STFSpec/Stateless/Input.lean`) | supplied exact three-field raw carrier and actual ordinary Q81 dictionary/certificates below; guest remains separate |
 | `forks/amsterdam/stateless.py::StatelessValidationResult` | 171–206 | `StatelessValidationResult` (`STFSpec/Stateless/Output.lean`) | supplied: complete four-field carrier; §7 output laws and §4 controls |
 | `forks/amsterdam/stateless.py::compute_new_payload_request_root` | 210 | `computeNewPayloadRequestRoot` | total (R3) |
-| `forks/amsterdam/stateless.py::_decode_header` | 219 | `decodeHeader` (internal) | fallback only on RLP error |
+| `forks/amsterdam/stateless.py::_decode_header` | 219–227 | `decodeHeader` (internal, planned) | Select the two named EthBlock dictionaries in R4 order (Q141). A reached fallback follows the Amsterdam RLP error. Preserve both errors if the fallback also fails. |
 | `forks/amsterdam/stateless.py::validate_headers` | 230 | `validateHeaders` | R4 remains open. The private R2 admission law establishes the defensive count bound on decoded input. |
 | `forks/amsterdam/stateless.py::verify_stateless_new_payload` | 255 | `verifyStatelessNewPayload{,Checked}`, private `prepareAfterHeaders` and `prepareWitness` (`STFSpec/Stateless/Guest.lean`) | R5. The private stages consume a supplied R4 result, select the last header, build the context, acquire the constants and build the databases at 274–286. See §§4 and 7. |
 | `forks/amsterdam/stateless_guest.py::serialize_stateless_output` | 19–23 | `serializeStatelessOutput` (`STFSpec/Stateless/Output.lean`) | supplied on every raw carrier value; §7 complete layout/size/injectivity laws; §4 whole-byte controls |
 | `forks/amsterdam/stateless_guest.py::_default_failed_stateless_output` | 41–50 | `zeroSentinel` (`STFSpec/Stateless/Output.lean`) | supplied; §7 complete field and byte equations; §4 controls |
 | `forks/amsterdam/stateless_guest.py::deserialize_stateless_input` | 26–38 | `deserializeStatelessInput` (`STFSpec/Stateless/InputDecode.lean`) | R2 prefix diagnostics and selected typed body runtime. §4 complete controls and §7 canonicality and witness row bounds |
 | `forks/amsterdam/stateless_guest.py::run_stateless_guest` | 53–64 | `runStatelessGuest{,Checked}` | open |
-| `forks/amsterdam/execution_engine/new_payload.py::is_valid_block_hash` | 23 | `isValidBlockHash` | |
+| `forks/amsterdam/execution_engine/new_payload.py::is_valid_block_hash` | 23–42 | `isValidBlockHash` (planned) | Q142 selects the direct empty-wire rejection and the reached header comparison. §7 specifies both complete raw action equations. |
 | `forks/amsterdam/execution_engine/new_payload.py::is_valid_versioned_hashes` | 45–67 | `isValidVersionedHashes` and private `checkVersionedHashes` (`STFSpec/Stateless/VersionedHashes.lean`) | Both use the ordered EthBlock decoder and exact hash sequence comparison. The private adapter retains a reached decode error as a `PayloadError`. See §4 controls and §7 laws. |
 | `forks/amsterdam/execution_engine/new_payload.py::execute_new_payload_request` | 70 | `executeNewPayloadRequest` | backend-generic |
 | `forks/amsterdam/execution_engine/types.py::MAX_EXTRA_DATA_BYTES` | 33 | `maxExtraDataBytes : Nat` | supplied transparent alias of `Fork.Amsterdam.MAX_EXTRA_DATA_BYTES` (F8); payload SSZ limit |
 | `forks/amsterdam/execution_engine/types.py::ExecutionPayload` | 39–72 | `ExecutionPayload` (`STFSpec/Stateless/Payload.lean`) | supplied exact unrestricted nineteen-field carrier and actual progressive Q81 dictionary/certificates below |
 | `forks/amsterdam/execution_engine/types.py::NewPayloadRequest` | 78–96 | `NewPayloadRequest` (`STFSpec/Stateless/Payload.lean`) | supplied exact unrestricted four-field carrier and actual ordinary Q81 dictionary/certificates below |
-| `forks/amsterdam/execution_engine/validation_helpers.py::_payload_header` | 23–85 | Private `payloadHeader` in `STFSpec/Stateless/PayloadHeader.lean` | In order, commit the raw transaction wires, withdrawals, execution-request groups and raw block access-list bytes. The two tries use positional RLP keys. Use the caller’s F20 empty root and ommer hash. The domain excludes an empty transaction wire. EELS `root` calls `_prepare_trie` (`merkle_patricia_trie.py:497`), which calls `_prepare_data` (475), and `_prepare_data` raises on an empty encoded value (438–439). `new_payload.py:104–105` makes that unreachable by rejecting the payload first. `payloadHeader` does not reject an empty wire. The empty-transaction check of R7 step 1, whose Lean diagnostic is `PayloadError.emptyTransaction i`, must run before it. |
+| `forks/amsterdam/execution_engine/validation_helpers.py::_payload_header` | 23–85 | Private `payloadHeader` in `STFSpec/Stateless/PayloadHeader.lean` | In order, commit the raw transaction wires, withdrawals, execution-request groups and raw block access-list bytes. The two tries use positional RLP keys. Use the caller’s F20 empty root and ommer hash. The pinned header constructor rejects an empty transaction wire. EELS `root` calls `_prepare_trie` (`merkle_patricia_trie.py:497`), which calls `_prepare_data` (475) and rejects an empty encoded value (438–439). The ordered R7 caller handles the same case earlier with `PayloadError.emptyTransaction i` (`new_payload.py:104–105`). The direct Q142 entry returns `pure false` before starting the private total mathematical header action. |
 | `forks/amsterdam/execution_engine/validation_helpers.py::_payload_transaction_to_block_transaction` | 88–97 | Private `payloadTransactionToBlockTransaction` in the same owner | Retain empty and low-byte wires. Run the existing envelope decoder for a high first byte. The enclosing R7 check rejects empty wires before dispatch. |
 | `forks/amsterdam/execution_engine/validation_helpers.py::_payload_block` | 100–122 | Private `payloadBlock` in the same owner | Build the header first. Keep exact positions and the reached decoder diagnostic for the first failed conversion. Successful assembly retains ordered transactions and withdrawals and uses an empty ommer array. |
 | `forks/amsterdam/execution_engine/requests.py::DepositRequest` | 42 | `DepositRequest` (`STFSpec/Stateless/RequestItems.lean`) | supplied raw carrier; exact constructor/projection domain and private clients below |
@@ -491,7 +530,7 @@ Q88, O2/O12, F20/D5, fuel/S2, security, resources and readiness remain unchanged
 The decoders and size constants of `execution_engine/requests.py` (engine wire form → typed) are host-side and claimed by `EthConformance`; `verify_and_notify_new_payload` (the stateful path) is claimed by `EthConformance`. Scaffolding types, `forkchoice_update.py`, `get_payload.py` and the unused engine types are excluded in `STFSpec/informal/EXCLUDED.md` with reasons.
 
 **External semantics.** The inventory lists these external uses in the claimed files:
-- `ethereum_rlp.rlp` (`stateless.py:9`, `new_payload.py:7`, `validation_helpers.py:7`): `decode_to(Header, ·)` and `encode`. Canonical-form and `DecodingError` behaviour are specified by `EthCodec`; `EthStateless` needs (a) `decode_to` failure on the Amsterdam shape is a *DecodingError* in every case where the fallback must fire [I: needs a check of `ethereum-rlp` 0.1.6 for non-`DecodingError` exceptions, e.g. from field constructors]; (b) `rlp.encode(decode b) = b` for successfully decoded headers, which makes `keccak(raw bytes)` (R4) and `keccak(rlp(parent_header))` (`fork.py:491`) agree.
+- `ethereum_rlp.rlp` (`stateless.py:9`, `new_payload.py:7`, `validation_helpers.py:7`): `decode_to(Header, ·)` and `encode`. Canonical-form and `DecodingError` behaviour are specified by `EthCodec`; `EthStateless` needs (a) `decode_to` failure on the Amsterdam shape is a *DecodingError* in every case where the fallback must fire [I: needs a check of `ethereum-rlp` 0.1.6 for non-`DecodingError` exceptions, e.g. from field constructors]; (b) `rlp.encode(decode b) = b` for successfully decoded headers. This makes the raw R4 preimage equal to the R-VH parent's re-encoding (`fork.py:476`). R4 and R-VH still use their own ordered query answers.
 - `ethereum_types` `Bytes`, `U16`, `U64`, `slotted_freezable`: plain value types; `U16(STATELESS_INPUT_SCHEMA_ID)` and `int.from_bytes(·, "big")` fix the schema-id encoding. `slotted_freezable` has no semantic content.
 - SSZ via `eth-remerkleable` 0.1.31 (through `utils/ssz.py`, owned by `EthCodec`): canonical decoding, progressive list/container merkleization and `hash_tree_root`.
 
@@ -593,6 +632,17 @@ the decoded-value bridge remain open (§10).
   and the first high-byte decoding failure with its original index. The final
   header digest is an observer value. The repository does not commit these
   comparisons, and the assembly declarations are private.
+
+- **Raw R7 block-hash boundary (Q142).** An out-of-tree comparison runs pinned
+  EELS in both interpreter modes against a guarded Lean prototype. An empty
+  wire alone and an empty wire after a valid wire both return false with no
+  Keccak request. The transaction-free case and two other admitted
+  controls compare complete ordered query preimages and answers. The Lean
+  comparison receives the caller-acquired F20 empty trie root. Pinned EELS
+  hashes the empty trie locally when that root is reached. The repository
+  does not commit this comparison or the prototype. The tracked direct helper
+  still needs those controls, its complete action laws and an enclosing R7
+  precedence case combining an empty wire with a wrong block hash.
 
 **Payload transaction root controls.** `PayloadTransactionsRootControls.lean`
 checks the complete roots of seven captured payloads from the pinned EEST
@@ -1057,6 +1107,10 @@ For every reached oracle failure, the trace ends after the failed query.
 - Typical: a minimal valid input (one parent header, empty block, empty witness DB except the root node) → `(root, true, 1, 0x1501)`; the expected root computed independently.
 - Edge: header list of length 0 (O3a), 1, 256; a BPO5-shape parent header; payload with zero requests (all lists empty → `encodeExecutionRequests = #[]`); `extra_data` of 32 bytes.
 - Adversarial: every O1 variant above; 257 headers (O1, not O3); a header decodable only as the previous fork in the middle of the chain; decode failure at j and contiguity break at i < j (decode wins); an empty transaction together with a wrong block hash (empty tx wins); an unknown tx type byte `0x05` (reported as `invalidVersionedHashes`); tx byte `0xFF`.
+- **R4 query-order control (Q141).** Exercise an accepted previous-fork header
+  and a scripted oracle that returns distinct answers for the identical R4
+  raw and later R-VH encoded-parent preimages. Compare both ordered requests
+  and both supplied answers.
 - Structural: `(serializeStatelessOutput r).size = 43` for all `r`; `zeroSentinel` bytes are 43 zeros.
 - F6 composition cases to implement at R5. Verify a fresh memo for each
   reached witness run, preservation across reached transaction restoration
@@ -1181,13 +1235,13 @@ def deserializeStatelessInput : ByteArray → Except DecodeError StatelessInput 
 def serializeStatelessOutput : StatelessValidationResult → ByteArray                    -- public
 def zeroSentinel : StatelessValidationResult                                            -- public
 def computeNewPayloadRequestRoot : StatelessInput → Hash32                              -- public, total
-def decodeHeader : ByteArray → Except (RlpError × RlpError) AnyHeader                   -- internal
+def decodeHeader : ByteArray → Except (RlpError × RlpError) AnyHeader                   -- internal, Q141
 def validateHeaders : Array ByteArray → m (Except HeaderError (Array AnyHeader × Array Hash32)) -- public; hashes queried
 def encodeExecutionRequests : ExecutionRequests → Array ByteArray                       -- supplied, public
 def payloadHeader (consts : HashConsts) : ExecutionPayload → Hash32 → ExecutionRequests → m Header            -- internal, total; trie roots queried
 def payloadTransactionToBlockTransaction : ByteArray → Except TxDecodeError BlockTx     -- internal
 def payloadBlock (consts : HashConsts) : ExecutionPayload → Hash32 → ExecutionRequests → m (Except PayloadError Block) -- internal
-def isValidBlockHash (consts : HashConsts) : ExecutionPayload → Hash32 → ExecutionRequests → m Bool           -- public; block hash queried
+def isValidBlockHash (consts : HashConsts) : ExecutionPayload → Hash32 → ExecutionRequests → m Bool           -- public, planned Q142
 def isValidVersionedHashes : NewPayloadRequest → Bool                                   -- public
 def executeNewPayloadRequest (consts : HashConsts) (req : NewPayloadRequest) (pre : PreState m)
     (ctx : ChainContext) :
@@ -1358,7 +1412,14 @@ No chain-ID relation, hash/version/gas relation, witness execution invariant,
 source-host limit, global WF, Serializable or Rootable premise enters validity.
 The schema ID is outside the body, and the descriptor contains no mask or fourth field.
 
-The payload entry and helpers take `consts : HashConsts` with local EELS notation (CONTRIBUTING §7.2, F20). `isValidBlockHash` and `payloadBlock` each build `payloadHeader`, so both take the record explicitly. `executeNewPayloadRequest` forwards that record through these helpers and `Amsterdam.executeBlock`; none of those kernels acquires it. `classifyWith` follows R5 and supplies the record to the witness backend and `L.executePayload`. Consumers whose state or backend already holds the record read its fields.
+The payload entry and helpers take `consts : HashConsts` with local EELS
+notation (CONTRIBUTING §7.2, F20). On the header-comparison branch,
+`isValidBlockHash` passes the record to `payloadHeader`. `payloadBlock` passes
+it when building the implied header. `executeNewPayloadRequest` forwards
+that record through these helpers and `Amsterdam.executeBlock`.
+`classifyWith` follows R5 and supplies the record to the witness backend and
+`L.executePayload`. Consumers whose state or backend already holds the record
+read its fields.
 
 Use `ParentHeader` from `EthBlock` for the Amsterdam/BPO5 sum; `AnyHeader` above is an alias for that type. `ChainContext`, `Block`, `BlockTx`, `BlockError`, transaction-decode diagnostics and `executeBlock` come from `EthBlock`/`EthFork`; `PreState`/`BlockDiff` from `EthState`; `WitnessBackend.build` and `CodeDB.build` from `EthStateWitness`, `NodeDB.build` from `EthCommit` (both monadic, F4); `HashConsts` from `EthBase` and `HashConsts.query`/`KeccakQuery` from `EthHash`. The executable seam uses `CheckedResult` (from `CheckedT`, `EthVmRunner`, F14): validation errors are the inner `Except`, and internal failures, including fuel exhaustion, the outer `InternalError`. There is no separate `FuelM`. `classifyWith` is the leaf-parametric composition. Test leaves exercise its phase order.
 The concrete `Id` instantiation `classifyWith (m := Id) amsterdamLeaves` is
@@ -1817,7 +1878,25 @@ an outcome as input, makes no queries and selects no validation phase.
   give the complete byte sequence. The inverse
   `decodeExecutionRequests ∘ encodeExecutionRequests = .ok` (`EthConformance`)
   remains open.
-- [C] **L-payload-header**: `isValidBlockHash consts p pbr rq = (keccak256 (rlp (payloadHeader consts p pbr rq)) == p.blockHash)`.
+- [C] **L-payload-header (Q142, planned).** Under plain `Monad` and
+  `KeccakQuery`, use the guard `p.transactions.any (fun tx => tx.size == 0)`.
+  If `∃ tx ∈ p.transactions, tx.size = 0`, the complete action is
+  `isValidBlockHash consts p pbr rq = pure false`. If
+  `∀ tx ∈ p.transactions, tx.size ≠ 0`, the complete action is
+
+  ```lean
+  isValidBlockHash consts p pbr rq = (do
+    let header ← payloadHeader consts p pbr rq
+    let digest ← KeccakQuery.keccak (Rlp.encodeOf header)
+    pure (digest == p.blockHash))
+  ```
+
+  The second premise holds for an empty transaction list. These are action
+  equalities with the supplied oracle, including the header construction's
+  existing query order, and require no lawfulness assumption. Standard wire
+  and pinned-source comparison keep Q47 on the complete assembled encodings
+  together with the existing source and host-resource premises. The enclosing
+  R7 entry retains the earlier indexed empty-transaction error.
 - [C] **L-versioned** (supplied): `isValidVersionedHashes req = true ↔`
   every raw transaction decodes with the EthBlock envelope decoder and the
   concatenated blob hashes equal `req.versionedHashes` in order, preserving
@@ -1874,6 +1953,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Depends on:** `EthFork`, `EthStateWitness`
 - **Used by:** `EthConformance`; `EthSecurity` (security package); consumers evm-asm and pancaketh (the `Faithful`/refinement target).
 - **Seams consumed:** the five Fork-owned input wire limits through the supplied §5 aliases (F8); `executeBlock` and `ChainContext` (`EthBlock`, via the `EthFork` Amsterdam composition); the witness-state `PreState` constructor `WitnessBackend.build` (pure: it takes already-built DBs) and the monadic builders `CodeDB.build` (`EthStateWitness`) and `NodeDB.build` (`EthCommit`) (F4); `HashConsts.query`; SSZ `SszType` instances, `hashTreeRoot`, RLP `decodeTo`/`encode` and keccak (`EthCodec`/`EthHash`, reachable transitively); unsecured-trie `root` for the transactions and withdrawals roots (`EthCommit`, via `EthBlock`); `computeRequestsHash` (`EthBlock`).
+- **Witness header readers.** R4 selects each named Q141 dictionary through
+  the existing EthBlock and EthCodec dependencies. The accepted-wire argument
+  uses the applicable raw graph law and canonical raw decoding.
 - **Payload root consumers:** the §4 withdrawals controls call the released unsecured-trie `root` with the EthBlock withdrawal RLP and byte interpretation. The §4 transactions controls apply `mathRoot` to positional RLP keys. Both pass the caller-supplied F20 empty root.
 - **Seam provided:** `runStatelessGuest` (L7), `classify` (diagnostic O-row), `executeNewPayloadRequest` (payload → block, backend-generic).
 - **Cross-module invariants relied on:** the witness backend never throws outside `Except`; every `WitnessError` is a value (D8); `executeBlock` reports all failures as `BlockError` constructors; `EthVmRunner` reports fuel exhaustion only as `InternalError`, never as an EVM outcome (O11). **Guaranteed:** every `PreState` passed to `executeBlock` is the witness backend rooted at `parent_header.state_root`; `ChainContext.blockHashes` equals `witness.headers.map keccak256` with `last = keccak(rlp parent)`.
@@ -1884,6 +1966,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **D5** (provisional, broad): every keccak here goes through `KeccakQuery`: the header-chain hashes (R4), the block-hash check (`isValidBlockHash`), the transactions/withdrawals trie roots in `payloadHeader`, the BAL hash and the witness DB builds (F18). See `EthSecurity`.
 - **F6** selects the internal pure-state witness runtime used at R5.
   EthStateWitness W10 and §7 own comparison to the mathematical Id provider.
+- Q141 selects the named EthBlock readers used by R4. Q142 selects the raw
+  block-hash guard and two action equations owned by R7 and §7.
 - **Q88**. The selected `deserializeStatelessInput` supplies the exact canonical
   success domain (§7). CONTRACT O1 governs guest routing of each rejection.
   Generic `Ssz.decode` remains open (EthCodec §10).
@@ -1897,10 +1981,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 ## 10. Gaps
 
 - **Guest outcome projection.** `HeaderError`, `StatelessError`, `GuestOutcome`
-  and the result projection are supplied (§§3–5 and 7). The header decoder and
-  chain validation, error routing, classifier and checked guest composition
-  remain open. Successful R2 admission now proves the header count and byte
-  bounds used at the R4 boundary (§7). R3 and the O2 and O11 obligations remain
+  and the result projection are supplied (§§3–5 and 7). The Q141 reader
+  implementation and the R4 decoder and chain validation remain open, along
+  with error routing, the classifier and checked guest composition.
+  Successful R2 admission proves the header count and byte bounds used at
+  the R4 boundary (§7). R3 and the O2 and O11 obligations remain
   separate.
 
 - **R5 witness preparation.** The private database stage and post-header
@@ -1912,8 +1997,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   and the Boolean with its private whole-sequence law are supplied (§§3–5 and 7).
   The private versioned-hash adapter supplies the selected diagnostic (§7).
   The private implied header, indexed conversion and block assembly are supplied
-  under §§3–4 and 7. The raw block-hash policy, adapter use in R7, enclosing
-  validation order, outcome routing and payload execution remain open.
+  under §§3–4 and 7. Q142 specifies the direct block-hash guard and its two
+  action equations. The helper implementation and proofs, adapter use in R7,
+  enclosing validation order, outcome routing and payload execution caller
+  remain open.
   Optimized-source agreement at the reserved envelope tag and the O12 host
   obligations remain separate (DISC-001/006).
 
