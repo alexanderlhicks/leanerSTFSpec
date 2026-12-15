@@ -35,6 +35,22 @@ def systemAddrs : Block.SystemAddrs where
   txGas := 30000000
   maxSstoresPerCall := 16
 
+/-- First topic of the Amsterdam deposit event. EELS
+`src/ethereum/forks/amsterdam/requests.py:60–62` at the pin. -/
+def depositEventSignatureHash : Base.Hash32 :=
+  Base.Hash32.ofBytes32
+    (Base.FixedBytes.ofNat 0x649bbc62d0e31342afea4e5cd82d4049e7e1ee912fc0889aa790803be39038c5)
+
+/-- The deposit event topic is the 32 big-endian bytes of the EELS constant, most significant
+first. -/
+private theorem depositEventSignatureHash_bytes :
+    depositEventSignatureHash.toBytes.toList =
+      [0x64, 0x9b, 0xbc, 0x62, 0xd0, 0xe3, 0x13, 0x42,
+       0xaf, 0xea, 0x4e, 0x5c, 0xd8, 0x2d, 0x40, 0x49,
+       0xe7, 0xe1, 0xee, 0x91, 0x2f, 0xc0, 0x88, 0x9a,
+       0xa7, 0x90, 0x80, 0x3b, 0xe3, 0x90, 0x38, 0xc5] := by
+  decide
+
 /-- Amsterdam transaction parameters; EELS
 `src/ethereum/forks/amsterdam/transactions.py:59,69,77` at the pin.
 The floor fields are token counts, separate from VM gas prices. -/
