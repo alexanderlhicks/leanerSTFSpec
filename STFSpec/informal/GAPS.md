@@ -1549,10 +1549,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   check, base-fee helper, private equations and focused controls are
   supplied (§§3–5 and 7). The private header validator transports the four
   local premises and uses the reached gas-limit and base-fee results.
-  No committed declaration builds `ExcessBlobGasDivisors` or
-  `HeaderBaseFeeDivisors` for the Amsterdam constants, so the R-EB caller must
-  supply both proofs. The ordered R-EB call and a public configuration contract
-  remain open.
+  The private admission call takes `ExcessBlobGasDivisors` and
+  `HeaderBaseFeeDivisors` from its caller. The Amsterdam proof construction,
+  environment assembly and a public configuration contract remain open.
 
 - **Maximum execution gas fee (R-CT).** The standalone product and its private
   checks are supplied (§§3–5 and 7). The inclusion caller must integrate the
@@ -1628,8 +1627,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   Execution, resource/C1–C4, security and readiness gates remain open.
 
 - **Nominal header errors.** The private fixed-Amsterdam validator supplies
-  the predicates, order and header arithmetic (§§3–4 and 7). The ordered
-  block entry and routing into guest outcomes remain open.
+  the predicates, order and header arithmetic (§§3–4 and 7). The private
+  admission call preserves the reached error. Routing into guest outcomes
+  remains open.
 
 - **Raw headers:** R-HDR storage and the nine common parent projections are supplied
   with private complete arbitrary clients and finite native/interpreted/source
@@ -1705,10 +1705,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Complexity**: the BAL build cost with `ExtTreeMap` is expected to be O(N log N), but no `Std` cost theorem exists (ARCHITECTURE §5.0). Trie roots are built from scratch per block (EthCommit's cost) and not measured.
 - **Not specified here (owned elsewhere)**: EIP-7702 authorization processing (`set_delegation`, G4); settlement internals and the 2-D gas meter (G4); `NewPayloadRequest` → `Block` conversion, `is_valid_block_hash` and versioned-hash checks (G6); account and storage trie roots (G3).
 - **Block RLP size (R-EB step 1).** The private size gate and final BAL
-  index implication are supplied (§§3–4 and 7). The ordered entry must
-  call the gate before header validation and use the accepted size for
-  the index argument. The packed fold materializes one legacy transaction
-  wire at a time. Composed cost and host-resource evidence remain open.
+  index implication are supplied (§§3–4 and 7). Private block admission
+  calls the gate before header validation and uses the accepted size for
+  the final index proof. The packed fold materializes one legacy transaction
+  wire at a time. Environment assembly, body integration, composed cost
+  and host-resource evidence remain open.
 - **Post-body commitments** (R-EB steps 6–9) are supplied for a reached
   accumulator (§§3–4 and 7). The actual body caller must supply that
   accumulator. Source trie and witness-root correspondence, provider
