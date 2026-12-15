@@ -1,6 +1,6 @@
 # `EthStateWitness`: the witness-state backend
 
-*Status: draft. The code database and standalone code read are supplied. Date: 2026-12-10. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: draft. The code database and standalone code read are supplied. Date: 2026-12-15. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F4, F6, F7, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D8, D18, D19 · questions: B1 (Q29/Q36), B4 (Q37), B15 (Q35), F6, F7, Q55, Q57, Q90, Q133, Q139; DISC-001, DISC-004.*
 
 `ws:` = `forks/amsterdam/witness_state.py`. "[executed]" = run against the pinned EELS; "[inference]" = argued only. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -12,8 +12,9 @@
 ## 2. Requirements
 
 - W1. **Construction** (`stateless.py:272–286`). The guest takes the last validated witness header as the parent. It builds the node DB from `witness.state` (`ws:28–30`), reads `parent_header.state_root`, and builds the code DB from `witness.codes` (`ws:33–35`), in that order. Both builders hash through `KeccakQuery` (D5/F4). `NodeDB.Authentic` and `CodeDB.Authentic` are separate predicates established for the builders at `m := Id`. EELS initializes an empty address-to-storage-root cache and an empty decoded-trie cache (`ws:75–81`). Construction decodes no trie (W11). The Lean backend carries the caller's `HashConsts` (`emptyTrieRoot`, `emptyCodeHash`) under EthStateless R5 (F20).
-- W2. **Read acquisition** (F6, O4 and `ws:75–94`). In stable concrete
-  `Id`, account reads and reached nonempty storage reads use one read-trie
+- W2. **Read acquisition** (F6, O4 and `ws:75–94`). Under the fixed concrete
+  Keccak interpretation, account reads and reached nonempty storage reads
+  use one read-trie
   memo, keyed by root. On a miss, run the complete Q55 decoder in secured
   mode with byte default `b""`. It eagerly processes all reachable available preimages and
   preserves unresolved children whose preimages are unavailable (EthCommit
@@ -52,7 +53,12 @@
   memo outside semantic State, observed State and reversible transaction
   scopes. A child rollback does not roll back the memo, and a memo hit does
   not imply EVM warmth. W7 concerns the separate address-to-storage-root cache.
-  The representation and pure `PreState Id` realization remain open. Q55 owns
+  The concrete runtime carries the memo in outer pure `StateM` for the one
+  reached witness execution, using the existing `PreState` fields at that
+  internal monad. A reached `KeccakQuery` call evaluates concrete `keccak256`
+  and leaves the memo state as it was. EthStateless R5 owns the initialization
+  and result projection. `PreState Id` remains the mathematical observer for
+  Q57 and full `Models`. The runtime representation remains open. Q55 owns
   the separate generic effect, lifetime and first-failure refinement.
 - W11. **Decode timing** (B4, D19). Construction decodes no trie. At a W2
   miss or a W6 replay acquisition, decode eagerly at the reached trigger.
@@ -109,6 +115,16 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
   of available nodes with unresolved children retained. Keep W6's fresh replay
   controls distinct from ordinary account reads during replay. Test that child
   rollback preserves the read memo without supplying EVM warmth.
+
+- **F6 carrier evidence.** Out-of-tree ordinary proofs compare the complete
+  ordered account and storage results for every finite supplied read sequence
+  starting with an empty cache. They compare the actual `PreState` account,
+  storage and code fields against fresh `Id` reads, with the same supplied
+  error adapters and the fixed-context invariant. Local proofs for the
+  lifted snapshot restore and the certified precompile restore preserve the
+  reached outer state. These checks cover read results and the indicated
+  restore actions. Integrated call selection, witness error projection,
+  W6 replay and whole-guest agreement remain open.
 
 - **Archived storage reads (W3/W4).** `StorageArchiveGuards.lean` deserializes
   three complete Amsterdam inputs and checks the ordered node database queries,
@@ -181,6 +197,12 @@ lookup conjunct to the stored record. This does not weaken authentication, the
 Id-run decoder/thunk premise, arbitrary structurally WF/code-authentic model
 quantification, root agreement or the collision alternative.
 
+The planned internal F6 runtime will supply `PreState (StateM cache)` for the reached
+concrete witness execution. Here `cache` stands for the still-open private
+representation. The record's existing fields and their result types are used
+at that monad. The mathematical signatures and Q57 predicates above retain
+their `Id` instantiation.
+
 **Generic decoder action lifetime (Q55; unimplemented).** The displayed
 `WitnessBackend` record is the historical Id prototype, not a representation of a
 generic `PreState m`. Its full WF contract requires `NodeDB.Authentic keccak256 w.nodes`,
@@ -216,7 +238,7 @@ sets `stateRoot := computeStateRoot backend` for the supplied helper argument.
 | Type | Representation | Invariant | Persistence | Complexity |
 |---|---|---|---|---|
 | `NodeDB`, `CodeDB` | `Std.HashMap`, built linearly | `NodeDB.Authentic`/`CodeDB.Authentic` (keys are hashes of values; separate predicates, F4) | read-only shared | build expected O(n) + one keccak per entry |
-| read-trie memo (F6) | Representation open | A hit agrees with fresh secured byte-default acquisition in its fixed backend context | One per witness backend (W10) | Relative costs and replacement checks open |
+| read-trie memo (F6) | Outer pure `StateM` carrier. Representation open. | A hit agrees with fresh secured byte-default acquisition in its fixed backend context | A fresh cache per reached witness execution (W10, EthStateless R5) | Relative costs and replacement checks open |
 | historical read baseline | Account thunk and fresh storage decoding | Compare stable Id results with fresh acquisition | Not the selected F6 representation | Repeats reached storage decoding |
 | root computation | `EthCommit.IncrementalMPT` per changed trie | as `EthCommit` | functional, linear use | O(u · d) node rebuilds for `u` updates |
 
@@ -277,10 +299,16 @@ The historical storage baseline repeats work that the source shares by root
   error adapter. Prove the invariant from an empty memo through each insertion,
   including acquisition success followed by a lookup or leaf failure. A failed
   acquisition keeps the memo unchanged and precedes any key hash. Compare the
-  resulting values and first reached failures at the W2–W4 boundaries, with
-  fresh W6 acquisitions separate. W7 justifies re-lookup for the address cache.
-  The historical account thunk is a value comparison only and can retain a
-  failure on retry. Q55 does not infer generic effect equality from Id agreement.
+  complete ordered values and read-local errors of the runtime with the
+  fresh `Id` observations under the same node and code databases, parent,
+  coherent F20 constants, secured byte-default interpretation and error
+  adapters. Account and storage comparisons preserve the cache invariant.
+  The code result agrees and the code read leaves the memo unchanged. Compare
+  any finite supplied account/storage read sequence starting with an empty
+  cache as in §4. A hit can omit acquisition queries. W6 replay acquisitions
+  stay fresh, and its prerequisite and original-account reads still use W3.
+  W7 owns the address-cache history premise. Q55 owns generic query-effect
+  agreement. The historical account thunk can retain a failed acquisition.
 - [C] **Order laws:** step-3 commutation (W8; F7, open) and step-1 independence still need proofs. Slot iteration uses the diff's stored order, filtered into the nonzero and zero groups, so no insert/delete group commutation premise is required by the working interface.
 
 ### Informal correctness argument
@@ -316,7 +344,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - NEW-STATE-1 (from `EthState`): resolved: DECISIONS B1 (Q29).
 - NEW-WIT-1: resolved: DECISIONS B1 (Q36); only the clear order remains (F7).
 - NEW-WIT-2: resolved: DECISIONS B4 (Q37): no construction-time decoding (W11).
-- F6 (adopted): shared concrete read-memo policy (W2/W10). Representation and refinement remain open (see §10).
+- F6 selects the shared concrete read policy and the internal runtime carrier (W2/W10). Representation and integrated refinement remain open (see §10).
 - F7 (open): clear iteration order in W6 step 3 (W8).
 
 ## 10. Gaps
@@ -336,10 +364,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **History condition** (W7) depends on an `EthState` invariant whose formal statement for a pure provider is not settled.
 - **Read-memo implementation and refinement (F6).** Implement the W2/W10
   policy without changing semantic State or choosing a public memo type here.
-  Realize it through pure `PreState Id`, prove the fixed-context invariant and
-  error precedence, and keep W6's acquisitions fresh. Representation, the
-  TrieError adapter, relative costs, replacement checks and backend availability
-  remain open. No W1 or S2 gate is discharged.
+  Run it in the chosen outer pure `StateM` carrier and prove comparison to
+  the mathematical `PreState Id` under the fixed-context invariant. Prove
+  error precedence and preserve fresh W6 replay acquisitions. Representation,
+  the TrieError adapter, relative costs, replacement checks, backend
+  availability and W1/S2 remain open.
 - **Leaf-failure fidelity.** CONTRACT O4(e) records the SC5/SC6 failures. Implement the error adapters and the order in W3–W4. X1 tracks the individual failure sites.
 - **Exponential decode on DAG witnesses** (`EthCommit` C17) remains a host-resource question (DISC-004, DISC-001, O12 unresolved). The single-node RLP-nesting probes exceed guest SSZ admission and establish no admitted-guest divergence (DISC-001). Deep chains of trie nodes no longer give the recorded recursion-output divergence once every decode here is secured (Q90, below; EthCommit C17); executable memory costs remain separate. Q55's total mathematical baseline and any unselected B15 memo remain unreconciled with the remaining host-resource behavior.
 - **Witness root replay (W6, Q139).** Implement the planned root-only helper and bind the existing provider field directly to its partial application (§§5 and 7). Establish the backend argument and factory receiver. The error adapter, F6 memo realization, F7 order and Q55 observations remain separate.

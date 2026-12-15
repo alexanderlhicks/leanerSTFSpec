@@ -1,6 +1,6 @@
 # `EthFork`: the Amsterdam composition
 
-*Status: informal specification, draft; Amsterdam block, transaction, system-address, VM parameter, input wire-limit and schema identifier values supplied; `config`, the precompile table and block execution unimplemented. Date: 2026-12-11. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft; Amsterdam block, transaction, system-address, VM parameter, input wire-limit and schema identifier values supplied; `config`, the precompile table and block execution unimplemented. Date: 2026-12-15. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F8, F9, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D13, D17, D21 · questions: B8 (Q1/Q26/Q43), B11, Q5, Q8, Q83, Q135.*
 
 Line references are to `src/ethereum/forks/amsterdam/`. **[V]** means read (or evaluated) at the pin; **[I]** means an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -12,7 +12,7 @@ Line references are to `src/ethereum/forks/amsterdam/`. **[V]** means read (or e
 - the **precompile table** built from `EthPrecompiles`;
 - the selection of the named fork modules.
 
-It exports one configured entry point, `Amsterdam.executeBlock`, for `EthStateless`. Like `EthBlock.executeBlock`, it is generic in `{m} [Monad m] [KeccakQuery m]` (D5); `EthStateless`'s public entry point uses it at `m := Id`, where `KeccakQuery Id` is concrete keccak256. The keccak-derived constants (`HashConsts`, `EthBase`) arrive from the caller under F20: this module forwards the same `consts` to `EthBlock.executeBlock` without acquisition or literal substitution. It also states the hypotheses that generic proofs (termination, arithmetic safety, conservation) need of a configuration, and discharges them for the Amsterdam instance. It contains no execution logic.
+It exports one configured entry point, `Amsterdam.executeBlock`, for `EthStateless`. Like `EthBlock.executeBlock`, it is generic in `{m} [Monad m] [KeccakQuery m]` (D5). The concrete reference instantiates it at `Id`. The concrete witness runtime uses the internal F6 carrier with the same `keccak256` interpretation (EthStateless R5). The keccak-derived constants (`HashConsts`, `EthBase`) arrive from the caller under F20: this module forwards the same `consts` to `EthBlock.executeBlock` without acquisition or literal substitution. It also states the hypotheses that generic proofs (termination, arithmetic safety, conservation) need of a configuration, and discharges them for the Amsterdam instance. It contains no execution logic.
 
 ## 2. Requirements
 

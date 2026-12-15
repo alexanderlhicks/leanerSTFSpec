@@ -1,7 +1,7 @@
 # `EthStateless`: the stateless guest (bytes → bytes), payload validation and header chain
 
-*Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer, zero sentinel, selected input decoder with its canonicality proof, execution request group encoder, R7 ordered versioned-hash guard, nominal payload error carrier and guest outcome projection supplied. Guest execution remains open. Date: 2026-12-14. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F4, F13, F14, F18, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D13, D14, D18, D19 · questions: B12 (Q4), Q5, Q6/Q20, Q80, Q81, Q87, Q88, O2, O13.*
+*Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer, zero sentinel, selected input decoder with its canonicality proof, execution request group encoder, R7 ordered versioned-hash guard, nominal payload error carrier and guest outcome projection supplied. Guest execution remains open. Date: 2026-12-15. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Navigation: interface findings F1, F2, F4, F6, F13, F14, F18, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D13, D14, D18, D19 · questions: B12 (Q4), Q5, Q6/Q20, Q80, Q81, Q87, Q88, O2, O13.*
 
 Source references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** marks a claim checked by reading the pinned source or by running the pinned EELS or the pinned fixtures (environment and reproduction: [REVIEW §2](../REVIEW.md)); **[I]** marks an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -37,7 +37,19 @@ An **empty** header list passes `validate_headers`, and EELS then fails on `deco
 - `ChainContext{chain_id := input.chain_id, block_hashes := all witness header hashes, oldest first, parent_header}` (`fork.py:138–150`). `block_hashes` has between 1 and 256 entries; `BLOCKHASH` indexes it from the end (`vm/instructions/block.py:56–63` [V]), and an ancestor missing from the witness is a Python `IndexError` (`vm/instructions/block.py:58`) consumed by the inner handler → failure (fixture `test_validation_headers_invalid_ancestor_chain[…-missing_oldest_blockhash_ancestor]` (`eip8025_optional_proofs/witness_validation_headers/validation_headers_invalid_ancestor_chain.json`; `validation_headers_missing_oldest_blockhash_ancestor` at v21.0.0); [V] at v21.0.0 under the old name). It is a **CONTRACT O13** fault, not a witness error: the constructor is `VmFault.ancestorHashUnavailable` (`EthVmCore`), reaching this module as `.block (.vmFault (.ancestorHashUnavailable _))`;
 - acquire `consts ← HashConsts.query` once after R4 succeeds and the nonempty parent is selected, before either witness DB is built (F20; Lean seam, no EELS step). Earlier failures make no acquisition; a run that fails after acquisition has still made the constant queries. Each run acquires independently, without caching the record;
 - the pre-state is `WitnessState(node_db = build_node_db(witness.state), state_root = parent_header.state_root, code_db = build_code_db(witness.codes))` (`witness_state.py:28–35`; `build_node_db` is specified by `EthCommit` as `NodeDB.build`, the rest by `EthStateWitness`). In the spec, `NodeDB.build` (`EthCommit`) and `CodeDB.build` (`EthStateWitness`) hash through the oracle and are monadic (D5, F4), and the already-acquired `consts` is stored in the backend. Identical duplicate preimages collapse. Distinct preimages with the same hash use last-wins dictionary insertion, so order independence requires excluding such collisions (EthCommit C12);
-- call `executeNewPayloadRequest consts req preState ctx`, following the three source arguments at `stateless.py:288–292` and `execution_engine/new_payload.py:70–74` at `59c1473d` [V: read]. Input hint retirement follows CONTRACT §2/P1 and CONTRACT O5; the caller and execution kernels remain unimplemented;
+- In the concrete witness runner, start one outer pure `StateM` run with a
+  fresh cache for the reached execution (F6). Within that run, call
+  `executeNewPayloadRequest consts req preState ctx` and run its reached
+  provider operations through the existing `PreState` fields in that monad.
+  The immutable backend context holds the prepared databases, selected
+  parent root and caller's F20 constants. Use concrete Keccak as in
+  EthStateWitness W10. After the run returns, project the original guest
+  result and discard the returned cache. The byte-facing checked and
+  unchecked signatures and their outcome rules stay as specified.
+  The call follows `stateless.py:288–292` and
+  `execution_engine/new_payload.py:70–74` at `59c1473d` [V: read]. Input hint
+  retirement follows CONTRACT §2/P1 and CONTRACT O5. The caller and
+  execution kernels remain unimplemented.
 - success → `(root, true, chain_id, 0x1501)` (O10); any failure → `(root, false, chain_id, 0x1501)` (O3–O7, O13).
 
 **R6. No fork-activation check.** The spec must **not** check the payload timestamp against fork activation, following `stateless.py:267–269` ("A real implementation MUST do these checks!"). This is recorded as an explicit exclusion (CONTRACT §5; Gaps).
@@ -1046,6 +1058,11 @@ For every reached oracle failure, the trace ends after the failed query.
 - Edge: header list of length 0 (O3a), 1, 256; a BPO5-shape parent header; payload with zero requests (all lists empty → `encodeExecutionRequests = #[]`); `extra_data` of 32 bytes.
 - Adversarial: every O1 variant above; 257 headers (O1, not O3); a header decodable only as the previous fork in the middle of the chain; decode failure at j and contiguity break at i < j (decode wins); an empty transaction together with a wrong block hash (empty tx wins); an unknown tx type byte `0x05` (reported as `invalidVersionedHashes`); tx byte `0xFF`.
 - Structural: `(serializeStatelessOutput r).size = 43` for all `r`; `zeroSentinel` bytes are 43 zeros.
+- F6 composition cases to implement at R5. Verify a fresh memo for each
+  reached witness run, preservation across reached transaction restoration
+  and projection of the original checked result without the final cache.
+  Compare provider reads under EthStateWitness §7's fixed concrete premises.
+  The oracle trace may omit a cached acquisition.
 - F20 composition cases to implement, using the R5 query order:
   - Decode, header-decode, empty-header and contiguity failures acquire no record. A contiguity failure has hashed every raw header before checking contiguity.
   - Pass successful nonempty headers; acquisition precedes witness construction and payload guards.
@@ -1157,8 +1174,8 @@ inductive GuestOutcome
   | invalid (root : Hash32) (chainId : U64) (e : StatelessError)          -- O3–O7, O13
   | valid (root : Hash32) (chainId : U64)                                 -- O10
 
--- functions. Everything that hashes is generic in the oracle monad (D5); the public
--- functions below the `classifyWith` line are their `m := Id` instances.
+-- Hashing kernels are generic in the oracle monad (D5).
+-- The byte-facing entry points below keep pure public signatures.
 variable {m : Type → Type} [Monad m] [KeccakQuery m]
 def deserializeStatelessInput : ByteArray → Except DecodeError StatelessInput          -- public
 def serializeStatelessOutput : StatelessValidationResult → ByteArray                    -- public
@@ -1184,17 +1201,17 @@ structure GuestLeaves (m) where                                                 
 def amsterdamLeaves : GuestLeaves m                                                    -- the real phases
 def classifyWith (L : GuestLeaves m) : ByteArray → m (Except InternalError GuestOutcome)
 def runStatelessGuestWith (L : GuestLeaves m) : ByteArray → m ByteArray              -- sentinel on .error
--- public, at m := Id
+-- Pure public entry points. R5 owns the internal F6 execution and projection.
 def verifyStatelessNewPayloadChecked : StatelessInput → Except InternalError GuestOutcome -- public
 def verifyStatelessNewPayload (x : StatelessInput) : StatelessValidationResult          -- public projection
-def classify : ByteArray → Except InternalError GuestOutcome :=                          -- public: the O-row
-  classifyWith (m := Id) amsterdamLeaves
+def classify : ByteArray → Except InternalError GuestOutcome                             -- public: the O-row
 def GuestOutcome.toResult : GuestOutcome → StatelessValidationResult                    -- public
 def runStatelessGuestChecked (input : ByteArray) : Except InternalError ByteArray :=
   (classify input).map (serializeStatelessOutput ∘ GuestOutcome.toResult)
 def runStatelessGuest (input : ByteArray) : ByteArray :=
   match runStatelessGuestChecked input with
   | .ok out => out | .error _ => serializeStatelessOutput zeroSentinel
+-- Pending refinement to the concrete Id reference.
 theorem runStatelessGuest_eq : runStatelessGuest = runStatelessGuestWith (m := Id) amsterdamLeaves
 ```
 
@@ -1343,7 +1360,16 @@ The schema ID is outside the body, and the descriptor contains no mask or fourth
 
 The payload entry and helpers take `consts : HashConsts` with local EELS notation (CONTRIBUTING §7.2, F20). `isValidBlockHash` and `payloadBlock` each build `payloadHeader`, so both take the record explicitly. `executeNewPayloadRequest` forwards that record through these helpers and `Amsterdam.executeBlock`; none of those kernels acquires it. `classifyWith` follows R5 and supplies the record to the witness backend and `L.executePayload`. Consumers whose state or backend already holds the record read its fields.
 
-Use `ParentHeader` from `EthBlock` for the Amsterdam/BPO5 sum; `AnyHeader` above is an alias for that type. `ChainContext`, `Block`, `BlockTx`, `BlockError`, transaction-decode diagnostics and `executeBlock` come from `EthBlock`/`EthFork`; `PreState`/`BlockDiff` from `EthState`; `WitnessBackend.build` and `CodeDB.build` from `EthStateWitness`, `NodeDB.build` from `EthCommit` (both monadic, F4); `HashConsts` from `EthBase` and `HashConsts.query`/`KeccakQuery` from `EthHash`. The executable seam uses `CheckedResult` (from `CheckedT`, `EthVmRunner`, F14): validation errors are the inner `Except`, and internal failures, including fuel exhaustion, the outer `InternalError`. There is no separate `FuelM`. `classifyWith` is the leaf-parametric composition; the real composition code runs unchanged under test leaves, and `runStatelessGuest_eq` ties the public function to it at `Id`.
+Use `ParentHeader` from `EthBlock` for the Amsterdam/BPO5 sum; `AnyHeader` above is an alias for that type. `ChainContext`, `Block`, `BlockTx`, `BlockError`, transaction-decode diagnostics and `executeBlock` come from `EthBlock`/`EthFork`; `PreState`/`BlockDiff` from `EthState`; `WitnessBackend.build` and `CodeDB.build` from `EthStateWitness`, `NodeDB.build` from `EthCommit` (both monadic, F4); `HashConsts` from `EthBase` and `HashConsts.query`/`KeccakQuery` from `EthHash`. The executable seam uses `CheckedResult` (from `CheckedT`, `EthVmRunner`, F14): validation errors are the inner `Except`, and internal failures, including fuel exhaustion, the outer `InternalError`. There is no separate `FuelM`. `classifyWith` is the leaf-parametric composition. Test leaves exercise its phase order.
+The concrete `Id` instantiation `classifyWith (m := Id) amsterdamLeaves` is
+the reference for the complete public checked outcome. The planned concrete
+`classify` uses R5's F6 execution whenever that phase is reached. The internal
+`StateM` run supplies the witness provider used by the payload call and returns
+the checked result for projection through the existing outcome rules. Prove
+that the projected outcome agrees with the `Id` reference and that
+`runStatelessGuest_eq` follows for the public bytes. The runtime wiring and
+these refinements remain open. The comparison uses the concrete Keccak
+interpretation and does not establish equality of query traces.
 
 ## 6. Data structures
 
@@ -1856,6 +1882,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **D14** (accepted): this module is where the O-table becomes constructors, including the enumerated O13 faults. Local choices: O2 is represented by a totality theorem, not a constructor (open: prove it, DECISIONS §3 O2); every payload-transaction decode failure is attributed to `invalidVersionedHashes` because that is where EELS first consumes it.
 - **D5** (provisional, broad): every keccak here goes through `KeccakQuery`: the header-chain hashes (R4), the block-hash check (`isValidBlockHash`), the transactions/withdrawals trie roots in `payloadHeader`, the BAL hash and the witness DB builds (F18). See `EthSecurity`.
+- **F6** selects the internal pure-state witness runtime used at R5.
+  EthStateWitness W10 and §7 own comparison to the mathematical Id provider.
 - **Q88**. The selected `deserializeStatelessInput` supplies the exact canonical
   success domain (§7). CONTRACT O1 governs guest routing of each rejection.
   Generic `Ssz.decode` remains open (EthCodec §10).
@@ -1985,6 +2013,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Order of `legacyDecode`.** `_payload_transaction_to_block_transaction` asserts the decoded type is legacy; after `is_valid_versioned_hashes` succeeds this is believed dead [I]; unproved.
 - **Input hint retirement.** CONTRACT §2/O5 and P1 retire this module's L-hint-equivalence obligation. This supplies no sender-recovery proof or backend/security theorem; the other owners' migration remains X16 work.
 - **Error-constructor fidelity is untestable by fixtures** (R8); only reading and `core` cases check it.
+- **F6 witness runtime.** Connect the actual R5 witness caller to one fresh
+  outer pure-state run and the existing result projection. Provider wiring,
+  cache representation and refinement, root replay and whole-guest agreement
+  remain open (EthStateWitness §10).
 - **F20 implementation/refinement.** The private post-header action supplies
   acquisition and preservation through witness preparation. Connect the
   actual guest caller, provider and context consumers under L-constants.

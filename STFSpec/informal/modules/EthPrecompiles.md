@@ -1,6 +1,6 @@
 # `EthPrecompiles`: the Amsterdam precompiled contracts
 
-*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY, BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD, G2ADD, G1MSM, G2MSM and MODEXP entries and the KZG versioned-hash helper are supplied. The address identifiers, three PointEvaluation constants and private BLS map staging are supplied. Date: 2026-12-11. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY, BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD, G2ADD, G1MSM, G2MSM and MODEXP entries and the KZG versioned-hash helper are supplied. The address identifiers, three PointEvaluation constants and private BLS map staging are supplied. Date: 2026-12-15. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F3, F8, F9, F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D4, D5, D6, D7, D12, D14, D15, D17, D18, D21 · questions: B8/Q43, B13/Q40–Q42, Q19, Q46, Q73, Q83, Q135, Q136.*
 
 Tags: **[V]** verified by reading the pinned source (or running the pinned dependency);
@@ -1057,7 +1057,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **D5** (broad scope, monad-parametric): ECRECOVER's keccak of the public key goes through
   `KeccakQuery`, so every precompile is a `PrecompileFn m`. Q83 defines the generic
   meter predicate; it does not construct the table for every Monad
-  (F3's pure form is not adopted). Execution uses `m := Id`.
+  (F3's pure form is not adopted). The concrete reference uses `m := Id`. The concrete witness runtime uses the internal F6 carrier with the same Keccak interpretation (EthStateless R5).
 - **D18** (accepted): MSM and pairings must use performance-appropriate executables (Pippenger-class MSM; Montgomery fields; easy/hard-part final exponentiation), with the naive or plain forms kept as legible references. Any exception is recorded in `STFSpec/informal/DEBT.md` with its justification.
 - **D6**, **D7**, **D15**: via the crypto libraries.
 - **D21** (accepted, 2026-09-28): no `@[csimp]` and no axiom-adding tactics (`native_decide`, `bv_decide`). A fast path is either a representation replacement proved against this module's contract (D25), or an executable definition with a legible reference beside it and an ordinary equality proof (`CONTRIBUTING.md` §4).
