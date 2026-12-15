@@ -491,8 +491,13 @@ private theorem validateHeader_numberZero {m : Type → Type} [Monad m] [KeccakQ
 
 end
 
+/-- The result of a successful block entry: the fresh block state and the bound that lets the
+final BAL index `block.transactions.size + 1` fit in 32 bits. -/
 private structure PreparedBlockEntry (m : Type → Type) (block : Block) where
+  /-- The fresh block state over the supplied pre-state and hash constants. -/
   state : BlockState m
+  /-- The final BAL index `block.transactions.size + 1`, used after the last transaction, is
+  below `2 ^ 32`. -/
   finalBalIndexFits : block.transactions.size + 1 < 2 ^ 32
 
 section
@@ -505,13 +510,16 @@ variable (feeDivisors : HeaderBaseFeeDivisors costs params parent block.header)
 variable (limitFits : params.maxRlpBlockSize + 1 < 2 ^ 32)
 
 /-- Check the block size, header and ommers before creating the block state.
-The successful path carries the bound for the final BAL index.
+The successful path carries the bound for the final BAL index. The caller supplies the parent
+header (`chain_context.parent_header`, `fork.py:295`), the local header arithmetic proofs and
+`limitFits`, which the final BAL index bound uses.
 EELS `src/ethereum/forks/amsterdam/fork.py:292–301` at the pin. -/
 private def prepareBlockEntry : m (Except BlockError (PreparedBlockEntry m block)) :=
   match admitted : checkBlockRlpSize params block with
   | .error problem => pure (.error problem)
   | .ok () => do
-    let headerResult ← validateHeader consts costs params parent block.header blobDivisors feeDivisors
+    let headerResult ←
+      validateHeader consts costs params parent block.header blobDivisors feeDivisors
     return match headerResult with
       | .error problem => .error problem
       | .ok () =>
@@ -520,9 +528,12 @@ private def prepareBlockEntry : m (Except BlockError (PreparedBlockEntry m block
             checkBlockRlpSize_fitsFinalIndex params block admitted limitFits⟩
         else .error .ommersNotEmpty
 
+/-- If `checkBlockRlpSize` rejects the block with `problem`, the entry returns that error
+without queries. -/
 private theorem prepareBlockEntry_sizeRejected (problem : BlockError)
     (rejected : checkBlockRlpSize params block = .error problem) :
-    prepareBlockEntry consts preState costs params parent block blobDivisors feeDivisors limitFits =
+    prepareBlockEntry consts preState costs params parent block blobDivisors
+        feeDivisors limitFits =
       pure (.error problem) := by
   unfold prepareBlockEntry
   split
@@ -534,12 +545,17 @@ private theorem prepareBlockEntry_sizeRejected (problem : BlockError)
     rw [rejected] at found
     contradiction
 
+/-- If `checkBlockRlpSize` accepts the block, the entry validates the header and returns a
+header error unchanged. After a valid header, nonempty ommers reject with
+`.ommersNotEmpty`, and empty ommers give the fresh block state with the final BAL index
+bound. -/
 private theorem prepareBlockEntry_sizeAccepted
     (admitted : checkBlockRlpSize params block = .ok ()) :
-    prepareBlockEntry consts preState costs params parent block blobDivisors feeDivisors limitFits =
+    prepareBlockEntry consts preState costs params parent block blobDivisors
+        feeDivisors limitFits =
       (do
-        let headerResult ← validateHeader consts costs params parent block.header
-          blobDivisors feeDivisors
+        let headerResult ←
+          validateHeader consts costs params parent block.header blobDivisors feeDivisors
         return match headerResult with
           | .error problem => .error problem
           | .ok () =>
@@ -555,7 +571,6 @@ private theorem prepareBlockEntry_sizeAccepted
   · rfl
 
 end
-
 
 /-- The map from nibble keys to byte values that `collectCommitments` passes to
 `mathRoot`. -/

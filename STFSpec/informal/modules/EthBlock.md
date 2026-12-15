@@ -1627,11 +1627,12 @@ separate obligations.
 - **Block admission and initialization (R-EB).** An out-of-tree observer
   compares five Lean and pinned EELS results in both interpreter modes.
   The cases reach fresh state, nonempty ommers, a parent-hash mismatch,
-  an early header error and an oversized block. The controls compare the
-  complete three reached parent-hash preimages and the two empty query
-  traces. A Lean control checks the fresh state with supplied synthetic
-  constants and exercises all four retained provider operations after
-  admission.
+  an early header error and an oversized block. The controls compare all
+  three reached parent-hash preimages in full and the two empty query traces.
+  A separate out-of-tree Lean control checks the fresh state with supplied
+  synthetic constants and exercises all four retained provider operations
+  after admission. The repository does not commit the observer or this
+  control.
 
 - **Post-body commitments (R-EB).** Five out-of-tree archived body
   projections check the complete implied header and BAL wire bytes, all 45
@@ -3172,7 +3173,7 @@ interpretation of host limits. EELS
 - **Order.** `validateHeader` returns the error of the first failing check in R-VH order, and similarly for R-VT, R-CT and R-EB. State these as equations that unfold one check at a time. The R-PT equations expose the BAL index and trie write before chain-ID admission, then the first chain-ID failure or the call to R-CT. [R]
 - **Sender recovery (unimplemented).** On the domain admitted by R-PT 3, prove agreement with the reached R-SIG and R-SENDER source operations under the signing-encoding, oracle and curve-adapter premises. Preserve the order of signature checks, the complete signing digest and recovery inputs, and the address hash on the full unprefixed key after successful recovery. [C][R]
 - **Seam.** `executeBlock cfg consts b ps ctx` depends on `ps` only through the `PreState m` operations. At `m := Id`, a **successful witness execution** over `ps` is simulated by a progressive full backend of σ, assuming `Models ps σ`, code authenticity, reachable caller invariants, and agreement on every successful answer; the post-state root agrees or yields a named hash collision. This is the directional block-level agreement obligation for EthSecurity (COMPOSITION §5), not equality of success and failure for arbitrary `Models` providers. [R][S] The oracle coupling at generic `m` is open (D5).
-- **Constants lifetime (F20).** Private block admission passes the supplied record to `BlockState.new`. The standalone wrapper still needs its acquisition and provider-factory order law. Context consumers read the stored fields, including under synthetic constants differing from the Id literals. The remaining context transport and generic oracle and backend coupling are tracked in D5/X7. [R]
+- **Constants lifetime (F20).** Private block admission passes the supplied record to `BlockState.new`. The standalone wrapper's acquisition and provider-factory order law, and the law that context consumers read the stored fields (including under synthetic constants that differ from the Id literals), are unimplemented. Generic oracle and backend coupling remains D5/X7. [R]
 - **Determinism and totality.** Every function here is total. The only recursion is structural over the transaction, withdrawal, log and BAL arrays, apart from the runner calls, whose totality is `EthVmRunner`'s obligation (O11). [T]
 - **Conservation** (generic, a hypothesis on `cfg`; discharged for Amsterdam in `EthFork`): the sum of balance changes over sender, coinbase and burn in one transaction is 0 when the frame's value transfers are counted. [C] The strategy is open (Gaps).
 
