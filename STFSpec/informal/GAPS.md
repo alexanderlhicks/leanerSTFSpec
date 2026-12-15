@@ -1661,7 +1661,13 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **Block parameters:** the raw three-field `BlockParams` is supplied (§3), with all five R-F1 source quantities owned by EthFork. Actual block-size and header consumers, selected Fork configuration, coherence and index adequacy remain open.
-- **System addresses and budgets:** the raw ten-field `SystemAddrs` is supplied (§3); actual system-call/request consumers, use of the supplied F8 projection at both runner entries and construction/source coherence remain open. Controls must vary the supplied address independently of the F20 topic, through user and unchecked/checked system paths; unchanged checked-system guard/error ordering and request processing remain separate.
+- **System addresses and budgets:** the raw ten-field `SystemAddrs` and
+  the private checked and unchecked actions with a supplied runner are
+  available (§§3–4 and 7). Actual runner binding, use of the supplied F8
+  projection at the user transaction runner entry, request processing and
+  construction/source coherence remain open. Controls must vary the
+  supplied address independently of the F20 topic through user and
+  unchecked/checked system paths.
 - **Transaction parameters:** the raw three-field `TxParams` is supplied (§3); the Q111 helper reads the two access floor-token fields. Admission callers, selected Fork configuration and coherence and blob-budget premises remain open.
 - **F20 implementation/refinement:** acquire and thread the F20 record, prove constructor/context preservation and wrapper effect order, and establish backend coherence. DECISIONS §6 records the design; these production obligations remain open.
 - **Typed root consumers (Q53):** Q97 supplies the already-RLP withdrawal
