@@ -318,13 +318,13 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::BlockChain` | 155–163 | `BlockChain σ` | Supplied raw full-state driver data with a class-free state carrier (§§3–7). |
 | `forks/amsterdam/fork.py::get_last_256_block_hashes` | 188–225 | `getLast256BlockHashes` | Supplied ordered parent-hash suffix and one latest header hash. An empty history returns an empty array without a query (§§4 and 7). |
 | `forks/amsterdam/fork.py::state_transition` | 228 | `stateTransition` | full-state path only (blockchain_tests) |
-| `forks/amsterdam/fork.py::execute_block` | 267 | `executeBlock` | Unimplemented. Check order R-EB and caller acquisition F20 |
+| `forks/amsterdam/fork.py::execute_block` | 267–358 | `executeBlock` | Private `checkBlockRlpSize` in `STFSpec/Block/ExecuteBlock.lean` supplies the initial size gate at :292–293. Private `checkBlockExecutionResult` supplies the post-body sequence at :324–358. The ordered caller remains open. |
 | `forks/amsterdam/fork.py::calculate_base_fee_per_gas` | 361–421 | `calculateBaseFeePerGas` | Supplied Q114 two-record helper with the four local proof arguments. The Lean equation follows the source by computing the target before the Q103 limit check. It returns `BlockError.header .gasLimit` on its false result. |
 | `forks/amsterdam/fork.py::validate_header` | 424–478 | `validateHeader`, `HeaderError` | R-VH order, including the base-fee helper gas-limit rejection at `:389`. The nominal carrier is supplied below. |
 | `forks/amsterdam/fork.py::check_transaction` | 481–625 | `checkTransaction` | Unimplemented. Sender recovery starts R-CT. At `:542–546`, the caller supplies the counters, selected policy and local bounds to the supplied EthVmCore capacity helper (Q110). Sections 2.5 and 2.12 specify the call and indexed result. |
 | `forks/amsterdam/fork.py::make_receipt` | 628–662 | `makeReceipt` | Supplied standalone receipt production from the frame error, cumulative gas and logs (§§4 and 7). The R-PT call at `:1072–1075` remains to be wired. |
 | `forks/amsterdam/fork.py::process_checked_system_transaction` | 665 | `processCheckedSystemTransaction` | no-code / failure ⇒ `BlockError` |
-| `forks/amsterdam/fork.py::process_unchecked_system_transaction` | 724 | `processUncheckedSystemTransaction` | The actual system action remains open. The private body prelude discards nominal returned outputs and propagates reached checked failures. |
+| `forks/amsterdam/fork.py::process_unchecked_system_transaction` | 724–780 | `processUncheckedSystemTransaction` in `STFSpec/Block/ApplyBody.lean` | Private action over a supplied checked runner. It builds the system transaction context, updates the BAL before merging state, and returns the complete nominal output and unchanged block output (§§4 and 7). The actual runner binding remains open. |
 | `forks/amsterdam/fork.py::apply_body` | 783–852 | `BlockAcc`, `applyBody` | The private `applyBodyPrefix` in `STFSpec/Block/ApplyBody.lean` supplies the order at :815–828 with checked callbacks for both actions. Initialization, the actual callbacks and the body suffix remain open. |
 | `forks/amsterdam/fork.py::process_general_purpose_requests` | 855 | `processGeneralPurposeRequests` | EIP-7685 + EIP-8282 |
 | `forks/amsterdam/fork.py::update_sender_state` | 924 | `updateSenderState` |  |
@@ -1596,6 +1596,33 @@ separate obligations.
   the transaction scan at index zero. A nominal returned frame halt does not
   end the prefix. The repository does not commit these controls.
 
+- **Block RLP size (R-EB).** An out-of-tree comparison checks the size and
+  complete encoded block of 12 authenticated Amsterdam payloads against pinned
+  EELS in both interpreter modes. These cover 9,829 wire bytes, nine legacy
+  and five typed transactions, and two withdrawals. Out-of-tree controls
+  exercise typed byte-string prefix boundaries, acceptance at the exact size
+  limit and rejection one byte over it. The repository does not commit this
+  comparison or these controls.
+
+- **Post-body commitments (R-EB).** Five out-of-tree archived body
+  projections check the complete implied header and BAL wire bytes, all 45
+  checked fields and the ordered local Keccak inputs and answers with the
+  archived state-root result supplied. Out-of-tree direct controls check the
+  exact extracted diff received by the root provider, including a deletion
+  tombstone, its recorded order and a complete code write. The repository
+  does not commit these controls. The private `checkBlockExecutionResult`
+  laws prove that a root failure stops before local queries and that reached
+  local commitments precede a gas mismatch (§7).
+
+- **Unchecked system action.** Out-of-tree interpreted controls compare the
+  complete system environment, nominal transaction output and reached State
+  and BAL observations with both pinned EELS modes. The supplied runner
+  exercises successful execution, a nominal halt and a reached failure. A
+  provider failure during the BAL update stops before state incorporation.
+  The out-of-tree Lean controls also check the outer internal failure and the
+  unchanged block output. They use a supplied top-level action. The
+  repository does not commit these controls.
+
 - **Receipt RLP.** `ReceiptRlpControls.lean` imports only the Block facade.
   Its private clients identify the named instance, prove the §7 whole-model
   and wire-model equations and check that `logItem` is private and that instance
@@ -2441,8 +2468,23 @@ full accumulator from the reached successful call. The private
 The two complete `Id` laws carry typed block and internal failures
 through the reached branch. Neither system call runs after an earlier
 checked failure, and the scan starts only after both calls succeed.
-The actual system and transaction callbacks, opening state and body suffix
-remain caller work. EELS `fork.py:815–828`.
+Binding the private unchecked action to the top-level runner and then
+using it here remain caller work, along with the actual transaction
+action, opening state and body suffix. EELS `fork.py:815–828`.
+
+**Unchecked system action.** The private
+`processUncheckedSystemTransaction` in `STFSpec/Block/ApplyBody.lean`
+starts from a fresh `TxState` over the supplied block state. It builds
+the system transaction environment in §2.8 and runs the supplied checked
+action once. An outer internal failure retains its payload. A reached VM
+fault is routed through `ofVmFault`. A nominal runner result proceeds to
+`updateBuilderFromTx` even when its output carries a frame error.
+A BAL failure is routed through `ofBalUpdateError`. On success, the
+action incorporates the updater's returned transaction state, and returns
+the original nominal output, the complete original `BlockOutput`, the
+merged state and the reached builder. The private whole-action equation
+gives this result in the supplied monad. EELS `fork.py:724–780` and
+`state_tracker.py:804–846`.
 
 **Lazy transaction scan (R-AB step 3).** The private
 `foldBlockTransactions` in `STFSpec/Block/ApplyBody.lean` starts at a supplied
@@ -2456,6 +2498,30 @@ processor retain their payloads and each ends the scan. The remaining array
 length decreases on every recursive step. The body prefix starts the scan
 at zero after the system prelude. The actual R-PT action remains caller
 work. EELS `fork.py:827–828`.
+
+**Block RLP size (R-EB step 1).** The private `blockRlpSize` counts the
+four outer fields and enclosing RLP list prefix. Legacy records contribute
+the length of the existing signed transaction wire as nested list items.
+Typed records contribute their framed byte-string width. The operation
+folds the transaction, ommer and withdrawal arrays. It constructs one
+legacy wire at a time and uses numeric width calculations for the enclosing
+lists. Its exact law gives the byte length of the complete block RLP model
+for every raw `Block`. The private `checkBlockRlpSize` returns
+`.rlpSizeExceeded` precisely above the supplied limit. Each transaction
+contributes at least one byte, so an accepted block has a fitting final
+BAL index when the limit's successor fits U32. Amsterdam's 8,388,608-byte
+cap supplies that premise. EELS `fork.py:292–293`, `blocks.py:276–324`.
+
+**Block commitments after body execution (R-EB steps 6–9).** The private
+`checkBlockExecutionResult` extracts the reached accumulator's block diff
+and calls its own pre-state root action with that exact diff. A reached
+root error returns the existing witness diagnostic. On success it computes
+the other six commitments in R-EB order, then makes all nine comparisons
+in the specified order. It returns the extracted diff on success. Each
+positional array fold agrees with the List model of the same encoded
+values at their RLP ordinal keys. The state-root and gas-mismatch laws
+expose the preceding actions. The successful pure comparison requires
+equality at every checked field. EELS `fork.py:324–358`.
 
 **Transaction and receipt trie values (Q125).** Each dictionary
 accepts every optional input. At `none` the mathematical encoder
@@ -2770,10 +2836,10 @@ system fields preserves the result at a fixed system address. The raw
 records admit arbitrary supplied inputs. Private clients check these
 equations and complete reconstruction (§4).
 
-The planned `processTransaction` and `processUncheckedSystemTransaction`
-callers pass this environment, and the checked-system path delegates after
-its code check. Runner creation and child inheritance must preserve the
-address. Actual callers and source coherence remain open.
+The private `processUncheckedSystemTransaction` passes this environment
+to its supplied runner and uses the same address for the transaction origin.
+The user transaction action and checked-system caller remain open,
+along with the actual top-level runner binding and source coherence.
 
 Per operation (model-based, D25):
 
@@ -3226,9 +3292,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   1. `EthBlock` calls `updateBuilderFromTx` **first**, using the unmerged block view (Q118).
   2. On success it passes the returned transaction state to `EthState.incorporateTxIntoBlock`.
 
-  On failure the caller uses the pure Q119 `ofBalUpdateError`
-  adapter before propagating the result. Actual caller wiring and
-  CONTRACT O13 classification remain open.
+  The private unchecked system action uses the pure Q119
+  `ofBalUpdateError` adapter on a reached update failure. The other caller
+  wiring and CONTRACT O13 classification remain open.
   
   EthState §§3/7.2 supplies the read-only `preTxAccount` and `preTxStorage`
   actions, and its §3 supplies the block-level read-set observers for
@@ -3446,10 +3512,13 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **`TransactionTypeContractCreationError`** is believed unreachable after RLP decoding [I]. It needs an EthCodec lemma (`Address` cannot decode from the empty string).
 - **Body prefix** (R-AB steps 1–3) supplies the two ordered system calls
   and the scan starting at zero, with the system and transaction actions
-  supplied by the caller (§§3–4 and 7). The actual body must establish the
-  opening accumulator and BAL index zero, supply both actions and continue
-  with the post-execution stages only on success. Standalone and guest
-  integration remain open.
+  supplied by the caller (§§3–4 and 7). The private unchecked system
+  action now supplies the system environment and ordered incorporation
+  around a supplied checked runner. The actual body must establish the
+  opening accumulator and BAL index zero, bind that action to the
+  runner, supply the user transaction action and continue with the
+  post-execution stages only on success. Standalone and guest integration
+  remain open.
 - **`create_ether` of 0 to the coinbase and origin**: the BAL and state effects of a zero-amount touch depend on `EthState`'s `modify_state` and account-deletion rules, which were not re-read here.
 - **The `SYSTEM_ADDRESS` in the BAL**: whether the system caller is recorded as touched depends on G4's `process_top_level` reads. It is not pinned down here and needs a fixture check (`test_block_access_lists_system_call_reads.py` is the likely generator).
 - **Reference evidence:** rerun load-bearing historical codec experiments against locked 0.1.6; the review environment now matches the lock, but has not exhaustively validated transaction codecs.
@@ -3458,5 +3527,14 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Conservation law** (§7): no proof strategy yet; it depends on G4's frame-level value-transfer and SELFDESTRUCT (EIP-8246) contracts.
 - **Complexity**: the BAL build cost with `ExtTreeMap` is expected to be O(N log N), but no `Std` cost theorem exists (ARCHITECTURE §5.0). Trie roots are built from scratch per block (EthCommit's cost) and not measured.
 - **Not specified here (owned elsewhere)**: EIP-7702 authorization processing (`set_delegation`, G4); settlement internals and the 2-D gas meter (G4); `NewPayloadRequest` → `Block` conversion, `is_valid_block_hash` and versioned-hash checks (G6); account and storage trie roots (G3).
+- **Block RLP size (R-EB step 1).** The private size gate and final BAL
+  index implication are supplied (§§3–4 and 7). The ordered entry must
+  call the gate before header validation and use the accepted size for
+  the index argument. The packed fold materializes one legacy transaction
+  wire at a time. Composed cost and host-resource evidence remain open.
+- **Post-body commitments** (R-EB steps 6–9) are supplied for a reached
+  accumulator (§§3–4 and 7). The actual body caller must supply that
+  accumulator. Source trie and witness-root correspondence, provider
+  coherence and the public checked and guest entries remain open.
 - **Sender recovery and block execution (P1, O5, X16).** Implement the ordered pipeline and sender recovery in §§2 and 5, and discharge the tests and laws in §§4 and 7. The D26 curve adapter and the refinement of signature failures to indexed transaction errors remain open. For a direct `recover_sender` call with `v < 35` outside `{27, 28}`, bad `r` or `s` still fails at its own guard. With valid scalars the source raises `AssertionError` in normal Python and `OverflowError` from checked subtraction with assertions disabled. R-PT 3 excludes these direct cases and also rejects a legacy chain ID that overflows U64 before recovery. The total completion and precise diagnostic for direct calls with malformed `v` remain open. EELS `transactions.py:860–875,892–906` and `fork.py:1044–1051` [V at `59c1473d`].
 - **Ancestor tracking (X16).** `apply_body` no longer calls `track_ancestor_access` after the EIP-2935 system call (PR #3657; EthState §10). R-AB gives the current call sequence.

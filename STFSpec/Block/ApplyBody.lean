@@ -2,10 +2,15 @@
 Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 -/
 
+import STFSpec.Block.BalErrorAdapter
 import STFSpec.Block.BlockAcc
+import STFSpec.Block.BlockConfig
 import STFSpec.Block.SystemAddrs
 import STFSpec.Block.TransactionEnvelope
+import STFSpec.State.Incorporation
+import STFSpec.State.TransactionInitialization
 import STFSpec.Vm.Core.Environments
+import STFSpec.Vm.Core.World
 import STFSpec.Vm.Runner.Output
 
 /-!
@@ -13,7 +18,9 @@ import STFSpec.Vm.Runner.Output
 
 Library `EthBlock`. Run the two supplied system actions before the transaction
 scan. The scan decodes each reached entry and runs the supplied transaction
-action before advancing. EELS `src/ethereum/forks/amsterdam/fork.py:815–828`.
+action before advancing. The unchecked system action builds a fresh transaction
+context and incorporates the supplied runner result. EELS
+`src/ethereum/forks/amsterdam/fork.py:724–780,815–828`.
 Spec guidance: `STFSpec/informal/modules/EthBlock.md` R-AB and §§3–4, 7.
 -/
 
@@ -171,5 +178,86 @@ private theorem applyBodyPrefix_run (system : SystemAddrs) (env : BlockEnvironme
   rw [applyBodyPrefix, ExceptT.run_bind, ExceptT.run_bind]
   generalize (runBodySystemPrelude system env acc runSystem).run.run = outcome
   rcases outcome with fail | ⟨error | reached⟩ <;> rfl
+
+open STFSpec.State
+
+/-- Build the transaction environment of a system call to `target` with call data `data`.
+The origin is the configured system address, and the call is not a creation. The gas limit
+and the execution grant are the configured system gas, and the gas price is the block base
+fee. The state gas reservoir is the storage-set cost times the configured maximum number of
+storage writes for each call. The value and the calldata floor are zero. The access lists, the
+blob hashes and the authorizations are empty. The index in the block and the transaction hash
+are absent.
+EELS `src/ethereum/forks/amsterdam/fork.py:750–772` at the pin. -/
+private def systemTransactionEnvironment {m : Type → Type} [Monad m] (config : BlockConfig m)
+    (env : BlockEnvironment) (target : Address) (data : ByteArray) : TransactionEnvironment where
+  origin := config.system.systemAddress
+  recipient := target
+  isCreate := false
+  data := Bytes.ofByteArray data
+  value := U256.zero
+  gasLimit := config.system.txGas
+  effectiveGasPrice := env.baseFeePerGas
+  executionGasGrant := config.system.txGas
+  stateGasReservoir := config.stateGas.storageSet * config.system.maxSstoresPerCall
+  calldataFloor := 0
+  accessListAddresses := ∅
+  accessListStorageKeys := ∅
+  blobVersionedHashes := #[]
+  authorizations := #[]
+  indexInBlock := none
+  txHash := none
+
+/-- Run one system call to `target` with call data `data` through the supplied `execute`.
+The call uses `systemTransactionEnvironment`, the empty address set and a world over a fresh
+transaction state on the block state of `acc`. An internal failure of `execute` passes
+through, and a VM fault becomes `BlockError.ofVmFault`. On success, the definition updates
+the BAL builder of `acc` from the reached transaction state, and an update error becomes
+`BlockError.ofBalUpdateError`. Then `incorporateTxIntoBlock` merges the observed transaction
+into the block state. The result is the call output with the unchanged block output, the
+merged block state and the updated builder. EELS
+`src/ethereum/forks/amsterdam/fork.py:724–780` and
+`src/ethereum/forks/amsterdam/state_tracker.py:804–858` at the pin. -/
+private def processUncheckedSystemTransaction {m : Type → Type} [Monad m] (config : BlockConfig m)
+    (env : BlockEnvironment) (acc : BlockAcc m) (target : Address) (data : ByteArray)
+    (execute : RunnerEnv m → BlockEnvironment → TransactionEnvironment → AddrSet → VmWorld m →
+      m (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld m))) :
+    BlockM m (TransactionOutput × BlockAcc m) :=
+  ExceptT.mk (ExceptT.mk do
+    let tx := TxState.new acc.2.1
+    let context := systemTransactionEnvironment config env target data
+    match ← execute config.runnerEnv env context ∅ ⟨tx⟩ with
+    | .error internal => pure (.error internal)
+    | .ok (.error fault) => pure (.ok (.error (BlockError.ofVmFault fault)))
+    | .ok (.ok ((output, _), reached)) =>
+      match ← updateBuilderFromTx acc.2.2 reached.tx with
+      | .error fault => pure (.ok (.error (BlockError.ofBalUpdateError fault)))
+      | .ok (builder, observed) =>
+        let next := (incorporateTxIntoBlock observed).1
+        pure (.ok (.ok (output, acc.1, next, builder))))
+
+/-- The checked run of `processUncheckedSystemTransaction` calls `execute` on
+`systemTransactionEnvironment`, the empty address set and a world over `TxState.new acc.2.1`.
+An internal failure passes through, and a VM fault becomes `BlockError.ofVmFault`. After a
+successful call, `updateBuilderFromTx` runs on the builder of `acc`, and an update error
+becomes `BlockError.ofBalUpdateError`. Success returns the output with `acc.1`, the first
+component of `incorporateTxIntoBlock observed` and the new builder. The equation holds by
+`rfl`. -/
+private theorem processUncheckedSystemTransaction_run {m : Type → Type} [Monad m]
+    (config : BlockConfig m) (env : BlockEnvironment) (acc : BlockAcc m) (target : Address)
+    (data : ByteArray)
+    (execute : RunnerEnv m → BlockEnvironment → TransactionEnvironment → AddrSet → VmWorld m →
+      m (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld m))) :
+    (processUncheckedSystemTransaction config env acc target data execute).run.run =
+      (do
+        match ← execute config.runnerEnv env (systemTransactionEnvironment config env target data)
+          ∅ ⟨TxState.new acc.2.1⟩ with
+        | .error internal => pure (.error internal)
+        | .ok (.error fault) => pure (.ok (.error (BlockError.ofVmFault fault)))
+        | .ok (.ok ((output, _), reached)) =>
+          match ← updateBuilderFromTx acc.2.2 reached.tx with
+          | .error fault => pure (.ok (.error (BlockError.ofBalUpdateError fault)))
+          | .ok (builder, observed) =>
+            pure (.ok (.ok (output, acc.1, (incorporateTxIntoBlock observed).1, builder)))) := rfl
 
 end STFSpec.Block

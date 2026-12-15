@@ -1682,10 +1682,13 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **`TransactionTypeContractCreationError`** is believed unreachable after RLP decoding [I]. It needs an EthCodec lemma (`Address` cannot decode from the empty string).
 - **Body prefix** (R-AB steps 1–3) supplies the two ordered system calls
   and the scan starting at zero, with the system and transaction actions
-  supplied by the caller (§§3–4 and 7). The actual body must establish the
-  opening accumulator and BAL index zero, supply both actions and continue
-  with the post-execution stages only on success. Standalone and guest
-  integration remain open.
+  supplied by the caller (§§3–4 and 7). The private unchecked system
+  action now supplies the system environment and ordered incorporation
+  around a supplied checked runner. The actual body must establish the
+  opening accumulator and BAL index zero, bind that action to the
+  runner, supply the user transaction action and continue with the
+  post-execution stages only on success. Standalone and guest integration
+  remain open.
 - **`create_ether` of 0 to the coinbase and origin**: the BAL and state effects of a zero-amount touch depend on `EthState`'s `modify_state` and account-deletion rules, which were not re-read here.
 - **The `SYSTEM_ADDRESS` in the BAL**: whether the system caller is recorded as touched depends on G4's `process_top_level` reads. It is not pinned down here and needs a fixture check (`test_block_access_lists_system_call_reads.py` is the likely generator).
 - **Reference evidence:** rerun load-bearing historical codec experiments against locked 0.1.6; the review environment now matches the lock, but has not exhaustively validated transaction codecs.
@@ -1694,6 +1697,15 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Conservation law** (§7): no proof strategy yet; it depends on G4's frame-level value-transfer and SELFDESTRUCT (EIP-8246) contracts.
 - **Complexity**: the BAL build cost with `ExtTreeMap` is expected to be O(N log N), but no `Std` cost theorem exists (ARCHITECTURE §5.0). Trie roots are built from scratch per block (EthCommit's cost) and not measured.
 - **Not specified here (owned elsewhere)**: EIP-7702 authorization processing (`set_delegation`, G4); settlement internals and the 2-D gas meter (G4); `NewPayloadRequest` → `Block` conversion, `is_valid_block_hash` and versioned-hash checks (G6); account and storage trie roots (G3).
+- **Block RLP size (R-EB step 1).** The private size gate and final BAL
+  index implication are supplied (§§3–4 and 7). The ordered entry must
+  call the gate before header validation and use the accepted size for
+  the index argument. The packed fold materializes one legacy transaction
+  wire at a time. Composed cost and host-resource evidence remain open.
+- **Post-body commitments** (R-EB steps 6–9) are supplied for a reached
+  accumulator (§§3–4 and 7). The actual body caller must supply that
+  accumulator. Source trie and witness-root correspondence, provider
+  coherence and the public checked and guest entries remain open.
 - **Sender recovery and block execution (P1, O5, X16).** Implement the ordered pipeline and sender recovery in §§2 and 5, and discharge the tests and laws in §§4 and 7. The D26 curve adapter and the refinement of signature failures to indexed transaction errors remain open. For a direct `recover_sender` call with `v < 35` outside `{27, 28}`, bad `r` or `s` still fails at its own guard. With valid scalars the source raises `AssertionError` in normal Python and `OverflowError` from checked subtraction with assertions disabled. R-PT 3 excludes these direct cases and also rejects a legacy chain ID that overflows U64 before recovery. The total completion and precise diagnostic for direct calls with malformed `v` remain open. EELS `transactions.py:860–875,892–906` and `fork.py:1044–1051` [V at `59c1473d`].
 - **Ancestor tracking (X16).** `apply_body` no longer calls `track_ancestor_access` after the EIP-2935 system call (PR #3657; EthState §10). R-AB gives the current call sequence.
 

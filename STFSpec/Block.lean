@@ -37,6 +37,7 @@ import STFSpec.Block.BlockAccessListGasLimit
 import STFSpec.Block.BlockOutput
 import STFSpec.Block.BlockAcc
 import STFSpec.Block.ApplyBody
+import STFSpec.Block.ExecuteBlock
 import STFSpec.Block.Access
 import STFSpec.Block.Transaction
 import STFSpec.Block.TransactionEnvelope
@@ -73,6 +74,7 @@ The transaction signing and full hashes query Keccak on their complete preimages
 The raw Amsterdam block carrier, standalone intrinsic pricing and static admission are supplied.
 The raw block chain, recent hash helper and raw chain context are supplied.
 The body owner supplies the private indexed transaction scan.
+The execute-block owner supplies the private post-body commitment checks.
 The remaining pipeline is scaffolding.
 Spec guidance: `STFSpec/informal/modules/EthBlock.md`.
 -/
