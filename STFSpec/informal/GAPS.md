@@ -1756,11 +1756,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **R7 payload errors and versioned hashes.** The nominal `PayloadError` carrier
   and the Boolean with its private whole-sequence law are supplied (§§3–5 and 7).
-  The private versioned-hash adapter supplies the selected diagnostic (§7).
+  The named versioned-hash adapter supplies the selected diagnostic (§7).
   The private implied header, indexed conversion and block assembly are supplied
   under §§3–4 and 7. Q142 specifies the direct block-hash guard and its two
-  action equations. The helper implementation and proofs, adapter use in R7, enclosing
-  validation order, outcome routing and payload execution caller remain open.
+  action equations. Q143 supplies the checked alias and its one public
+  member law. The Q142 helper implementation and proofs, enclosing validation
+  order, outcome routing and the payload execution caller remain open.
   Optimized-source agreement at the reserved envelope tag and the O12 host
   obligations remain separate (DISC-001/006).
 
