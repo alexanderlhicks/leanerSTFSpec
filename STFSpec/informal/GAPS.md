@@ -1764,8 +1764,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   The private versioned-hash adapter supplies the selected diagnostic (§7).
   The private implied header, indexed conversion and block assembly are supplied
   under §§3–4 and 7. Q142 specifies the direct block-hash guard and its two
-  action equations. The helper implementation and proofs, adapter use in R7, enclosing
-  validation order, outcome routing and payload execution caller remain open.
+  action equations. The helper implementation and proofs, adapter use in R7,
+  enclosing validation order, outcome routing and payload execution caller
+  remain open.
   Optimized-source agreement at the reserved envelope tag and the O12 host
   obligations remain separate (DISC-001/006).
 

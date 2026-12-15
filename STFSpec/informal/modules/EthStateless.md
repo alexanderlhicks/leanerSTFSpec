@@ -621,16 +621,16 @@ the decoded-value bridge remain open (§10).
   header digest is an observer value. The repository does not commit these
   comparisons, and the assembly declarations are private.
 
-- **Raw R7 block-hash boundary (Q142).** An out-of-tree comparison uses pinned
-  EELS in both interpreter modes and a private guarded Lean prototype. An
-  empty wire alone and an empty wire after a valid wire both return false
-  with no Keccak request. The transaction-free case and two other admitted
+- **Raw R7 block-hash boundary (Q142).** An out-of-tree comparison runs pinned
+  EELS in both interpreter modes against a guarded Lean prototype. An empty
+  wire alone and an empty wire after a valid wire both return false with no
+  Keccak request. The transaction-free case and two other admitted
   controls compare complete ordered query preimages and answers. The Lean
   comparison receives the caller-acquired F20 empty trie root. Pinned EELS
-  hashes the empty trie locally when that root is reached. These observations
-  support the choice. The tracked direct helper still needs those controls,
-  its complete action laws and an enclosing R7 precedence case combining an
-  empty wire with a wrong block hash.
+  hashes the empty trie locally when that root is reached. The repository
+  does not commit this comparison or the prototype. The tracked direct helper
+  still needs those controls, its complete action laws and an enclosing R7
+  precedence case combining an empty wire with a wrong block hash.
 
 **Payload transaction root controls.** `PayloadTransactionsRootControls.lean`
 checks the complete roots of seven captured payloads from the pinned EEST
@@ -1957,8 +1957,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   The private versioned-hash adapter supplies the selected diagnostic (§7).
   The private implied header, indexed conversion and block assembly are supplied
   under §§3–4 and 7. Q142 specifies the direct block-hash guard and its two
-  action equations. The helper implementation and proofs, adapter use in R7, enclosing
-  validation order, outcome routing and payload execution caller remain open.
+  action equations. The helper implementation and proofs, adapter use in R7,
+  enclosing validation order, outcome routing and payload execution caller
+  remain open.
   Optimized-source agreement at the reserved envelope tag and the O12 host
   obligations remain separate (DISC-001/006).
 

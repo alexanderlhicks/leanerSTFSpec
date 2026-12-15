@@ -1790,9 +1790,9 @@ private implied header can use the existing total mathematical trie model.
 
 | Option | Direct helper boundary | Effect on callers |
 |---|---|---|
-| A. Total equality | Compare the hash of the total implied header on every raw payload. | Source equality requires nonempty transaction elements. |
-| B. Guarded equality | Return `pure false` for an empty transaction element, otherwise run header equality. | The existing Boolean signature admits every finite raw payload. |
-| C. Local proof argument | Require evidence of nonempty transaction elements before header equality. | Callers prove or separately check the property before calling. |
+| A. Total equality | Compare the hash of the total implied header on every raw payload. | Source equality requires nonempty transaction wires. |
+| B. Guarded equality | Return `pure false` for an empty transaction wire, otherwise run header equality. | The existing Boolean signature admits every finite raw payload. |
+| C. Local proof argument | Require evidence of nonempty transaction wires before header equality. | Callers prove or separately check the property before calling. |
 
 The preceding indexed R7 guard keeps its place. The transaction-free case
 reaches header equality. Q47 and the source and host-resource premises remain

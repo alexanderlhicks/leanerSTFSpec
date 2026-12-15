@@ -1744,14 +1744,15 @@ separate obligations.
   types, including Boolean/float rejection under ordinary and optimized Python.
   These are raw typed-carrier controls; no fixture or header-admission result follows.
 
-- **Typed header RLP readers (Q141).** Private prototypes check both complete
-  raw graph laws and reconstruction of accepted canonical wire bytes. Pinned
-  source controls in both interpreter modes cover all 44 field positions,
-  outer shape and arity, leading-zero integers, fixed-width errors and the
-  first reached field error. The tracked readers and laws still need complete
-  facade, source and exact-wire controls, including arbitrary `extraData` and
-  two invalid fields in one otherwise well-shaped item. EthStateless §4 owns
-  witness-chain order tests.
+- **Typed header RLP readers (Q141).** Out-of-tree prototypes check both
+  complete raw graph laws and reconstruction of accepted canonical wire bytes.
+  Out-of-tree source controls against pinned EELS in both interpreter modes
+  cover all 44 field positions, outer shape and arity, leading-zero integers,
+  fixed-width errors and the first reached field error. The repository does
+  not commit these prototypes or controls. The tracked readers and laws still
+  need complete facade, source and exact-wire controls, including arbitrary
+  `extraData` and two invalid fields in one otherwise well-shaped item.
+  EthStateless §4 owns witness-chain order tests.
 
 - **Header forward RLP.** The private public-facade clients and complete 133
   interpreted controls are recorded in §3. Five independent Nats cover
