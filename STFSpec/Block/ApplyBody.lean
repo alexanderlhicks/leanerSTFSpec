@@ -7,6 +7,8 @@ import STFSpec.Block.BlockAcc
 import STFSpec.Block.BlockConfig
 import STFSpec.Block.SystemAddrs
 import STFSpec.Block.TransactionEnvelope
+import STFSpec.Block.WithdrawalRlp
+import STFSpec.State.EtherUpdates
 import STFSpec.State.Incorporation
 import STFSpec.State.TransactionInitialization
 import STFSpec.Vm.Core.Environments
@@ -19,8 +21,9 @@ import STFSpec.Vm.Runner.Output
 Library `EthBlock`. Run the two supplied system actions before the transaction
 scan. The scan decodes each reached entry and runs the supplied transaction
 action before advancing. The unchecked system action builds a fresh transaction
-context and incorporates the supplied runner result. EELS
-`src/ethereum/forks/amsterdam/fork.py:724–780,815–828`.
+context and incorporates the supplied runner result. The withdrawal batch
+credits the ordered entries before BAL update and incorporation. EELS
+`src/ethereum/forks/amsterdam/fork.py:724–780,815–828,1096–1115`.
 Spec guidance: `STFSpec/informal/modules/EthBlock.md` R-AB and §§3–4, 7.
 -/
 
@@ -259,5 +262,81 @@ private theorem processUncheckedSystemTransaction_run {m : Type → Type} [Monad
           | .error fault => pure (.ok (.error (BlockError.ofBalUpdateError fault)))
           | .ok (builder, observed) =>
             pure (.ok (.ok (output, acc.1, (incorporateTxIntoBlock observed).1, builder)))) := rfl
+
+open STFSpec.Codec
+
+/-- The selected Gwei-to-wei factor has the exact source ratio.
+EELS `src/ethereum/forks/amsterdam/fork.py:113` at the pin. -/
+private abbrev WithdrawalScale := {scale : U256 // scale.toNat = 10 ^ 9}
+
+/-- Convert a withdrawal's unsigned amount to wei using the selected factor. -/
+private def withdrawalWei (scale : WithdrawalScale) (withdrawal : Withdrawal) : U256 :=
+  U256.ofNat (withdrawal.amount.toNat * scale.val.toNat)
+
+/-- The wei amount is the exact product of the Gwei amount and the selected factor. The
+product stays below `2 ^ 256` because the amount is below `2 ^ 64` and the factor is
+`10 ^ 9`. -/
+private theorem withdrawalWei_exact (scale : WithdrawalScale) (withdrawal : Withdrawal) :
+    (withdrawalWei scale withdrawal).toNat = withdrawal.amount.toNat * scale.val.toNat := by
+  apply U256.toNat_ofNat_of_lt
+  rw [scale.property]
+  have bounded := U64.toNat_lt withdrawal.amount
+  omega
+
+/-- Append the complete encoded withdrawal value, then credit the account.
+EELS `src/ethereum/forks/amsterdam/fork.py:1106–1113` at the pin. -/
+private def creditWithdrawal {m : Type → Type} [Monad m] (scale : WithdrawalScale)
+    (encoded : Array ByteArray) (withdrawal : Withdrawal) :
+    STFSpec.State.StateM m (Array ByteArray) := do
+  let next := encoded.push (Rlp.encodeOf withdrawal)
+  createEther withdrawal.address (withdrawalWei scale withdrawal)
+  pure next
+
+/-- Credit the withdrawals in order and collect their encoded values in the same order. The
+first State error stops the fold. EELS `src/ethereum/forks/amsterdam/fork.py:1106–1113` at
+the pin. -/
+private def collectWithdrawals {m : Type → Type} [Monad m] (scale : WithdrawalScale)
+    (withdrawals : Array Withdrawal) : STFSpec.State.StateM m (Array ByteArray) :=
+  withdrawals.foldlM (creditWithdrawal scale) #[]
+
+/-- `collectWithdrawals` is the list fold of `creditWithdrawal` over the withdrawals. -/
+private theorem collectWithdrawals_list {m : Type → Type} [Monad m] (scale : WithdrawalScale)
+    (withdrawals : Array Withdrawal) :
+    collectWithdrawals (m := m) scale withdrawals =
+      withdrawals.toList.foldlM (creditWithdrawal scale) #[] :=
+  Array.foldlM_toList.symm
+
+/-- Use one fresh transaction for the ordered credits. A State error routes through
+`ofStateError` before any BAL work. Otherwise update the BAL at the index already set in
+`builder`. A BAL error routes through `ofBalUpdateError`, and success incorporates the
+observed transaction. The caller stores the encoded values as `BlockOutput.withdrawalValues`,
+which `collectCommitments` keys by position (R-TRIE).
+EELS `src/ethereum/forks/amsterdam/fork.py:1096–1115` and
+`src/ethereum/forks/amsterdam/state_tracker.py:804–858` at the pin. -/
+private def applyWithdrawalBatch {m : Type → Type} [Monad m] (scale : WithdrawalScale)
+    (withdrawals : Array Withdrawal) (block : BlockState m) (builder : BalBuilder) :
+    BlockM m (Array ByteArray × BlockState m × BalBuilder) :=
+  ExceptT.mk (ExceptT.mk do
+    match ← ((collectWithdrawals scale withdrawals).run (TxState.new block)).run with
+    | .error fault => pure (.ok (.error (BlockError.ofStateError fault)))
+    | .ok (encoded, tx) =>
+      match ← updateBuilderFromTx builder tx with
+      | .error fault => pure (.ok (.error (BlockError.ofBalUpdateError fault)))
+      | .ok (nextBuilder, observed) =>
+        pure (.ok (.ok (encoded, (incorporateTxIntoBlock observed).1, nextBuilder))))
+
+/-- Forward the first reached State or BAL error and incorporate only the
+successful BAL result. -/
+private theorem applyWithdrawalBatch_run {m : Type → Type} [Monad m] (scale : WithdrawalScale)
+    (withdrawals : Array Withdrawal) (block : BlockState m) (builder : BalBuilder) :
+    (applyWithdrawalBatch scale withdrawals block builder).run.run =
+      (do
+        match ← ((collectWithdrawals scale withdrawals).run (TxState.new block)).run with
+        | .error fault => pure (.ok (.error (BlockError.ofStateError fault)))
+        | .ok (encoded, tx) =>
+          match ← updateBuilderFromTx builder tx with
+          | .error fault => pure (.ok (.error (BlockError.ofBalUpdateError fault)))
+          | .ok (nextBuilder, observed) =>
+            pure (.ok (.ok (encoded, (incorporateTxIntoBlock observed).1, nextBuilder)))) := rfl
 
 end STFSpec.Block
