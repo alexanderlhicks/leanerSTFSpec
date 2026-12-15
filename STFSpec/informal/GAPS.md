@@ -1622,8 +1622,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   proofs/interpreted controls, the forward RLP reference instance and the actual
   certified SSZ dictionary are supplied (§3–§5/§7). Supplementary RLP model/domain/
   wire/size clients and SSZ support/layout clients remain private. Raw/guest
-  decoding, root laws, `processWithdrawals`, amount conversion
-  and Q53 withdrawal root-input composition remain unimplemented. Typed source-view
+  decoding, root laws, the `processWithdrawals` caller and Q53 withdrawal
+  root-input composition remain unimplemented. Typed source-view
   scope supplies no arbitrary Python/coercion/cache/host or source-runtime result.
   Execution, resource/C1–C4, security and readiness gates remain open.
 
@@ -1691,6 +1691,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   runner, supply the user transaction action and continue with the
   post-execution stages only on success. Standalone and guest integration
   remain open.
+- **Withdrawal batch** (R-AB step 5) supplies the private ordered credits,
+  complete encoded values, BAL update and incorporation (§§3–4 and 7).
+  The body caller still supplies the selected scale, installs `n + 1` at
+  the checked width and attaches the encoded array to its fresh withdrawal
+  output. General-purpose requests and final BAL validation are later stages.
 - **`create_ether` of 0 to the coinbase and origin**: the BAL and state effects of a zero-amount touch depend on `EthState`'s `modify_state` and account-deletion rules, which were not re-read here.
 - **The `SYSTEM_ADDRESS` in the BAL**: whether the system caller is recorded as touched depends on G4's `process_top_level` reads. It is not pinned down here and needs a fixture check (`test_block_access_lists_system_call_reads.py` is the likely generator).
 - **Reference evidence:** rerun load-bearing historical codec experiments against locked 0.1.6; the review environment now matches the lock, but has not exhaustively validated transaction codecs.

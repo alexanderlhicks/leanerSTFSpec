@@ -325,12 +325,12 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::make_receipt` | 628–662 | `makeReceipt` | Supplied standalone receipt production from the frame error, cumulative gas and logs (§§4 and 7). The R-PT call at `:1072–1075` remains to be wired. |
 | `forks/amsterdam/fork.py::process_checked_system_transaction` | 665 | `processCheckedSystemTransaction` | no-code / failure ⇒ `BlockError` |
 | `forks/amsterdam/fork.py::process_unchecked_system_transaction` | 724–780 | `processUncheckedSystemTransaction` in `STFSpec/Block/ApplyBody.lean` | Private action over a supplied checked runner. It builds the system transaction context, updates the BAL before merging state, and returns the complete nominal output and unchanged block output (§§4 and 7). The actual runner binding remains open. |
-| `forks/amsterdam/fork.py::apply_body` | 783–852 | `BlockAcc`, `applyBody` | The private `applyBodyPrefix` in `STFSpec/Block/ApplyBody.lean` supplies the order at :815–828 with checked callbacks for both actions. Initialization, the actual callbacks and the body suffix remain open. |
+| `forks/amsterdam/fork.py::apply_body` | 783–852 | `BlockAcc`, `applyBody` | The private `applyBodyPrefix` in `STFSpec/Block/ApplyBody.lean` supplies the order at :815–828 with checked callbacks for both actions. The private withdrawal batch shares this owner. Initialization, the actual callbacks and the post-execution caller remain open. |
 | `forks/amsterdam/fork.py::process_general_purpose_requests` | 855 | `processGeneralPurposeRequests` | EIP-7685 + EIP-8282 |
 | `forks/amsterdam/fork.py::update_sender_state` | 924 | `updateSenderState` |  |
 | `forks/amsterdam/fork.py::disburse_gas_fees` | 965 | `disburseGasFees` |  |
 | `forks/amsterdam/fork.py::process_transaction` | 1004 | `processTransaction` | Unimplemented. R-PT admits the chain ID before R-CT |
-| `forks/amsterdam/fork.py::process_withdrawals` | 1096 | `processWithdrawals` |  |
+| `forks/amsterdam/fork.py::process_withdrawals` | 1096–1115 | `processWithdrawals` and private `applyWithdrawalBatch` | The private worker supplies ordered withdrawal values and credits, one BAL update at the supplied index, and one incorporation. The body caller still supplies the selected scale, installs the final index and attaches the encoded array (§§4 and 7). |
 | `forks/amsterdam/fork.py::check_gas_limit` | 1118 | `STFSpec.Block.checkGasLimit` | Discharged on the Q103 positive-factor domain. See the source-to-Lean row below. |
 | `forks/amsterdam/blocks.py::Withdrawal` | 38–66 | `Withdrawal` | raw carrier, forward RLP model and certified SSZ dictionary supplied below |
 | `forks/amsterdam/blocks.py::Header` | 72 | `Header` | raw 23-field carrier supplied below |
@@ -667,9 +667,10 @@ provider types is admitted. The amount remains in Gwei.
 
 This carrier has no defaults, derived instances, admission predicate, error or
 additional public helper/law family. The SSZ dictionary is supplied separately
-below, as is the forward RLP model. Amount conversion, `processWithdrawals` and
-Q53 withdrawal root-input composition remain unimplemented. Static field reading and interpreted storage
-controls supply no source-runtime, fixture, execution or resource result.
+below, as is the forward RLP model. The private batch converts the amount
+using its supplied scale (§7). Q53 withdrawal root-input composition and the
+`processWithdrawals` caller remain open. Static field reading and interpreted
+storage controls supply no source-runtime, fixture, execution or resource result.
 
 ### Supplied withdrawal forward RLP model
 
@@ -1607,6 +1608,13 @@ separate obligations.
   unused blob divisors zero. The repository does not commit the observer or
   this control.
 
+- **Withdrawal batch (R-AB).** Out-of-tree controls compare the private
+  batch with pinned EELS in both interpreter modes. The cases cover an empty
+  batch, repeated credits to one address, a zero credit to an absent account,
+  and a first witness failure before a later credit. They compare complete
+  encoded values, balances, BAL observations at the supplied index and reached
+  account reads. A Lean control checks the exact conversion of the largest U64.
+
 - **Block RLP size (R-EB).** An out-of-tree comparison checks the size and
   complete encoded block of 12 authenticated Amsterdam payloads against pinned
   EELS in both interpreter modes. These cover 9,829 wire bytes, nine legacy
@@ -2496,6 +2504,21 @@ the original nominal output, the complete original `BlockOutput`, the
 merged state and the reached builder. The private whole-action equation
 gives this result in the supplied monad. EELS `fork.py:724–780` and
 `state_tracker.py:804–846`.
+
+**Withdrawal batch (R-AB step 5).** The private `applyWithdrawalBatch`
+in `STFSpec/Block/ApplyBody.lean` takes the certified Gwei-to-wei factor and a
+builder already set to the caller's index. Its conversion equation covers
+every U64 amount. The worker starts one fresh `TxState` and folds the ordered
+withdrawals in `StateM`, appending each full RLP value before its credit.
+The array fold equals the ordered list action. Zero amounts still reach
+`createEther`. A State failure routes through `ofStateError` and ends the
+fold before BAL work. Success runs `updateBuilderFromTx` once. A BAL failure
+routes through `ofBalUpdateError`. After BAL success the worker incorporates
+the returned observed transaction once and returns the complete encoded
+values, merged block and reached builder. The complete checked action
+equation needs only `Monad`. Installing the index and attaching the encoded
+array to the output remain caller steps. EELS `fork.py:113,1096–1115` and
+`state_tracker.py:804–858`.
 
 **Lazy transaction scan (R-AB step 3).** The private
 `foldBlockTransactions` in `STFSpec/Block/ApplyBody.lean` starts at a supplied
@@ -3480,8 +3503,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   proofs/interpreted controls, the forward RLP reference instance and the actual
   certified SSZ dictionary are supplied (§3–§5/§7). Supplementary RLP model/domain/
   wire/size clients and SSZ support/layout clients remain private. Raw/guest
-  decoding, root laws, `processWithdrawals`, amount conversion
-  and Q53 withdrawal root-input composition remain unimplemented. Typed source-view
+  decoding, root laws, the `processWithdrawals` caller and Q53 withdrawal
+  root-input composition remain unimplemented. Typed source-view
   scope supplies no arbitrary Python/coercion/cache/host or source-runtime result.
   Execution, resource/C1–C4, security and readiness gates remain open.
 
@@ -3549,6 +3572,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   runner, supply the user transaction action and continue with the
   post-execution stages only on success. Standalone and guest integration
   remain open.
+- **Withdrawal batch** (R-AB step 5) supplies the private ordered credits,
+  complete encoded values, BAL update and incorporation (§§3–4 and 7).
+  The body caller still supplies the selected scale, installs `n + 1` at
+  the checked width and attaches the encoded array to its fresh withdrawal
+  output. General-purpose requests and final BAL validation are later stages.
 - **`create_ether` of 0 to the coinbase and origin**: the BAL and state effects of a zero-amount touch depend on `EthState`'s `modify_state` and account-deletion rules, which were not re-read here.
 - **The `SYSTEM_ADDRESS` in the BAL**: whether the system caller is recorded as touched depends on G4's `process_top_level` reads. It is not pinned down here and needs a fixture check (`test_block_access_lists_system_call_reads.py` is the likely generator).
 - **Reference evidence:** rerun load-bearing historical codec experiments against locked 0.1.6; the review environment now matches the lock, but has not exhaustively validated transaction codecs.
