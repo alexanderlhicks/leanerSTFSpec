@@ -2,11 +2,14 @@
 Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 -/
 
+import STFSpec.Base.TaylorExponential
+import STFSpec.Block.BaseFee
 import STFSpec.Block.Block
 import STFSpec.Block.BlockAcc
 import STFSpec.Block.BlockAccessListHash
 import STFSpec.Block.BlockError
 import STFSpec.Block.BlockParams
+import STFSpec.Block.GasLimit
 import STFSpec.Block.HeaderRlp
 import STFSpec.Block.LogsBloom
 import STFSpec.Block.RequestsHash
@@ -18,9 +21,9 @@ import STFSpec.State.BlockExtraction
 /-!
 # Execute an Amsterdam block
 
-Library `EthBlock`. Check the encoded size before execution. Check the commitments
-of a reached block body and return the extracted block diff. EELS
-`src/ethereum/forks/amsterdam/fork.py:292–293,324–358`.
+Library `EthBlock`. Check the encoded size and validate the Amsterdam header. Check
+the commitments of a reached block body and return the extracted block diff. EELS
+`src/ethereum/forks/amsterdam/fork.py:292–293,324–358,424–478`.
 Spec guidance: `STFSpec/informal/modules/EthBlock.md` R-EB and §§3–4, 7.
 -/
 
@@ -233,6 +236,259 @@ private theorem checkBlockRlpSize_fitsFinalIndex (params : BlockParams) (block :
     · omega
   have count := blockRlpSize_boundsTransactionCount block
   omega
+
+open STFSpec.Vm.Core (GasCosts)
+
+/-- Multiply `costs.perBlob` by the blob gas price at `excess`. The price is
+`taylorExponential costs.blobMinGasPrice excess.toNat costs.blobBaseFeeUpdateFraction`.
+EELS `src/ethereum/forks/amsterdam/vm/gas.py:920–921,957–976` at the pin. -/
+private def blobTargetPrice (costs : GasCosts) (excess : U64)
+    (positive : 0 < costs.blobBaseFeeUpdateFraction) : Nat :=
+  costs.perBlob.toNat * taylorExponential costs.blobMinGasPrice excess.toNat
+    costs.blobBaseFeeUpdateFraction positive
+
+/-- The divisor premises of `calculateExcessBlobGas` for `parent`. Each field states
+that one divisor is positive on the branch of `calculateExcessBlobGas` that divides by
+it. -/
+private structure ExcessBlobGasDivisors (costs : GasCosts) (parent : ParentHeader) : Prop where
+  /-- If the checked sum of `parent.excessBlobGas` and `parent.blobGasUsed` is `total`,
+  and `total` is at least `costs.blobTargetGasPerBlock`, then
+  `costs.blobBaseFeeUpdateFraction` is positive. -/
+  fractionPositive : ∀ total,
+    U64.checkedAdd parent.excessBlobGas parent.blobGasUsed = some total →
+    costs.blobTargetGasPerBlock.toNat ≤ total.toNat →
+    0 < costs.blobBaseFeeUpdateFraction
+  /-- Assume that the checked sum of `parent.excessBlobGas` and `parent.blobGasUsed` is
+  `total`, and that `total` is at least `costs.blobTargetGasPerBlock`. Assume also that
+  `blobTargetPrice` at `parent.excessBlobGas` is less than
+  `costs.blobBaseCost * parent.baseFeePerGas`. Assume that the checked difference
+  `costs.blobScheduleMax - costs.blobScheduleTarget` is `delta`, and that the checked
+  product of `parent.blobGasUsed` and `delta` is `scaled`. Then
+  `costs.blobScheduleMax` is positive. -/
+  scheduleMaxPositive : ∀ total
+    (added : U64.checkedAdd parent.excessBlobGas parent.blobGasUsed = some total)
+    (atThreshold : costs.blobTargetGasPerBlock.toNat ≤ total.toNat),
+    blobTargetPrice costs parent.excessBlobGas (fractionPositive total added atThreshold) <
+      costs.blobBaseCost * parent.baseFeePerGas →
+    ∀ delta, U64.checkedSub costs.blobScheduleMax costs.blobScheduleTarget = some delta →
+    ∀ scaled, U64.checkedMul parent.blobGasUsed delta = some scaled →
+    0 < costs.blobScheduleMax.toNat
+
+/-- Return the word of a checked U64 operation. A `none` result rejects with
+`.arith .excessBlobGasOverflow`. -/
+private def requireBlobGasWord : Option U64 → Except BlockError U64
+  | none => .error (.arith .excessBlobGasOverflow)
+  | some word => .ok word
+
+/-- Divide `scaled` by `maximum` with floor division and return the quotient as a U64.
+The premise `0 < maximum.toNat` excludes a zero divisor.
+EELS `src/ethereum/forks/amsterdam/vm/gas.py:930` at the pin. -/
+private def blobScheduleShare (scaled maximum : U64) (_positive : 0 < maximum.toNat) : U64 :=
+  U64.ofNat (scaled.toNat / maximum.toNat)
+
+/-- The value of `blobScheduleShare scaled maximum positive` is
+`scaled.toNat / maximum.toNat`. The quotient is at most `scaled.toNat`, so it is
+less than `2 ^ 64`. -/
+private theorem blobScheduleShare_toNat (scaled maximum : U64) (positive : 0 < maximum.toNat) :
+    (blobScheduleShare scaled maximum positive).toNat = scaled.toNat / maximum.toNat :=
+  U64.toNat_ofNat_of_lt
+    (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) (U64.toNat_lt scaled))
+
+/-- Compute the reached excess with the source's checked U64 operations.
+A `none` result of a checked operation rejects with `.arith .excessBlobGasOverflow`. The
+source raises an overflow at the same operations. Examples are the sum at `vm/gas.py:916`
+and the product and the sum at `vm/gas.py:930`.
+EELS `src/ethereum/forks/amsterdam/vm/gas.py:886–933,957–976` at the pin. -/
+private def calculateExcessBlobGas (costs : GasCosts) (parent : ParentHeader)
+    (divisors : ExcessBlobGasDivisors costs parent) : Except BlockError U64 :=
+  let excess := parent.excessBlobGas
+  let used := parent.blobGasUsed
+  match added : U64.checkedAdd excess used with
+  | none => .error (.arith .excessBlobGasOverflow)
+  | some total =>
+    if below : total.toNat < costs.blobTargetGasPerBlock.toNat then .ok U64.zero
+    else
+      have atThreshold := Nat.le_of_not_gt below
+      let targetPrice := blobTargetPrice costs excess
+        (divisors.fractionPositive total added atThreshold)
+      let basePrice := costs.blobBaseCost * parent.baseFeePerGas
+      if high : targetPrice < basePrice then
+        match difference : U64.checkedSub costs.blobScheduleMax costs.blobScheduleTarget with
+        | none => .error (.arith .excessBlobGasOverflow)
+        | some delta =>
+          match product : U64.checkedMul used delta with
+          | none => .error (.arith .excessBlobGasOverflow)
+          | some scaled =>
+            let positive := divisors.scheduleMaxPositive total added atThreshold high
+              delta difference scaled product
+            let share := blobScheduleShare scaled costs.blobScheduleMax positive
+            requireBlobGasWord (U64.checkedAdd excess share)
+      else
+        requireBlobGasWord (U64.checkedSub total costs.blobTargetGasPerBlock)
+
+/-- If `parent.excessBlobGas.toNat + parent.blobGasUsed.toNat` is at least `2 ^ 64`,
+then `calculateExcessBlobGas` rejects with `.arith .excessBlobGasOverflow`. The source raises
+an overflow at this sum. EELS `src/ethereum/forks/amsterdam/vm/gas.py:916` at the pin. -/
+private theorem calculateExcessBlobGas_sum_overflow (costs : GasCosts) (parent : ParentHeader)
+    (divisors : ExcessBlobGasDivisors costs parent)
+    (over : 2 ^ 64 ≤ parent.excessBlobGas.toNat + parent.blobGasUsed.toNat) :
+    calculateExcessBlobGas costs parent divisors = .error (.arith .excessBlobGasOverflow) := by
+  have failed := (U64.checkedAdd_eq_none_iff _ _).mpr over
+  simp only [calculateExcessBlobGas]
+  split
+  · rfl
+  · rename_i total added
+    have impossible := added.symm.trans failed
+    cases impossible
+
+/-- The divisor premises of `calculateBaseFeePerGas` for `header` and `parent`.
+The parent gas target is `parent.gasLimit / params.elasticityMultiplier`. -/
+private structure HeaderBaseFeeDivisors (costs : GasCosts) (params : BlockParams)
+    (parent : ParentHeader) (header : Header) : Prop where
+  /-- `params.elasticityMultiplier` is positive. -/
+  elasticityPositive : 0 < params.elasticityMultiplier
+  /-- `costs.limitAdjustmentFactor` is positive. -/
+  factorPositive : 0 < costs.limitAdjustmentFactor
+  /-- If `checkGasLimit` accepts `header.gasLimit` against `parent.gasLimit`, and
+  `parent.gasUsed` exceeds the parent gas target, then the target is positive. -/
+  aboveTargetPositive :
+    checkGasLimit costs header.gasLimit parent.gasLimit factorPositive = true →
+    parent.gasLimit / params.elasticityMultiplier < parent.gasUsed →
+    0 < parent.gasLimit / params.elasticityMultiplier
+  /-- If `checkGasLimit` accepts `header.gasLimit` against `parent.gasLimit`, and
+  `parent.gasUsed` differs from the parent gas target, then
+  `params.baseFeeMaxChangeDenominator` is positive. -/
+  changeDenominatorPositive :
+    checkGasLimit costs header.gasLimit parent.gasLimit factorPositive = true →
+    parent.gasUsed ≠ parent.gasLimit / params.elasticityMultiplier →
+    0 < params.baseFeeMaxChangeDenominator
+
+/-- If `checkGasLimit` accepts `child` against `parent`, then `parent` is at least
+`costs.limitAdjustmentFactor`. A smaller `parent` makes the adjustment delta zero.
+Then `checkGasLimit` rejects every `child`, because `child` is at least `parent` or at
+most `parent`. -/
+private theorem acceptedLimit_has_parentFactor (costs : GasCosts) (child parent : Nat)
+    (factorPositive : 0 < costs.limitAdjustmentFactor)
+    (accepted : checkGasLimit costs child parent factorPositive = true) :
+    costs.limitAdjustmentFactor ≤ parent := by
+  by_cases enough : costs.limitAdjustmentFactor ≤ parent
+  · exact enough
+  · have deltaZero := Nat.div_eq_of_lt (Nat.lt_of_not_ge enough)
+    by_cases upper : parent ≤ child
+    · simp [checkGasLimit, deltaZero, upper] at accepted
+    · have lower : child ≤ parent := Nat.le_of_lt (Nat.lt_of_not_ge upper)
+      simp [checkGasLimit, deltaZero, upper, lower] at accepted
+
+/-- Build `HeaderBaseFeeDivisors` from a positive elasticity multiplier, a positive
+limit adjustment factor, a positive base fee change denominator and
+`params.elasticityMultiplier ≤ costs.limitAdjustmentFactor`. With the positive elasticity
+multiplier, the last premise and `acceptedLimit_has_parentFactor` make the parent gas target
+positive whenever `checkGasLimit` accepts. -/
+private theorem headerBaseFeeDivisors_of_positive (costs : GasCosts) (params : BlockParams)
+    (parent : ParentHeader) (header : Header) (elasticity : 0 < params.elasticityMultiplier)
+    (factor : 0 < costs.limitAdjustmentFactor)
+    (elasticity_le_factor : params.elasticityMultiplier ≤ costs.limitAdjustmentFactor)
+    (denominator : 0 < params.baseFeeMaxChangeDenominator) :
+    HeaderBaseFeeDivisors costs params parent header :=
+  ⟨elasticity, factor,
+    fun accepted _ ↦ Nat.div_pos
+      (Nat.le_trans elasticity_le_factor
+        (acceptedLimit_has_parentFactor costs header.gasLimit parent.gasLimit factor accepted))
+      elasticity,
+    fun _ _ ↦ denominator⟩
+
+/-- Calculate the expected base fee of `header` with `calculateBaseFeePerGas`. The
+arguments are `header.gasLimit`, `parent.gasLimit`, `parent.gasUsed` and
+`parent.baseFeePerGas`. If `checkGasLimit` rejects `header.gasLimit` against
+`parent.gasLimit`, the result is `.error (.header .gasLimit)`.
+EELS `src/ethereum/forks/amsterdam/fork.py:455–460` at the pin, which calls
+`src/ethereum/forks/amsterdam/fork.py:361–421`. -/
+private def headerBaseFee (costs : GasCosts) (params : BlockParams)
+    (parent : ParentHeader) (header : Header)
+    (divisors : HeaderBaseFeeDivisors costs params parent header) : Except BlockError Nat :=
+  calculateBaseFeePerGas costs params header.gasLimit parent.gasLimit parent.gasUsed
+    parent.baseFeePerGas divisors.elasticityPositive divisors.factorPositive
+    divisors.aboveTargetPositive divisors.changeDenominatorPositive
+
+section
+
+variable (consts : HashConsts)
+local notation "EMPTY_OMMER_HASH" => consts.emptyOmmerHash
+
+/-- Run the checks of `validate_header` that come before the parent hash check, in
+source order. Each failed check rejects with its `.header` error. A rejection of
+`calculateExcessBlobGas` or `headerBaseFee` propagates.
+EELS `src/ethereum/forks/amsterdam/fork.py:445–474` at the pin. -/
+private def checkHeaderBeforeParentHash (costs : GasCosts) (params : BlockParams)
+    (parent : ParentHeader) (header : Header) (blobDivisors : ExcessBlobGasDivisors costs parent)
+    (feeDivisors : HeaderBaseFeeDivisors costs params parent header) :
+    Except BlockError Unit := do
+  if header.number < 1 then throw (.header .numberZero)
+  let excess ← calculateExcessBlobGas costs parent blobDivisors
+  if header.excessBlobGas ≠ excess then throw (.header .excessBlobGas)
+  if header.gasUsed > header.gasLimit then throw (.header .gasUsedExceedsGasLimit)
+  let baseFee ← headerBaseFee costs params parent header feeDivisors
+  if baseFee ≠ header.baseFeePerGas then throw (.header .baseFee)
+  if header.timestamp.toNat ≤ parent.timestamp.toNat then throw (.header .timestamp)
+  if header.number ≠ parent.number + 1 then throw (.header .number)
+  if header.extraData.size > 32 then throw (.header .extraData)
+  if header.difficulty ≠ 0 then throw (.header .difficulty)
+  if header.nonce ≠ FixedBytes.ofNat 0 then throw (.header .nonce)
+  if header.ommersHash ≠ EMPTY_OMMER_HASH then throw (.header .ommersHash)
+  pure ()
+
+/-- Validate an Amsterdam header with supplied constants and local arithmetic proofs.
+EELS `src/ethereum/forks/amsterdam/fork.py:424–478` at the pin. -/
+private def validateHeader {m : Type → Type} [Monad m] [KeccakQuery m]
+    (costs : GasCosts) (params : BlockParams) (parent : ParentHeader) (header : Header)
+    (blobDivisors : ExcessBlobGasDivisors costs parent)
+    (feeDivisors : HeaderBaseFeeDivisors costs params parent header) :
+    m (Except BlockError Unit) :=
+  match checkHeaderBeforeParentHash consts costs params parent header blobDivisors feeDivisors with
+  | .error problem => pure (.error problem)
+  | .ok () => do
+    let digest ← KeccakQuery.keccak (Rlp.encodeOf parent)
+    return if header.parentHash = digest then .ok () else .error (.header .parentHash)
+
+/-- If `checkHeaderBeforeParentHash` rejects with `problem`, then `validateHeader`
+returns `pure (.error problem)` and makes no keccak query. -/
+private theorem validateHeader_rejects_before_query {m : Type → Type} [Monad m] [KeccakQuery m]
+    (costs : GasCosts) (params : BlockParams) (parent : ParentHeader) (header : Header)
+    (blobDivisors : ExcessBlobGasDivisors costs parent)
+    (feeDivisors : HeaderBaseFeeDivisors costs params parent header) (problem : BlockError)
+    (rejected : checkHeaderBeforeParentHash consts costs params parent header blobDivisors
+      feeDivisors = .error problem) :
+    validateHeader (m := m) consts costs params parent header blobDivisors feeDivisors =
+      pure (.error problem) := by
+  simp only [validateHeader, rejected]
+
+/-- If `checkHeaderBeforeParentHash` accepts, then `validateHeader` queries the keccak
+of `Rlp.encodeOf parent`. It accepts if `header.parentHash` equals the digest, and it
+rejects with `.header .parentHash` otherwise. -/
+private theorem validateHeader_queries_parent {m : Type → Type} [Monad m] [KeccakQuery m]
+    (costs : GasCosts) (params : BlockParams) (parent : ParentHeader) (header : Header)
+    (blobDivisors : ExcessBlobGasDivisors costs parent)
+    (feeDivisors : HeaderBaseFeeDivisors costs params parent header)
+    (accepted : checkHeaderBeforeParentHash consts costs params parent header blobDivisors
+      feeDivisors = .ok ()) :
+    validateHeader (m := m) consts costs params parent header blobDivisors feeDivisors = (do
+      let digest ← KeccakQuery.keccak (Rlp.encodeOf parent)
+      return if header.parentHash = digest then .ok () else .error (.header .parentHash)) := by
+  simp only [validateHeader, accepted]
+
+/-- If `header.number = 0`, then `validateHeader` returns
+`pure (.error (.header .numberZero))` and makes no keccak query. -/
+private theorem validateHeader_numberZero {m : Type → Type} [Monad m] [KeccakQuery m]
+    (costs : GasCosts) (params : BlockParams) (parent : ParentHeader) (header : Header)
+    (blobDivisors : ExcessBlobGasDivisors costs parent)
+    (feeDivisors : HeaderBaseFeeDivisors costs params parent header) (zero : header.number = 0) :
+    validateHeader (m := m) consts costs params parent header blobDivisors feeDivisors =
+      pure (.error (.header .numberZero)) := by
+  apply validateHeader_rejects_before_query
+  simp only [checkHeaderBeforeParentHash, zero, Nat.zero_lt_one, ite_true]
+  rfl
+
+end
 
 /-- The map from nibble keys to byte values that `collectCommitments` passes to
 `mathRoot`. -/

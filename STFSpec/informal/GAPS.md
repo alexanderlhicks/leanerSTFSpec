@@ -1547,9 +1547,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   guest composition remain open.
 - **Header gas limit and base fee (Q103, Q114).** The standalone Bool
   check, base-fee helper, private equations and focused controls are
-  supplied (§§3–5 and 7). Header validation must transport the four
-  premises, propagate gas-limit rejection, then compare the complete
-  fee. Whole-header validation and outcome classification remain open.
+  supplied (§§3–5 and 7). The private header validator transports the four
+  local premises and uses the reached gas-limit and base-fee results.
+  No committed declaration builds `ExcessBlobGasDivisors` or
+  `HeaderBaseFeeDivisors` for the Amsterdam constants, so the R-EB caller must
+  supply both proofs. The ordered R-EB call and a public configuration contract
+  remain open.
 
 - **Maximum execution gas fee (R-CT).** The standalone product and its private
   checks are supplied (§§3–5 and 7). The inclusion caller must integrate the
@@ -1624,10 +1627,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   scope supplies no arbitrary Python/coercion/cache/host or source-runtime result.
   Execution, resource/C1–C4, security and readiness gates remain open.
 
-- **Nominal header errors.** §§3–5 supply the complete R-VH carrier
-  and finite site observations. The actual validation predicates,
-  failure order, header arithmetic and routing into block and guest
-  outcomes remain open.
+- **Nominal header errors.** The private fixed-Amsterdam validator supplies
+  the predicates, order and header arithmetic (§§3–4 and 7). The ordered
+  block entry and routing into guest outcomes remain open.
 
 - **Raw headers:** R-HDR storage and the nine common parent projections are supplied
   with private complete arbitrary clients and finite native/interpreted/source
@@ -1675,8 +1677,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   remain in force.
 - **Fork activation is not checked** (CONTRACT §5). `executeBlock` never compares the timestamp with an activation time; blocks are executed as Amsterdam unconditionally. This is an explicit exclusion that follows the reference, and the L1 consumer supplies activation outside this guest.
 - **Slot number** (EIP-7843) is not validated against the parent or any rule in `validateHeader`. It is only passed to the environment. The same is true of `prevRandao`, `parentBeaconBlockRoot` and an upper bound on the timestamp. This follows the reference; whether it is intended is unconfirmed upstream.
-- **Adversarial `excessBlobGas`, feasibility.** For an unanchored parent header (CONTRACT §7: the parent is authenticated only by hash to the payload's `parent_hash`), `calculate_excess_blob_gas` calls `calculate_blob_gas_price(parent.excess)`, whose Taylor loop (`utils/numeric.py:199–207`) needs about `e·excess/11 684 671` iterations over numbers with about as many bits. At `excess ≈ 2⁶⁴` that is about 4×10¹² iterations (DISC-002), and EELS would hang or fail with `MemoryError` (O12). Ordinary totality of the Taylor helper for a positive denominator is supplied by [EthBase §3/§7](modules/EthBase.md#implemented-taylor-exponential). Completion of the price wrapper, its callers’ domain and exception obligations, and practical feasibility remain open. DISC-002 records measured smaller-input behaviour and large-input extrapolation; the maximum input was not executed.
-- **O13 overflow sites** (evidence from the pinned EELS; sites shared with `EthState` and `EthVmCore`). The legacy-`v` `U64` overflow in `chainId` (`transactions.py:873`) is witnessed by a probe input. The parent-header `U64` overflows in `calculate_excess_blob_gas` (`vm/gas.py:916, 930`) and the `U256` balance overflow in `createEther`/`moveEther` (`state_tracker.py:644, 668`: a balance near 2²⁵⁶ plus a fee refund, coinbase fee or withdrawal) are argued reachable, not corpus-witnessed. All map to `(root, false, …)` through named constructors (§2.12).
+- **Adversarial `excessBlobGas`, feasibility.** For an unanchored parent header (CONTRACT §7: the parent is authenticated only by hash to the payload's `parent_hash`), `calculate_excess_blob_gas` calls `calculate_blob_gas_price(parent.excess)`, whose Taylor loop (`utils/numeric.py:199–207`) needs about `e·excess/11 684 671` iterations over numbers with about as many bits. At `excess ≈ 2⁶⁴` that is about 4×10¹² iterations (DISC-002), and EELS would hang or fail with `MemoryError` (O12). Ordinary totality of the Taylor helper for a positive denominator is supplied by [EthBase §3/§7](modules/EthBase.md#implemented-taylor-exponential). The private Amsterdam header validator uses the ordinary Taylor exponential when the fitting blob total reaches the target, with a local proof that the denominator is positive. Practical feasibility and reached guest resource classification remain open. DISC-002 records measured smaller-input behaviour and large-input extrapolation; the maximum input was not executed.
+- **O13 overflow sites** (evidence from the pinned EELS; sites shared with `EthState` and `EthVmCore`). The legacy-`v` `U64` overflow in `chainId` (`transactions.py:873`) is witnessed by a probe input. Out-of-tree raw-header probes exercise the parent-header `U64` overflows in `calculate_excess_blob_gas` (`vm/gas.py:916, 930`) for both parent variants. The `U256` balance overflow in `createEther`/`moveEther` (`state_tracker.py:644, 668`: a balance near 2²⁵⁶ plus a fee refund, coinbase fee or withdrawal) is argued reachable. All map to `(root, false, …)` through named constructors (§2.12).
 - **Negative refund counter.** `U256(gas_meter.refund_counter)` (`vm/interpreter.py`, G4) raises if the counter is negative: the cast at `:279` is proved unreachable; the one at `:312` is unresolved. `negativeRefund` is reserved for it.
 - **EEST exception labels.** Mapping `blockchain_tests` `expectException` strings to constructors (for example the legacy `gasPrice < baseFee`, which EELS raises as `InvalidBlock`, and `txDecode`) is warning-only; validity is decisive (DECISIONS Q9).
 - **`TransactionTypeContractCreationError`** is believed unreachable after RLP decoding [I]. It needs an EthCodec lemma (`Address` cannot decode from the empty string).
@@ -1752,10 +1754,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **R7 payload errors and versioned hashes.** The nominal `PayloadError` carrier
   and the Boolean with its private whole-sequence law are supplied (§§3–5 and 7).
+  The private versioned-hash adapter supplies the selected diagnostic (§7).
   The private implied header, indexed conversion and block assembly are supplied
-  under §§3–4 and 7. The raw block-hash policy, enclosing validation order,
-  outcome routing and the payload execution caller remain open. Optimized-source agreement at the reserved
-  envelope tag and the O12 host obligations remain separate (DISC-001/006).
+  under §§3–4 and 7. The raw block-hash policy, adapter use in R7, enclosing
+  validation order, outcome routing and payload execution remain open.
+  Optimized-source agreement at the reserved envelope tag and the O12 host
+  obligations remain separate (DISC-001/006).
 
 - **Implemented protocol fork metadata.** The complete 21-constructor carrier,
   total forward tag observation and private complete facade proofs/guards are supplied
