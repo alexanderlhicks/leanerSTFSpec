@@ -212,7 +212,7 @@ Mathematical correctness and cryptographic security are separate deliverables (D
 | Component | Initial representation | Boundary to preserve | Proofs |
 |---|---|---|---|
 | `Account` | `{nonce : Nat, balance : U256, codeHash : Hash32}` | — | — |
-| `PreState` | an explicit **record of operations**, parametric in the hash monad (D5): `PreState m` with `getAccount? : Address → m (Except WitnessError (Option Account))`, `getStorage : Address → Bytes32 → m (Except WitnessError U256)`, `getCode : Hash32 → m (Except WitnessError ByteArray)` (B2), and `stateRoot : BlockDiff → m (Except WitnessError Hash32)`. Execution uses `m := Id`; lookup/full models are stated at `PreState Id`. The provider appears visibly in execution and theorem statements. | the supplied record type and supplied **`ModelsLookups consts ps σ`** (EthState R8/§5; Q57): successful answers agree with mathematical observers, *including account absence*, and code uses `σ.code? consts h` at the supplied reserved hash. Tracker premises use `BlockState.consts`; no provider field or local acquisition is added. Full `Models` stays binary at the coherent concrete Id record (§3). Generic coupling remains D5/X7 | each backend proves full `Models` (§5.4) and the caller establishes context coherence |
+| `PreState` | an explicit **record of operations**, parametric in the hash monad (D5): `PreState m` with `getAccount? : Address → m (Except WitnessError (Option Account))`, `getStorage : Address → Bytes32 → m (Except WitnessError U256)`, `getCode : Hash32 → m (Except WitnessError ByteArray)` (B2), and `stateRoot : BlockDiff → m (Except WitnessError Hash32)`. The concrete reference and lookup/full models use `PreState Id`. The concrete witness runner uses the internal F6 carrier under the same Keccak interpretation. The provider appears visibly in execution and theorem statements. | the supplied record type and supplied **`ModelsLookups consts ps σ`** (EthState R8/§5; Q57): successful answers agree with mathematical observers, *including account absence*, and code uses `σ.code? consts h` at the supplied reserved hash. Tracker premises use `BlockState.consts`; no provider field or local acquisition is added. Full `Models` stays binary at the coherent concrete Id record (§3). Generic coupling remains D5/X7 | each backend proves full `Models` (§5.4) and the caller establishes context coherence |
 | Revertible tx state | persistent `Std.ExtTreeMap` overlays. Storage is **nested by address** (`Address → Bytes32 → U256`), because clearing and committing storage are account-level operations. | `getStorage`, `getStorageOriginal`, `setStorage`, `clearStorage`, `getAccount`, `setAccount`, `getCode`, `setCode`, `snapshot`, `revert`, with laws | [C] read-after-write, read-through order. The **`clearStorage` law:** a clear suppresses lower overlays and the pre-state for slots not subsequently rewritten in that overlay. Later local writes remain visible. The clear converts pending writes to reads (`state_tracker.py:528–549`). [C] revert restores exactly the revertible component |
 | Persistent observations | **kept outside the snapshotted component** and threaded linearly alongside it: `account_reads`, `storage_reads`, `code_reads` and `created_accounts`. They are never reverted within a transaction, so no snapshot needs to hold them, and they can be ephemeral sets (`Std.HashSet`, or `TreeSet` where sorted output is needed). Keeping them inside the snapshot would make every write copy them | add and observe, with monotonicity | [C] monotone across reverts; [C] the split is invisible to callers: reading through the combined state gives the EELS results |
 | Frame accumulators | **warm access sets:** persistent trees, since a child extends the parent's set and a failed child's additions are discarded. **Logs:** a strict rope (`leaf · concat`) with O(1) append, so merging a child's logs into the parent never copies them once per call-depth level. Refund counter: a signed `Int` | as §6 | [C] merge-on-success/discard-on-failure laws on the model (a set or a list of logs) |
@@ -360,7 +360,7 @@ Neither uses `native_decide` or `bv_decide` in the inspected proof paths. Our de
 |---|---|---|---|
 | Transactions, headers, receipts, withdrawals, requests | structures plus codecs | codecs, validation predicates | [C] codec round-trips |
 | Validation errors | explicit `BlockError`/`TxError` inductives: one constructor per distinct reference behaviour, classified by the first consuming handler (D14), including the enumerated O13 faults | — | fidelity via conformance |
-| `processTransaction`, `applyBody`, `executeBlock` | EELS order | `executeBlock : … → PreState m → … → m (CheckedResult BlockError BlockDiff)`, used at `m := Id` | [R] the seam |
+| `processTransaction`, `applyBody`, `executeBlock` | EELS order | `executeBlock : … → PreState m → … → m (CheckedResult BlockError BlockDiff)`. The concrete reference uses `Id` and the witness runtime uses F6. | [R] the seam |
 | BAL builder | `ExtTreeMap` builder; sorted output | builder API | [C] sorted and deduplicated: `Std`'s `ordered_keys_toList` (`TreeMap/Lemmas.lean:961`) plus uniqueness of sorting (Nipkow et al. Thm 2.9) pin down the output independently of the builder. Cost caveat: `ofList`/`union` (§5.0) |
 | Guest | EELS control flow; outcome mapping O1–O13 (`STFSpec/informal/CONTRACT.md` §4) | `runStatelessGuest` | [R] top-level refinement target |
 | Security | VCV-io bridge; scoped relative to the authenticated context (`STFSpec/informal/CONTRACT.md` §7) | — | [S] deterministic trie agreement, block-level agreement and the Keccak ROM bound (D5); separate SSZ/SHA-256 request-binding theorem; external anchors and precompile security assumptions stated explicitly |
@@ -388,6 +388,11 @@ Preflight failures and CREATE collisions do not spawn a child; their nonce, gas,
 ## 7. Caches and diagnostics are not semantic state
 
 - **Caches** (jumpdest bitmaps keyed by code hash, decoded-node caches, zero-hash tables) live outside semantic state. Each has an invariant that its answers equal those computed from the underlying data, in the form of Nipkow et al. Ch. 18's memoisation-consistency invariant. Removing or replacing a cache requires an observer/refinement proof. For Q55 decoder actions, stable interpreted value equality alone does not prove unchanged generic query effects or first failures; a thunk of an action does not cache its executed result. In particular, the reference address-to-storage-root cache affects arbitrary helper calls: the pure replacement is justified only on reachable read-before-write traces (COMPOSITION §3). Raw node encodings must also be preserved. (A hash cached *inside* an immutable trie node, §5.4, is part of that node, not a separate cache.)
+- **Witness memo lifetime (F6).** The concrete witness runner evaluates one
+  outer pure `StateM` action with a fresh memo for the reached execution.
+  Its returned cache stays outside the guest result, revertible transaction
+  state, observations and warmth. EthStateWitness W10 and §7 own the scope
+  and comparison invariant. EthStateless R5 owns the run boundary.
 - **Diagnostics** (tracing, EIP-3155-style step traces) go through an **event interface**: the runner emits events, and a consumer folds them. Diagnostics must never retain whole previous frames, since that would break the linear use of the memory buffer and silently make memory writes quadratic. The event type carries copies of small values only. A linearity check, to be added with the runner, must run with tracing both on and off and **on a compiled `lake build` executable**: `#eval` in the interpreter shows far more sharing, so linearity observed there is not representative.
 
 ---
@@ -619,8 +624,9 @@ The current-path/inline structural measure above is unchanged. The mathematical
 baseline has no completed-node memo, so diamond siblings enter distinct raw
 occurrences. B15 sharing needs path, cache, effects and first-error refinement;
 a hash-only cycle-error table is not justified. Generic backend result ownership,
-lifetime and F6 refinement remain open. F6 selects a read policy only in stable
-concrete Id. Coherent F20 constants are caller supplied. Q55 adds
+lifetime and F6 refinement remain open. F6's read policy uses the fixed
+concrete interpretation shared by the internal runtime and the Id model.
+Coherent F20 constants are caller supplied. Q55 adds
 no local constant acquisition, host policy, production cost exception or readiness.
 
 **Witness read-memo ownership options (F6).** DECISIONS F6 owns the
@@ -637,6 +643,21 @@ reversible and observed State. A memo hit is not EVM warmth. W6 replay uses
 fresh acquisitions under separate defaults in every option. Representation,
 generic Q55 effects and relative cost remain open. EELS `witness_state.py:75–127,151–178`
 at the pin.
+
+**Witness read-memo runtime carrier options (F6).** DECISIONS F6 owns the
+selection. EthStateWitness W10 and §7 specify comparison to the retained
+`PreState Id` model. EthStateless R5 owns guest initialization and projection.
+
+| Option | Internal runtime carrier | Comparison boundary |
+|---|---|---|
+| A. Outer pure state | Run the reached witness computation once with a fresh outer `StateM` cache. Use the existing `PreState` fields in that monad. | Compare complete read results under the fixed-context invariant. The byte-facing result projects away the cache. |
+| B. Direct Id callbacks | Require the concrete memo in `PreState Id` callbacks. | Fresh reads are a value comparison. A delayed result can retain an acquisition failure, so this carrier needs a separate success-only realization. |
+
+The selected carrier uses concrete `keccak256` for reached `KeccakQuery`
+calls. Read sharing can reduce acquisitions. Its comparison covers results and
+read-local failures under the fixed context. Q55 owns generic effect agreement.
+W6's replay acquisitions stay fresh. The cache representation and integrated
+guest refinement remain open.
 
 **Logical Patricia RLP-domain options (Q56).** Total noncomputable logical folds
 state exact widths and descendant/complete domains without executable extraction.
@@ -1801,7 +1822,7 @@ with the operations that use them.
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).
-- **F7** (clear iteration order in the witness root) and **O2** (request-root unreachability) remain open in DECISIONS §3. F6 selects the concrete read-memo policy. Its realization and refinement remain open in EthStateWitness §10.
+- **F7** (clear iteration order in the witness root) and **O2** (request-root unreachability) remain open in DECISIONS §3. F6 selects the concrete read-memo policy and internal carrier. Their realization and refinement remain open in EthStateWitness §10.
 - The fuel budget policy Φ + 1 (B11; the fuel-adequacy investigation, [REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks) G2–G7).
 - **Compilation (future work).** A compiler from the spec to a verified assembly shape comes only after the guest assembly (evm-asm, or Pancake with autoresearch-style optimisation) has been fine-tuned and verified; veir or Lean's IR become relevant then. Nothing in the current phase depends on it. Keep abstract types behind interfaces so that implementations can refine representations locally.
 
