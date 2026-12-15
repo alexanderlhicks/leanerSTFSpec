@@ -105,7 +105,8 @@ private def checkVersionedHashesImpl (req : NewPayloadRequest) : Except PayloadE
   | .ok hashes =>
     if hashes == req.versionedHashes then .ok () else .error (.invalidVersionedHashes none)
 
-/-- `checkVersionedHashesImpl` succeeds exactly when the public `isValidVersionedHashes` is `true`. -/
+/-- `checkVersionedHashesImpl` succeeds exactly when the public `isValidVersionedHashes` is
+`true`. -/
 private theorem checkVersionedHashes_erases (req : NewPayloadRequest) :
     (checkVersionedHashesImpl req).isOk = isValidVersionedHashes req := by
   delta checkVersionedHashesImpl isValidVersionedHashes
@@ -144,13 +145,19 @@ private theorem checkVersionedHashes_mismatch (req : NewPayloadRequest) :
   | ok hashes =>
     by_cases same : hashes = req.versionedHashes <;>
       simp [checkVersionedHashesImpl, observed, same]
-/-- Compare the ordered blob hashes and retain the first indexed decode error.
-EELS `src/ethereum/forks/amsterdam/execution_engine/new_payload.py:45–67`. -/
+
+/-- Return `.ok ()` when every wire decodes and the collected blob hashes equal
+`req.versionedHashes`. Return `invalidVersionedHashes (some (index, error))` for the first
+decode failure, at transaction `index` with `error`, and `invalidVersionedHashes none` for a
+different sequence.
+EELS `src/ethereum/forks/amsterdam/execution_engine/new_payload.py:45–67` at the pin. -/
 def checkVersionedHashes (req : NewPayloadRequest) : Except PayloadError Unit :=
   checkVersionedHashesImpl req
 
-private theorem decodeModel_ok_member (index : Nat) (wires : List ByteArray) (txs : List Transaction)
-    (decoded : decodeModel index wires = .ok txs) :
+/-- If `decodeModel index wires` succeeds, every wire in `wires` decodes with
+`decodeTransaction`. -/
+private theorem decodeModel_ok_member (index : Nat) (wires : List ByteArray)
+    (txs : List Transaction) (decoded : decodeModel index wires = .ok txs) :
     ∀ wire ∈ wires, ∃ tx, decodeTransaction (.typed wire) = .ok tx := by
   induction wires generalizing index txs with
   | nil => simp
@@ -162,15 +169,16 @@ private theorem decodeModel_ok_member (index : Nat) (wires : List ByteArray) (tx
     | ok firstTx =>
       cases restResult : decodeModel (index + 1) rest with
       | error problem =>
-        simp only [decodeModel, decodeAt, firstResult, restResult, Except.mapError, bind, Except.bind,
-          reduceCtorEq] at decoded
+        simp only [decodeModel, decodeAt, firstResult, restResult, Except.mapError, bind,
+          Except.bind, reduceCtorEq] at decoded
       | ok restTxs =>
         intro wire member
         rcases List.mem_cons.mp member with rfl | inRest
         · exact ⟨firstTx, firstResult⟩
         · exact ih (index + 1) restTxs restResult wire inRest
 
-/-- Every transaction wire in an accepted request has a successful envelope decode. -/
+/-- If `checkVersionedHashes req` returns `.ok ()`, every transaction wire of the request
+decodes with `decodeTransaction`. -/
 theorem checkVersionedHashes_ok_member (req : NewPayloadRequest)
     (accepted : checkVersionedHashes req = .ok ()) :
     ∀ wire ∈ req.executionPayload.transactions.toList,

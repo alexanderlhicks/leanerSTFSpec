@@ -85,15 +85,17 @@ at `59c1473d` [V: read] in order.
    the reached source result for that case, with other source and host-resource
    obligations retained in §§7 and 10.
 3. `is_valid_versioned_hashes` (`:45–67`): decode **every** transaction with `decode_transaction` (`transactions.py:557–582`); any failure (unknown type byte, `assert tx[0] ≤ 0xFE`, RLP error, `RecursionError` from deep nesting) → `False` (`except Exception`, `new_payload.py:55–63`). Otherwise concatenate `blob_versioned_hashes` of blob transactions in order and compare with `versioned_hashes` as sequences. So, on the guest path, **every** deterministic payload-transaction decode failure is reported in *this* phase, as `invalidVersionedHashes` (O6), and `EthBlock`'s `txDecode` constructors are reachable only from a standalone `executeBlock` (EthBlock R-TX-DEC). The same catch-all also absorbs host failures (`MemoryError`, `RecursionError`), which then look like O6 (DISC-006; O12 stays unresolved, DISC-001);
+
    Q143 supplies the named `checkVersionedHashes` alias for the Lean
    caller. It preserves the first decoder error and its transaction index
    in `invalidVersionedHashes (some (index, error))`. With successful decodes,
    a different hash sequence gives `invalidVersionedHashes none`.
 4. `_payload_block` (`validation_helpers.py:100–122`): the block's transactions are the raw bytes, except that a transaction whose first byte is ≥ `0xC0` becomes a decoded `LegacyTransaction` (`:88–97`), `ommers = ()`, withdrawals as given;
-   The caller uses the Q143 member law after a successful check. Every wire
-   that reaches the later legacy decoder already has a successful result from
-   that same decoder. The private block action keeps the header computation
-   before conversion.
+
+   The R7 caller, still open, will use the Q143 member law after a successful
+   check. Every wire that reaches the later legacy decoder then already has a
+   successful result from that same decoder. The private block action keeps
+   the header computation before conversion.
 5. `execute_block(block, pre_state, chain_context)` (`execution_engine/new_payload.py:122–127` at `59c1473d` [V: read], owned by `EthBlock`), whose `BlockDiff` and the block are returned.
 
 The payload's BAL bytes are only hashed at this level; `execute_block` compares the hash of the *computed* BAL with the header's (`fork.py:355–356`). Execution requests are committed only through `requests_hash` in the header, hence through `block_hash` (docstring `types.py:215–218`).
@@ -676,13 +678,14 @@ Lean decoder diagnostic at the reported index.
 Boolean, checked adapter and private block constructor. They check a complete
 legacy wire, first indexed decoder failure ahead of a later empty wire and
 a requested-sequence mismatch, and a mismatch after successful decoding.
-The two compiled ownership prototypes also agree on the reached Q142 query
-trace. An out-of-tree direct `VersionedHashes` client checks both declaration types.
-An out-of-tree facade control exercises the named check on a repeated legacy
-wire and a blob transaction, an indexed unsupported wire before a malformed
-one, and a complete hash-sequence mismatch. Both pinned interpreter modes agree
-with the Boolean and the reached decoder order. The enclosing R7 precedence and composition
-checks remain work for that caller.
+Two out-of-tree compiled ownership prototypes also agree on the reached Q142
+query trace. An out-of-tree direct `VersionedHashes` client checks both
+declaration types. An out-of-tree facade control exercises the named check on
+a repeated legacy wire and a blob transaction, an indexed unsupported wire
+before a malformed one, and a complete hash-sequence mismatch. Both pinned
+interpreter modes agree with the Boolean and the reached decoder order. The
+repository does not commit these controls. The enclosing R7 precedence and
+composition checks remain work for that caller.
 
 **Protocol fork metadata controls.**
 `STFSpec/Conformance/Stateless/ProtocolForkCallerProofs.lean` imports the public
@@ -1909,12 +1912,13 @@ an outcome as input, makes no queries and selects no validation phase.
   ```
 
   The private decoder list and collector laws supply the witness for each
-  actual wire. A private argument in `PayloadHeader` uses the failing
-  conversion's wire and exact decoder error. On checked success, its witness
-  has a successful result from the same deterministic decoder, so that
-  conversion error is unreachable. The block action still runs the leading
-  header computation. Host-resource correspondence and semantic execution
-  remain separate.
+  actual wire. The open R7 caller in `PayloadHeader` will combine this law
+  with the private indexed conversion error law, which gives the failing
+  wire and exact decoder error. On checked success, that wire has a
+  successful result from the same deterministic decoder, so the conversion
+  error is unreachable. The block action still runs the leading header
+  computation. Host-resource correspondence and semantic execution remain
+  separate.
 - [C] **L-witness-preparation** (R5/W1, supplied): with an already selected
   parent and caller-acquired constants, `prepareWitness` runs `NodeDB.build`
   on `witness.state`, projects `parent.stateRoot`, then runs `CodeDB.build`
