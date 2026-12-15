@@ -656,8 +656,8 @@ selection. EthStateWitness W10 and §7 specify comparison to the retained
 The selected carrier uses concrete `keccak256` for reached `KeccakQuery`
 calls. Read sharing can reduce acquisitions. Its comparison covers results and
 read-local failures under the fixed context. Q55 owns generic effect agreement.
-W6's fresh replay acquisitions and W7/F7 retain their contracts. The cache
-representation and integrated guest refinement remain open.
+W6's replay acquisitions stay fresh. The cache representation and integrated
+guest refinement remain open.
 
 **Logical Patricia RLP-domain options (Q56).** Total noncomputable logical folds
 state exact widths and descendant/complete domains without executable extraction.

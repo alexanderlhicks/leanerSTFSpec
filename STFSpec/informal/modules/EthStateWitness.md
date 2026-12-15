@@ -13,9 +13,8 @@
 
 - W1. **Construction** (`stateless.py:272–286`). The guest takes the last validated witness header as the parent. It builds the node DB from `witness.state` (`ws:28–30`), reads `parent_header.state_root`, and builds the code DB from `witness.codes` (`ws:33–35`), in that order. Both builders hash through `KeccakQuery` (D5/F4). `NodeDB.Authentic` and `CodeDB.Authentic` are separate predicates established for the builders at `m := Id`. EELS initializes an empty address-to-storage-root cache and an empty decoded-trie cache (`ws:75–81`). Construction decodes no trie (W11). The Lean backend carries the caller's `HashConsts` (`emptyTrieRoot`, `emptyCodeHash`) under EthStateless R5 (F20).
 - W2. **Read acquisition** (F6, O4 and `ws:75–94`). Under the fixed concrete
-  Keccak interpretation, account reads and reached nonempty storage reads
-  use one read-trie
-  memo, keyed by root. On a miss, run the complete Q55 decoder in secured
+  Keccak interpretation, account reads and reached nonempty storage reads use
+  one read-trie memo, keyed by root. On a miss, run the complete Q55 decoder in secured
   mode with byte default `b""`. It eagerly processes all reachable available preimages and
   preserves unresolved children whose preimages are unavailable (EthCommit
   C13–C17 and Q90). Insert the acquired trie after successful decoding and

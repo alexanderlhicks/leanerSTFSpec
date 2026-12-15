@@ -1057,7 +1057,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **D5** (broad scope, monad-parametric): ECRECOVER's keccak of the public key goes through
   `KeccakQuery`, so every precompile is a `PrecompileFn m`. Q83 defines the generic
   meter predicate; it does not construct the table for every Monad
-  (F3's pure form is not adopted). The concrete reference uses `m := Id`. The concrete witness runtime uses the internal F6 carrier with the same Keccak interpretation (EthStateless R5).
+  (F3's pure form is not adopted). The concrete reference uses `m := Id`. The concrete
+  witness runtime uses the internal F6 carrier with the same Keccak interpretation
+  (EthStateless R5).
 - **D18** (accepted): MSM and pairings must use performance-appropriate executables (Pippenger-class MSM; Montgomery fields; easy/hard-part final exponentiation), with the naive or plain forms kept as legible references. Any exception is recorded in `STFSpec/informal/DEBT.md` with its justification.
 - **D6**, **D7**, **D15**: via the crypto libraries.
 - **D21** (accepted, 2026-09-28): no `@[csimp]` and no axiom-adding tactics (`native_decide`, `bv_decide`). A fast path is either a representation replacement proved against this module's contract (D25), or an executable definition with a legible reference beside it and an ordinary equality proof (`CONTRIBUTING.md` §4).
