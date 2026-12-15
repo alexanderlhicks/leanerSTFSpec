@@ -94,6 +94,7 @@ It exports one configured entry point, `Amsterdam.executeBlock`, for `EthStatele
 | `forks/amsterdam/transactions.py::ACCESS_LIST_ADDRESS_FLOOR_TOKENS` | 69 | `STFSpec.Fork.Amsterdam.txParams.accessListAddressFloorTokens` | 80 (EIP-7981) |
 | `forks/amsterdam/transactions.py::ACCESS_LIST_STORAGE_KEY_FLOOR_TOKENS` | 77 | `STFSpec.Fork.Amsterdam.txParams.accessListStorageKeyFloorTokens` | 128 (EIP-7981) |
 | `forks/amsterdam/requests.py::DEPOSIT_CONTRACT_ADDRESS` | 49 | `STFSpec.Fork.Amsterdam.systemAddrs.depositContract` | mainnet `0x00000000219a…05fa` |
+| `forks/amsterdam/requests.py::DEPOSIT_EVENT_SIGNATURE_HASH` | 60–62 | `STFSpec.Fork.Amsterdam.depositEventSignatureHash` in `STFSpec/Fork/Amsterdam.lean` | The private equality checks all 32 bytes in source order. EthBlock R-RQ owns the filter and caller. |
 | `forks/amsterdam/__init__.py::FORK_CRITERIA` | 43 | `forkCriteria` | `Unscheduled(order_index=3)`; unused by the guest (O-exclusion) |
 
 ### Supplied Amsterdam input schema identifiers
@@ -323,6 +324,7 @@ def blockParams : Block.BlockParams :=
   { baseFeeMaxChangeDenominator := 8, elasticityMultiplier := 2,
     maxRlpBlockSize := MAX_BLOCK_SIZE - SAFETY_MARGIN }  -- R-F1 supplied
 def systemAddrs : Block.SystemAddrs              -- complete R-F2 supplied; values in §2
+def depositEventSignatureHash : Base.Hash32     -- complete source bytes in §3
 def txParams : Block.TxParams :=
   { blobCountLimit := 6, accessListAddressFloorTokens := 80,
     accessListStorageKeyFloorTokens := 128 }       -- R-F3 supplied

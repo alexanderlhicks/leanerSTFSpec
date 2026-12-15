@@ -374,7 +374,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/transactions.py::has_access_list` | 1118–1129 | `hasAccessList` | Supplied. Classify the raw decoded variant by whether its format carries an access-list field. The source union is at `:505–510`. |
 | `forks/amsterdam/bloom.py::add_to_bloom` | 29 | private `addToBloom` in `LogsBloom.lean` | packed 256-byte builder; full ordinary refinement below |
 | `forks/amsterdam/bloom.py::logs_bloom` | 62 | `logsBloom` | complete generic action, empty and sequential-append laws supplied below |
-| `forks/amsterdam/requests.py::DEPOSIT_EVENT_SIGNATURE_HASH` | 60 | `depositEventSignatureHash` |  |
+| `DEPOSIT_EVENT_SIGNATURE_HASH` ([EthFork §3](EthFork.md#3-eels-source-map)) | 60–62 | `Fork.Amsterdam.depositEventSignatureHash` | EthFork supplies the value and complete byte proof. The R-RQ caller remains open. |
 | `forks/amsterdam/requests.py::DEPOSIT_REQUEST_TYPE` | 71 | `RequestType.deposit` | 0x00 |
 | `forks/amsterdam/requests.py::WITHDRAWAL_REQUEST_TYPE` | 78 | `RequestType.withdrawal` | 0x01 |
 | `forks/amsterdam/requests.py::CONSOLIDATION_REQUEST_TYPE` | 86 | `RequestType.consolidation` | 0x02 |
