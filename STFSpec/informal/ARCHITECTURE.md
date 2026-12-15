@@ -1819,6 +1819,19 @@ The preceding indexed R7 guard keeps its place. The transaction-free case
 reaches header equality. Q47 and the source and host-resource premises remain
 with the operations that use them.
 
+**Checked versioned-hash ownership options (Q143).** DECISIONS Q143 owns
+the selection. EthStateless R7 and §§5 and 7 own the checked result and
+its consumer law.
+
+| Option | Versioned-hash boundary | Effect on direct callers |
+|---|---|---|
+| A. Named check and one consumer law | Export the checked adapter as an alias of its private worker and expose the decoder-success law for actual request wires. | `VersionedHashes` keeps its import dependencies. The enclosing caller in `PayloadHeader` uses the two declarations before private block construction. |
+| B. One private owner | Move the versioned check and Boolean beside block construction in `PayloadHeader`. Keep `VersionedHashes` as a compatibility import. | The qualified Boolean keeps its type. A direct `VersionedHashes` import also reaches the payload-header dependencies. |
+
+The approved handoff preserves the order of the empty-wire and block-hash checks,
+the first indexed decoder error and the distinct sequence mismatch. Constructing
+the block still runs the header action before converting its transaction wires.
+
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).

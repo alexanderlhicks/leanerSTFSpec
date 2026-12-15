@@ -13,8 +13,8 @@ set_option relaxedAutoImplicit false
 # Payload versioned hashes
 
 Library `EthStateless`. The guard decodes each reached transaction and compares
-its complete ordered blob-hash sequence with the request. The private adapter
-also retains a reached decode failure as a typed payload diagnostic.
+its complete ordered blob-hash sequence with the request. The checked adapter
+retains a reached decode failure as a typed payload diagnostic.
 Spec guidance: `STFSpec/informal/modules/EthStateless.md` R7 and §7.
 -/
 
@@ -99,16 +99,17 @@ decode failure, at transaction `index` with `error`, gives
 `req.versionedHashes` gives `invalidVersionedHashes none`. EELS returns `False` in both cases
 and has no counterpart of the index and error. EELS
 `src/ethereum/forks/amsterdam/execution_engine/new_payload.py:45–67` at the pin. -/
-private def checkVersionedHashes (req : NewPayloadRequest) : Except PayloadError Unit :=
+private def checkVersionedHashesImpl (req : NewPayloadRequest) : Except PayloadError Unit :=
   match collectHashes req.executionPayload.transactions with
   | .error (index, error) => .error (.invalidVersionedHashes (some (index, error)))
   | .ok hashes =>
     if hashes == req.versionedHashes then .ok () else .error (.invalidVersionedHashes none)
 
-/-- `checkVersionedHashes` succeeds exactly when the public `isValidVersionedHashes` is `true`. -/
+/-- `checkVersionedHashesImpl` succeeds exactly when the public `isValidVersionedHashes` is
+`true`. -/
 private theorem checkVersionedHashes_erases (req : NewPayloadRequest) :
-    (checkVersionedHashes req).isOk = isValidVersionedHashes req := by
-  delta checkVersionedHashes isValidVersionedHashes
+    (checkVersionedHashesImpl req).isOk = isValidVersionedHashes req := by
+  delta checkVersionedHashesImpl isValidVersionedHashes
   cases collectHashes req.executionPayload.transactions with
   | error failure =>
     cases failure
@@ -118,31 +119,75 @@ private theorem checkVersionedHashes_erases (req : NewPayloadRequest) :
       else .error (.invalidVersionedHashes none)).isOk = (hashes == req.versionedHashes)
     cases hashes == req.versionedHashes <;> rfl
 
-/-- `checkVersionedHashes` returns `invalidVersionedHashes (some (index, error))` exactly when
+/-- `checkVersionedHashesImpl` returns `invalidVersionedHashes (some (index, error))` exactly when
 collecting the hashes fails at `index` with `error`. -/
 private theorem checkVersionedHashes_decoder_failure (req : NewPayloadRequest)
     (index : Nat) (error : TxDecodeError) :
-    checkVersionedHashes req = .error (.invalidVersionedHashes (some (index, error))) ↔
+    checkVersionedHashesImpl req = .error (.invalidVersionedHashes (some (index, error))) ↔
       collectHashes req.executionPayload.transactions = .error (index, error) := by
   cases observed : collectHashes req.executionPayload.transactions with
   | error failure =>
     obtain ⟨_, _⟩ := failure
-    simp [checkVersionedHashes, observed]
+    simp [checkVersionedHashesImpl, observed]
   | ok hashes =>
-    cases same : hashes == req.versionedHashes <;> simp [checkVersionedHashes, observed, same]
+    cases same : hashes == req.versionedHashes <;> simp [checkVersionedHashesImpl, observed, same]
 
-/-- `checkVersionedHashes` returns `invalidVersionedHashes none` exactly when collecting the
+/-- `checkVersionedHashesImpl` returns `invalidVersionedHashes none` exactly when collecting the
 hashes succeeds with a sequence that differs from `req.versionedHashes`. -/
 private theorem checkVersionedHashes_mismatch (req : NewPayloadRequest) :
-    checkVersionedHashes req = .error (.invalidVersionedHashes none) ↔
+    checkVersionedHashesImpl req = .error (.invalidVersionedHashes none) ↔
       ∃ (hashes : Array VersionedHash),
         collectHashes req.executionPayload.transactions = .ok hashes ∧
           hashes.toList ≠ req.versionedHashes.toList := by
   cases observed : collectHashes req.executionPayload.transactions with
   | error failure =>
-    simp [checkVersionedHashes, observed]
+    simp [checkVersionedHashesImpl, observed]
   | ok hashes =>
     by_cases same : hashes = req.versionedHashes <;>
-      simp [checkVersionedHashes, observed, same]
+      simp [checkVersionedHashesImpl, observed, same]
+
+/-- Return `.ok ()` when every wire decodes and the collected blob hashes equal
+`req.versionedHashes`. Return `invalidVersionedHashes (some (index, error))` for the first
+decode failure, at transaction `index` with `error`, and `invalidVersionedHashes none` for a
+different sequence.
+EELS `src/ethereum/forks/amsterdam/execution_engine/new_payload.py:45–67` at the pin. -/
+def checkVersionedHashes (req : NewPayloadRequest) : Except PayloadError Unit :=
+  checkVersionedHashesImpl req
+
+/-- If `decodeModel index wires` succeeds, every wire in `wires` decodes with
+`decodeTransaction`. -/
+private theorem decodeModel_ok_member (index : Nat) (wires : List ByteArray)
+    (txs : List Transaction) (decoded : decodeModel index wires = .ok txs) :
+    ∀ wire ∈ wires, ∃ tx, decodeTransaction (.typed wire) = .ok tx := by
+  induction wires generalizing index txs with
+  | nil => simp
+  | cons first rest ih =>
+    cases firstResult : decodeTransaction (.typed first) with
+    | error problem =>
+      simp only [decodeModel, decodeAt, firstResult, Except.mapError, bind, Except.bind,
+        reduceCtorEq] at decoded
+    | ok firstTx =>
+      cases restResult : decodeModel (index + 1) rest with
+      | error problem =>
+        simp only [decodeModel, decodeAt, firstResult, restResult, Except.mapError, bind,
+          Except.bind, reduceCtorEq] at decoded
+      | ok restTxs =>
+        intro wire member
+        rcases List.mem_cons.mp member with rfl | inRest
+        · exact ⟨firstTx, firstResult⟩
+        · exact ih (index + 1) restTxs restResult wire inRest
+
+/-- If `checkVersionedHashes req` returns `.ok ()`, every transaction wire of the request
+decodes with `decodeTransaction`. -/
+theorem checkVersionedHashes_ok_member (req : NewPayloadRequest)
+    (accepted : checkVersionedHashes req = .ok ()) :
+    ∀ wire ∈ req.executionPayload.transactions.toList,
+      ∃ tx, decodeTransaction (.typed wire) = .ok tx := by
+  change checkVersionedHashesImpl req = .ok () at accepted
+  have acceptedBool : isValidVersionedHashes req = true := by
+    rw [← checkVersionedHashes_erases, accepted]
+    rfl
+  obtain ⟨txs, decoded, _⟩ := (versionedHashes_iff req).mp acceptedBool
+  exact decodeModel_ok_member 0 req.executionPayload.transactions.toList txs decoded
 
 end STFSpec.Stateless
