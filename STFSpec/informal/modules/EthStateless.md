@@ -627,8 +627,9 @@ the decoded-value bridge remain open (§10).
   no Keccak request. The transaction-free case and two other admitted
   controls compare 12 ordered query pairs with 3,716 complete preimage
   bytes. Lean receives the caller-acquired F20 empty trie root. Pinned EELS
-  hashes the empty trie locally when it reaches that root. The enclosing
-  R7 precedence control for an empty wire and a wrong block hash remains open.
+  hashes the empty trie locally when it reaches that root. The repository
+  does not commit these controls. The enclosing R7 precedence control for an
+  empty wire and a wrong block hash remains open.
 
 **Payload transaction root controls.** `PayloadTransactionsRootControls.lean`
 checks the complete roots of seven captured payloads from the pinned EEST
@@ -1845,7 +1846,7 @@ an outcome as input, makes no queries and selects no validation phase.
   remains open.
 - [C] **L-payload-header (Q142).** The two private checked action equations
   use plain `Monad` and `KeccakQuery`. The guard is
-  `p.transactions.any (fun tx => tx.size == 0)`.
+  `p.transactions.any (fun tx ↦ tx.size == 0)`.
   If `∃ tx ∈ p.transactions, tx.size = 0`, the complete action is
   `isValidBlockHash consts p pbr rq = pure false`. If
   `∀ tx ∈ p.transactions, tx.size ≠ 0`, the complete action is
@@ -1924,7 +1925,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **D14** (accepted): this module is where the O-table becomes constructors, including the enumerated O13 faults. Local choices: O2 is represented by a totality theorem, not a constructor (open: prove it, DECISIONS §3 O2); every payload-transaction decode failure is attributed to `invalidVersionedHashes` because that is where EELS first consumes it.
 - **D5** (provisional, broad): every keccak here goes through `KeccakQuery`: the header-chain hashes (R4), the block-hash check (`isValidBlockHash`), the transactions/withdrawals trie roots in `payloadHeader`, the BAL hash and the witness DB builds (F18). See `EthSecurity`.
 - Q141 selects the named EthBlock readers used by R4. Q142 selects the raw
-  block-hash guard and two action equations owned by R7 and §7.
+  block-hash guard and two action equations owned by R7 and §§5 and 7.
 - **Q88**. The selected `deserializeStatelessInput` supplies the exact canonical
   success domain (§7). CONTRACT O1 governs guest routing of each rejection.
   Generic `Ssz.decode` remains open (EthCodec §10).

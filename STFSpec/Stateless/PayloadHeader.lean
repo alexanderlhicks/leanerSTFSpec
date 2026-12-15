@@ -186,42 +186,46 @@ private theorem payloadHeaderFields_retained (payload : ExecutionPayload)
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, timestamp, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- Compare the advertised block hash with the hash of the implied header.
-An empty transaction wire returns false before header construction. An empty
+An empty transaction wire returns false before any query. An empty
 transaction array proceeds to the comparison. EELS
 `src/ethereum/forks/amsterdam/execution_engine/new_payload.py:23–42` at the pin. -/
 def isValidBlockHash {m : Type → Type} [Monad m] [KeccakQuery m]
     (payload : ExecutionPayload) (parentBeaconBlockRoot : Hash32)
     (requests : ExecutionRequests) : m Bool :=
-  if payload.transactions.any (fun transaction => transaction.size == 0) then
+  if payload.transactions.any (fun transaction ↦ transaction.size == 0) then
     pure false
   else do
     let header ← payloadHeader consts payload parentBeaconBlockRoot requests
     let digest ← KeccakQuery.keccak (Rlp.encodeOf header)
     pure (digest == payload.blockHash)
 
+/-- If some transaction wire is empty, `isValidBlockHash` returns `false` without queries. -/
 private theorem isValidBlockHash_of_emptyTransaction {m : Type → Type} [Monad m] [KeccakQuery m]
-    (payload : ExecutionPayload) (parentBeaconBlockRoot : Hash32) (requests : ExecutionRequests)
+    (payload : ExecutionPayload) (parentBeaconBlockRoot : Hash32)
+    (requests : ExecutionRequests)
     (empty : ∃ transaction ∈ payload.transactions, transaction.size = 0) :
     isValidBlockHash (m := m) consts payload parentBeaconBlockRoot requests = pure false := by
   obtain ⟨transaction, member, zero⟩ := empty
-  have found : payload.transactions.any (fun transaction => transaction.size == 0) = true :=
+  have found : payload.transactions.any (fun transaction ↦ transaction.size == 0) = true :=
     Array.any_eq_true'.2 ⟨transaction, member, beq_iff_eq.mpr zero⟩
-  change (if payload.transactions.any (fun transaction => transaction.size == 0) then pure false else _) = _
-  exact ite_eq_left found
+  rw [isValidBlockHash, found]
+  rfl
 
-private theorem isValidBlockHash_of_nonemptyTransactions {m : Type → Type} [Monad m] [KeccakQuery m]
-    (payload : ExecutionPayload) (parentBeaconBlockRoot : Hash32) (requests : ExecutionRequests)
+/-- If every transaction wire is nonempty, `isValidBlockHash` builds the implied header,
+hashes its RLP encoding once and compares the digest with `payload.blockHash`. -/
+private theorem isValidBlockHash_of_nonemptyTransactions {m : Type → Type} [Monad m]
+    [KeccakQuery m] (payload : ExecutionPayload) (parentBeaconBlockRoot : Hash32)
+    (requests : ExecutionRequests)
     (nonempty : ∀ transaction ∈ payload.transactions, transaction.size ≠ 0) :
     isValidBlockHash (m := m) consts payload parentBeaconBlockRoot requests = (do
       let header ← payloadHeader consts payload parentBeaconBlockRoot requests
       let digest ← KeccakQuery.keccak (Rlp.encodeOf header)
       pure (digest == payload.blockHash)) := by
-  have absent : payload.transactions.any (fun transaction => transaction.size == 0) = false :=
-    Array.any_eq_false'.2 fun transaction member zero =>
+  have absent : payload.transactions.any (fun transaction ↦ transaction.size == 0) = false :=
+    Array.any_eq_false'.2 fun transaction member zero ↦
       nonempty transaction member (beq_iff_eq.mp zero)
-  change (if payload.transactions.any (fun transaction => transaction.size == 0) then pure false else _) = _
-  exact ite_eq_right (fun found => Bool.noConfusion (absent.symm.trans found))
-
+  rw [isValidBlockHash, absent]
+  rfl
 
 end
 
