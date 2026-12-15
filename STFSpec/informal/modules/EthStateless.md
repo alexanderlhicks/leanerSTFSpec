@@ -75,7 +75,7 @@ The payload's BAL bytes are only hashed at this level; `execute_block` compares 
 | `forks/amsterdam/stateless.py::compute_new_payload_request_root` | 210 | `computeNewPayloadRequestRoot` | total (R3) |
 | `forks/amsterdam/stateless.py::_decode_header` | 219 | `decodeHeader` (internal) | fallback only on RLP error |
 | `forks/amsterdam/stateless.py::validate_headers` | 230 | `validateHeaders` | R4 remains open. The private R2 admission law establishes the defensive count bound on decoded input. |
-| `forks/amsterdam/stateless.py::verify_stateless_new_payload` | 255 | `verifyStatelessNewPayload{,Checked}` | R5 |
+| `forks/amsterdam/stateless.py::verify_stateless_new_payload` | 255 | `verifyStatelessNewPayload{,Checked}`, private `prepareWitness` (`STFSpec/Stateless/Guest.lean`) | R5. The private stage implements the ordered database builds at 282–286. The backend factory remains a separate caller. See §§4 and 7. |
 | `forks/amsterdam/stateless_guest.py::serialize_stateless_output` | 19–23 | `serializeStatelessOutput` (`STFSpec/Stateless/Output.lean`) | supplied on every raw carrier value; §7 complete layout/size/injectivity laws; §4 whole-byte controls |
 | `forks/amsterdam/stateless_guest.py::_default_failed_stateless_output` | 41–50 | `zeroSentinel` (`STFSpec/Stateless/Output.lean`) | supplied; §7 complete field and byte equations; §4 controls |
 | `forks/amsterdam/stateless_guest.py::deserialize_stateless_input` | 26–38 | `deserializeStatelessInput` (`STFSpec/Stateless/InputDecode.lean`) | R2 prefix diagnostics and selected typed body runtime. §4 complete controls and §7 canonicality and witness row bounds |
@@ -1021,6 +1021,13 @@ These bounded serializer checks do not run a guest or establish EEST
 outcomes. No in-tree check replays the pinned EELS serializer; the frozen literals,
 including the known encoding above, are the source evidence.
 
+**Witness preparation controls (R5/W1).** Out-of-tree controls call the actual
+private stage with both typed parent variants. They check the complete
+database entries, selected state root, supplied constants and ordered hash
+preimages. Empty databases make no query. A failed node query stops before
+code work, and a failed code query retains the earlier node and code
+observations. The probe does not construct a witness backend.
+
 **`core` `#guard` cases.**
 - Typical: a minimal valid input (one parent header, empty block, empty witness DB except the root node) → `(root, true, 1, 0x1501)`; the expected root computed independently.
 - Edge: header list of length 0 (O3a), 1, 256; a BPO5-shape parent header; payload with zero requests (all lists empty → `encodeExecutionRequests = #[]`); `extra_data` of 32 bytes.
@@ -1780,6 +1787,13 @@ an outcome as input, makes no queries and selects no validation phase.
   The public Boolean returns false on that failure and compares only after
   success. The empty transaction array succeeds exactly when the requested
   hash array is empty. The enclosing R7 empty-wire guard remains separate.
+- [C] **L-witness-preparation** (R5/W1, supplied): with an already selected
+  parent and caller-acquired constants, `prepareWitness` runs `NodeDB.build`
+  on `witness.state`, projects `parent.stateRoot`, then runs `CodeDB.build`
+  on `witness.codes`. Its private complete-action law returns both tables,
+  that root and the exact constants record. It needs only `Monad` and
+  `KeccakQuery`. The stage acquires no constants and performs no trie
+  decoding (W11).
 - [R] **L-constants** (F20): prove the acquisition and effect order in R5 as implementation equations, and prove preservation of one supplied record through witness construction, both payload-header constructions, block entry and context consumers. Check these equations with a synthetic oracle whose constants differ from literals (§4). Generic interpretation coupling remains D5/X7.
 - [R] **L-backend-generic**: `executeNewPayloadRequest` uses `pre` only through the `PreState m` operations (it forwards the same `consts` to `executeBlock` after ordered payload checks). This is what `EthSecurity` needs to move from the witness backend to the full-state backend.
 - **L-hint-equivalence:** retired for this input under CONTRACT §2/O5 and P1. Backend-generic agreement and sender-recovery correctness remain separate obligations.
@@ -1836,6 +1850,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   remain open. Successful R2 admission now proves the header count and byte
   bounds used at the R4 boundary (§7). R3 and the O2 and O11 obligations remain
   separate.
+
+- **R5 witness preparation.** The private database stage and ordered
+  action law are supplied (§§3–4 and 7). The guest still needs to pass its
+  acquired constants and validated parent into the stage, initialize the
+  actual witness backend, and call payload execution. The F6 memo and
+  witness error routing remain separate.
 
 - **R7 payload errors and versioned hashes.** The nominal `PayloadError` carrier
   and the Boolean with its private whole-sequence law are supplied (§§3–5 and 7).
