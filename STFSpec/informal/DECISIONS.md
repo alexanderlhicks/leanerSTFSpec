@@ -215,7 +215,6 @@ Questions that do not affect interfaces, or that are resolved or tracked elsewhe
 | Q140 | Branch observation of a selected present lookup | **Accepted by the maintainer (2026-12-14).** Select A in ARCHITECTURE §11. EthCommit §7.0.11 owns the one planned public theorem `STFSpec.Commit.mkBranch_observes_selected_present`. On a positive-length key with an in-bounds first nibble, a successful present lookup in the selected slot and a successful concrete `Id` construction imply the same complete lookup result through the constructed reference. Census, splice, encoding and witness proofs stay private. A public Delete observer and generic effect laws remain outside this decision. |
 | Q144 | Deposit receipt scan input boundary | **Accepted by the maintainer (2026-12-15).** Select A in ARCHITECTURE §11. EthBlock R-RQ and §§5 and 7 own the receipt scan and its local erased certificate. Certify the complete produced receipt sequence in the order of the stored dense bytes, with assembled Q47 for each receipt under the existing encoder. Keep the raw BlockOutput carrier and the existing deposit extraction error. Preserve decoding and extraction order at each receipt. The source proof uses recorded ordinal keys with present lookup. The R-PT producer proof and parser remain open. |
 
-
 ## 5. Adding or changing a decision
 
 - **A new question** starts in a spec guidance document's §9, then gets a `Q` number here (§4), or a `B`/`F` entry if it affects interfaces.
