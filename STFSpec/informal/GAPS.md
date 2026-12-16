@@ -1688,10 +1688,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Negative refund counter.** `U256(gas_meter.refund_counter)` (`vm/interpreter.py`, G4) raises if the counter is negative: the cast at `:279` is proved unreachable; the one at `:312` is unresolved. `negativeRefund` is reserved for it.
 - **EEST exception labels.** Mapping `blockchain_tests` `expectException` strings to constructors (for example the legacy `gasPrice < baseFee`, which EELS raises as `InvalidBlock`, and `txDecode`) is warning-only; validity is decisive (DECISIONS Q9).
 - **`TransactionTypeContractCreationError`** is believed unreachable after RLP decoding [I]. It needs an EthCodec lemma (`Address` cannot decode from the empty string).
-- **Deposit receipt scan (Q144).** The produced-value predicate is supplied
-  (§§5 and 7). Implement the ordered parser and prove and transport the
-  assembled certificate from R-AB and R-PT. The request stage needs the
-  parser result before the four checked system calls.
+- **Deposit receipt scan (Q144).** The produced-value predicate and the
+  private ordered array scan with its complete result law are supplied
+  (§§5 and 7). Build the configured parser wrapper and prove and transport
+  the assembled certificate from R-AB and R-PT. Connect the parser result
+  to the request stage before the four checked system calls.
 - **Body prefix** (R-AB steps 1–3) supplies the two ordered system calls
   and the scan starting at zero, with the system and transaction actions
   supplied by the caller (§§3–4 and 7). The private unchecked system
