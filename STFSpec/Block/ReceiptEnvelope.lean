@@ -207,12 +207,11 @@ def ProducedReceiptValues (wires : Array ByteArray) : Prop :=
       EncodedReceipt.trieValue.encode (some (encodeReceipt entry.1 entry.2))) ∧
     ∀ entry ∈ receipts, Rlp.Encodable (RlpEncode.toRlp entry.2)
 
-end STFSpec.Block
-
-namespace STFSpec.Block
-
-open STFSpec.Base STFSpec.Codec
-
+/-- Decode a stored receipt value. A first byte from 1 to 4 selects the typed envelope. Any
+other first byte reads the wire as a legacy RLP receipt, and an empty wire gives `none`.
+EELS `decode_receipt` (`src/ethereum/forks/amsterdam/blocks.py:432–436` at the pin)
+receives the legacy receipt object from the trie and returns it unchanged, so it never
+decodes a legacy wire. -/
 private def decodeReceiptValue (wire : ByteArray) : Option Receipt :=
   match wire[0]? with
   | some tag =>
@@ -220,12 +219,14 @@ private def decodeReceiptValue (wire : ByteArray) : Option Receipt :=
     else (fromReceiptWire wire).toOption
   | none => none
 
+/-- The first byte of a byte array is the head of its byte list. -/
 private theorem firstByteFromModel (wire : ByteArray) :
     wire[0]? = wire.data.toList.head? := by
   rw [List.head?_eq_getElem?, Array.getElem?_toList]
   simp only [getElem?_def]
   rfl
 
+/-- The encoding of an encodable RLP list starts with a byte of at least 192. -/
 private theorem firstListTag (children : List RlpItem)
     (encodable : Rlp.Encodable (.list children)) :
     ∃ tag, (Rlp.encode (.list children))[0]? = some tag ∧ 192 ≤ tag.toNat := by
@@ -247,6 +248,7 @@ private theorem firstListTag (children : List RlpItem)
     rw [tag]
     omega
 
+/-- The RLP encoding of an encodable receipt decodes back to it as a legacy value. -/
 private theorem decodeReceiptValue_legacy (receipt : Receipt)
     (encodable : Rlp.Encodable (RlpEncode.toRlp receipt)) :
     decodeReceiptValue (Rlp.encodeOf receipt) = some receipt := by
@@ -259,12 +261,18 @@ private theorem decodeReceiptValue_legacy (receipt : Receipt)
   simp only [decodeReceiptValue, first, notTyped, ↓reduceIte,
     receipt_wire_inverse receipt encodable, Except.toOption]
 
-private theorem decodeReceiptValue_typed (tag : UInt8) (tagged : tag ∈ ([1, 2, 3, 4] : List UInt8))
+/-- A tag from 1 to 4 followed by the RLP encoding of an encodable receipt decodes back to
+the receipt. -/
+private theorem decodeReceiptValue_typed (tag : UInt8)
+    (tagged : tag ∈ ([1, 2, 3, 4] : List UInt8))
     (receipt : Receipt) (encodable : Rlp.Encodable (RlpEncode.toRlp receipt)) :
     decodeReceiptValue (⟨#[tag]⟩ ++ Rlp.encodeOf receipt) = some receipt := by
   have first := (read_single_tag_then_exact_payload tag (Rlp.encodeOf receipt)).1
-  simp only [decodeReceiptValue, first, ite_eq_left tagged, produced_tag_inverse tag tagged receipt encodable]
+  simp only [decodeReceiptValue, first, ite_eq_left tagged,
+    produced_tag_inverse tag tagged receipt encodable]
 
+/-- Every produced trie value of an encodable receipt decodes back to that receipt, for every
+transaction type. -/
 private theorem decodeReceiptValue_produced (tx : Transaction) (receipt : Receipt)
     (encodable : Rlp.Encodable (RlpEncode.toRlp receipt)) :
     decodeReceiptValue (EncodedReceipt.trieValue.encode (some (encodeReceipt tx receipt))) =
@@ -273,42 +281,31 @@ private theorem decodeReceiptValue_produced (tx : Transaction) (receipt : Receip
   · exact decodeReceiptValue_legacy receipt encodable
   all_goals exact decodeReceiptValue_typed _ (by decide) receipt encodable
 
-end STFSpec.Block
-
-namespace STFSpec.Block
-
-open STFSpec.Base STFSpec.Codec
-
+/-- Append the extracted deposit data of every log from `depositContract` whose first topic
+is `eventTopic`, in log order, and stop at the first extraction error. EELS
+`src/ethereum/forks/amsterdam/requests.py:295–302` at the pin. -/
 private def collectDepositFields (depositContract : Address) (eventTopic : Hash32)
     (logs : Array STFSpec.Vm.Core.Log) (prefixBytes : ByteArray) :
     Except DepositError ByteArray :=
-  logs.foldlM (fun bytes log =>
+  logs.foldlM (fun bytes log ↦
     if log.address == depositContract && log.topics[0]? == some eventTopic then do
       let request ← extractDepositData log.data.toByteArray
       pure (bytes ++ request)
     else pure bytes) prefixBytes
 
-end STFSpec.Block
-
-namespace STFSpec.Block
-
-open STFSpec.Base STFSpec.Codec
-
+/-- The produced trie value of a transaction and receipt pair. -/
 private def receiptValueOf (entry : Transaction × Receipt) : ByteArray :=
   EncodedReceipt.trieValue.encode (some (encodeReceipt entry.1 entry.2))
 
+/-- Collect the deposit data of the original receipts in chronological order, starting from
+`initial`. -/
 private def scanOriginalReceipts (depositContract : Address) (eventTopic : Hash32)
     (entries : List (Transaction × Receipt)) (initial : ByteArray) :
     Except DepositError ByteArray :=
-  entries.foldlM (fun requestBytes entry =>
+  entries.foldlM (fun requestBytes entry ↦
     collectDepositFields depositContract eventTopic entry.2.logs requestBytes) initial
 
-end STFSpec.Block
-
-namespace STFSpec.Block
-
-open STFSpec.Base STFSpec.Codec
-
+/-- Every wire of certified produced receipt values decodes to some receipt. -/
 private theorem producedReceiptValue_decodes (wires : Array ByteArray)
     (produced : ProducedReceiptValues wires) :
     ∀ wire ∈ wires.toList, ∃ receipt, decodeReceiptValue wire = some receipt := by
@@ -318,7 +315,9 @@ private theorem producedReceiptValue_decodes (wires : Array ByteArray)
   obtain ⟨entry, present, rfl⟩ := List.mem_map.mp member
   exact ⟨entry.2, decodeReceiptValue_produced entry.1 entry.2 (fits entry present)⟩
 
-private def scanCertifiedReceipts (contract : Address) (event : Hash32) :
+/-- Decode each covered wire in order and collect its deposit data. The coverage proof rules
+out the undecodable branch. EELS `src/ethereum/forks/amsterdam/requests.py:291–302` at the pin. -/
+private def scanCertifiedReceipts (depositContract : Address) (eventTopic : Hash32) :
     (wires : List ByteArray) → ByteArray →
       (∀ wire ∈ wires, ∃ receipt, decodeReceiptValue wire = some receipt) →
       Except DepositError ByteArray
@@ -330,23 +329,21 @@ private def scanCertifiedReceipts (contract : Address) (event : Hash32) :
       rw [decoded] at present
       cases present)
     | some receipt => do
-      let next ← collectDepositFields contract event receipt.logs reached
-      scanCertifiedReceipts contract event later next
-        (fun item member => covered item (List.mem_cons_of_mem _ member))
+      let next ← collectDepositFields depositContract eventTopic receipt.logs reached
+      scanCertifiedReceipts depositContract eventTopic later next
+        (fun item member ↦ covered item (List.mem_cons_of_mem _ member))
 
-private def parseDepositList (contract : Address) (event : Hash32)
+/-- Scan the certified receipt wires as a list, starting from empty bytes. -/
+private def parseDepositList (depositContract : Address) (eventTopic : Hash32)
     (wires : Array ByteArray) (produced : ProducedReceiptValues wires) :
     Except DepositError ByteArray :=
-  scanCertifiedReceipts contract event wires.toList ByteArray.empty
+  scanCertifiedReceipts depositContract eventTopic wires.toList ByteArray.empty
     (producedReceiptValue_decodes wires produced)
 
-end STFSpec.Block
-
-namespace STFSpec.Block
-
-open STFSpec.Base
-
-private def scanReceiptArray (contract : Address) (event : Hash32) (wires : Array ByteArray)
+/-- Scan the covered receipt wires by ordinal from `index`, collecting deposit data in order.
+The coverage proof rules out the undecodable branch. -/
+private def scanReceiptArray (depositContract : Address) (eventTopic : Hash32)
+    (wires : Array ByteArray)
     (covered : ∀ wire ∈ wires.toList, ∃ receipt, decodeReceiptValue wire = some receipt)
     (index : Nat) (reached : ByteArray) : Except DepositError ByteArray :=
   if inBounds : index < wires.size then
@@ -354,39 +351,43 @@ private def scanReceiptArray (contract : Address) (event : Hash32) (wires : Arra
     match decoded : decodeReceiptValue wire with
     | none => False.elim (by
       have member : wire ∈ wires.toList := by
-        let bound : index < wires.toList.length := by simpa only [Array.length_toList] using inBounds
+        let bound : index < wires.toList.length := by
+          simpa only [Array.length_toList] using inBounds
         rw [show wire = wires.toList[index]'bound from rfl]
         exact List.getElem_mem bound
       obtain ⟨receipt, present⟩ := covered wire member
       rw [decoded] at present
       cases present)
     | some receipt => do
-      let next ← collectDepositFields contract event receipt.logs reached
-      scanReceiptArray contract event wires covered (index + 1) next
+      let next ← collectDepositFields depositContract eventTopic receipt.logs reached
+      scanReceiptArray depositContract eventTopic wires covered (index + 1) next
   else .ok reached
 termination_by wires.size - index
 decreasing_by omega
 
-private theorem scanCertifiedReceipts_congr (contract : Address) (event : Hash32)
+/-- The list scan depends only on the wire list, not on the coverage proof. -/
+private theorem scanCertifiedReceipts_congr (depositContract : Address) (eventTopic : Hash32)
     (left right : List ByteArray) (same : left = right) (reached : ByteArray)
     (coversLeft : ∀ wire ∈ left, ∃ receipt, decodeReceiptValue wire = some receipt)
     (coversRight : ∀ wire ∈ right, ∃ receipt, decodeReceiptValue wire = some receipt) :
-    scanCertifiedReceipts contract event left reached coversLeft =
-      scanCertifiedReceipts contract event right reached coversRight := by
+    scanCertifiedReceipts depositContract eventTopic left reached coversLeft =
+      scanCertifiedReceipts depositContract eventTopic right reached coversRight := by
   subst right
   rfl
 
-private theorem scanReceiptArray_eq_listSuffix (contract : Address) (event : Hash32)
+/-- The array scan from `index` equals the list scan over the wires from `index`. -/
+private theorem scanReceiptArray_eq_listSuffix (depositContract : Address) (eventTopic : Hash32)
     (wires : Array ByteArray)
     (covered : ∀ wire ∈ wires.toList, ∃ receipt, decodeReceiptValue wire = some receipt)
     (index : Nat) (reached : ByteArray) :
-    scanReceiptArray contract event wires covered index reached =
-      scanCertifiedReceipts contract event (wires.toList.drop index) reached
-        (fun wire mem => covered wire (List.mem_of_mem_drop mem)) := by
+    scanReceiptArray depositContract eventTopic wires covered index reached =
+      scanCertifiedReceipts depositContract eventTopic (wires.toList.drop index) reached
+        (fun wire mem ↦ covered wire (List.mem_of_mem_drop mem)) := by
   rw [scanReceiptArray]
   by_cases inBounds : index < wires.size
   · rw [dite_eq_left inBounds]
-    have listBound : index < wires.toList.length := by simpa only [Array.length_toList] using inBounds
+    have listBound : index < wires.toList.length := by
+      simpa only [Array.length_toList] using inBounds
     have suffix := List.drop_eq_getElem_cons listBound
     cases decoded : decodeReceiptValue wires[index] with
     | none =>
@@ -404,17 +405,19 @@ private theorem scanReceiptArray_eq_listSuffix (contract : Address) (event : Has
         rw [Array.getElem_toList] at suffix
         have tailCovered : ∀ wire ∈ wires.toList.drop (index + 1),
             ∃ receipt, decodeReceiptValue wire = some receipt :=
-          fun wire mem => covered wire (List.mem_of_mem_drop mem)
+          fun wire mem ↦ covered wire (List.mem_of_mem_drop mem)
         have consCovered : ∀ wire ∈ wires[index] :: wires.toList.drop (index + 1),
             ∃ receipt, decodeReceiptValue wire = some receipt :=
-          fun wire mem => covered wire (List.mem_of_mem_drop (suffix.symm ▸ mem))
+          fun wire mem ↦ covered wire (List.mem_of_mem_drop (suffix.symm ▸ mem))
         have suffixResult :
-            scanCertifiedReceipts contract event (wires.toList.drop index) reached
-                (fun wire mem => covered wire (List.mem_of_mem_drop mem)) =
+            scanCertifiedReceipts depositContract eventTopic (wires.toList.drop index) reached
+                (fun wire mem ↦ covered wire (List.mem_of_mem_drop mem)) =
               (do
-                let next ← collectDepositFields contract event receipt.logs reached
-                scanCertifiedReceipts contract event (wires.toList.drop (index + 1)) next tailCovered) := by
-          rw [scanCertifiedReceipts_congr contract event _ _ suffix reached _ consCovered]
+                let next ← collectDepositFields depositContract eventTopic receipt.logs reached
+                scanCertifiedReceipts depositContract eventTopic
+                  (wires.toList.drop (index + 1)) next tailCovered) := by
+          rw [scanCertifiedReceipts_congr depositContract eventTopic _ _ suffix reached _
+            consCovered]
           simp only [scanCertifiedReceipts]
           split
           next impossible => rw [decoded] at impossible; cases impossible
@@ -423,43 +426,45 @@ private theorem scanReceiptArray_eq_listSuffix (contract : Address) (event : Has
             subst selected
             rfl
         rw [suffixResult]
-        cases collectDepositFields contract event receipt.logs reached with
+        cases collectDepositFields depositContract eventTopic receipt.logs reached with
         | error error => rfl
         | ok next =>
-          exact scanReceiptArray_eq_listSuffix contract event wires covered (index + 1) next
+          exact scanReceiptArray_eq_listSuffix depositContract eventTopic wires covered
+            (index + 1) next
   · rw [dite_eq_right inBounds]
-    have h : wires.toList.length ≤ index := by rw [Array.length_toList]; omega
-    have suffix : wires.toList.drop index = [] := List.drop_eq_nil_of_le h
-    rw [scanCertifiedReceipts_congr contract event _ [] suffix reached _ (by simp)]
+    have pastEnd : wires.toList.length ≤ index := by rw [Array.length_toList]; omega
+    have suffix : wires.toList.drop index = [] := List.drop_eq_nil_of_le pastEnd
+    rw [scanCertifiedReceipts_congr depositContract eventTopic _ [] suffix reached _ (by simp)]
     rfl
 termination_by wires.size - index
 decreasing_by omega
 
-/-- Scan produced receipt bytes by ordinal and concatenate each reached deposit log.
+/-- Scan produced receipt bytes by ordinal and concatenate the extracted deposit data of each
+matching log, stopping at the first extraction error.
 EELS `src/ethereum/forks/amsterdam/requests.py:274–304` at the pin. -/
-private def parseDepositArray (contract : Address) (event : Hash32)
+private def parseDepositArray (depositContract : Address) (eventTopic : Hash32)
     (wires : Array ByteArray) (produced : ProducedReceiptValues wires) :
     Except DepositError ByteArray :=
-  scanReceiptArray contract event wires (producedReceiptValue_decodes wires produced) 0 ByteArray.empty
+  scanReceiptArray depositContract eventTopic wires (producedReceiptValue_decodes wires produced) 0
+    ByteArray.empty
 
-private theorem parseDepositArray_eq (contract : Address) (event : Hash32)
+/-- The array scan of certified wires equals the list scan. -/
+private theorem parseDepositArray_eq (depositContract : Address) (eventTopic : Hash32)
     (wires : Array ByteArray) (produced : ProducedReceiptValues wires) :
-    parseDepositArray contract event wires produced = parseDepositList contract event wires produced := by
+    parseDepositArray depositContract eventTopic wires produced =
+      parseDepositList depositContract eventTopic wires produced := by
   rw [parseDepositArray, scanReceiptArray_eq_listSuffix, parseDepositList]
-  exact scanCertifiedReceipts_congr contract event _ _ List.drop_zero _ _ _
+  exact scanCertifiedReceipts_congr depositContract eventTopic _ _ List.drop_zero _ _ _
 
-end STFSpec.Block
-
-namespace STFSpec.Block
-
-open STFSpec.Base STFSpec.Codec
-
+/-- On the produced values of encodable receipts, the certified scan equals the
+chronological scan of the original receipts. -/
 private theorem scanCertifiedReceipts_produced (depositContract : Address) (eventTopic : Hash32)
     (entries : List (Transaction × Receipt)) (initial : ByteArray)
     (encodable : ∀ entry ∈ entries, Rlp.Encodable (RlpEncode.toRlp entry.2))
     (covered : ∀ wire ∈ entries.map receiptValueOf,
       ∃ receipt, decodeReceiptValue wire = some receipt) :
-    scanCertifiedReceipts depositContract eventTopic (entries.map receiptValueOf) initial covered =
+    scanCertifiedReceipts depositContract eventTopic (entries.map receiptValueOf) initial
+        covered =
       scanOriginalReceipts depositContract eventTopic entries initial := by
   induction entries generalizing initial with
   | nil => rfl
@@ -467,7 +472,7 @@ private theorem scanCertifiedReceipts_produced (depositContract : Address) (even
     have decoded : decodeReceiptValue (receiptValueOf first) = some first.2 :=
       decodeReceiptValue_produced first.1 first.2 (encodable first List.mem_cons_self)
     have laterFits : ∀ entry ∈ later, Rlp.Encodable (RlpEncode.toRlp entry.2) :=
-      fun entry mem => encodable entry (List.mem_cons_of_mem _ mem)
+      fun entry mem ↦ encodable entry (List.mem_cons_of_mem _ mem)
     simp only [List.map_cons, scanCertifiedReceipts, scanOriginalReceipts, List.foldlM_cons]
     split
     next impossible => rw [decoded] at impossible; cases impossible
@@ -478,7 +483,7 @@ private theorem scanCertifiedReceipts_produced (depositContract : Address) (even
       cases reached with
       | error error => rfl
       | ok bytes =>
-        exact ih bytes laterFits (fun wire mem => covered wire (List.mem_cons_of_mem _ mem))
+        exact ih bytes laterFits (fun wire mem ↦ covered wire (List.mem_cons_of_mem _ mem))
 
 /-- The complete certified array result equals the chronological fold over
 the produced receipts, including the first reached extraction error. -/
@@ -496,7 +501,7 @@ private theorem parseDepositArray_produced (depositContract : Address) (eventTop
   refine ⟨entries, ordered, encodable, ?_⟩
   rw [parseDepositArray_eq, parseDepositList]
   have covered : ∀ wire ∈ entries.map receiptValueOf,
-      ∃ receipt, decodeReceiptValue wire = some receipt := fun wire mem =>
+      ∃ receipt, decodeReceiptValue wire = some receipt := fun wire mem ↦
     producedReceiptValue_decodes wires produced wire (ordered.symm ▸ mem)
   exact (scanCertifiedReceipts_congr depositContract eventTopic _ _ ordered _ _ covered).trans
     (scanCertifiedReceipts_produced depositContract eventTopic entries _ encodable covered)
