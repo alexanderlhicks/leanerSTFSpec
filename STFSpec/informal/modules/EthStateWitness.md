@@ -464,8 +464,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - D19 (accepted): eager decoding from the reference's trigger (W11).
 - Q133 (accepted): supply the named standalone W5 read before the backend (§5).
 - Q139 (accepted): use the named W6 root helper and bind the provider field directly (§§5 and 7). The backend argument, factory receiver and error adapter remain open.
-- Q145 (accepted). Use the requested root for reached malformed trie errors in W3 and W4 (§7).
-- Q146 (accepted). Use the requested root for a reached malformed fresh W6 acquisition (§7). Implementation is tracked in §10.
+- Q145 (accepted): use the requested root for reached malformed trie errors in W3 and W4 (§7).
+- Q146 (accepted): use the requested root for a reached malformed fresh W6 acquisition (§7). Implementation is tracked in §10.
 - NEW-STATE-1 (from `EthState`): resolved: DECISIONS B1 (Q29).
 - NEW-WIT-1: resolved: DECISIONS B1 (Q36); only the clear order remains (F7).
 - NEW-WIT-2: resolved: DECISIONS B4 (Q37): no construction-time decoding (W11).
