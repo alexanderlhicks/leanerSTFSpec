@@ -268,9 +268,13 @@ private theorem readStorage_forwards_account_failure (ctx : ReadContext) (parent
 
 /-- The two read tables in one concrete witness execution (F6). -/
 private structure ProviderReadCache where
+  /-- Storage roots recorded by successful account reads. -/
   addresses : AddressRoots
+  /-- Secured tries recorded by successful acquisitions. -/
   tries : ReadMemo
 
+/-- The startup cache of a witness execution: an empty address table and an empty trie
+memo. -/
 private def ProviderReadCache.empty : ProviderReadCache := ⟨∅, ∅⟩
 
 /-- The initial address table has no bindings and the initial trie memo is sound. -/
@@ -281,6 +285,8 @@ private theorem ProviderReadCache.empty_sound (ctx : ReadContext) :
   intro address
   simp [ProviderReadCache.empty]
 
+/-- A state root action over the complete block diff, run in the provider's cache monad.
+The caller supplies it. -/
 private abbrev RootProvider := BlockDiff → StateM ProviderReadCache (Except WitnessError Hash32)
 
 /-- Install the witness reads in the existing `PreState` fields and forward the supplied
@@ -298,6 +304,8 @@ private def cachedProvider (ctx : ReadContext) (parent : Hash32) (codes : CodeDB
     getCode := fun digest cache ↦ (codes.getCode ctx.consts digest, cache)
     stateRoot := root }
 
+/-- Running the account field on a cache runs `readAccount` on its address table and trie
+memo and returns the reader's complete result with both reached tables. -/
 private theorem cachedProvider_getAccount_run (ctx : ReadContext) (parent : Hash32)
     (codes : CodeDB) (root : RootProvider) (address : Address) (cache : ProviderReadCache) :
     ((cachedProvider ctx parent codes root).getAccount? address).run cache =
@@ -305,6 +313,8 @@ private theorem cachedProvider_getAccount_run (ctx : ReadContext) (parent : Hash
         (readAccount ctx parent address cache.addresses).run cache.tries
       (observed, ⟨addresses, tries⟩) := rfl
 
+/-- Running the storage field on a cache runs `readStorage` on its address table and trie
+memo and returns the reader's complete result with both reached tables. -/
 private theorem cachedProvider_getStorage_run (ctx : ReadContext) (parent : Hash32)
     (codes : CodeDB) (root : RootProvider) (address : Address) (slot : Bytes32)
     (cache : ProviderReadCache) :
@@ -313,13 +323,17 @@ private theorem cachedProvider_getStorage_run (ctx : ReadContext) (parent : Hash
         (readStorage ctx parent address slot cache.addresses).run cache.tries
       (observed, ⟨addresses, tries⟩) := rfl
 
+/-- Running the code field on a cache returns `CodeDB.getCode` with the caller's
+constants and leaves the cache unchanged. -/
 private theorem cachedProvider_getCode_run (ctx : ReadContext) (parent : Hash32)
     (codes : CodeDB) (root : RootProvider) (digest : Hash32) (cache : ProviderReadCache) :
     ((cachedProvider ctx parent codes root).getCode digest).run cache =
       (codes.getCode ctx.consts digest, cache) := rfl
 
+/-- The root field is the supplied root action. -/
 private theorem cachedProvider_stateRoot (ctx : ReadContext) (parent : Hash32)
-    (codes : CodeDB) (root : RootProvider) : (cachedProvider ctx parent codes root).stateRoot = root :=
+    (codes : CodeDB) (root : RootProvider) :
+    (cachedProvider ctx parent codes root).stateRoot = root :=
   rfl
 
 end STFSpec.StateWitness.WitnessBackend

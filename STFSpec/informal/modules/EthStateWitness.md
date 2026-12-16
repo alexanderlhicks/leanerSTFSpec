@@ -176,14 +176,16 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
   lifted snapshot restore and the certified precompile restore preserve the
   reached outer state. These checks cover read results and the indicated
   restore actions. Integrated call selection, the guest caller,
-  W6 replay and whole-guest agreement remain open.
+  W6 replay and whole-guest agreement remain open. The repository does not
+  commit the out-of-tree proofs.
 
 - **Private F6 provider controls.** Out-of-tree controls call the actual
   account, storage and code fields in pure `StateM`. They check the empty
   startup, a cold storage prerequisite, a warm retry, complete error
   results and both reached tables. The code controls check the reserved
   hash, full bytes on a hit and the exact missing hash. A supplied root
-  action checks forwarding of its result and cache effect.
+  action checks forwarding of its result and cache effect. The repository
+  does not commit these controls.
 
 - **Archived storage reads (W3/W4).** `StorageArchiveGuards.lean` deserializes
   three complete Amsterdam inputs and checks the ordered node database queries,
