@@ -1518,11 +1518,14 @@ private theorem mapEntryResult_satisfies {m : Type → Type} [Monad m] [LawfulMo
   exact ⟨pure ⟨_, mapEntryResult_meter width price decode finish input entry⟩,
     map_pure _ _⟩
 
+/-- The EthCurve canonical G1 map with one effective cofactor multiplication. -/
 private abbrev clearedG1 := STFSpec.Curve.Internal.BlsG1MapReference.mapFpToG1CanonicalRef
 
+/-- The G1 map action. It runs the private map stage on the input and meter and returns the
+result in the monad. It makes no Keccak query. -/
 private def bls12MapFpToG1Action {m : Type → Type} [Monad m]
     (cfg : VmConfig) : PrecompileFn m :=
-  fun input meter => pure (mapG1Result cfg clearedG1 input meter)
+  fun input meter ↦ pure (mapG1Result cfg clearedG1 input meter)
 
 /-- Admit and pay for a BLS12-381 field element before mapping it to G1.
 EELS `vm/precompiled_contracts/bls12_381/bls12_381_g1.py:136–149`. -/
@@ -1530,37 +1533,50 @@ def bls12MapFpToG1 {m : Type → Type} [Monad m] [KeccakQuery m]
     (cfg : VmConfig) : PrecompileFn m :=
   bls12MapFpToG1Action cfg
 
+/-- The G1 map entry is the 64-byte map stage at the configured G1 map price, with the
+canonical field decoder and the normalized encoding of the cleared point. -/
 private theorem bls12MapFpToG1_eq {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig)
     (input : Bytes) (meter : GasMeter) :
     bls12MapFpToG1 (m := m) cfg input meter =
       pure (mapEntryResult 64 cfg.costs.precompileBlsG1Map bytesToFq
-        (fun value => g1ToBytes (clearedG1 value)) input meter) := rfl
+        (fun value ↦ g1ToBytes (clearedG1 value)) input meter) := rfl
 
+/-- Every result of the G1 map entry satisfies `MeterOk` for the entry meter under a lawful
+monad. -/
 private theorem bls12MapFpToG1_meter {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
     (cfg : VmConfig) (input : Bytes) (meter : GasMeter) :
     SatisfiesM (MeterOk meter) (bls12MapFpToG1 (m := m) cfg input meter) :=
   mapEntryResult_satisfies 64 cfg.costs.precompileBlsG1Map bytesToFq
-    (fun value => g1ToBytes (clearedG1 value)) input meter
+    (fun value ↦ g1ToBytes (clearedG1 value)) input meter
 
+/-- An input whose width is not 64 bytes halts with `invalidParameter` before payment.
+EELS `vm/precompiled_contracts/bls12_381/bls12_381_g1.py:137–138`. -/
 private theorem bls12MapFpToG1_wrongWidth (cfg : VmConfig) (input : Bytes) (meter : GasMeter)
     (wrong : input.size ≠ 64) :
     bls12MapFpToG1 (m := Id) cfg input meter = .halt .invalidParameter :=
   mapEntryResult_wrongLength 64 cfg.costs.precompileBlsG1Map bytesToFq
-    (fun value => g1ToBytes (clearedG1 value)) input meter wrong
+    (fun value ↦ g1ToBytes (clearedG1 value)) input meter wrong
 
+/-- A 64-byte input with less gas left than the configured price halts with `outOfGas`
+before decoding. EELS `vm/precompiled_contracts/bls12_381/bls12_381_g1.py:141`. -/
 private theorem bls12MapFpToG1_unpaid (cfg : VmConfig) (input : Bytes) (meter : GasMeter)
     (width : input.size = 64) (insufficient : meter.gasLeft < cfg.costs.precompileBlsG1Map) :
     bls12MapFpToG1 (m := Id) cfg input meter = .halt .outOfGas :=
   mapEntryResult_unaffordable 64 cfg.costs.precompileBlsG1Map bytesToFq
-    (fun value => g1ToBytes (clearedG1 value)) input meter width insufficient
+    (fun value ↦ g1ToBytes (clearedG1 value)) input meter width insufficient
 
+/-- A paid 64-byte input whose field decode fails with `fault` halts with `fault`.
+EELS `vm/precompiled_contracts/bls12_381/bls12_381_g1.py:144–146`. -/
 private theorem bls12MapFpToG1_rejected (cfg : VmConfig) (input : Bytes) (meter : GasMeter)
     (width : input.size = 64) (affordable : cfg.costs.precompileBlsG1Map ≤ meter.gasLeft)
     (fault : ExceptionalHalt) (rejected : bytesToFq input = .error fault) :
     bls12MapFpToG1 (m := Id) cfg input meter = .halt fault :=
   mapEntryResult_rejected 64 cfg.costs.precompileBlsG1Map bytesToFq
-    (fun value => g1ToBytes (clearedG1 value)) input meter width affordable fault rejected
+    (fun value ↦ g1ToBytes (clearedG1 value)) input meter width affordable fault rejected
 
+/-- A paid 64-byte input that decodes to `value` debits the configured price from `gasLeft`
+only and returns the normalized bytes of the cleared map of `value`.
+EELS `vm/precompiled_contracts/bls12_381/bls12_381_g1.py:141–149`. -/
 private theorem bls12MapFpToG1_success (cfg : VmConfig) (input : Bytes) (meter : GasMeter)
     (width : input.size = 64) (affordable : cfg.costs.precompileBlsG1Map ≤ meter.gasLeft)
     (value : Fq) (admitted : bytesToFq input = .ok value) :
@@ -1568,8 +1584,9 @@ private theorem bls12MapFpToG1_success (cfg : VmConfig) (input : Bytes) (meter :
       .ok { meter with gasLeft := meter.gasLeft - cfg.costs.precompileBlsG1Map }
         (g1ToBytes (clearedG1 value)) :=
   mapEntryResult_success 64 cfg.costs.precompileBlsG1Map bytesToFq
-    (fun point => g1ToBytes (clearedG1 point)) input meter width affordable value admitted
+    (fun point ↦ g1ToBytes (clearedG1 point)) input meter width affordable value admitted
 
+/-- A successful G1 map output has 128 bytes. -/
 private theorem bls12MapFpToG1_successWidth (value : Fq) :
     (g1ToBytes (clearedG1 value)).size = 128 := g1ToBytes_size _
 

@@ -469,12 +469,13 @@ identify the exact configured price of each specialization.
 `STFSpec/Conformance/Precompiles/BlsAddControls.lean` checks both wrong
 widths, payment priority over a noncanonical residue, the accepted upper
 bound, the isogeny kernel, and zero and large configured tariffs. It compares
-all 128 output bytes and all six success meter fields. A separate raw
+all 128 output bytes and all six success meter fields. An out-of-tree raw
 comparison checks 14 cases in both pinned modes, including six successes
-and 768 successful bytes. The authenticated archive comparison checks 38
-reached G1 calls, including 20 successes and 2,560 successful bytes, through
-the standalone Lean facade. Nine successful wires encode infinity, including
-eight cases from the named isogeny-kernel fixtures.
+and 768 successful bytes. An out-of-tree authenticated archive comparison
+checks 38 reached G1 calls, including 20 successes and 2,560 successful
+bytes, through the standalone Lean facade. Nine successful wires encode
+infinity, including eight cases from the named isogeny-kernel fixtures. The
+repository does not commit these comparisons.
 
 **Standalone BLS12-381 G2 map controls.**
 `STFSpec/Conformance/Precompiles/BlsAddControls.lean` checks both wrong

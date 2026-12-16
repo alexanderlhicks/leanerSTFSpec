@@ -95,12 +95,15 @@ private def repriced : VmConfig :=
 
 /-! Standalone MAP_FP_TO_G1 through the same facade. -/
 
+/-- The G1 map entry at the Amsterdam configuration. -/
 private def mapG1 := bls12MapFpToG1 (m := Id) cfg
 
+/-- The pinned EELS output for the field element `q - 1`. -/
 private def mappedG1Upper : Bytes :=
   word 0x1073311196f8ef19477219ccee3a48035ff432295aa9419eed45d186027d88b90832e14c4f0e2aa4d15f54d1c3ed0f93 ++
   word 0x16b3a3b2e3dddf6a11459ddaf657fde21c4f10282a56029d9b55ab3ce1f41e1cf39ad27e0ea35823c7d3250e81ff3d66
 
+/-- A canonical field element that the G1 map sends to the point at infinity. -/
 private def mapG1Kernel : Bytes :=
   word 0xb3f3f9519ff3ab349e4ffc214f99998a697b02358fcfe44830e29129f58d6f9154a23fd14dfa660a75d4aaec9b607c3
 
@@ -111,12 +114,14 @@ private def mapG1Kernel : Bytes :=
 #guard checkAdd mapG1 (word (Bls12381.q - 1)) 5531 (.ok (31, mappedG1Upper))
 #guard checkAdd mapG1 mapG1Kernel 5543 (.ok (43, zeros 128))
 
+/-- The Amsterdam configuration with the G1 map price set to zero. -/
 private def mapG1Free : VmConfig :=
   { cfg with costs := { cfg.costs with precompileBlsG1Map := 0 } }
 
 #guard checkAdd (bls12MapFpToG1 (m := Id) mapG1Free) (word (Bls12381.q - 1)) 0
   (.ok (0, mappedG1Upper))
 
+/-- The Amsterdam configuration with the G1 map price raised to `2 ^ 167 + 41`. -/
 private def mapG1Repriced : VmConfig :=
   { cfg with costs := { cfg.costs with precompileBlsG1Map := 2 ^ 167 + 41 } }
 

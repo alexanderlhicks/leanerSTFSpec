@@ -330,7 +330,7 @@ py-ecc 8.0.0 unless stated otherwise.
 | `optimized_bls12_381/optimized_swu.py:32–61` | `sswuG1Ref` | Repair the exceptional denominator before the root test. On a primary-root miss, update both the numerator and y. Match y to the input parity before multiplying y by the denominator. Return the complete auxiliary-curve triple. |
 | `optimized_bls12_381/optimized_swu.py:173–212` | `isoMapG1Ref` | Reuse the same 15 z powers for descending Horner steps on the four ascending rows. Apply the extra x-denominator z multiplier and the y and z factors for the y rows before the final cross-products. Do not canonicalize a zero-z result. |
 | `bls/hash_to_curve.py:146–158` | `mapToCurveG1Ref` | Compose SSWU and the isogeny without clearing. |
-| `bls/hash_to_curve.py:161–167` and EELS `vm/precompiled_contracts/bls12_381/bls12_381_g1.py:145–149` at `59c1473d` | `mapFpToG1Ref` | Call the existing Q127 scalar multiplication once with `hEffG1` after the map. Retain the complete cleared triple. EthPrecompiles owns admission, payment and encoding. |
+| `bls/hash_to_curve.py:161–167` and EELS `vm/precompiled_contracts/bls12_381/bls12_381_g1.py:148` at `59c1473d` | `mapFpToG1Ref` | Call the existing Q127 scalar multiplication once with `hEffG1` after the map. Retain the complete cleared triple. EthPrecompiles owns admission, payment and encoding. |
 | R8 canonical G1 consumer bridge | `mapFpToG1CanonicalRef` | Forward the canonical residue to `mapFpToG1Ref` and return its complete once-cleared triple. |
 
 ### Supplied G2 map reference and canonical bridge

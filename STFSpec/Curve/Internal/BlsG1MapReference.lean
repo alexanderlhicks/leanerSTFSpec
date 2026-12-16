@@ -78,7 +78,7 @@ private def mapToCurveG1Ref (t : Fq) : Proj Fq := isoMapG1Ref (sswuG1Ref t)
 private def g1Curve : Weierstrass Fq := ⟨0, 4⟩
 
 /-- Apply exactly the pinned effective cofactor once after mapping.
-EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py:145–149` at
+EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py:148` at
 `59c1473d`. -/
 private def mapFpToG1Ref (t : Fq) : Proj Fq :=
   (mapToCurveG1Ref t).mulNat g1Curve Bls12381.hEffG1
