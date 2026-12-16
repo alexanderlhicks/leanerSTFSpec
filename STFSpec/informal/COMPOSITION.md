@@ -231,13 +231,13 @@ width and every actual-member obligation, or exact container arity and every ord
 paired-field obligation. Empty variable-child outer lists inspect no unused nested
 values; direct zero-byte fixed products remain eligible. Leaves, limits and masks
 add no support or typing certification. Q80 forward support remains independent.
-The generic Q88 decoder and its inverse are open. EthStateless §7 supplies
-canonicality in both directions for the selected R2 decoder. Canonical successes owe WT and
-existential Serializable/reencoding and, under Q88, CountRecoverable: the decoder
-succeeds exactly on encodings of Serializable, CountRecoverable values, and its
-rejection tags are unordered. Actual schema adapters, source
-invocation/large-scope/host premises, Rootable and guest O2 bridges remain
-separate; no readiness gate closes.
+EthCodec §§3 and 7 supply the Q88 raw decoder, its exact success law and
+round trip. Success is exactly the encoding of a Serializable, CountRecoverable
+value under the supplied raw tag. Q88 leaves rejection tags and their order
+unspecified. EthStateless §7 supplies canonicality in both directions for the
+selected R2 decoder. Typed callers still need transport through their actual
+schema adapters and typing premises. Source invocation, large-scope and host
+premises, Rootable and the guest O2 bridge remain open.
 
 ### Supplied generic SSZ schema forward handoff (Q81)
 
@@ -1080,8 +1080,8 @@ and population rather than an all-one assumption. Source names/reflection/class
 construction, including `more` at capacity 256, are supplied locally; the predicate
 alone proves none of them. Q71 supplies payload typing separately below; count/backing/offset/scope,
 cache and codec/root domains remain separate. Q87 supplies the local count-recovery
-premise; its future inverse and decoder completion remain open. Some fixed-zero
-schemas are WF, so division/recovery must establish positivity locally. Q67 stays
+premise used by both Q88 decoder laws. Some fixed-zero schemas are WF, so
+division and count recovery must establish positivity locally. Q67 stays
 total on every malformed schema; logical controls assert no executable source,
 codec, root, guest, resource or cost agreement.
 
@@ -1091,8 +1091,9 @@ member recursion and exact equal-length/zip field alignment. Masks do not change
 payload typing, and empty actual lists visit no child values. WT⇒WF is false;
 consumers needing WF state it separately. Source classes/names/coercions,
 recursive uint256 constructor/backing counts and mix-ins, and offsets/scope/cache
-remain local premises. Q87 count recovery is supplied separately; its inverse/decoder and actual
-codec/root bridges remain open.
+remain local premises. Q87 count recovery is a separate premise of the raw Q88
+inverse. Bridges from the raw codec and root operations to actual schema instances
+remain open.
 Private public-law clients compose these independent judgments and give fixed-zero
 count-size counterexamples without a codec claim. This Prop slice supplies no
 source execution or guest/resource/security/cost/readiness result.
@@ -1509,7 +1510,7 @@ This is a proof dependency graph, not the core import graph; in particular State
 | Premise | Producer | Consumer | Current discharge |
 |---|---|---|---|
 | Integer/byte/model equations | Base | all layers | partial discharge: implemented primitive model laws in [EthBase §3](modules/EthBase.md#3-eels-source-map); remaining premises in EthBase §10 |
-| Canonical codecs and actual schema domains | Codec + record owners | Guest, Commit, Block | partial: primitive typed-RLP round trips proved (EthCodec §3 and §7); actual SSZ input dictionaries and Q81 certificates supplied (EthStateless, EthBlock §3/§5/§7); the selected stateless input decoder and its private canonicality are supplied (EthStateless §§3 and 7). Other schema instances, generic SSZ decoder inverses and domains remain open. |
+| Canonical codecs and actual schema domains | Codec + record owners | Guest, Commit, Block | partial: primitive typed-RLP round trips proved (EthCodec §3 and §7); actual SSZ input dictionaries and Q81 certificates supplied (EthStateless, EthBlock §3/§5/§7); the selected stateless input decoder and its private canonicality are supplied (EthStateless §§3 and 7); the raw Q88 decoder, exact success law and round trip are supplied (EthCodec §§3 and 7). Typed decoder transport, remaining schema instances and guest integration remain open. |
 | Valid curve/pairing and exact adapters | Field/Curve/Pairing + bridges | Precompiles/Runner/Block | EthCurve §§3–5 and 7 supplies the raw coefficient and point carriers, the canonical infinity and affine embedding, raw negation, and the two exact projective predicate laws. EthCurve §7 supplies the Q122 raw doubling, Q123 raw addition and Q127 raw natural scalar multiplication, with their complete equations. Q124 supplies raw normalization and both complete laws. R6 supplies `Proj.inSubgroup`, which composes the raw scalar operation with the infinity test. EthCurve §§5–7 supplies the internal bounded MSM kernel that the standalone BLS12-381 MSM entries use. EthPrecompiles §7 records the proved agreement of the standalone G1 MSM endomorphism subgroup comparison with `Proj.inSubgroup`. EthCurveMathlib §§5 and 7 supply the generic point interpretation, negation, doubling, addition and natural scalar multiplication equations, and the R6 equivalence to annihilation by the multiplier. Concrete subgroup orders, remaining operation laws and concrete adapter proofs stay open. |
 | Reachability, ordered diff and rollback | State + Block/Instructions/Runner | Witness/BAL/block simulation | API revised; caller induction open |
 | Canonical vs accepted witness agreement | Commit/StateCommit/Witness | Security | counterexamples reproduced; extractors/commutation open |

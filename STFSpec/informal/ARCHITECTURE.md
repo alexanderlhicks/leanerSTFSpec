@@ -984,8 +984,8 @@ all-one-only masks or length<256 would exclude structurally admitted cases.
 The chosen structural domain permits zero vectors/limits and sparse length 256
 masks, checking every child. Actual names/class admission and operation premises remain local and
 independently changeable; Q71 deliberately has no WT⇒WF implication. Global positive-size WF
-would exclude zero-byte fields merely to repair a later list inverse; positivity
-instead belongs at division/recovery, whose zero-width completion remains open.
+would exclude zero-byte fields merely to repair the list inverse. The supplied
+Q88 decoder checks recoverable width at the list boundary under Q87.
 Q67 sizing is independent even outside WF. The Prop slice supplies no runtime
 validator, error/codec/root, guest/resource/cost or readiness gate closure.
 
@@ -994,10 +994,10 @@ approved payload-only disposition; EthCodec §5/§7 owns exactly the predicate a
 complete ordinary constructor law. WF-conjoined typing would couple payload and
 schema admission; a uint256 actual-count cap would further couple the relation
 to source backing representation. The chosen raw mathematical meaning keeps
-those consumer premises separate. WT⇒WF is deliberately false. Constructor/
-backing counts (including recursive sites), offsets/scope/cache, positive-width
-inverse recovery uses the separate Q87 premise; its theorem/decoder and actual
-codec/root bridges remain open. Q67/Q70 stay unchanged.
+those consumer premises separate. WT⇒WF is deliberately false. Q88 supplies the
+raw decoder and inverse with Q87 count recovery. Source constructor and backing
+counts, offsets and scopes, cache coherence and typed codec and root bridges
+remain open. Q67 and Q70 stay unchanged.
 
 **Raw SSZ packing visibility options (Q72).** DECISIONS Q72 owns the approved
 exported-helper disposition; EthCodec §5/§7 owns the exact operation and one
@@ -1195,14 +1195,14 @@ A blanket positive-fixed-width requirement would additionally exclude direct zer
 products that need no list count recovery. WF/WT, a final-size bound or re-encoding
 alone cannot restore counts lost by forward fixed-zero concatenation. An inverse on
 all Serializable values is therefore unavailable; Q80's forward support stays intact.
-The selected premise is sufficient proposed inverse support, with no maximality or
-minimality claim. Its complete logical law is supplied, while the future inverse
-law, raw decoder completion, diagnostics and source/guest/resource/security/cost
-bridges remain separate. Source nonempty-variable-list `uint32(scope)` bounds are
-local invocation premises, distinct from Q80's representable emitted starts.
+The selected premise supplies the count-recovery hypothesis of the Q88 inverse.
+EthCodec §7 records the supplied raw decoder laws. Source, guest, resource,
+security and cost bridges remain separate. Source nonempty-variable-list
+`uint32(scope)` bounds are local invocation premises, distinct from Q80's
+representable emitted starts.
 
 **SSZ decoder success-domain and diagnostic options (Q88).** DECISIONS Q88 owns the
-selection; EthCodec §7 owns the prospective law. The success-domain options differ
+selection; EthCodec §7 owns the supplied decoder laws. The success-domain options differ
 only at fixed-zero-width list elements, whose encodings do not record their count
 (except under a zero limit, where the count is 0):
 
