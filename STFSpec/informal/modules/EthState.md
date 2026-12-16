@@ -19,9 +19,9 @@ Line references are to the pinned source under `src/ethereum/` (`state.py`, and 
 
 ### 2.2 `BlockDiff`
 
-- R4. `BlockDiff` carries `accountChanges : Address → Option (Option Account)` (a change to `none` deletes), `storageChanges : Address → Bytes32 → U256` (a change to `0` deletes), `codeChanges : Hash32 → Bytes`, `storageClears : Set Address` (`state.py:55–83`), plus the three replay orders that B1 requires and the reference carries implicitly as dict insertion order: `accountOrder` (first write of each changed account), `storageAddressOrder` and, per address, `storageSlotOrder` (§5, §7.5). `storageClears` carries no order (F7, open; §7.5).
+- R4. `BlockDiff` carries `accountChanges : Address → Option (Option Account)` (a change to `none` deletes), `storageChanges : Address → Bytes32 → U256` (a change to `0` deletes), `codeChanges : Hash32 → Bytes`, `storageClears : Set Address` (`state.py:55–83`), plus the three replay orders that B1 requires and the reference carries implicitly as dict insertion order: `accountOrder` (first write of each changed account), `storageAddressOrder` and, per address, `storageSlotOrder` (§5, §7.5). `storageClears` carries no order (F7, §7.5).
 - R5. **Application order** (`state.py:73–83`; `state_mpt.py:145–161`): for an address in `storageClears` the pre-existing storage is dropped *before* `storageChanges` is applied, so post-clear writes start from empty storage. Account changes and code changes are independent overwrites.
-- R6. **Account-change order is observable.** At `59c1473d`, `WitnessState.compute_state_root` applies `account_changes` in Python dict iteration order, with insertions and deletions interleaved (`witness_state.py:199–200`). Deletion can collapse a branch onto an unresolved sibling and fail (`incremental_mpt.py:780–790`). The two-operation example executed at `e1a316a0` raised `HashedNode cannot be witnessed` for delete-then-insert and succeeded for insert-then-delete. Dict order is the order of **first write in the block**. Existing keys retain their position when assigned into `block.account_writes` (`st:836–837`). A transaction records each address's first `set_account` (`st:454`), and `copy_tx_state` and `restore_tx_state` preserve that order (`st:765`, `st:794`). B1 requires `BlockDiff` to carry this order and the storage-address and slot orders. The clear iteration order remains open (F7, §7.5).
+- R6. **Account-change order is observable.** At `59c1473d`, `WitnessState.compute_state_root` applies `account_changes` in Python dict iteration order, with insertions and deletions interleaved (`witness_state.py:199–200`). Deletion can collapse a branch onto an unresolved sibling and fail (`incremental_mpt.py:780–790`). The two-operation example executed at `e1a316a0` raised `HashedNode cannot be witnessed` for delete-then-insert and succeeded for insert-then-delete. Dict order is the order of **first write in the block**. Existing keys retain their position when assigned into `block.account_writes` (`st:836–837`). A transaction records each address's first `set_account` (`st:454`), and `copy_tx_state` and `restore_tx_state` preserve that order (`st:765`, `st:794`). B1 requires `BlockDiff` to carry this order and the storage-address and slot orders. The witness step-3 production order remains open (F7, §7.5).
 
 ### 2.3 The `PreState` record and `ModelsLookups`
 
@@ -1303,7 +1303,7 @@ structure BlockDiff where
   -- Reachable extraction: per-address first-write order; restart after a clear.
   storageSlotOrder : Std.ExtTreeMap Address (List Bytes32) -- raw lists admit any occurrences
   codeChanges    : Std.ExtTreeMap Hash32 ByteArray
-  storageClears  : Std.ExtTreeSet Address        -- no clear order (F7, open)
+  storageClears  : Std.ExtTreeSet Address        -- no clear order (F7)
 
 -- D5: arbitrary type constructor for the raw carrier; downstream sequencing needs Monad only
 structure PreState (m : Type → Type) where
@@ -1513,8 +1513,8 @@ concurrent dictionaries need explicit identity/transport or rehashing. No client
 private fixed-byte fields or buckets. Membership agreement alone does not assert raw
 HashSet equality. Actual State observations use their semantic set model. The raw
 TxObs and BlockState constructors preserve their supplied sets. The separate
-logical read views and their two iff laws below expose only membership. Lean iteration is not Python set order,
-and F7 still covers replay failures and observations as well as roots.
+logical read views and their two iff laws below expose only membership. EthStateWitness W8
+specifies when F7 compares replay roots, failures and ordered observations.
 
 **Raw TxObs contract.** The exact §5 constructor/projections preserve every supplied
 whole set, including arbitrary raw representations. Private ordinary clients prove
@@ -2141,7 +2141,7 @@ the account read already recorded by `get_account_optional`. On success,
 R24 restores the saved full revertible record and retains the observations.
 The caller supplies the hash of the code through D5 for source agreement.
 
-- Preserve account first-write order, storage-address order, and each slot's first-write order. `record` appends a new key and leaves an existing key in place. Clearing storage removes that address's pending writes and both storage order indexes, converts dropped transaction writes into reads, and resets subsequent slot order. Incorporation removes cleared block entries before folding new transaction writes in their recorded order. Snapshots restore all three indexes with the writes; extraction emits forward-order lists once. `MathState.apply` forgets replay order, but operational witness refinement cannot. `BlockDiff` carries **no clear order**, so the witness root replay's iteration over `storageChanges ∪ storageClears` (a Python set; `EthStateWitness` W6 step 3) is **open (F7)**: prove that step-3 rewrites commute, including failures and observations, or add a clear order to `BlockDiff`. A prototype's traversal is not adopted, and a first-clear order alone does not reproduce Python set iteration. Independence of insert/delete group order is not assumed.
+- Preserve account first-write order, storage-address order, and each slot's first-write order. `record` appends a new key and leaves an existing key in place. Clearing storage removes that address's pending writes and both storage order indexes, converts dropped transaction writes into reads, and resets subsequent slot order. Incorporation removes cleared block entries before folding new transaction writes in their recorded order. Snapshots restore all three indexes with the writes; extraction emits forward-order lists once. `MathState.apply` forgets replay order, but operational witness refinement cannot. `BlockDiff` carries no clear order. EthStateWitness W8 defines the eligible address traversal for W6 step 3 and the F7 proof standard for comparing schedules. F7 production order remains open. The nonzero and zero groups keep their specified order.
 
 #### R25 incorporation and its list model (Q120)
 
@@ -2310,7 +2310,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - NEW-STATE-1: resolved: DECISIONS B1 (Q29).
 - NEW-STATE-2: resolved: DECISIONS B2 (Q30).
 - NEW-STATE-3: resolved: CONTRACT O13 (DECISIONS §3); constructors freeze per B14 (Q31) (R29).
-- F7 (open): clear iteration order in the witness root replay (§7.5).
+- F7 governs comparison of W6 step-3 schedules (EthStateWitness W8). Production order remains open (§7.5).
 - Q57: supplied-record lookup agreement follows R8/§5/§7.1; full Models stays at the concrete Id interpretation in EthStateCommit. Generic D5/X7 coupling remains open.
 - The logical block read views in §3/§5/§7 select no new set/order policy;
   decidability, enumeration and additional consumers are outside their two-law API.
@@ -2420,7 +2420,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Account-change order** (R6) is preserved by ARCHITECTURE §5.3 and B1; its refinement proof and a committed account-trie regression input remain outstanding. The order-dependence claim is from reading `incremental_mpt.py:746–790` and `witness_state.py:199–200`; no fixture exercises an account-trie collapse whose success depends on order (`eip8025_optional_proofs/test_witness_state_replay_order.py` covers the storage trie's insert-before-delete order only). A regression input must be built.
 - **State errors under O13** (R29): `balanceOverflow` is argued reachable in the ledger from the pinned `U256` semantics [verified by execution] but has no fixture; honest-chain unreachability is an argument, not a proof. `balanceUnderflow` and `storageOnMissingAccount` are unresolved failure-ledger entries. `StateError` cannot be frozen (B14) until they close.
-- **Clear order** (F7, open; §7.5): no clear order in `BlockDiff`, and no proof that the witness step-3 iteration is unobservable.
+- **Witness step-3 order** (F7, §7.5). Prove the reached comparison in EthStateWitness W8 before selecting a production order.
 - **Generic-`m` contract:** `ModelsLookups` and the §7 laws are stated at `PreState Id`; their coupling for a generic oracle monad is open (D5).
 - **Supplied-record lookup support (Q57):** the R8/§5 definition and ordinary private
   positive/negative guards are supplied (§3/§4). The contextual account law at the

@@ -216,7 +216,7 @@ Mathematical correctness and cryptographic security are separate deliverables (D
 | Revertible tx state | persistent `Std.ExtTreeMap` overlays. Storage is **nested by address** (`Address → Bytes32 → U256`), because clearing and committing storage are account-level operations. | `getStorage`, `getStorageOriginal`, `setStorage`, `clearStorage`, `getAccount`, `setAccount`, `getCode`, `setCode`, `snapshot`, `revert`, with laws | [C] read-after-write, read-through order. The **`clearStorage` law:** a clear suppresses lower overlays and the pre-state for slots not subsequently rewritten in that overlay. Later local writes remain visible. The clear converts pending writes to reads (`state_tracker.py:528–549`). [C] revert restores exactly the revertible component |
 | Persistent observations | **kept outside the snapshotted component** and threaded linearly alongside it: `account_reads`, `storage_reads`, `code_reads` and `created_accounts`. They are never reverted within a transaction, so no snapshot needs to hold them, and they can be ephemeral sets (`Std.HashSet`, or `TreeSet` where sorted output is needed). Keeping them inside the snapshot would make every write copy them | add and observe, with monotonicity | [C] monotone across reverts; [C] the split is invisible to callers: reading through the combined state gives the EELS results |
 | Frame accumulators | **warm access sets:** persistent trees, since a child extends the parent's set and a failed child's additions are discarded. **Logs:** a strict rope (`leaf · concat`) with O(1) append, so merging a child's logs into the parent never copies them once per call-depth level. Refund counter: a signed `Int` | as §6 | [C] merge-on-success/discard-on-failure laws on the model (a set or a list of logs) |
-| `BlockDiff` | extensional maps plus the account, storage-address and slot first-write orders (B1); the iteration order of storage clears is open (F7) | the ordered diff API consumed by the backends' `stateRoot` | [C] static `BlockDiff.WF` (Q105, EthState §7.4) and first-write history (B1) |
+| `BlockDiff` | extensional maps plus the account, storage-address and slot first-write orders (B1); W6 step 3 has its own eligible address order (F7) | the ordered diff API consumed by the backends' `stateRoot` | [C] static `BlockDiff.WF` (Q105, EthState §7.4) and first-write history (B1) |
 
 Extensional maps (`ExtTreeMap`) give `=`-reasoning. They do *not* by themselves make snapshots cheap or establish storage semantics. Snapshot cost comes from persistence, and correctness from the laws above; key ordering still matters for speed (D2).
 
@@ -1815,10 +1815,25 @@ Both choices preserve the exact missing or unresolved hash and the same
 W9 outcome. This choice covers acquisition. Setter errors have their own
 proof and projection obligations.
 
+**Witness step-3 traversal comparison (F7).** DECISIONS F7 owns the
+selection. EthStateWitness W8 specifies the comparison and its premises.
+Both options keep the B1 write orders and the Q139 root-only entry.
+
+| Option | Requirement for distinct complete eligible schedules | Requirement for matching schedules |
+|---|---|---|
+| A. Retain the previous scope | Establish complete root, failure and observation agreement before adopting an enumeration. | Compare the first reached failure and reached observations. |
+| B. Scope cross-schedule agreement | On a named reached concrete `Id` domain, prove equality of the complete successful root or complete guest O4 outcome. Retain the exact eligible-address collision alternative on its proved premises. | Compare the exact first reached typed result at the corresponding stage and the ordered address-key projection after successful original W3 read-trie acquisition on matched preparation. Retain the full traces and Q55 fidelity within each Lean action. |
+
+Ascending eligible address order is the candidate under B. Review the
+concrete proof, reached setter error projection and implementation before
+selecting a production order. Q145 and Q146 govern their existing
+acquisition stages.
+
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).
-- **F7** (clear iteration order in the witness root) and **O2** (request-root unreachability) remain open in DECISIONS §3. F6 selects the concrete read-memo policy and internal carrier. Their realization and refinement remain open in EthStateWitness §10.
+- Production order for W6 step 3 remains open (F7, DECISIONS §3). EthStateWitness §10 tracks its proof and the realization and refinement of the F6 read memo.
+- **O2** (request-root unreachability) remains open in DECISIONS §3.
 - The fuel budget policy Φ + 1 (B11; the fuel-adequacy investigation, [REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks) G2–G7).
 - **Compilation (future work).** A compiler from the spec to a verified assembly shape comes only after the guest assembly (evm-asm, or Pancake with autoresearch-style optimisation) has been fine-tuned and verified; veir or Lean's IR become relevant then. Nothing in the current phase depends on it. Keep abstract types behind interfaces so that implementations can refine representations locally.
 
