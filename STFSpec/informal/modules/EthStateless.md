@@ -1114,7 +1114,8 @@ For every reached oracle failure, the trace ends after the failed query.
   decode failures and a first broken link. A later malformed wire
   suppresses all Keccak queries even when an earlier link is broken.
   A broken link after successful decoding retains every raw-wire query.
-  A separate Lean control checks the raw 257-header rejection.
+  A separate out-of-tree Lean control checks the raw 257-header rejection.
+  The repository does not commit these controls.
 - **Pending R4 and R-VH query-order control (Q141).** Exercise an accepted previous-fork header
   and a scripted oracle that returns distinct answers for the identical R4
   raw and later R-VH encoded-parent preimages. Compare both ordered requests
