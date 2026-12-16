@@ -8,8 +8,8 @@ Block access list records have forward RLP models and a typed hash. The BAL buil
 The raw block output, accumulator, raw block chain, recent hash helper and raw chain context are supplied. The transaction access entry, five decoded transaction records and two transaction sums are supplied.
 The raw block configuration, runner environment projection and raw intrinsic gas cost carrier are supplied.
 Calldata token count, deposit extraction, requests hash, logs bloom, both execution gas-fee calculations and the standalone header gas-limit and base-fee helpers are supplied.
-Standalone intrinsic pricing, static admission, receipt production and envelope codecs, the nonce check, access-list classification, and transaction envelope codecs and hashes are supplied. Block execution remains open.
-Date: 2026-12-11. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+Standalone intrinsic pricing, static admission, receipt production and envelope codecs, the nonce check, access-list classification, and transaction envelope codecs and hashes are supplied. Private checked entry and commitment composition is supplied around a caller-supplied body. Complete block execution remains open.
+Date: 2026-12-15. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q106, Q110, Q111, Q112, Q113, Q114, Q118, Q119, Q121, Q125, Q134.*
 
 Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** means read in the pinned source; **[I]** means an inference that has not been checked by running code. EELS `Uint` is `Nat`; `U64`, `U256`, `U32` are the `EthBase` fixed-width types. In `ethereum-types` 0.4.1, fixed-width constructors, `+` and `*` **raise `OverflowError`** when out of range, and every unsigned `-` raises when the result would be negative (`ethereum_types/numeric.py:44–47, 103–128`) [V]. Nothing wraps unless it calls `wrapping_*`. Where such a raise is reachable, this spec names it as an explicit constructor (§2.12). EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -190,6 +190,14 @@ at this boundary (Q121). EELS `transactions.py:448` and `fork.py:589–623`.
 8. Compare `max(blockGasUsed, blockStateGasUsed)` with `gasUsed` first (EIP-7778/8037). Then compare `transactionsRoot`, `stateRoot`, `receiptRoot`, `bloom`, `withdrawalsRoot`, `blobGasUsed`, `requestsHash` and `blockAccessListHash` in that order. Each has its own `…Mismatch` constructor.
 9. Return `diff`.
 
+The private `executeBlockThrough` composes admission with a supplied
+body and the existing result checker (§7). Admission rejection ends
+the action before the body. The body receives the prepared environment,
+accumulator and final BAL bound. Each reached body error retains its
+F14 layer (§2.12). Only body success runs the result checker, once, on
+the returned accumulator. The production body and public callers
+remain open.
+
 ### 2.8 Body (R-AB, `apply_body`, `fork.py:783–852`), in order
 
 Initialize the block output before the first system call (`fork.py:813–819`).
@@ -324,7 +332,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::BlockChain` | 155–163 | `BlockChain σ` | Supplied raw full-state driver data with a class-free state carrier (§§3–7). |
 | `forks/amsterdam/fork.py::get_last_256_block_hashes` | 188–225 | `getLast256BlockHashes` | Supplied ordered parent-hash suffix and one latest header hash. An empty history returns an empty array without a query (§§4 and 7). |
 | `forks/amsterdam/fork.py::state_transition` | 228 | `stateTransition` | full-state path only (blockchain_tests) |
-| `forks/amsterdam/fork.py::execute_block` | 267–358 | `executeBlock` | Private `prepareBlockEntry` in `STFSpec/Block/ExecuteBlock.lean` supplies admission and fresh block state at :292–301. Private `prepareBlockBody` assembles the environment and initial accumulator. Private `checkBlockExecutionResult` supplies the post-body sequence at :324–358. The ordered caller remains open. |
+| `forks/amsterdam/fork.py::execute_block` | 267–358 | Private `executeBlockThrough` in `STFSpec/Block/ExecuteBlock.lean` | Supplies admission and fresh state, the prepared body input, a supplied body action at :319–323 and the existing result checker at :324–358. Preserves both checked result layers. The production body and public entries remain open. See §§4 and 7. |
 | R-EB/R-AB body entry | `fork.py:301–323,813–819`; `vm/__init__.py:43–61,98–114`; `block_access_lists.py:305–333` | Private `blockEnvironmentAtEntry`, `initialBodyAccumulator` and `prepareBlockBody` in `STFSpec/Block/ExecuteBlock.lean` | Pure body entry supplies all eleven environment fields, the admitted state, the empty output and index-zero builder, and the admitted final BAL index proof (§§4 and 7). |
 | `forks/amsterdam/fork.py::calculate_base_fee_per_gas` | 361–421 | `calculateBaseFeePerGas` | Supplied Q114 two-record helper with the four local proof arguments. The Lean equation follows the source by computing the target before the Q103 limit check. It returns `BlockError.header .gasLimit` on its false result. |
 | `forks/amsterdam/fork.py::validate_header` | 424–478 | `validateHeader`, `HeaderError` | The private Amsterdam-domain validator in `STFSpec/Block/ExecuteBlock.lean` checks R-VH in order, preserving the gas-limit rejection at `:389` and the checked blob arithmetic in `vm/gas.py:886–934`. Private block admission calls it after the size check. |
@@ -1653,6 +1661,13 @@ separate obligations.
   history preserved in order. The repository does not commit the observer or
   these controls.
 
+- **Checked block composition (R-EB).** Out-of-tree controls exercise
+  admission failures, both reached body error layers, and one result
+  check after body success. The successful body supplies an updated
+  state and output. The controls compare the reached diff, root call
+  and local query order, including witness and commitment failures.
+  The body is supplied by the control.
+
 - **Post-body commitments (R-EB).** Five out-of-tree archived body
   projections check the complete implied header and BAL wire bytes, all 45
   checked fields and the ordered local Keccak inputs and answers with the
@@ -2631,7 +2646,8 @@ EELS `fork.py:292–301`.
 `entry.state`, installs the empty output and `BalBuilder.empty`, and carries
 `entry.finalBalIndexFits` for `block.transactions.size + 1 < 2 ^ 32`. Both
 equations are definitional. Construction needs no monad instance and makes no
-provider or hash call. The actual body caller owns the subsequent actions.
+provider or hash call. The private checked entry passes the result to the
+supplied body. The production body owns the subsequent actions.
 EELS `fork.py:301–323,813–819`.
 
 **Block commitments after body execution (R-EB steps 6–9).** The private
@@ -2644,6 +2660,20 @@ positional array fold agrees with the List model of the same encoded
 values at their RLP ordinal keys. The state-root and gas-mismatch laws
 expose the preceding actions. The successful pure comparison requires
 equality at every checked field. EELS `fork.py:324–358`.
+
+**Checked block composition (R-EB).** `executeBlockThrough` runs the
+existing admission action with its local arithmetic and size premises.
+The rejection equation returns the admission error in the inner layer
+before the supplied body is called. The accepted-entry equation gives
+the whole body continuation on the prepared input. An internal body
+failure remains outer. A typed body failure remains inner. Body success
+runs `checkBlockExecutionResult` exactly once on the reached accumulator
+and wraps its result in the inner layer. The operation needs `Monad`
+and `KeccakQuery`. Its three ordinary action equations use `LawfulMonad`
+to discharge the corresponding pure binds. Source correspondence uses
+a production body that retains the admitted provider and F20 constants
+in the reached state. The production body and
+public entries remain open. EELS `fork.py:292–358`.
 
 **Transaction and receipt trie values (Q125).** Each dictionary
 accepts every optional input. At `none` the mathematical encoder
@@ -3532,8 +3562,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   and ancestor authentication remain open.
 
 - **Raw chain context.** The three-field carrier and its private field
-  checks are supplied (§§3–5 and 7). Connect the private R-EB body entry to
-  execution. The EthStateless authenticated-history caller remains open.
+  checks are supplied (§§3–5 and 7). The private R-EB composition uses
+  this context for its supplied body. The production body and the
+  EthStateless authenticated-history caller remain open.
 
 - **Block access list:** the six raw records, outer array alias, six forward
   RLP models, typed hash and standalone Q101 gas-limit validator are supplied
@@ -3666,13 +3697,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   calls the gate before header validation and uses the accepted size for
   the final index proof. The packed fold materializes one legacy transaction
   wire at a time. Composed cost and host-resource evidence remain open.
-- **Prepared body entry (R-EB/R-AB).** The private environment projection and
-  initial accumulator carry the admitted state and final BAL index proof
-  (§§3–4 and 7). The ordered caller still needs to pass them into the actual
-  body and use the proof when setting the final index.
-- **Post-body commitments** (R-EB steps 6–9) are supplied for a reached
-  accumulator (§§3–4 and 7). The actual body caller must supply that
-  accumulator. Source trie and witness-root correspondence, provider
-  coherence and the public checked and guest entries remain open.
+- **Checked block composition (R-EB/R-AB).** The private composition
+  passes the admitted state and final BAL index proof to a supplied
+  body. It checks the reached accumulator only on body success
+  (§§3–4 and 7). Supply the production body and use the proof when
+  setting the final index. Source trie and witness-root correspondence,
+  provider coherence and the public checked and guest entries remain open.
 - **Sender recovery and block execution (P1, O5, X16).** Implement the ordered pipeline and sender recovery in §§2 and 5, and discharge the tests and laws in §§4 and 7. The D26 curve adapter and the refinement of signature failures to indexed transaction errors remain open. For a direct `recover_sender` call with `v < 35` outside `{27, 28}`, bad `r` or `s` still fails at its own guard. With valid scalars the source raises `AssertionError` in normal Python and `OverflowError` from checked subtraction with assertions disabled. R-PT 3 excludes these direct cases and also rejects a legacy chain ID that overflows U64 before recovery. The total completion and precise diagnostic for direct calls with malformed `v` remain open. EELS `transactions.py:860–875,892–906` and `fork.py:1044–1051` [V at `59c1473d`].
 - **Ancestor tracking (X16).** `apply_body` no longer calls `track_ancestor_access` after the EIP-2935 system call (PR #3657; EthState §10). R-AB gives the current call sequence.
