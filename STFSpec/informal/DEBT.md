@@ -467,3 +467,41 @@ In the optimized native build on x86-64, the C compiler emits jump tables for th
 retained literal decoder. A local benchmark cycled through all 256 byte values
 and included construction of the output array. Its median times were 9.90 ns per
 byte for the indexed decoder and 9.82 ns per byte for the literal decoder.
+
+## DEBT-BLS-G2-MAP-REFERENCE — fixed-width canonical G2 map
+
+**Status:** open, 2026-12-16. **Owner:** EthCurve and EthPrecompiles maintainers. **Authority:** D18, D25.
+
+The standalone G2 entry uses the legible R8 SSWU and isogeny over canonical
+reference-field pairs and one Q127 multiplication by the fixed 636-bit
+effective cofactor. This retains the exact ordered admission and payment,
+complete normalized bytes and paid meter of EthPrecompiles §7. The work
+applies after a paid 128-byte input passes the canonical field checks. Its
+fixed input width and scalar bound limit this exception to the G2 map.
+
+Local benchmarking used Lean v4.35.0, the reference map in
+`STFSpec/Curve/Internal/BlsG2MapReference.lean` from STFspec
+`f68601865f7f15ca752212d83feb5894e6cd8d71`, and the standalone staging in
+`STFSpec/Precompiles/BlsAdd.lean`. The pinned EELS run used commit
+`59c1473ddfba341babaeca1c97a50e996f639a0b` and py-ecc 8.0.0.
+Across five trials of 72 successful G2 calls each, the native median was
+50.820 ms per call and the trial range was 47.283–54.948 ms. Pinned EELS
+medians were 123.220 ms in normal mode and 121.150 ms in optimized mode.
+
+To reproduce the workload, build the two owner libraries with
+`lake build EthCurve EthPrecompiles --wfail`. Use the Amsterdam prices and
+run twelve repetitions of the six pairs `(0, 0)`, `(1, 0)`, `(0, 1)`,
+`(q − 1, 1)`, `(1, q − 1)` and `(q / 2, q / 3)` per trial, with
+natural quotients and big-endian 64-byte words. Use execution gas grants
+23,800, 23,801, 23,802, 28,000, 24,000 and 24,000, respectively. Initialize
+the other five meter fields to 37, 61, −11, 6 and 3. Time the calls and
+retain their results, then compare the complete outputs and paid meters outside
+the timed region against pinned EELS. The corresponding deterministic
+facade controls live in
+`STFSpec/Conformance/Precompiles/BlsAddControls.lean`.
+
+Review for release, a toolchain change or a material cost in representative
+profiles. A replacement needs the D25 equality to the complete reference
+action, including normalization and every output byte, and measurements
+under the same local gate. Whole-block and zkVM workload performance
+remain open.
