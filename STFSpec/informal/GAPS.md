@@ -1772,8 +1772,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   The private implied header, indexed conversion and block assembly are supplied
   under §§3–4 and 7. The public Q142 block-hash check and its two private
   action equations are supplied. Q143 supplies the checked alias and its one
-  public member law. Enclosing validation order, outcome routing and the
-  payload execution caller remain open.
+  public member law. The private preparation supplies the ordered checks and
+  block construction through R7 step 4. Outcome routing and the block execution
+  call remain open.
   Optimized-source agreement at the reserved envelope tag and the O12 host
   obligations remain separate (DISC-001/006).
 
