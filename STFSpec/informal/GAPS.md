@@ -870,8 +870,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Backend construction and provider code access** (W1, W5). The local
   code build and successful-read authentication laws are supplied in §7.
   Compose the authenticated databases, parent state root and caller's
-  constants into a backend. Connect the supplied W5 read to the actual
-  provider using its stored constants and table. Agreement, provider
+  constants into a backend and bind the private provider at R5. The private
+  code field uses the supplied constants and code table. Agreement, provider
   availability and guest error classification remain open.
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
@@ -880,9 +880,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   the adapter. Stable Id results do not prove generic stateful or failing-query
   equivalence.
 - **History condition** (W7) depends on an `EthState` invariant whose formal statement for a pure provider is not settled.
-- **Read-memo integration and refinement (F6).** The private W2–W4 reads
-  are supplied using the fixed-context memo. Connect the readers and the W5
-  code read to the runtime provider. Prove the
+- **Read-memo integration and refinement (F6).** The private provider binds
+  W3–W5 and takes a supplied root action. Connect it to the reached runtime
+  execution with the selected W6 action. Prove the
   complete ordered comparison with the mathematical `PreState Id`, including
   the address cache, leaf adapters and rollback scope. Keep W6 replay
   acquisitions fresh. Outer runtime construction and projection, relative
