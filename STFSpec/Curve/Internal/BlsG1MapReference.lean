@@ -517,4 +517,9 @@ private def matchesRaw (input mapped : Nat × Nat × Nat) (expected : List UInt8
     0x7b, 0x58, 0x7b, 0x12, 0x0f, 0x55, 0xff, 0xff, 0x58, 0xa9, 0xff, 0xff,
     0xdc, 0xff, 0x7f, 0xff, 0xff, 0xff, 0xd5, 0x5f]
 
+/-- Map a canonical field element to G1 and clear the effective cofactor once. -/
+def mapFpToG1CanonicalRef (input : PrimeFieldRef STFSpec.Field.Bls12381.q) :
+    Proj (PrimeFieldRef STFSpec.Field.Bls12381.q) :=
+  mapFpToG1Ref input
+
 end STFSpec.Curve.Internal.BlsG1MapReference

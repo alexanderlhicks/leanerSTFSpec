@@ -1,6 +1,6 @@
 # `EthCurve`: elliptic-curve groups, ECDSA, hash-to-curve maps and point codecs
 
-*Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates, raw negation, doubling, addition, normalization, natural scalar multiplication, the raw subgroup test, the internal bounded MSM kernel, the signature error carrier, secp256k1 recovery, P-256 verification, the BLS12-381 effective cofactor constants and internal map data, and the private G1 and G2 map references and a named canonical G2 bridge are supplied. The public `Proj.msm` operations are planned. Date: 2026-12-16. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates, raw negation, doubling, addition, normalization, natural scalar multiplication, the raw subgroup test, the internal bounded MSM kernel, the signature error carrier, secp256k1 recovery, P-256 verification, the BLS12-381 effective cofactor constants and internal map data, and the private G1 and G2 map references and their named canonical bridges are supplied. The public `Proj.msm` operations are planned. Date: 2026-12-16. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: Montgomery backend results in `EthField` §6 and D6 · interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D25, D26 · questions: B13/Q41, Q44, Q45, Q122, Q123, Q124, Q127, Q128.*
 
 Tags: **[V]** verified by reading pinned source or running the pinned dependency (`esvenv`,
@@ -315,12 +315,14 @@ A literal too wide for one line is written as `join192 high low`, which is
 `high * 2 ^ 192 + low`. The G1 and G2 map references also use it for their
 control data.
 
-### Supplied private G1 map reference
+### Supplied G1 map reference and canonical bridge
 
 `Curve/Internal/BlsG1MapReference.lean` implements the R8 G1 reference over
-existing canonical `PrimeFieldRef` residues. Its operations are Lean-private.
-The library root imports the module for coverage, not as a consumer interface.
-Source paths below are in locked py-ecc 8.0.0 unless stated otherwise.
+canonical `PrimeFieldRef` residues. Its evaluator and field instance stay
+private. `STFSpec.Curve.Internal.BlsG1MapReference.mapFpToG1CanonicalRef`
+returns the same once-cleared triple to EthPrecompiles. Importing the Curve
+facade makes the named bridge reachable. Source paths below are in locked
+py-ecc 8.0.0 unless stated otherwise.
 
 | Source | Lean declaration | Complete local behavior |
 |---|---|---|
@@ -328,7 +330,8 @@ Source paths below are in locked py-ecc 8.0.0 unless stated otherwise.
 | `optimized_bls12_381/optimized_swu.py:32–61` | `sswuG1Ref` | Repair the exceptional denominator before the root test. On a primary-root miss, update both the numerator and y. Match y to the input parity before multiplying y by the denominator. Return the complete auxiliary-curve triple. |
 | `optimized_bls12_381/optimized_swu.py:173–212` | `isoMapG1Ref` | Reuse the same 15 z powers for descending Horner steps on the four ascending rows. Apply the extra x-denominator z multiplier and the y and z factors for the y rows before the final cross-products. Do not canonicalize a zero-z result. |
 | `bls/hash_to_curve.py:146–158` | `mapToCurveG1Ref` | Compose SSWU and the isogeny without clearing. |
-| `bls/hash_to_curve.py:161–167` and EELS `vm/precompiled_contracts/bls12_381/bls12_381_g1.py:145–149` at `59c1473d` | `mapFpToG1Ref` | Call the existing Q127 scalar multiplication once with `hEffG1` after the map. Retain the complete cleared triple. No wrapper checks, payment or wire encoding are supplied. |
+| `bls/hash_to_curve.py:161–167` and EELS `vm/precompiled_contracts/bls12_381/bls12_381_g1.py:145–149` at `59c1473d` | `mapFpToG1Ref` | Call the existing Q127 scalar multiplication once with `hEffG1` after the map. Retain the complete cleared triple. EthPrecompiles owns admission, payment and encoding. |
+| R8 canonical G1 consumer bridge | `mapFpToG1CanonicalRef` | Forward the canonical residue to `mapFpToG1Ref` and return its complete once-cleared triple. |
 
 ### Supplied G2 map reference and canonical bridge
 
@@ -388,8 +391,9 @@ The callers own the mappings of either result.
   retain the complete isogeny result. Test-only normalization compares all
   128 bytes on three finite inputs and eight kernel inputs. Both indexed
   Amsterdam `isogeny_kernel_values.json` archive members agree on the
-  eight calldata cases and the committed zero outputs. This is not a full
-  fixture replay or an all-input wire proof.
+  eight calldata cases and the committed zero outputs. EthPrecompiles §4
+  records complete normalized bytes and paid meters for the standalone entry.
+  The owner-local controls cover the raw stages and selected inputs.
 
 - **Private G2 map reference (R8).** Seventeen owner-local guards compare
   the complete SSWU, isogeny and cleared triples and all 256 output bytes.
@@ -619,7 +623,11 @@ def Bls12381.mapToCurveG2 (u : Bls12381.Fq2) : Bls12381.G2Proj
 -- mapToCurveG1/G2 = isoMap(sswu(u)), WITHOUT cofactor clearing (py_ecc naming).
 def Bls12381.mapFpToG1 (u : Bls12381.Fq) : Bls12381.G1Proj  -- clearCofactorG1 (mapToCurveG1 u)
 def Bls12381.mapFp2ToG2 (u : Bls12381.Fq2) : Bls12381.G2Proj -- clearCofactorG2 (mapToCurveG2 u)
--- Supplied consumer bridge on the canonical reference carrier (R8).
+-- Supplied consumer bridges on the canonical reference carriers (R8).
+def STFSpec.Curve.Internal.BlsG1MapReference.mapFpToG1CanonicalRef
+    (input : PrimeFieldRef STFSpec.Field.Bls12381.q) :
+    Proj (PrimeFieldRef STFSpec.Field.Bls12381.q)
+
 def STFSpec.Curve.Internal.BlsG2MapReference.mapFp2ToG2CanonicalRef
     (input : Fp2 (PrimeFieldRef STFSpec.Field.Bls12381.q)) :
     Proj (Fp2 (PrimeFieldRef STFSpec.Field.Bls12381.q))
@@ -698,9 +706,9 @@ from the data checks.
 
 **Private G1 and G2 map references (R8, supplied).** The definitions consume
 only canonical reference residues or pairs, the fixed R8 data and Q127
-operations. `mapFp2ToG2CanonicalRef` forwards to the private G2 evaluator,
-including exactly one effective cofactor multiplication. The bridge takes
-the canonical reference pair and returns the raw cleared triple. The §4 branch controls
+operations. `mapFpToG1CanonicalRef` and `mapFp2ToG2CanonicalRef` forward to
+their respective private evaluators. Each returns the raw cleared triple
+after exactly one effective cofactor multiplication. The §4 branch controls
 check the complete triples and separate the effective cofactor step from
 the isogeny. All-input Lean correspondence with source triples, tracked
 group membership proofs and an all-input wire law remain open. The bounded
@@ -1064,15 +1072,15 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   [V]).
 - **SSWU and isogeny execution and proofs.** The fixed data are supplied, and
   both private references execute their literal SSWU and isogeny (§3).
-  The canonical G2 bridge supplies the standalone EthPrecompiles entry.
+  The canonical G1 and G2 bridges supply the standalone EthPrecompiles entries.
   Field installation, public curve map interfaces, all-input correspondence
   of the homogeneous coefficients, sign and exception proofs, and an
   all-input byte-exact mapping law remain open.
 - **Effective cofactor clearing (R8).** Both constants and the single
   multiplication in each private reference are supplied (§3). The standalone
-  G2 entry supplies local wire and wrapper composition through the bridge.
-  Public curve operations, tracked subgroup proofs, G1 wire and wrapper
-  composition and whole-precompile cost gates remain open. EELS
+  entries supply local wire and wrapper composition through the named bridges.
+  Public curve operations, tracked subgroup proofs and whole-precompile cost
+  gates remain open. EELS
   and py-ecc multiply by `h_eff`. Cryptography-specs uses the ψ
   endomorphism (`HashToCurve.lean:224–245`) [V]. The equivalence of that
   G2 algorithm with multiplication by `h_eff` on `E'(Fq2)` remains

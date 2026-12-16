@@ -6,7 +6,7 @@ import STFSpec.Fork.Amsterdam
 import STFSpec.Precompiles
 
 /-!
-# BLS12-381 standalone addition and G2 map controls
+# BLS12-381 standalone addition and map controls
 
 Check the standalone facade through complete output bytes and meter fields.
 The point, sum and map bytes come from the corresponding pinned EELS entries.
@@ -92,6 +92,40 @@ private def repriced : VmConfig :=
 #guard checkAdd (bls12G1Add (m := Id) repriced) (zeros 256) 17 (.ok (0, zeros 128))
 #guard checkAdd (bls12G2Add (m := Id) repriced) (zeros 512) (2 ^ 257 - 1) (.error .outOfGas)
 #guard checkAdd (bls12G2Add (m := Id) repriced) (zeros 512) (2 ^ 257) (.ok (0, zeros 256))
+
+/-! Standalone MAP_FP_TO_G1 through the same facade. -/
+
+private def mapG1 := bls12MapFpToG1 (m := Id) cfg
+
+private def mappedG1Upper : Bytes :=
+  word 0x1073311196f8ef19477219ccee3a48035ff432295aa9419eed45d186027d88b90832e14c4f0e2aa4d15f54d1c3ed0f93 ++
+  word 0x16b3a3b2e3dddf6a11459ddaf657fde21c4f10282a56029d9b55ab3ce1f41e1cf39ad27e0ea35823c7d3250e81ff3d66
+
+private def mapG1Kernel : Bytes :=
+  word 0xb3f3f9519ff3ab349e4ffc214f99998a697b02358fcfe44830e29129f58d6f9154a23fd14dfa660a75d4aaec9b607c3
+
+#guard checkAdd mapG1 (zeros 63) 0 (.error .invalidParameter)
+#guard checkAdd mapG1 (zeros 65) 5500 (.error .invalidParameter)
+#guard checkAdd mapG1 (word Bls12381.q) 5499 (.error .outOfGas)
+#guard checkAdd mapG1 (word Bls12381.q) 5500 (.error .invalidParameter)
+#guard checkAdd mapG1 (word (Bls12381.q - 1)) 5531 (.ok (31, mappedG1Upper))
+#guard checkAdd mapG1 mapG1Kernel 5543 (.ok (43, zeros 128))
+
+private def mapG1Free : VmConfig :=
+  { cfg with costs := { cfg.costs with precompileBlsG1Map := 0 } }
+
+#guard checkAdd (bls12MapFpToG1 (m := Id) mapG1Free) (word (Bls12381.q - 1)) 0
+  (.ok (0, mappedG1Upper))
+
+private def mapG1Repriced : VmConfig :=
+  { cfg with costs := { cfg.costs with precompileBlsG1Map := 2 ^ 167 + 41 } }
+
+#guard checkAdd (bls12MapFpToG1 (m := Id) mapG1Repriced) (word Bls12381.q) (2 ^ 167 + 40)
+  (.error .outOfGas)
+#guard checkAdd (bls12MapFpToG1 (m := Id) mapG1Repriced) (word Bls12381.q) (2 ^ 167 + 41)
+  (.error .invalidParameter)
+#guard checkAdd (bls12MapFpToG1 (m := Id) mapG1Repriced) mapG1Kernel (2 ^ 167 + 41)
+  (.ok (0, zeros 128))
 
 /-! Standalone MAP_FP2_TO_G2 through the same facade. -/
 
