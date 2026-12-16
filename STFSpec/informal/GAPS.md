@@ -1764,10 +1764,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   the R4 boundary (§7). R3 and the O2 and O11 obligations remain
   separate.
 
-- **R5 witness preparation.** The private database stage and post-header
-  F20 action are supplied (§§3–4 and 7). The guest still needs to call
-  R4, pass its actual result, initialize the witness backend and call
-  payload execution. The F6 memo and witness error routing remain open.
+- **R5 witness preparation.** The private action binds actual R4, selects the
+  parent and builds the context and witness databases with the acquired F20
+  constants (§§3–4 and 7). Connect it after R3 in the guest and pass the
+  context to payload execution. The witness backend, W3/W4 diagnostics
+  through the guest and payload execution remain open.
 
 - **R7 payload errors and versioned hashes.** The nominal `PayloadError` carrier
   and the Boolean with its private whole-sequence law are supplied (§§3–5 and 7).
@@ -1880,11 +1881,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   outer pure-state run and the existing result projection. Provider wiring,
   cache representation and refinement, root replay and whole-guest agreement
   remain open (EthStateWitness §10).
-- **F20 implementation/refinement.** The private post-header action supplies
-  acquisition and preservation through witness preparation. Connect the
-  actual guest caller, provider and context consumers under L-constants.
-  DECISIONS §6 records the design. Production refinement and generic
-  oracle coupling remain open.
+- **F20 implementation/refinement.** The private R4 to witness action
+  supplies acquisition and preservation through witness preparation.
+  Connect the actual guest caller, provider and context consumers under
+  L-constants. DECISIONS §6 records the design. Production refinement and
+  generic oracle coupling remain open.
 - **Consumer seams.** The exact `Faithful` statement evm-asm and pancaketh want (bytes-level equality versus `classify`-level) is not agreed with them; toolchain skew (they are on v4.33.x) is not addressed here.
 - **Upstream churn.** `ExecutionPayloadHeader`/`NewPayloadRequestHeader` are TODO scaffolding (`stateless.py:76–98`) and EIP-7709 may empty `headers`; either change alters this module's wire types.
 - **Re-pin to `tests-zkevm@v21.0.6` (GAPS-CROSSCUTTING X16).** This module's raw input and hint-only guidance follow CONTRACT §2/O5 and P1 (§3–§7); no caller, guest or sender recovery is implemented. EthBlock, EthVmCore, EthSecurity and EthConformance retain their separately owned execution/hint migration, together with COMPOSITION's historical hint-adapter paragraphs. Public cryptographic key types elsewhere are outside this input slice. **Request encoding:** `execution_engine/requests.py` uses `REQUEST_ITEM_TYPES` and `SszContainer.encode_bytes` (PR #3658); the §3 `_encode_*` rows are absent. The fixed-size containers retain the field order of the old encoders, so bytes are unchanged [by reading at `59c1473d`; not run]. **Renames:** `PreviousForkHeader` is `PreviousHeader`, and `validate_headers` names `MAX_WITNESS_HEADERS` (still 256) (PR #3655). **Corpus facts:** the §4 facts and zero-sentinel list retain their stated pins; recomputing the v21.0.0 figures is EthConformance's re-pin item.
