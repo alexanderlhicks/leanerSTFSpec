@@ -78,7 +78,7 @@ private def mapToCurveG1Ref (t : Fq) : Proj Fq := isoMapG1Ref (sswuG1Ref t)
 private def g1Curve : Weierstrass Fq := ⟨0, 4⟩
 
 /-- Apply exactly the pinned effective cofactor once after mapping.
-EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py:145–149` at
+EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g1.py:148` at
 `59c1473d`. -/
 private def mapFpToG1Ref (t : Fq) : Proj Fq :=
   (mapToCurveG1Ref t).mulNat g1Curve Bls12381.hEffG1
@@ -516,5 +516,10 @@ private def matchesRaw (input mapped : Nat × Nat × Nat) (expected : List UInt8
     0xb2, 0x3b, 0xa5, 0xc2, 0x79, 0xc2, 0x89, 0x5f, 0xb3, 0x98, 0x69, 0x50,
     0x7b, 0x58, 0x7b, 0x12, 0x0f, 0x55, 0xff, 0xff, 0x58, 0xa9, 0xff, 0xff,
     0xdc, 0xff, 0x7f, 0xff, 0xff, 0xff, 0xd5, 0x5f]
+
+/-- Map a canonical field element to G1 and clear the effective cofactor once. -/
+def mapFpToG1CanonicalRef (input : PrimeFieldRef STFSpec.Field.Bls12381.q) :
+    Proj (PrimeFieldRef STFSpec.Field.Bls12381.q) :=
+  mapFpToG1Ref input
 
 end STFSpec.Curve.Internal.BlsG1MapReference
