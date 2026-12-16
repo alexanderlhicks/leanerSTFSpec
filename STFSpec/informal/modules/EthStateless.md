@@ -718,6 +718,7 @@ callback outcomes. The rejected cases retain the exact payload error and
 preparation trace. The accepted cases append one callback observation after
 the full trace and pass the supplied provider and context. They check the
 internal error, block rejection and successful diff with the prepared block.
+The repository does not commit these controls.
 
 **Protocol fork metadata controls.**
 `STFSpec/Conformance/Stateless/ProtocolForkCallerProofs.lean` imports the public
@@ -2011,13 +2012,13 @@ supplied `Monad` and `KeccakQuery`. EELS
 The private `executePreparedPayload` runs the preparation first and preserves
 its effects. Under `LawfulMonad`, the rejection equation takes a preparation
 action equal to a pure payload rejection. It returns the complete error under
-`StatelessError.payload` before the supplied block action. The accepted
-equation takes a preparation action equal to a pure success with a block.
-It calls the supplied block action once and preserves its outer internal
-error. An inner rejection becomes `StatelessError.block`, and an inner success
-returns the whole diff and original prepared block. The action itself uses
-`Monad` and `KeccakQuery`. EELS
-`execution_engine/new_payload.py:117–127`; F14 owns the checked layers.
+`StatelessError.payload` without running the supplied block action. The
+accepted equation takes a preparation action equal to a pure success with a
+block. It calls the supplied block action once and preserves its outer
+internal error. An inner rejection becomes `StatelessError.block`, and an
+inner success returns the whole diff and original prepared block. The action
+itself uses `Monad` and `KeccakQuery`. EELS
+`execution_engine/new_payload.py:100–127`. F14 owns the checked layers.
 
 ### Informal correctness argument
 

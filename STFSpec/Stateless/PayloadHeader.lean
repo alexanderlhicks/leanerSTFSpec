@@ -506,19 +506,17 @@ private theorem acceptedPayloadBlockReturnsBlock {m : Type → Type} [Monad m] [
   obtain ⟨converted, conversions⟩ := acceptedRequestConverts req accepted
   exact ⟨converted, payloadBlock_ok consts req.executionPayload _ _ converted conversions⟩
 
-end STFSpec.Stateless
+open STFSpec.State (BlockDiff PreState)
+open STFSpec.Vm.Runner (CheckedResult)
 
-namespace STFSpec.Stateless
-
-open STFSpec.Base STFSpec.Block STFSpec.Hash STFSpec.State STFSpec.Vm.Runner
-
+/-- A checked block action over the hash constants, block, pre-state and chain context. -/
 private abbrev ExecutePreparedBlock (m : Type → Type) :=
   HashConsts → Block → PreState m → ChainContext →
     m (CheckedResult BlockError BlockDiff)
 
 /-- Prepare the payload, then run the supplied checked block action on success.
 Preserve the prepared block in the successful result. EELS
-`src/ethereum/forks/amsterdam/execution_engine/new_payload.py:117–127` at the pin. -/
+`src/ethereum/forks/amsterdam/execution_engine/new_payload.py:100–127` at the pin. -/
 private def executePreparedPayload {m : Type → Type} [Monad m] [KeccakQuery m]
     (consts : HashConsts) (req : NewPayloadRequest) (pre : PreState m) (ctx : ChainContext)
     (execute : ExecutePreparedBlock m) :
@@ -531,13 +529,19 @@ private def executePreparedPayload {m : Type → Type} [Monad m] [KeccakQuery m]
     | .ok (.error problem) => pure (.ok (.error (.block problem)))
     | .ok (.ok diff) => pure (.ok (.ok (diff, block)))
 
+/-- If payload preparation is `pure (.error problem)`, `executePreparedPayload` returns
+`problem` as a payload error and does not call `execute`. -/
 private theorem executePreparedPayload_rejected {m : Type → Type} [Monad m] [LawfulMonad m]
     [KeccakQuery m] (consts : HashConsts) (req : NewPayloadRequest) (pre : PreState m)
     (ctx : ChainContext) (execute : ExecutePreparedBlock m) (problem : PayloadError)
     (rejected : preparePayloadBlock (m := m) consts req = pure (.error problem)) :
-    executePreparedPayload consts req pre ctx execute = pure (.ok (.error (.payload problem))) := by
+    executePreparedPayload consts req pre ctx execute =
+      pure (.ok (.error (.payload problem))) := by
   simp only [executePreparedPayload, rejected, pure_bind]
 
+/-- If payload preparation is `pure (.ok block)`, `executePreparedPayload` calls `execute`
+once on `block`. An internal error stays outer, a block error becomes a stateless block
+error and success returns the diff with `block`. -/
 private theorem executePreparedPayload_accepted {m : Type → Type} [Monad m] [LawfulMonad m]
     [KeccakQuery m] (consts : HashConsts) (req : NewPayloadRequest) (pre : PreState m)
     (ctx : ChainContext) (execute : ExecutePreparedBlock m) (block : Block)
