@@ -234,10 +234,27 @@ tuple (`vm/__init__.py:98–114`).
 
 ### 2.10 Withdrawals, requests, bloom, tries
 
+The ascending wire tag order and literal tag bytes in R-RQ describe the
+selected Amsterdam source behavior.
+
 - **R-WD** (`:1096–1115`). One `TxState` covers all withdrawals. For each `i`, `trieSet wdTrie (rlp i) (rlp wd)` and `createEther wd.address (amount · 10⁹)`. Then incorporate once, at BAL index `n + 1`.
 - **R-RQ** (EIP-7685, `:855–921`; `requests.py`). The requests are built in ascending type order:
   1. deposits: scan the receipts **in the recorded receipt_keys order (transaction order, not sorted RLP keys)**, decoding each, for logs whose `address = cfg.system.depositContract` and whose `topics[0] = DEPOSIT_EVENT_SIGNATURE_HASH`. Each such log gives `extractDepositData data`, and the results are concatenated. They are appended as `0x00 ++ concat` only if non-empty;
   2. four checked system calls with empty calldata: withdrawal requests `0x01` (EIP-7002), consolidations `0x02` (EIP-7251), builder deposits `0x03` and builder exits `0x04` (**EIP-8282, present at the pin**). Each appends `type ++ returnData` if the return data is non-empty.
+
+  The raw F8 action preserves semantic group order for every supplied
+  tag record. The deposit scan reads `cfg.system.depositContract` and
+  `cfg.depositEventSignatureHash` for its address and first-topic tests.
+  Append a nonempty deposit result with `cfg.requestTags.deposit`. Run the
+  four checked calls with empty calldata in withdrawal, consolidation,
+  builder-deposit and builder-exit order. Use `cfg.requestTags.withdrawal`,
+  `cfg.requestTags.consolidation`, `cfg.requestTags.builderDeposit` and
+  `cfg.requestTags.builderExit` respectively. After each successful call,
+  append one tag byte and its complete nonempty return body before the
+  next call. Preserve preexisting entries and any earlier appends. An
+  empty result still reaches later calls. A deposit or checked-call
+  failure stops the sequence at that point. EELS `requests.py:274–304`
+  and `fork.py:870–920`.
 
   `extractDepositData` (`requests.py:170`) raises `deposit .length` unless `len = 576`. Then it checks the five head offsets against `160, 256, 320, 384, 512` and the five length words against `48, 32, 8, 96, 8`, in that order, each with its own `deposit` constructor. It returns `pubkey ++ wc ++ amount ++ sig ++ index` (192 bytes). `computeRequestsHash rs = sha256 (concat (map sha256 rs))` (`:307–328`), using every complete 32-byte inner digest in supplied list order. The standalone hash does not filter, sort, deduplicate or validate request prefixes; those production rules belong to the caller. Empty requests are retained. The existing pure `EthHash.sha256` provider applies; D5 adds no SHA query effect. All finite inputs use Q46's total extension; source/FIPS agreement separately requires every inner `8 * request.size < 2^64` and outer `8 * (32 * rs.length) < 2^64`, plus host/API premises, with no new runtime guard.
 - **R-BLOOM** (`bloom.py:29–87`). For each log, add its address and then each topic. For each entry `h = keccak e` and each `j ∈ {0, 2, 4}`: `b = be16(h[j..j+2]) & 0x7FF`, then set bit `7 − (i mod 8)` of byte `i / 8`, where `i = 0x7FF − b`.
@@ -381,12 +398,8 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/transactions.py::has_access_list` | 1118–1129 | `hasAccessList` | Supplied. Classify the raw decoded variant by whether its format carries an access-list field. The source union is at `:505–510`. |
 | `forks/amsterdam/bloom.py::add_to_bloom` | 29 | private `addToBloom` in `LogsBloom.lean` | packed 256-byte builder; full ordinary refinement below |
 | `forks/amsterdam/bloom.py::logs_bloom` | 62 | `logsBloom` | complete generic action, empty and sequential-append laws supplied below |
-| `DEPOSIT_EVENT_SIGNATURE_HASH` ([EthFork §3](EthFork.md#3-eels-source-map)) | 60–62 | `Fork.Amsterdam.depositEventSignatureHash` | EthFork supplies the value and complete byte proof. The R-RQ caller remains open. |
-| `forks/amsterdam/requests.py::DEPOSIT_REQUEST_TYPE` | 71 | `RequestType.deposit` | 0x00 |
-| `forks/amsterdam/requests.py::WITHDRAWAL_REQUEST_TYPE` | 78 | `RequestType.withdrawal` | 0x01 |
-| `forks/amsterdam/requests.py::CONSOLIDATION_REQUEST_TYPE` | 86 | `RequestType.consolidation` | 0x02 |
-| `forks/amsterdam/requests.py::BUILDER_DEPOSIT_REQUEST_TYPE` | 93 | `RequestType.builderDeposit` | 0x03, EIP-8282 |
-| `forks/amsterdam/requests.py::BUILDER_EXIT_REQUEST_TYPE` | 100 | `RequestType.builderExit` | 0x04, EIP-8282 |
+| `DEPOSIT_EVENT_SIGNATURE_HASH` ([EthFork §3](EthFork.md#3-eels-source-map)) | 60–62 | `cfg.depositEventSignatureHash` | F8 selects the field. EthFork supplies the value and complete byte proof. The R-RQ caller remains open. |
+| Execution request identifiers ([EthFork §3](EthFork.md#3-eels-source-map)) | 71, 78, 86, 93, 100 | `cfg.requestTags` | F8 selects the raw record and field. R-RQ owns omission and the ordered append action. |
 | `forks/amsterdam/requests.py::DEPOSIT_EVENT_LENGTH` | 108 | literal `576` in `extractDepositData`; no public declaration | 576 |
 | `forks/amsterdam/requests.py::PUBKEY_OFFSET` | 114 | literal `160` in `extractDepositData`; no public declaration | 160 |
 | `forks/amsterdam/requests.py::WITHDRAWAL_CREDENTIALS_OFFSET` | 120 | literal `256` in `extractDepositData`; no public declaration | 256 |
@@ -1066,6 +1079,12 @@ The transport uses the existing `RunnerEnv m` constructor. EthFork supplies
 concrete prices and addresses. The selected Fork configuration and table
 construction, validity premises and actual runner callers remain open.
 
+The supplied configuration has seven fields. F8 approves the two additions
+in §5. Both are stored independently of the original fields. The new
+`RequestTags` constructor and its projections retain each raw octet.
+`BlockConfig.runnerEnv` continues to read the original table, VM inputs and
+system address. The record migration and R-RQ wiring remain open.
+
 ### Implemented fixed deposit extraction
 
 | EELS operation/domain | Lean definition | Ordinary laws | Tests / limits |
@@ -1369,6 +1388,15 @@ separate obligations.
   raw block and transaction parameters and other system values. A finite
   control forwards a synthetic caller address, zero and large policy
   inputs, and a certified entry that returns the complete meter and bytes.
+
+- **Request configuration (F8, pending).** Through the Block facade, check
+  full constructor and projection order, independent updates and reconstruction
+  of both raw records. Vary the topic and tags independently of the address,
+  runner environment and pricing inputs. Check the reached R-RQ calls and
+  complete appended bytes for empty, sparse, repeated and descending raw tag
+  cases, preexisting groups, an opaque return body, and failure at each
+  reached action. For topic selection, cover an absent first topic, a match
+  only at a later topic, and independent address and first-topic matches.
 
 - **Header gas limit (Q103).** `GasLimitControls.lean` calls the Block facade and
   compares 19 whole Bool results. It uses the actual Amsterdam gas schedule for
@@ -1957,14 +1985,23 @@ structure SystemAddrs where
   systemAddress beaconRoots historyStorage withdrawalRequests consolidationRequests
     builderDeposits builderExits depositContract : Address
   txGas maxSstoresPerCall : Nat
+-- Approved request configuration (F8), implementation pending.
+structure RequestTags where
+  deposit : UInt8
+  withdrawal : UInt8
+  consolidation : UInt8
+  builderDeposit : UInt8
+  builderExit : UInt8
 structure BlockConfig (m : Type → Type) [Monad m] where
   gas : Vm.Core.GasCosts
   stateGas : Vm.Core.StateGasCosts
   block : BlockParams
   tx : TxParams
   system : SystemAddrs
+  depositEventSignatureHash : Base.Hash32
   precompiles : Vm.Core.PrecompileTable m
   limits : Vm.Core.VmLimits
+  requestTags : RequestTags
 
 def BlockConfig.runnerEnv {m : Type → Type} [Monad m] (cfg : BlockConfig m) : RunnerEnv m :=
   { precompiles := cfg.precompiles
@@ -2493,6 +2530,7 @@ filtering, BlockOutput/header/BlockError and guest integration remain separate.
 |---|---|---|---|---|---|
 | `BlockParams` | three unrestricted `Nat` fields in §5 order | itself | none beyond field types | read-only, shared freely | O(1) projection/update |
 | `SystemAddrs` | eight `Address` fields and two unrestricted `Nat` fields in §5 order | itself | none beyond field types | read-only, shared freely | O(1) projection/update |
+| `RequestTags` | five independent octets in §5 order | itself | none beyond field types | read-only, shared freely | O(1) projection/update |
 | `Withdrawal` | four required independent fields in §5 order | itself | none beyond provider types | read-only, shared freely | O(1) projection/update |
 | Header, transactions, receipts | structures of `EthBase` types | themselves | none beyond field types | read-only, shared freely | codec linear in size |
 | `ChainContext` | three raw fields in §5 order | itself | independent field values | immutable record | constant field storage and projection |
@@ -2583,6 +2621,20 @@ processor retain their payloads and each ends the scan. The remaining array
 length decreases on every recursive step. The body prefix starts the scan
 at zero after the system prelude. The actual R-PT action remains caller
 work. EELS `fork.py:827–828`.
+
+**Request configuration and production (F8, R-RQ).** The private record
+laws retain every supplied field and recover the original record from its
+projections. Changing the topic and tag fields preserves the runner
+environment and intrinsic pricing. The request stage uses the configured
+address and topic when selecting logs. Its private action law preserves the
+full reached result through both checked layers. On success it starts from the
+supplied request list and appends complete groups in semantic order with the
+configured octets. Arbitrary topic and tag values, including repeated or
+descending tags, impose no raw validity premise. Every finite return body is
+in the append domain. Agreement with the pinned stage uses the selected Fork
+values and the reached source actions. Host-side schema and item decoding
+conditions belong to EthConformance R10. The proof and caller work remain
+open. EELS `fork.py:870–920`, `requests.py:274–304`.
 
 **Header validation (R-VH).** The private `validateHeader` uses the caller's
 F20 constants and supplied GasCosts and BlockParams. EthFork supplies the
@@ -3609,6 +3661,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   producer proofs, composed call routing, wiring the local Q138 precompile
   adapter (EthVmRunner R-LOOP-3 and §7) into the checked caller and
   settlement remain open.
+
+- **F8 request configuration migration.** Implement the two approved BlockConfig
+  fields and the raw RequestTags record (§5). Prove the constructor and
+  projection laws. Connect the selected topic and tags to the ordered
+  R-RQ action with its reached failure and append law (§§2.10 and 7).
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 

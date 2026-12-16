@@ -401,6 +401,12 @@ Preflight failures and CREATE collisions do not spawn a child; their nonce, gas,
 
 - **Parameter records** hold constants: the gas cost schedule (including every precompile pricing table), limits, blob schedule and system addresses. The record *types* live next to their semantics (gas records in `EthVmCore`, blob parameters near block validation), **not** in `EthBase`; the Amsterdam *values* live in `EthFork` (B8). Only `STACK_DEPTH_LIMIT` is a literal in `EthVmCore`, because the depth proofs need a kernel-reducible bound (F8).
 - F8's system address is supplied as data: `BlockConfig.system.systemAddress → RunnerEnv.systemAddress → FrameCtx.systemAddress`; child contexts inherit it and the pure transfer-log helper takes it explicitly. Neither the three-field `VmConfig` nor mutable state/header records gain this field. Construction/source-refinement laws establish the intended projections; local helper and independent gas laws admit arbitrary supplied addresses.
+- F8 keeps deposit-event selection and execution request identifiers in immutable
+  Block configuration. EthBlock owns the raw carriers and the append sequence.
+  EthFork provides Amsterdam's topic and tag record, which EthStateless also
+  reads for its group encoder. The actual Amsterdam construction supplies the
+  source values. The R-RQ action admits arbitrary raw tags in semantic group
+  order, and EthConformance owns host-side decoding.
 - Memory pricing's explicit policy threading is owned by Q63 and EthVmCore §5/§7. The uniform VmConfig argument retains B8's record grouping; its two local arithmetic contracts depend only on their stated price projections. Whole frame/runner/fork coherence remains a composition obligation, separate from local relevant-price congruence.
 - **Named fork modules** hold behaviour that changed: instruction semantics, transaction rules, block processing, codecs. Unchanged code is shared, and names and source mappings to EELS are preserved.
 - **An explicit composition module** (`EthFork.Amsterdam`) selects the parameters, the fork modules and the precompile table.
@@ -525,6 +531,24 @@ The local adapter proof is separate from table construction, actual
 dispatch and caller proofs, F11, D5 coupling, fuel and resource obligations.
 
 **System-address transport options (F8).** A1 carries Fork's `SystemAddrs.systemAddress` through new `RunnerEnv` and immutable `FrameCtx` fields, with the explicit helper argument after Frame. It keeps fork policy separate from mutable state and header data while preserving the implemented three-field `VmConfig`. A2 would add one `VmWorld` field, requiring preservation by the specified VM transitions; arbitrary `StateT` actions cannot promise that preservation. A3 would add one immutable `BlockEnvironment` field, mixing fork policy with the header/chain abstraction and changing every environment constructor. B would retain a closed Core constant and broaden F8's literal exception, tying future address changes to Core. A `VmConfig` field would migrate its already implemented constructor/laws and Amsterdam values. A1 accepts two record-construction updates for immutable policy and modular fork changes; DECISIONS F8 owns the selection and authorization. Construction, child inheritance and both producer source refinements remain implementation obligations. The four-hash F20 record, request/handler/runner parameter lists and failure/effect order are unchanged. Revisit for changed source or consumer/context requirements.
+
+**Deposit-event topic transport options (F8).** A adds one topic field to
+BlockConfig. B puts the topic in SystemAddrs and groups it with the address
+and call budget values. C threads the topic through whole-block calls.
+A puts the topic at its local request consumer and preserves the existing
+entry signatures. DECISIONS F8 owns the selection. EthBlock §§2.10 and 5
+give the filter and field, and EthFork §§3 and 7 give the selected value
+and construction obligation.
+
+**Execution request identifier transport options (F8).** A appends a record
+of five named octets to BlockConfig. B adds a nominal request kind and
+passes a function from that kind to an octet. C threads the record through
+the body calls. A matches the fixed group sequence and gives the Block and
+Stateless producers the same selected value with their current signatures.
+DECISIONS F8 owns the selection. Raw production preserves semantic group
+order and every reached body. The configured source correspondence uses
+the actual Amsterdam tags. EthConformance R10 owns the host inverse and its
+schema dispatch, body widths and wire-order checks.
 
 **Natural-reference inverse options (Q86).** (A) a callable positive-Nat helper
 and functional coefficient reference, including modulus one; (B) full existing
