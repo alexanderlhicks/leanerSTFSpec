@@ -1848,12 +1848,13 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   proof composes the actual payload and aggregate inverses with the witness,
   request and input layouts. The private witness row-width and count bounds
   follow from successful decoding (§7). The generic Q87/Q88 decoder, source
-  serialization agreement and transport from successful decoding to request-root support,
-  request-root computation and O2, caller/guest execution, errors/fuel/F20/D5/backend/S2,
+  serialization agreement, the selected `decodeAdmittedInput` proof transport
+  and projection law, reached request-root caller, raw-value R3 interface and
+  O2, guest execution, errors/fuel/F20/D5/backend/S2,
   source-host agreement and resource/security/cost/readiness obligations remain open.
   Other owners' X16 execution/hint migration remains separate, as recorded below.
 
-- **Output composition.** The output codec laws are supplied in §7 and EthConformance §7. Decoder-to-Rootable bridges, request-root computation, guest classification and execution, F20 composition and the O-row, fuel, backend and resource gates remain open.
+- **Output composition.** The output codec laws are supplied in §7 and EthConformance §7. The selected admission adapter, reached R3 caller, guest classification and execution, F20 composition and the O-row, fuel, backend and resource gates remain open.
 
 - **Checked control handoff:** Runner §3/§5/§7 supplies minimal source-free internal-error and checked carriers. Actual classification/propagation and O11 checked/public guest projection remain unimplemented. The F11 producer proof, G2–G7 and internal-error freedom remain open.
 
@@ -1863,7 +1864,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Previous-fork fallback is shape-based.** `_decode_header` tries the BPO5 header shape only. The BPO2 and BPO5 `Header` classes have the same 21 fields (checked by parsing both at e1a316a0 [V]), and the shape has been unchanged since `requests_hash` was added, so any post-Prague header decodes through the fallback [I: Prague/Osaka not parsed]; an older shape (fewer fields) is O3. Whether the fallback should be restricted to the *parent* position, or to headers before activation, is unspecified upstream; the spec accepts it anywhere, as EELS does.
 - **`DecodingError` versus other exceptions in `_decode_header`.** The fallback fires only on `rlp.DecodingError`. If `ethereum-rlp` 0.1.6 raises another exception type for some malformed Amsterdam header (for example from a field constructor), EELS skips the fallback; the output is the same (inner failure), but the constructor differs. Unchecked.
 - **Missing BLOCKHASH ancestor** is a Python negative-index `IndexError` (`vm/instructions/block.py:58`), fixture-witnessed. It is O13 with the named constructor `VmFault.ancestorHashUnavailable` (`EthVmCore`/`EthVmInstructions`), not O4 or O6 (R5). Note that an ancestor deeper than the witness but within 256 blocks fails the block, while one beyond 256 returns zero without touching the witness.
-- **O2** has no fixture and no reachable spec path; L-root is unproved (open, DECISIONS §3 O2). If a future SSZ type made `hash_tree_root` partial (e.g. a resource limit), the constructor would be needed.
+- **O2.** The admitted-input proof supplies the local Lean root domain.
+  L-root still needs the two source failure sites, including the host
+  interpretation (DECISIONS §3 O2). The raw-value R3 interface, resource
+  premises and whole-guest correspondence remain open.
 - **O12 candidates (DISC-001, unresolved).** DISC-001 owns the historical host measurements and their input/environment qualifications; DISC-006 owns the payload-transaction exception-catching phase. Secured deep trie-node chains remain subject to Q90/EthCommit C13/C17. Raw within-node RLP nesting is not bounded by that path check, but the recorded 33,330/33,331-depth nodes exceed the normal guest's per-node ByteList[1024] admission limit. They cannot demonstrate a guest divergence through that entrypoint. Witness headers are also byte-limited at SSZ admission; raw header probes likewise require that boundary to be checked before assigning a guest phase. Other admitted cross-node/DAG or host-resource cases remain separate investigations. A guest-level discrepancy requires an input admitted by the actual schema and observation of the complete guest path.
 - **Input size envelope.** Transactions, the BAL bytes and the progressive lists are unbounded in SSZ; the largest fixture input is 8.4 MB. There is no stated maximum input, memory or cycle envelope; `EthBase`'s `Envelope` record does not yet cover the guest.
 - **SSZ progressive types.** Correctness of `ProgressiveContainer`/progressive-list decoding and merkleization rests on `eth-remerkleable` 0.1.31 (EIP-7495/EIP-7916 as implemented there). EthCodec implements progressive merkleization, roots and forward encoding (Q75, Q79, Q80); the selected input decoder reads the actual progressive types. The generic decoder and complete source and host correspondence remain open under Q88. No independent reference beyond `eth-remerkleable` 0.1.31 is pinned.
