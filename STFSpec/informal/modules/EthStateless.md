@@ -1,6 +1,6 @@
 # `EthStateless`: the stateless guest (bytes → bytes), payload validation and header chain
 
-*Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer, zero sentinel, selected input decoder with its canonicality proof, execution request group encoder, R7 direct block-hash check, ordered versioned-hash guard and checked adapter with its member law, private R7 payload preparation, nominal payload error carrier and guest outcome projection supplied. Guest execution remains open. Date: 2026-12-15. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer, zero sentinel, selected input decoder with its canonicality proof, execution request group encoder, R7 direct block-hash check, ordered versioned-hash guard and checked adapter with its member law, private R7 payload preparation, nominal payload error carrier and guest outcome projection supplied. Guest execution remains open. Date: 2026-12-16. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F4, F6, F13, F14, F18, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D13, D14, D18, D19 · questions: B12 (Q4), Q5, Q6/Q20, Q80, Q81, Q87, Q88, Q141, Q142, Q143, O2, O13.*
 
 Source references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** marks a claim checked by reading the pinned source or by running the pinned EELS or the pinned fixtures (environment and reproduction: [REVIEW §2](../REVIEW.md)); **[I]** marks an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -703,7 +703,8 @@ private preparation with both pinned interpreter modes. They cover a late empty
 wire before competing failures, a wrong hash before envelope decoding, an
 indexed unsupported envelope, an unindexed mismatch, and two complete blocks.
 Each comparison checks the reached Keccak sequence and complete returned wires.
-The EELS control stops at the supplied block execution callback.
+The EELS control stops at the supplied block execution callback. The repository
+does not commit these controls.
 
 **Protocol fork metadata controls.**
 `STFSpec/Conformance/Stateless/ProtocolForkCallerProofs.lean` imports the public
@@ -1992,7 +1993,7 @@ The member law and the conversion failure law exclude an indexed conversion
 error on this route. The action binds the header computation and returns the
 block in its continuation. The two action equations retain the order for the
 supplied `Monad` and `KeccakQuery`. EELS
-`execution_engine/new_payload.py:99–121`.
+`execution_engine/new_payload.py:100–121`.
 
 ### Informal correctness argument
 

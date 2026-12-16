@@ -425,39 +425,46 @@ private theorem payloadBlock_error {m : Type → Type} [Monad m] [KeccakQuery m]
       pure (.error problem)) := by
   simp only [payloadBlock_eq, rejected, Except.map]
 
-end STFSpec.Stateless
-
-namespace STFSpec.Stateless
-
-open STFSpec.Base STFSpec.Block STFSpec.Codec STFSpec.Hash
-
+/-- Check a new payload request in EELS order and build its block. The first empty
+transaction wire returns `emptyTransaction` with its index before any query. Otherwise a
+false block hash check returns `invalidBlockHash`, and a versioned-hash error returns as
+is. Only a request that passes both checks reaches `payloadBlock`. EELS
+`src/ethereum/forks/amsterdam/execution_engine/new_payload.py:100–121` at the pin. -/
 private def preparePayloadBlock {m : Type → Type} [Monad m] [KeccakQuery m]
     (consts : HashConsts) (req : NewPayloadRequest) : m (Except PayloadError Block) :=
   let payload := req.executionPayload
-  match payload.transactions.findIdx? (fun wire => wire.size == 0) with
+  match payload.transactions.findIdx? (fun wire ↦ wire.size == 0) with
   | some index => pure (.error (.emptyTransaction index))
   | none => do
-    let validHash ← isValidBlockHash consts payload req.parentBeaconBlockRoot req.executionRequests
+    let validHash ←
+      isValidBlockHash consts payload req.parentBeaconBlockRoot req.executionRequests
     if validHash then
       match checkVersionedHashes req with
       | .error problem => pure (.error problem)
       | .ok () => payloadBlock consts payload req.parentBeaconBlockRoot req.executionRequests
     else pure (.error .invalidBlockHash)
 
+/-- If the first empty transaction wire of the payload is at `index`, `preparePayloadBlock`
+returns `emptyTransaction index` without a query. EELS
+`src/ethereum/forks/amsterdam/execution_engine/new_payload.py:104–105` at the pin. -/
 private theorem preparePayloadBlock_firstEmpty {m : Type → Type} [Monad m] [KeccakQuery m]
     (consts : HashConsts) (req : NewPayloadRequest) (index : Nat)
-    (found : req.executionPayload.transactions.findIdx? (fun wire => wire.size == 0) =
+    (found : req.executionPayload.transactions.findIdx? (fun wire ↦ wire.size == 0) =
       some index) :
     preparePayloadBlock (m := m) consts req =
       pure (.error (.emptyTransaction index)) := by
   simp only [preparePayloadBlock, found]
 
+/-- If the payload has no empty transaction wire, `preparePayloadBlock` runs the block hash
+check, then the versioned-hash check, then `payloadBlock`. EELS
+`src/ethereum/forks/amsterdam/execution_engine/new_payload.py:107–121` at the pin. -/
 private theorem preparePayloadBlock_afterEmptyCheck {m : Type → Type} [Monad m] [KeccakQuery m]
     (consts : HashConsts) (req : NewPayloadRequest)
-    (noEmpty : req.executionPayload.transactions.findIdx? (fun wire => wire.size == 0) = none) :
+    (noEmpty : req.executionPayload.transactions.findIdx? (fun wire ↦ wire.size == 0) = none) :
     preparePayloadBlock (m := m) consts req = (do
       let payload := req.executionPayload
-      let validHash ← isValidBlockHash consts payload req.parentBeaconBlockRoot req.executionRequests
+      let validHash ←
+        isValidBlockHash consts payload req.parentBeaconBlockRoot req.executionRequests
       if validHash then
         match checkVersionedHashes req with
         | .error problem => pure (.error problem)
@@ -465,6 +472,8 @@ private theorem preparePayloadBlock_afterEmptyCheck {m : Type → Type} [Monad m
       else pure (.error .invalidBlockHash)) := by
   simp only [preparePayloadBlock, noEmpty]
 
+/-- If `checkVersionedHashes req` returns `.ok ()`, every transaction wire of the payload
+converts, so `convertIndexed 0` returns a transaction list. -/
 private theorem acceptedRequestConverts (req : NewPayloadRequest)
     (accepted : checkVersionedHashes req = .ok ()) :
     ∃ txs, convertIndexed 0 req.executionPayload.transactions.toList = .ok txs := by
@@ -480,8 +489,12 @@ private theorem acceptedRequestConverts (req : NewPayloadRequest)
     rw [found] at rejected
     cases rejected
 
+/-- If `checkVersionedHashes req` returns `.ok ()`, `payloadBlock` cannot fail in conversion.
+It computes the payload header and returns the block with that header, some transaction
+list, no ommers and the payload withdrawals. -/
 private theorem acceptedPayloadBlockReturnsBlock {m : Type → Type} [Monad m] [KeccakQuery m]
-    (consts : HashConsts) (req : NewPayloadRequest) (accepted : checkVersionedHashes req = .ok ()) :
+    (consts : HashConsts) (req : NewPayloadRequest)
+    (accepted : checkVersionedHashes req = .ok ()) :
     ∃ converted : List BlockTx, payloadBlock (m := m) consts req.executionPayload
         req.parentBeaconBlockRoot req.executionRequests = (do
       let header ← payloadHeader consts req.executionPayload
