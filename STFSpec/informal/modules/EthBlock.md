@@ -399,7 +399,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/requests.py::SIGNATURE_SIZE` | 158 | literal `96` in `extractDepositData`; no public declaration | 96 |
 | `forks/amsterdam/requests.py::INDEX_SIZE` | 163 | literal `8` in `extractDepositData`; no public declaration | 8 |
 | `forks/amsterdam/requests.py::extract_deposit_data` | 170–271 | `extractDepositData : ByteArray → Except DepositError ByteArray` | Supplied on every finite input; eleven ordered checks, R-RQ; complete result/size laws below |
-| `forks/amsterdam/requests.py::parse_deposit_requests` | 274–304 | `parseDepositRequests` | Q144 selects the ordered receipt scan and its local produced-value certificate. The parser and the producer proof remain open. |
+| `forks/amsterdam/requests.py::parse_deposit_requests` | 274–304 | `ProducedReceiptValues` in `STFSpec/Block/ReceiptEnvelope.lean`, exported by Block | The supplied Q144 predicate relates the complete ordered receipt bytes to their produced values. The `parseDepositRequests` scan and its producer proof remain open. See §§4, 5 and 7. |
 | `forks/amsterdam/requests.py::compute_requests_hash` | 307–328 | `computeRequestsHash : List ByteArray → Hash32` | Supplied ordered complete SHA-256-of-digests result law; no request validation; Q46/host limits below |
 | `forks/amsterdam/block_access_lists.py::StorageChange` | 34 | `StorageChange` | raw carrier supplied below |
 | `forks/amsterdam/block_access_lists.py::BalanceChange` | 61 | `BalanceChange` | raw carrier supplied below |
@@ -1887,6 +1887,11 @@ These are future consumer checks; the guidance clarification claims no new confo
   - `HashConsts.query` at `Id`: `emptyOmmerHash = 1dcc4de8…9347`.
   - `computeRequestsHash`: complete ordered request/digest native rows, empty-list versus one-empty, duplicates, order reversals, arbitrary prefixes, split boundaries, inner lengths at the 55/56 and 64 SHA-256 padding boundaries and count 256; private facade-law clients and strict normal/optimized parser controls as in §3. Source coupling compares both original-source modes, separately from authenticated packet/host provenance.
   - `extractDepositData`: supplied complete 142-case catalog and interpreted controls in §3, including the pinned default 576-byte test/fixture literal payload and all eleven corruptions; actual whole-fixture execution remains open.
+  - **Produced receipt values (Q144).** Out-of-tree Block facade clients
+    derive the empty certificate, extend it through the receipt producer
+    under assembled Q47 and recover the exact wire and receipt bound at an
+    ordinal. The repository does not commit these clients. The actual R-PT
+    proof and parser remain open.
   - **Archived deposit request commitment (R-RQ).**
     `DepositCommitmentControls.lean` starts with two logs from the captured
     legacy receipt of block 0 in `extra_logs.json` (`_info.hash` begins
@@ -2317,6 +2322,7 @@ def validateHeader (cfg) (consts : HashConsts) : ParentHeader → Header → Blo
 -- bloom, requests
 def logsBloom {m : Type → Type} [Monad m] [KeccakQuery m] : Array Vm.Core.Log → m Bloom
 def extractDepositData : ByteArray → Except DepositError ByteArray
+-- Supplied Q144 local certificate (§7).
 def ProducedReceiptValues : Array ByteArray → Prop
 def parseDepositRequests (cfg) (out : BlockOutput)
     (produced : ProducedReceiptValues out.receiptValues) : Except BlockError ByteArray
@@ -2573,17 +2579,19 @@ equation needs only `Monad`. Installing the index and attaching the encoded
 array to the output remain caller steps. EELS `fork.py:113,1096–1115` and
 `state_tracker.py:804–858`.
 
-**Produced receipt values (Q144).** The parser takes a local proposition
-on the complete dense receipt array. It relates the ordered array to a
-sequence of produced transaction and receipt records through the existing
-receipt encoder and trie value interpretation. The certificate requires
-assembled Q47 for every actual receipt, including legacy. R-AB initialization
-supplies the empty certificate. The R-PT caller must prove assembled Q47 for
+**Produced receipt values (Q144).** `ProducedReceiptValues` supplies the
+local proposition for the complete dense receipt array. The wire list
+equals an ordered list of transaction and receipt pairs mapped
+through `encodeReceipt` and `EncodedReceipt.trieValue.encode` on
+present receipts. It separately requires assembled Q47 for every
+receipt in that list, including legacy. R-AB initialization must
+supply the empty certificate. The R-PT caller must prove assembled Q47 for
 each reached receipt and preserve the certificate when appending it.
 The parser decodes each reached receipt and processes its logs before
 advancing. The source relation also establishes that every recorded ordinal
 key finds the corresponding receipt. The complete scan laws and producer
-proof remain open. EELS `requests.py:274–304`.
+proof remain open. EELS `blocks.py:394–436`, `fork.py:1072–1084`,
+`requests.py:274–304`.
 
 **Lazy transaction scan (R-AB step 3).** The private
 `foldBlockTransactions` in `STFSpec/Block/ApplyBody.lean` starts at a supplied
@@ -3654,9 +3662,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Negative refund counter.** `U256(gas_meter.refund_counter)` (`vm/interpreter.py`, G4) raises if the counter is negative: the cast at `:279` is proved unreachable; the one at `:312` is unresolved. `negativeRefund` is reserved for it.
 - **EEST exception labels.** Mapping `blockchain_tests` `expectException` strings to constructors (for example the legacy `gasPrice < baseFee`, which EELS raises as `InvalidBlock`, and `txDecode`) is warning-only; validity is decisive (DECISIONS Q9).
 - **`TransactionTypeContractCreationError`** is believed unreachable after RLP decoding [I]. It needs an EthCodec lemma (`Address` cannot decode from the empty string).
-- **Deposit receipt scan (Q144).** Implement the ordered parser and transport the
-  assembled producer certificate from R-AB and R-PT (§§5 and 7). The request
-  stage still needs the parser result before the four checked system calls.
+- **Deposit receipt scan (Q144).** The produced-value predicate is supplied
+  (§§5 and 7). Implement the ordered parser and prove and transport the
+  assembled certificate from R-AB and R-PT. The request stage needs the
+  parser result before the four checked system calls.
 - **Body prefix** (R-AB steps 1–3) supplies the two ordered system calls
   and the scan starting at zero, with the system and transaction actions
   supplied by the caller (§§3–4 and 7). The private unchecked system
