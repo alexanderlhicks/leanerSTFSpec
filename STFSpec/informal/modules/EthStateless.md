@@ -1,6 +1,6 @@
 # `EthStateless`: the stateless guest (bytes → bytes), payload validation and header chain
 
-*Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer, zero sentinel, selected input decoder with its canonicality proof, execution request group encoder, R7 ordered versioned-hash guard, nominal payload error carrier and guest outcome projection supplied. Guest execution remains open. Date: 2026-12-15. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer, zero sentinel, selected input decoder with its canonicality proof, proof-bearing byte admission, execution request group encoder, R7 ordered versioned-hash guard, nominal payload error carrier and guest outcome projection supplied. Guest execution remains open. Date: 2026-12-16. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F4, F6, F13, F14, F18, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D13, D14, D18, D19 · questions: B12 (Q4), Q5, Q6/Q20, Q80, Q81, Q87, Q88, O2, O13.*
 
 Source references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** marks a claim checked by reading the pinned source or by running the pinned EELS or the pinned fixtures (environment and reproduction: [REVIEW §2](../REVIEW.md)); **[I]** marks an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -107,7 +107,7 @@ The payload's BAL bytes are only hashed at this level; `execute_block` compares 
 | `forks/amsterdam/stateless.py::verify_stateless_new_payload` | 255 | `verifyStatelessNewPayload{,Checked}`, private `prepareAfterHeaders` and `prepareWitness` (`STFSpec/Stateless/Guest.lean`) | R5. The private stages consume a supplied R4 result, select the last header, build the context, acquire the constants and build the databases at 274–286. See §§4 and 7. |
 | `forks/amsterdam/stateless_guest.py::serialize_stateless_output` | 19–23 | `serializeStatelessOutput` (`STFSpec/Stateless/Output.lean`) | supplied on every raw carrier value; §7 complete layout/size/injectivity laws; §4 whole-byte controls |
 | `forks/amsterdam/stateless_guest.py::_default_failed_stateless_output` | 41–50 | `zeroSentinel` (`STFSpec/Stateless/Output.lean`) | supplied; §7 complete field and byte equations; §4 controls |
-| `forks/amsterdam/stateless_guest.py::deserialize_stateless_input` | 26–38 | `deserializeStatelessInput` and approved `decodeAdmittedInput` in `STFSpec/Stateless/InputDecode.lean` | R2 raw decode is supplied. The planned admitted result carries the existing request-root proof and projects to the raw decode for every wire. See §§4, 5 and 7. |
+| `forks/amsterdam/stateless_guest.py::deserialize_stateless_input` | 26–38 | `deserializeStatelessInput` and `decodeAdmittedInput` in `STFSpec/Stateless/InputDecode.lean` | R2 raw decode and the admitted-input adapter are supplied. The admitted result carries the actual request-root proof and projects to the raw decode for every wire. See §§4, 5 and 7. |
 | `forks/amsterdam/stateless_guest.py::run_stateless_guest` | 53–64 | `runStatelessGuest{,Checked}` | open |
 | `forks/amsterdam/execution_engine/new_payload.py::is_valid_block_hash` | 23 | `isValidBlockHash` | |
 | `forks/amsterdam/execution_engine/new_payload.py::is_valid_versioned_hashes` | 45–67 | `isValidVersionedHashes` and private `checkVersionedHashes` (`STFSpec/Stateless/VersionedHashes.lean`) | Both use the ordered EthBlock decoder and exact hash sequence comparison. The private adapter retains a reached decode error as a `PayloadError`. See §4 controls and §7 laws. |
@@ -980,8 +980,8 @@ tags remain open under Q88. The private `admitted_node_budget` proof covers
 all accepted inputs, including empty or repeated witness members. The complete
 wire controls exercise both cases.
 
-**R3 byte admission controls.** The out-of-tree approved interface
-prototype and its separate client check 14 pinned controls. Two exercise
+**R3 byte admission controls.** The out-of-tree interface controls and
+a separate projection-law client check 14 pinned controls. Two exercise
 the same early typed decode errors with no reached continuation, and
 twelve compare all 384 root bytes after successful admission. Separate
 out-of-tree controls calculate the actual request root before the recorded
@@ -989,7 +989,8 @@ rejection in 13 of 23 authenticated fixtures. The remaining ten fail
 byte admission and emit the zero sentinel. The fixture controls compare
 all 989 output bytes and the recorded query counts. These controls cover
 local byte admission and reached rooting. Production guest composition and
-O2 source-host correspondence remain open.
+O2 source-host correspondence remain open. The repository does not commit
+any of these controls or the projection-law client.
 
 **Witness header admission controls.** Out-of-tree controls use the exact
 archived inputs in `eip8025_optional_proofs/stateless_input_bytes` and
@@ -1212,7 +1213,7 @@ def deserializeStatelessInput : ByteArray → Except DecodeError StatelessInput 
 def decodeAdmittedInput (wire : ByteArray) : Except DecodeError
     { input : StatelessInput //
       Ssz.Rootable NewPayloadRequest.instSszSchema.type
-        (NewPayloadRequest.instSszSchema.toValue input.newPayloadRequest) }              -- approved, pending
+        (NewPayloadRequest.instSszSchema.toValue input.newPayloadRequest) }              -- supplied, public
 def serializeStatelessOutput : StatelessValidationResult → ByteArray                    -- public
 def zeroSentinel : StatelessValidationResult                                            -- public
 -- The public raw-value request-root signature remains open.
@@ -1594,9 +1595,9 @@ count and byte-length premise. `input_request_rootable_of_serializable` derives
 the same support for `a.newPayloadRequest` from the actual full input's
 `Serializable` proof alone: the later witness start is below 2^32, so the request
 encoding fits the uint256 length domain. L-decode-canonical supplies the
-actual `Serializable` witness on decoder success. The approved
-`decodeAdmittedInput` uses that witness to supply the request `Rootable`
-proof. The adapter and reached caller remain implementation work.
+actual `Serializable` witness on decoder success. `decodeAdmittedInput`
+uses that witness to supply the actual request `Rootable` proof.
+The reached guest caller remains implementation work.
 
 **Supplied raw payload/request contract.** Each §5 constructor accepts all
 nineteen/four arbitrary independent raw fields with their exact types and order,
@@ -1824,13 +1825,14 @@ an outcome as input, makes no queries and selects no validation phase.
 
 **Laws.**
 - [T] **L-total**: `runStatelessGuest` is a total `def` (structural/well-founded; no `partial`).
-- [C] **L-admitted-input** (approved, pending): the single public law
+- [C] **L-admitted-input** (supplied): the single public law
   `decodeAdmittedInput_project wire` states
   `(decodeAdmittedInput wire).map Subtype.val = deserializeStatelessInput wire`.
   It preserves the entire decoded input or the original first typed error.
   Each success carries the existing request `Ssz.Rootable` proof from §5.
-  The decoder returns that proof, and the reached caller performs the root
-  action. Keep supporting declarations private.
+  The decoder returns that proof before the reached caller performs its
+  root action. The existing input canonicality and request bounds supply
+  the private certificate. The decoder makes no hash query.
 - [T] **L-root**: prove that the reached request-root computation covers
   admitted decoded values and discharges both source failure sites at
   `stateless.py:216`. The local `Rootable` proof supplies the Lean SSZ
@@ -2057,13 +2059,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   proof composes the actual payload and aggregate inverses with the witness,
   request and input layouts. The private witness row-width and count bounds
   follow from successful decoding (§7). The generic Q87/Q88 decoder, source
-  serialization agreement, the selected `decodeAdmittedInput` proof transport
-  and projection law, reached request-root caller, raw-value R3 interface and
-  O2, guest execution, errors/fuel/F20/D5/backend/S2,
+  serialization agreement, reached request-root caller, raw-value R3
+  interface and O2, guest execution, errors/fuel/F20/D5/backend/S2,
   source-host agreement and resource/security/cost/readiness obligations remain open.
   Other owners' X16 execution/hint migration remains separate, as recorded below.
 
-- **Output composition.** The output codec laws are supplied in §7 and EthConformance §7. The selected admission adapter, reached R3 caller, guest classification and execution, F20 composition and the O-row, fuel, backend and resource gates remain open.
+- **Output composition.** The output codec laws are supplied in §7 and EthConformance §7. The reached R3 caller, guest classification and execution, F20 composition and the O-row, fuel, backend and resource gates remain open.
 
 - **Checked control handoff:** Runner §3/§5/§7 supplies minimal source-free internal-error and checked carriers. Actual classification/propagation and O11 checked/public guest projection remain unimplemented. The F11 producer proof, G2–G7 and internal-error freedom remain open.
 
