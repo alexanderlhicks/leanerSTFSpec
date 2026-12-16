@@ -1,6 +1,6 @@
 # `EthStateless`: the stateless guest (bytes → bytes), payload validation and header chain
 
-*Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer, zero sentinel, selected input decoder with its canonicality proof, execution request group encoder, R7 ordered versioned-hash guard, nominal payload error carrier and guest outcome projection supplied. Guest execution remains open. Date: 2026-12-15. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer, zero sentinel, selected input decoder with its canonicality proof, execution request group encoder, R7 ordered versioned-hash guard, nominal payload error carrier and guest outcome projection supplied. Guest execution remains open. Date: 2026-12-16. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F4, F6, F13, F14, F18, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D13, D14, D18, D19 · questions: B12 (Q4), Q5, Q6/Q20, Q80, Q81, Q87, Q88, O2, O13.*
 
 Source references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** marks a claim checked by reading the pinned source or by running the pinned EELS or the pinned fixtures (environment and reproduction: [REVIEW §2](../REVIEW.md)); **[I]** marks an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -992,11 +992,12 @@ exercise the carrier. Runtime rejection order stays with R7.
 the Stateless facade and the actual per-item SSZ dictionaries. Its singleton
 equations connect each group body to the complete SSZ item. Complete group
 guards cover empty input, each tag alone, every tag together, gaps, and
-ordered multiple and repeated items. Focused source comparisons check sixteen
-selected pinned fixture records and five constructed cases in both Python
-modes. These compare complete group bytes across all five tags, including
-withdrawal and consolidation groups. The fixture controls also check the
-resulting requests hash.
+ordered multiple and repeated items. Focused out-of-tree source comparisons
+check sixteen selected pinned fixture records and five constructed cases in
+both Python modes. These compare complete group bytes across all five tags,
+including withdrawal and consolidation groups. The fixture comparisons also
+check the resulting requests hash. The repository does not commit these
+comparisons.
 
 **Payload withdrawals root controls.** `PayloadWithdrawalsRootControls.lean`
 builds an unsecured trie from captured Amsterdam withdrawal lists in
