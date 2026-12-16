@@ -1790,6 +1790,16 @@ the selection. EthCommit §7.0.11 owns the exact statement.
 The selected law leaves census, splice, encoding and witness support private.
 Branch and Delete retain their existing runtime contracts.
 
+**Witness read diagnostic options (Q145).** DECISIONS Q145 owns the
+selection. EthStateWitness W3–W4 and §7 own the projection. Both options
+use the root requested for the reached acquisition, which can differ from
+the hash of a malformed descendant.
+
+| Option | Reached malformed trie error | Effect on consumers |
+|---|---|---|
+| A. Existing node item | `.malformed (.node requestedRoot)` | Keep the existing `WitnessItem` cases. The read contract defines what this hash identifies. |
+| B. Requested-root item | `.malformed (.trieRoot requestedRoot)` | Add `WitnessItem.trieRoot (h : Hash32)`. Its constructor identifies the hash's role and adds a case to exhaustive matches. |
+
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).

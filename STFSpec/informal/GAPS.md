@@ -887,10 +887,14 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   the address cache, leaf adapters and rollback scope. Keep W6 replay
   acquisitions fresh. Outer runtime construction and projection, relative
   costs, replacement checks, backend availability and W1/S2 remain open.
-- **Leaf-failure fidelity.** CONTRACT O4(e) records the SC5/SC6 failures. Implement the error adapters and the order in W3–W4. X1 tracks the individual failure sites.
+- **Witness read error projection (W3–W4, Q145).** Implement the adapter and
+  ordering in §7 and add the controls in §4. Use the complete SC5/SC6 results
+  at the reached leaf stage. X1 tracks the individual O4 failure sites.
 - **Exponential decode on DAG witnesses** (`EthCommit` C17) remains a host-resource question (DISC-004, DISC-001, O12 unresolved). The single-node RLP-nesting probes exceed guest SSZ admission and establish no admitted-guest divergence (DISC-001). Deep chains of trie nodes no longer give the recorded recursion-output divergence once every decode here is secured (Q90, below; EthCommit C17); executable memory costs remain separate. Q55's total mathematical baseline and any unselected B15 memo remain unreconciled with the remaining host-resource behavior.
 - **Witness root replay (W6, Q139).** Implement the planned root-only helper and bind the existing provider field directly to its partial application (§§5 and 7). Establish the backend argument and factory receiver. The error adapter, F6 memo realization, F7 order and Q55 observations remain separate.
-- **Backend decoding after the re-pin (GAPS-CROSSCUTTING X16).** W2 uses `decodeWitnessToMpt` with secured validation. The TrieError-to-WitnessError adapter must map `.malformed .securedPathLength` to O4(b). Storage reads must use the strict SC6 decoder. W6 still owns its fresh secured replay acquisitions.
+- **Backend decoding after the re-pin (GAPS-CROSSCUTTING X16).** W2 uses
+  `decodeWitnessToMpt` with secured validation. W6 still owes its fresh secured
+  replay acquisitions and their adapter to O4(b) on `.malformed .securedPathLength`.
 - **No fixtures** for malformed nodes, cycles, non-canonical encodings, malformed account or storage leaves, or balance overflow from witness data.
 
 ### [`EthVmCore`](modules/EthVmCore.md)
