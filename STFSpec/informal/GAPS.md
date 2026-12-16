@@ -1848,13 +1848,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   proof composes the actual payload and aggregate inverses with the witness,
   request and input layouts. The private witness row-width and count bounds
   follow from successful decoding (§7). The generic Q87/Q88 decoder, source
-  serialization agreement, the selected `decodeAdmittedInput` proof transport
-  and projection law, reached request-root caller, raw-value R3 interface and
-  O2, guest execution, errors/fuel/F20/D5/backend/S2,
+  serialization agreement, reached request-root caller, raw-value R3
+  interface and O2, guest execution, errors/fuel/F20/D5/backend/S2,
   source-host agreement and resource/security/cost/readiness obligations remain open.
   Other owners' X16 execution/hint migration remains separate, as recorded below.
 
-- **Output composition.** The output codec laws are supplied in §7 and EthConformance §7. The selected admission adapter, reached R3 caller, guest classification and execution, F20 composition and the O-row, fuel, backend and resource gates remain open.
+- **Output composition.** The output codec laws are supplied in §7 and EthConformance §7. The reached R3 caller, guest classification and execution, F20 composition and the O-row, fuel, backend and resource gates remain open.
 
 - **Checked control handoff:** Runner §3/§5/§7 supplies minimal source-free internal-error and checked carriers. Actual classification/propagation and O11 checked/public guest projection remain unimplemented. The F11 producer proof, G2–G7 and internal-error freedom remain open.
 
