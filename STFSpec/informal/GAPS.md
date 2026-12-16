@@ -891,12 +891,15 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   the projection and ordering in §7, including the complete SC5/SC6 results.
   X1 tracks the individual O4 failure sites in the guest.
 - **Exponential decode on DAG witnesses** (`EthCommit` C17) remains a host-resource question (DISC-004, DISC-001, O12 unresolved). The single-node RLP-nesting probes exceed guest SSZ admission and establish no admitted-guest divergence (DISC-001). Deep chains of trie nodes no longer give the recorded recursion-output divergence once every decode here is secured (Q90, below; EthCommit C17); executable memory costs remain separate. Q55's total mathematical baseline and any unselected B15 memo remain unreconciled with the remaining host-resource behavior.
-- **Witness root replay (W6, Q139).** Implement the planned root-only helper and bind the existing provider field directly to its partial application (§§5 and 7). Establish the backend argument and factory receiver. The error adapter, F6 memo realization, F7 order and Q55 observations remain separate.
-- **Fresh replay acquisition errors (W6 steps 1 and 2, Q146).** W2 uses
-  `decodeWitnessToMpt` with secured validation (GAPS-CROSSCUTTING X16).
-  Bind the fresh W6 secured calls to the selected roots and prove the §7
-  projection and first-failure order. The guest adapter still owes the
-  W9 projection to O4(b) for a reached `.malformed .securedPathLength`.
+- **Witness root replay (W6, Q139).** Compose the supplied concrete
+  preparation with steps 3–5. Implement the root-only helper and bind the
+  existing provider field directly to its partial application (§§5 and 7).
+  Establish the backend argument and factory receiver. The setter error
+  adapter, F6 integration, F7 order and Q55 observations remain open.
+- **Guest projection of fresh replay acquisition errors (Q146).** The
+  concrete preparation supplies the §7 projection and first-failure order.
+  The guest adapter still owes the W9 projection to O4(b) for a reached
+  `.malformed .securedPathLength`. Q55 owns the generic query channel.
 - **No fixtures** for malformed nodes, cycles, non-canonical encodings, malformed account or storage leaves, or balance overflow from witness data.
 
 ### [`EthVmCore`](modules/EthVmCore.md)

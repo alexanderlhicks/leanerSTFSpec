@@ -3,25 +3,30 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 -/
 
 import STFSpec.Commit.Decoder
+import STFSpec.Commit.IncrementalRoot
 import STFSpec.Commit.Lookup
+import STFSpec.Commit.Set
 import STFSpec.State.PreState
+import STFSpec.State.Structural
 import STFSpec.StateCommit.AccountDecode
+import STFSpec.StateCommit.Storage
 import STFSpec.StateCommit.StorageDecode
 import STFSpec.StateWitness.CodeDB
 
 /-!
-# Witness trie reads
+# Witness trie reads and replay preparation
 
 Library `EthStateWitness`. Account and storage reads share one success-only memo of
 secured tries. The address table records the storage roots of successful account reads.
-The private provider carries both tables in pure `StateM`.
-Spec guidance: `STFSpec/informal/modules/EthStateWitness.md` W2–W4, W10 and §7.
+The private provider carries both tables in pure `StateM`. Replay prepares the
+storage roots before freshly acquiring the parent mutation trie.
+Spec guidance: `STFSpec/informal/modules/EthStateWitness.md` W2–W4, W6 steps 1–2, W10 and §7.
 -/
 
 namespace STFSpec.StateWitness.WitnessBackend
 
 open STFSpec.Base STFSpec.Commit STFSpec.Hash STFSpec.State
-open STFSpec.StateCommit (decodeAccountLeaf decodeStorageLeaf)
+open STFSpec.StateCommit (decodeAccountLeaf decodeStorageLeaf encodeStorage)
 
 /-- The fixed context of every read: the caller's hash constants and the witness node
 database. -/
@@ -289,14 +294,17 @@ private theorem ProviderReadCache.empty_sound (ctx : ReadContext) :
 The caller supplies it. -/
 private abbrev RootProvider := BlockDiff → StateM ProviderReadCache (Except WitnessError Hash32)
 
+private def readCachedAccount (ctx : ReadContext) (parent : Hash32) (address : Address) :
+    StateM ProviderReadCache AccountRead := fun cache ↦
+  let ((observed, addresses), tries) :=
+    (readAccount ctx parent address cache.addresses).run cache.tries
+  (observed, ⟨addresses, tries⟩)
+
 /-- Install the witness reads in the existing `PreState` fields and forward the supplied
 root action. EELS `src/ethereum/forks/amsterdam/witness_state.py:75–81,96–137` at the pin. -/
 private def cachedProvider (ctx : ReadContext) (parent : Hash32) (codes : CodeDB)
     (root : RootProvider) : PreState (StateM ProviderReadCache) :=
-  { getAccount? := fun address cache ↦
-      let ((observed, addresses), tries) :=
-        (readAccount ctx parent address cache.addresses).run cache.tries
-      (observed, ⟨addresses, tries⟩)
+  { getAccount? := readCachedAccount ctx parent
     getStorage := fun address slot cache ↦
       let ((observed, addresses), tries) :=
         (readStorage ctx parent address slot cache.addresses).run cache.tries
@@ -335,5 +343,232 @@ private theorem cachedProvider_stateRoot (ctx : ReadContext) (parent : Hash32)
     (codes : CodeDB) (root : RootProvider) :
     (cachedProvider ctx parent codes root).stateRoot = root :=
   rfl
+
+/-! W6 steps 1 and 2. B1 supplies storage order, Q145 owns the account
+prerequisite and Q146 owns the fresh replay acquisitions.
+EELS `src/ethereum/forks/amsterdam/witness_state.py:139–178` at the pin. -/
+
+private inductive PreparationFailure where
+  | prerequisite (address : Address) (error : WitnessError)
+  | storageAcquisition (address : Address) (requestedRoot : Hash32) (error : WitnessError)
+  | storageWrite (address : Address) (requestedRoot : Hash32) (slot : Bytes32) (error : TrieError)
+  | parentAcquisition (requestedRoot : Hash32) (error : WitnessError)
+
+private structure OrderedStoragePatch where
+  address : Address
+  cleared : Bool
+  slots : List (Bytes32 × U256)
+
+private def selectedStorageSlots (patch : Std.ExtTreeMap Bytes32 U256) (order : List Bytes32) :
+    List (Bytes32 × U256) :=
+  order.filterMap fun slot ↦ patch[slot]?.map (slot, ·)
+
+private def orderedSlots (patch : Std.ExtTreeMap Bytes32 U256) (order : List Bytes32) :
+    List (Bytes32 × U256) :=
+  let (writes, deletes) := (selectedStorageSlots patch order).partition fun entry ↦ entry.2 != U256.zero
+  writes ++ deletes
+
+private def materializeStoragePatches (diff : BlockDiff) (order : List Address) :
+    List OrderedStoragePatch :=
+  order.filterMap fun address ↦
+    diff.storageChanges[address]?.map fun patch ↦
+      ⟨address, decide (address ∈ diff.storageClears),
+        orderedSlots patch (diff.storageSlotOrder[address]?.getD [])⟩
+
+private def chooseStorageReplayRoot (ctx : ReadContext) (parent : Hash32)
+    (address : Address) (cleared : Bool) : StateM ProviderReadCache (Except WitnessError Hash32) :=
+  fun cache ↦
+    if cleared then (.ok ctx.consts.emptyTrieRoot, cache)
+    else match cache.addresses[address]? with
+      | some root => (.ok root, cache)
+      | none =>
+        let (observed, reached) := (readCachedAccount ctx parent address).run cache
+        (observed.map fun _ ↦ reached.addresses[address]?.getD ctx.consts.emptyTrieRoot, reached)
+
+/-- Use the fresh secured decoder and the Q146 requested-root projection. -/
+private def acquireReplayTrie (ctx : ReadContext) (requestedRoot : Hash32) :
+    Except WitnessError IncrementalMPT :=
+  (freshReadTrie ctx requestedRoot).mapError (trieReadError requestedRoot)
+
+private def replayStorageEdits (emptyRoot : Hash32) (address : Address) (requestedRoot : Hash32) :
+    IncrementalMPT → List (Bytes32 × U256) → Except PreparationFailure Hash32
+  | current, [] => .ok (mptRoot (m := Id) emptyRoot current)
+  | current, (slot, word) :: later =>
+    let value := if word == U256.zero then none else some (encodeStorage word)
+    match mptSet (m := Id) current slot.toBytes.toByteArray value with
+    | .error problem => .error (.storageWrite address requestedRoot slot problem)
+    | .ok next => replayStorageEdits emptyRoot address requestedRoot next later
+
+private def replayStoragePatch (ctx : ReadContext) (parent : Hash32) (patch : OrderedStoragePatch) :
+    StateM ProviderReadCache (Except PreparationFailure Hash32) := fun cache ↦
+  match (chooseStorageReplayRoot ctx parent patch.address patch.cleared).run cache with
+  | (.error problem, reached) => (.error (.prerequisite patch.address problem), reached)
+  | (.ok requested, reached) =>
+    match acquireReplayTrie ctx requested with
+    | .error problem => (.error (.storageAcquisition patch.address requested problem), reached)
+    | .ok trie => (replayStorageEdits ctx.consts.emptyTrieRoot patch.address requested trie patch.slots,
+        reached)
+
+private abbrev ComputedStorageRoots := Std.ExtTreeMap Address Hash32
+
+private def replayOrderedStorage (ctx : ReadContext) (parent : Hash32) :
+    List OrderedStoragePatch → ComputedStorageRoots →
+      StateM ProviderReadCache (Except PreparationFailure ComputedStorageRoots)
+  | [], roots => pure (.ok roots)
+  | patch :: later, roots => fun cache ↦
+    match (replayStoragePatch ctx parent patch).run cache with
+    | (.error problem, reached) => (.error problem, reached)
+    | (.ok root, reached) => (replayOrderedStorage ctx parent later (roots.insert patch.address root)).run reached
+
+private def replayBlockDiffPrefix (ctx : ReadContext) (parent : Hash32) (diff : BlockDiff) :
+    StateM ProviderReadCache (Except PreparationFailure (ComputedStorageRoots × IncrementalMPT)) :=
+  fun cache ↦
+    match (replayOrderedStorage ctx parent
+        (materializeStoragePatches diff diff.storageAddressOrder) ∅).run cache with
+    | (.error problem, reached) => (.error problem, reached)
+    | (.ok roots, reached) =>
+      let acquired := acquireReplayTrie ctx parent
+      ((acquired.map (roots, ·)).mapError (.parentAcquisition parent), reached)
+
+private theorem selectedStorageSlots_keys (patch : Std.ExtTreeMap Bytes32 U256)
+    (order : List Bytes32) (present : ∀ slot ∈ order, patch[slot]?.isSome = true) :
+    (selectedStorageSlots patch order).map Prod.fst = order := by
+  induction order with
+  | nil => rfl
+  | cons slot later ih =>
+    have head := present slot List.mem_cons_self
+    cases entry : patch[slot]? with
+    | none => simp [entry] at head
+    | some word =>
+      simp only [selectedStorageSlots, List.filterMap_cons, entry, Option.map_some, List.map_cons]
+      exact congrArg (slot :: ·) (ih fun key member ↦ present key (List.mem_cons_of_mem slot member))
+
+/-- The two passes retain the order induced by each filter. -/
+private theorem orderedSlots_eq (patch : Std.ExtTreeMap Bytes32 U256) (order : List Bytes32) :
+    orderedSlots patch order =
+      (selectedStorageSlots patch order).filter (fun entry ↦ entry.2 != U256.zero) ++
+      (selectedStorageSlots patch order).filter (fun entry ↦ entry.2 == U256.zero) := by
+  simp [orderedSlots, List.partition_eq_filter_filter, Function.comp_def, bne]
+
+private theorem materializeStoragePatches_addresses (diff : BlockDiff) (order : List Address)
+    (present : ∀ address ∈ order, diff.storageChanges[address]?.isSome = true) :
+    (materializeStoragePatches diff order).map OrderedStoragePatch.address = order := by
+  induction order with
+  | nil => rfl
+  | cons address later ih =>
+    have head := present address List.mem_cons_self
+    cases entry : diff.storageChanges[address]? with
+    | none => simp [entry] at head
+    | some patch =>
+      simp only [materializeStoragePatches, List.filterMap_cons, entry, Option.map_some, List.map_cons]
+      exact congrArg (address :: ·)
+        (ih fun key member ↦ present key (List.mem_cons_of_mem address member))
+
+private theorem materializeStoragePatches_blockDiff_addresses (model : MathState) (diff : BlockDiff)
+    (wellFormed : BlockDiff.WF model diff) :
+    (materializeStoragePatches diff diff.storageAddressOrder).map OrderedStoragePatch.address =
+      diff.storageAddressOrder :=
+  materializeStoragePatches_addresses diff diff.storageAddressOrder
+    (fun address listed ↦ ((BlockDiff.wf_iff model diff).mp wellFormed).2.2.1.2 address |>.mp listed)
+
+private theorem selectedStorageSlots_blockDiff_keys (model : MathState) (diff : BlockDiff)
+    (wellFormed : BlockDiff.WF model diff) (address : Address) (patch : Std.ExtTreeMap Bytes32 U256)
+    (present : diff.storageChanges[address]? = some patch) :
+    (selectedStorageSlots patch (diff.storageSlotOrder[address]?.getD [])).map Prod.fst =
+      diff.storageSlotOrder[address]?.getD [] :=
+  selectedStorageSlots_keys patch _
+    (fun slot listed ↦ (((BlockDiff.wf_iff model diff).mp wellFormed).2.2.2 address patch present).2 slot
+      |>.mp listed)
+
+private theorem chooseStorageReplayRoot_clear (ctx : ReadContext) (parent : Hash32)
+    (address : Address) (cache : ProviderReadCache) :
+    (chooseStorageReplayRoot ctx parent address true).run cache = (.ok ctx.consts.emptyTrieRoot, cache) :=
+  rfl
+
+private theorem chooseStorageReplayRoot_hit (ctx : ReadContext) (parent : Hash32)
+    (address : Address) (cache : ProviderReadCache) (root : Hash32)
+    (found : cache.addresses[address]? = some root) :
+    (chooseStorageReplayRoot ctx parent address false).run cache = (.ok root, cache) := by
+  simp only [chooseStorageReplayRoot, StateT.run, Bool.false_eq_true, ite_false, found]
+
+private theorem chooseStorageReplayRoot_cold (ctx : ReadContext) (parent : Hash32)
+    (address : Address) (cache reached : ProviderReadCache) (observed : AccountRead)
+    (missing : cache.addresses[address]? = none)
+    (read : (readCachedAccount ctx parent address).run cache = (observed, reached)) :
+    (chooseStorageReplayRoot ctx parent address false).run cache =
+      (observed.map fun _ ↦ reached.addresses[address]?.getD ctx.consts.emptyTrieRoot, reached) := by
+  simp only [StateT.run] at read
+  simp only [chooseStorageReplayRoot, StateT.run, Bool.false_eq_true, ite_false, missing, read]
+
+private theorem replayStoragePatch_prerequisite_failure (ctx : ReadContext) (parent : Hash32)
+    (address : Address) (slots : List (Bytes32 × U256)) (cache reached : ProviderReadCache)
+    (problem : WitnessError) (missing : cache.addresses[address]? = none)
+    (read : (readCachedAccount ctx parent address).run cache = (.error problem, reached)) :
+    (replayStoragePatch ctx parent ⟨address, false, slots⟩).run cache =
+      (.error (.prerequisite address problem), reached) := by
+  have selected := chooseStorageReplayRoot_cold ctx parent address cache reached (.error problem) missing read
+  simp only [StateT.run] at selected
+  simp only [replayStoragePatch, StateT.run, selected, Except.map]
+
+private theorem replayStoragePatch_after_selection (ctx : ReadContext) (parent : Hash32)
+    (patch : OrderedStoragePatch) (cache reached : ProviderReadCache) (requested : Hash32)
+    (selected : (chooseStorageReplayRoot ctx parent patch.address patch.cleared).run cache =
+      (.ok requested, reached)) :
+    (replayStoragePatch ctx parent patch).run cache =
+      (match decodeWitnessToMpt (m := Id) ctx.consts.emptyTrieRoot ctx.nodes requested true with
+       | .error problem => .error (.storageAcquisition patch.address requested
+           (trieReadError requested problem))
+       | .ok trie => replayStorageEdits ctx.consts.emptyTrieRoot patch.address requested trie patch.slots,
+       reached) := by
+  simp only [StateT.run] at selected
+  simp only [replayStoragePatch, StateT.run, selected, acquireReplayTrie, freshReadTrie]
+  cases decodeWitnessToMpt (m := Id) ctx.consts.emptyTrieRoot ctx.nodes requested true <;> rfl
+
+private theorem replayStoragePatch_empty_slots_acquisition_failure (ctx : ReadContext) (parent : Hash32)
+    (address : Address) (cleared : Bool) (cache reached : ProviderReadCache) (requested : Hash32)
+    (selected : (chooseStorageReplayRoot ctx parent address cleared).run cache = (.ok requested, reached))
+    (problem : TrieError)
+    (failed : decodeWitnessToMpt (m := Id) ctx.consts.emptyTrieRoot ctx.nodes requested true = .error problem) :
+    (replayStoragePatch ctx parent ⟨address, cleared, []⟩).run cache =
+      (.error (.storageAcquisition address requested (trieReadError requested problem)), reached) := by
+  rw [replayStoragePatch_after_selection ctx parent ⟨address, cleared, []⟩ cache reached requested selected, failed]
+
+private theorem replayStorageEdits_first_failure (emptyRoot : Hash32) (address : Address)
+    (requested : Hash32) (trie : IncrementalMPT) (slot : Bytes32) (word : U256)
+    (later : List (Bytes32 × U256)) (problem : TrieError)
+    (failed : mptSet (m := Id) trie slot.toBytes.toByteArray
+      (if word == U256.zero then none else some (encodeStorage word)) = .error problem) :
+    replayStorageEdits emptyRoot address requested trie ((slot, word) :: later) =
+      .error (.storageWrite address requested slot problem) := by
+  rw [replayStorageEdits, failed]
+
+private theorem replayOrderedStorage_first_failure (ctx : ReadContext) (parent : Hash32)
+    (patch : OrderedStoragePatch) (later : List OrderedStoragePatch) (roots : ComputedStorageRoots)
+    (cache reached : ProviderReadCache) (problem : PreparationFailure)
+    (failed : (replayStoragePatch ctx parent patch).run cache = (.error problem, reached)) :
+    (replayOrderedStorage ctx parent (patch :: later) roots).run cache = (.error problem, reached) := by
+  simp only [StateT.run] at failed
+  simp only [replayOrderedStorage, StateT.run, failed]
+
+private theorem replayBlockDiffPrefix_first_failure (ctx : ReadContext) (parent : Hash32)
+    (diff : BlockDiff) (cache reached : ProviderReadCache) (problem : PreparationFailure)
+    (failed : (replayOrderedStorage ctx parent
+      (materializeStoragePatches diff diff.storageAddressOrder) ∅).run cache = (.error problem, reached)) :
+    (replayBlockDiffPrefix ctx parent diff).run cache = (.error problem, reached) := by
+  simp only [StateT.run] at failed
+  simp only [replayBlockDiffPrefix, StateT.run, failed]
+
+private theorem replayBlockDiffPrefix_parent_acquisition (ctx : ReadContext) (parent : Hash32)
+    (diff : BlockDiff) (cache reached : ProviderReadCache) (roots : ComputedStorageRoots)
+    (completed : (replayOrderedStorage ctx parent
+      (materializeStoragePatches diff diff.storageAddressOrder) ∅).run cache = (.ok roots, reached)) :
+    (replayBlockDiffPrefix ctx parent diff).run cache =
+      (match decodeWitnessToMpt (m := Id) ctx.consts.emptyTrieRoot ctx.nodes parent true with
+       | .error problem => .error (.parentAcquisition parent (trieReadError parent problem))
+       | .ok trie => .ok (roots, trie),
+       reached) := by
+  simp only [StateT.run] at completed
+  simp only [replayBlockDiffPrefix, StateT.run, completed, acquireReplayTrie, freshReadTrie]
+  cases decodeWitnessToMpt (m := Id) ctx.consts.emptyTrieRoot ctx.nodes parent true <;> rfl
 
 end STFSpec.StateWitness.WitnessBackend

@@ -12,6 +12,7 @@ import STFSpec.StateCommit.StorageDecode
 import STFSpec.Commit.Set
 import STFSpec.Commit.IncrementalRoot
 import STFSpec.StateCommit.Storage
+import STFSpec.StateWitness.WitnessBackend
 
 /-!
 # Archived witness storage reads
@@ -711,6 +712,75 @@ private def replayCompleteFixture : Option ReplayFixture :=
     0x9452e73cf4ebf5dc10ba2cbd2ec02d97c4225c24bbc23eb8e58b09b48c67fc5d
     0xe269c14fd03de119c5afc3b7551efde812e9edf4d31a790bb48b6fc822d0e1f3
     #[14, 3, 6, 7, 12, 2, 9, 11, 13, 4, 10, 8] #[0, 5, 1]
+
+/-- Conformance access to the actual private W6 preparation owner. -/
+local macro "w6Preparation% " declaration:ident : term =>
+  pure (Lean.mkIdent ((Lean.Name.num `_private.STFSpec.StateWitness.WitnessBackend 0
+    ++ `STFSpec.StateWitness.WitnessBackend) ++ declaration.getId.eraseMacroScopes))
+
+private def checkPreparation (slots : List (Bytes32 × U256)) (expected : Hash32)
+    (cleared warm : Bool) : Bool := ((do
+  let fixture ← replayCompleteFixture
+  let consts := HashConsts.query (m := Id)
+  let address := Address.ofNat 0x4a6dfb3406a1888fc14f2f85f2bcfa4721ca8dfb
+  if address.toBytes.toByteArray != fixture.address then none else
+    let ctx := (w6Preparation% ReadContext.mk) consts fixture.nodeDb
+    let empty := w6Preparation% ProviderReadCache.empty
+    let slotMap := slots.foldl (fun (map : Std.ExtTreeMap Bytes32 U256) (slot, word) ↦
+      map.insert slot word) ∅
+    let diff : BlockDiff :=
+      { accountChanges := ∅
+        accountOrder := []
+        storageChanges := (∅ : Std.ExtTreeMap Address _).insert address slotMap
+        storageAddressOrder := [address]
+        storageSlotOrder := (∅ : Std.ExtTreeMap Address _).insert address (slots.map Prod.fst)
+        codeChanges := ∅
+        storageClears := if cleared then (∅ : Std.ExtTreeSet Address).insert address else ∅ }
+    let initial ← if warm then
+      let (.ok (some account), reached) :=
+        ((w6Preparation% readCachedAccount) ctx fixture.parent address).run empty | none
+      if account == fixture.account then some reached else none
+      else some empty
+    let (.ok (roots, accounts), reached) :=
+      ((w6Preparation% replayBlockDiffPrefix) ctx fixture.parent diff).run initial | none
+    let addressRoots := (w6Preparation% ProviderReadCache.addresses) reached
+    let tries := (w6Preparation% ProviderReadCache.tries) reached
+    let .ok leaf := lookup accounts.root (nibbleKey fixture.addressHash) | none
+    let rootOf (trie : IncrementalMPT) : Hash32 := Id.run (mptRoot consts.emptyTrieRoot trie)
+    let populated := warm || !cleared
+    let cacheSize := if populated then 1 else 0
+    return roots.size == 1 && roots[address]? == some expected && accounts.secured &&
+      rootOf accounts == fixture.parent && leaf == some (encodeAccount fixture.account fixture.oldStorage) &&
+      addressRoots.size == cacheSize && tries.size == cacheSize &&
+      addressRoots[address]? == (if populated then some fixture.oldStorage else none) &&
+      (tries[fixture.parent]?.map rootOf) == (if populated then some fixture.parent else none)
+  ) : Option Bool).getD false
+
+private def orderedPreparationSlots : Bool :=
+  let slot1 : Bytes32 := FixedBytes.ofNat 1
+  let slot2 : Bytes32 := FixedBytes.ofNat 2
+  let slot3 : Bytes32 := FixedBytes.ofNat 3
+  let slot4 : Bytes32 := FixedBytes.ofNat 4
+  let value := U256.ofNat 5
+  let patch := (∅ : Std.ExtTreeMap Bytes32 U256)
+    |>.insert slot1 value |>.insert slot2 U256.zero |>.insert slot3 value |>.insert slot4 U256.zero
+  (w6Preparation% orderedSlots) patch [slot4, slot3, slot2, slot1] ==
+    [(slot3, value), (slot1, value), (slot4, U256.zero), (slot2, U256.zero)]
+
+#guard orderedPreparationSlots
+
+#guard checkPreparation [(FixedBytes.ofNat 24, U256.ofNat 2)]
+  (hash 0x4f254ddf0817ad508a3cbaaf996c3156849625ca6d69f877d6a7293d7f19978d) false false
+
+#guard checkPreparation [(FixedBytes.ofNat 24, U256.ofNat 2)]
+  (hash 0x4f254ddf0817ad508a3cbaaf996c3156849625ca6d69f877d6a7293d7f19978d) false true
+
+#guard checkPreparation []
+  (hash 0xe269c14fd03de119c5afc3b7551efde812e9edf4d31a790bb48b6fc822d0e1f3) false false
+
+#guard checkPreparation [] HashConsts.literals.emptyTrieRoot true false
+
+#guard checkPreparation [] HashConsts.literals.emptyTrieRoot true true
 
 private def replayMissingLeafFixture : Option ReplayFixture :=
   prepareReplay (HashConsts.query (m := Id))
