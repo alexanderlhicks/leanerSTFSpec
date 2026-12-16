@@ -3,6 +3,7 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 -/
 
 import STFSpec.Base.IntegerBytes
+import STFSpec.Curve.Internal.BlsG2MapReference
 import STFSpec.Curve.Point
 import STFSpec.Curve.Internal.MsmKernel
 import STFSpec.Field.Moduli
@@ -1515,6 +1516,63 @@ private theorem mapEntryResult_satisfies {m : Type → Type} [Monad m] [LawfulMo
       (pure (mapEntryResult width price decode finish input entry)) := by
   exact ⟨pure ⟨_, mapEntryResult_meter width price decode finish input entry⟩,
     map_pure _ _⟩
+
+private abbrev clearedG2 := STFSpec.Curve.Internal.BlsG2MapReference.mapFp2ToG2CanonicalRef
+
+private def bls12MapFp2ToG2Action {m : Type → Type} [Monad m]
+    (cfg : VmConfig) : PrecompileFn m :=
+  fun input meter => pure (mapG2Result cfg clearedG2 input meter)
+
+/-- Admit and pay for a BLS12-381 field pair before mapping it to G2.
+EELS `vm/precompiled_contracts/bls12_381/bls12_381_g2.py:137–151`. -/
+def bls12MapFp2ToG2 {m : Type → Type} [Monad m] [KeccakQuery m]
+    (cfg : VmConfig) : PrecompileFn m :=
+  bls12MapFp2ToG2Action cfg
+
+private theorem bls12MapFp2ToG2_eq {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig)
+    (input : Bytes) (meter : GasMeter) :
+    bls12MapFp2ToG2 (m := m) cfg input meter =
+      pure (mapEntryResult 128 cfg.costs.precompileBlsG2Map bytesToFq2
+        (fun value => g2ToBytes (clearedG2 value)) input meter) := rfl
+
+private theorem bls12MapFp2ToG2_meter {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m]
+    (cfg : VmConfig) (input : Bytes) (meter : GasMeter) :
+    SatisfiesM (MeterOk meter) (bls12MapFp2ToG2 (m := m) cfg input meter) :=
+  mapEntryResult_satisfies 128 cfg.costs.precompileBlsG2Map bytesToFq2
+    (fun value => g2ToBytes (clearedG2 value)) input meter
+
+private theorem bls12MapFp2ToG2_wrongWidth (cfg : VmConfig) (input : Bytes) (meter : GasMeter)
+    (wrong : input.size ≠ 128) :
+    bls12MapFp2ToG2 (m := Id) cfg input meter = .halt .invalidParameter :=
+  mapEntryResult_wrongLength 128 cfg.costs.precompileBlsG2Map bytesToFq2
+    (fun value => g2ToBytes (clearedG2 value)) input meter wrong
+
+private theorem bls12MapFp2ToG2_unpaid (cfg : VmConfig) (input : Bytes) (meter : GasMeter)
+    (width : input.size = 128) (insufficient : meter.gasLeft < cfg.costs.precompileBlsG2Map) :
+    bls12MapFp2ToG2 (m := Id) cfg input meter = .halt .outOfGas :=
+  mapEntryResult_unaffordable 128 cfg.costs.precompileBlsG2Map bytesToFq2
+    (fun value => g2ToBytes (clearedG2 value)) input meter width insufficient
+
+private theorem bls12MapFp2ToG2_rejected (cfg : VmConfig) (input : Bytes) (meter : GasMeter)
+    (width : input.size = 128) (affordable : cfg.costs.precompileBlsG2Map ≤ meter.gasLeft)
+    (fault : ExceptionalHalt) (rejected : bytesToFq2 input = .error fault) :
+    bls12MapFp2ToG2 (m := Id) cfg input meter = .halt fault :=
+  mapEntryResult_rejected 128 cfg.costs.precompileBlsG2Map bytesToFq2
+    (fun value => g2ToBytes (clearedG2 value)) input meter width affordable fault rejected
+
+private theorem bls12MapFp2ToG2_success (cfg : VmConfig) (input : Bytes) (meter : GasMeter)
+    (width : input.size = 128) (affordable : cfg.costs.precompileBlsG2Map ≤ meter.gasLeft)
+    (value : Fq2) (admitted : bytesToFq2 input = .ok value) :
+    bls12MapFp2ToG2 (m := Id) cfg input meter =
+      .ok { meter with gasLeft := meter.gasLeft - cfg.costs.precompileBlsG2Map }
+        (g2ToBytes (clearedG2 value)) :=
+  mapEntryResult_success 128 cfg.costs.precompileBlsG2Map bytesToFq2
+    (fun point => g2ToBytes (clearedG2 point)) input meter width affordable value admitted
+
+private theorem bls12MapFp2ToG2_successWidth (value : Fq2) :
+    (g2ToBytes (clearedG2 value)).size = 256 :=
+  g2ToBytes_size _
 
 section MapControls
 

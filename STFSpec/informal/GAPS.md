@@ -288,13 +288,15 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   [V]).
 - **SSWU and isogeny execution and proofs.** The fixed data are supplied, and
   both private references execute their literal SSWU and isogeny (§3).
-  Field installation, public map interfaces, all-input correspondence of
-  the homogeneous coefficients, sign and exception proofs, and byte-exact
-  mapping remain open.
+  The canonical G2 bridge supplies the standalone EthPrecompiles entry.
+  Field installation, public curve map interfaces, all-input correspondence
+  of the homogeneous coefficients, sign and exception proofs, and an
+  all-input byte-exact mapping law remain open.
 - **Effective cofactor clearing (R8).** Both constants and the single
-  multiplication in each private reference are supplied (§3). The public
-  operations, tracked subgroup proofs, wire and wrapper composition and
-  cost gates remain open. EELS
+  multiplication in each private reference are supplied (§3). The standalone
+  G2 entry supplies local wire and wrapper composition through the bridge.
+  Public curve operations, tracked subgroup proofs, G1 wire and wrapper
+  composition and whole-precompile cost gates remain open. EELS
   and py-ecc multiply by `h_eff`. Cryptography-specs uses the ψ
   endomorphism (`HashToCurve.lean:224–245`) [V]. The equivalence of that
   G2 algorithm with multiplication by `h_eff` on `E'(Fq2)` remains
@@ -1366,8 +1368,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **BLS12-381 map entries:** The private width, payment, field-admission,
   normalized output and meter laws are supplied (§§3–4 and 7). The
-  once-cleared map providers, standalone entries and installed table
-  remain open. The local controls do not establish group or guest agreement.
+  standalone G2 entry uses the canonical once-cleared reference. The G1
+  entry, installed table, all-input map correspondence, Q83 normal forms
+  and whole-precompile gates remain open.
 
 - **KZG tag owner:** The PointEvaluation tag aliases `Kzg.versionedHashVersionKzg`.
   Pinned EELS also defines the tag in `forks/amsterdam/transactions.py:64`.
