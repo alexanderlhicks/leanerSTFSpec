@@ -337,11 +337,13 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   conformance runtime (the number of pairings in the corpus has not been counted).
 - **KZG G1 validation (R6).** The two wire widths and canonical infinity bytes are supplied.
   The validators, decoded commitment and proof types, and caller checks remain open.
-- **Setup certificate and assumptions** (R7, Q42). The fixed source bytes are supplied.
-  Supply the fixed-point certificate and exact source comparison for the selected carrier.
-  Connect its subgroup check to the mathematical G2 group. KZG completeness also needs the
-  independent `SetupConsistent` ceremony hypothesis relating the point to the G1 setup.
-  The policy for a separate ceremony transcript check remains open.
+- **Setup certificate and assumptions** (R7, Q42). The private reference certificate is
+  supplied. The complete pinned-decoder comparison is out of tree. The repository does not
+  commit it. Prove ordinate uniqueness in the corresponding quadratic field model. Materialize
+  public `Kzg.tauG2` and transport the certificate and comparison to the selected carrier (D6).
+  Connect its arithmetic subgroup test to the mathematical G2 group. KZG completeness also
+  needs the independent `SetupConsistent` ceremony hypothesis relating the point to the G1
+  setup. The policy for a separate ceremony transcript check remains open.
 - **KZG binding proof**: the `q`-SDH reduction is not formalised anywhere we know of in Lean;
   VCV-io has no KZG or pairing-group definitions [V: grep of VCV-io at `f5119c6`]. The statement is
   `EthSecurity`'s (DECISIONS Q44).
