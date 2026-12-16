@@ -4,14 +4,17 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 
 import STFSpec.Commit.Decoder
 import STFSpec.Commit.Lookup
+import STFSpec.State.PreState
 import STFSpec.StateCommit.AccountDecode
 import STFSpec.StateCommit.StorageDecode
+import STFSpec.StateWitness.CodeDB
 
 /-!
 # Witness trie reads
 
 Library `EthStateWitness`. Account and storage reads share one success-only memo of
 secured tries. The address table records the storage roots of successful account reads.
+The private provider carries both tables in pure `StateM`.
 Spec guidance: `STFSpec/informal/modules/EthStateWitness.md` W2–W4, W10 and §7.
 -/
 
@@ -261,6 +264,76 @@ private theorem readStorage_forwards_account_failure (ctx : ReadContext) (parent
       ((.error problem, updated), reached) := by
   unfold readStorage
   simp only [absent, StateT.run_bind, failed]
+  rfl
+
+/-- The two read tables in one concrete witness execution (F6). -/
+private structure ProviderReadCache where
+  /-- Storage roots recorded by successful account reads. -/
+  addresses : AddressRoots
+  /-- Secured tries recorded by successful acquisitions. -/
+  tries : ReadMemo
+
+/-- The startup cache of a witness execution: an empty address table and an empty trie
+memo. -/
+private def ProviderReadCache.empty : ProviderReadCache := ⟨∅, ∅⟩
+
+/-- The initial address table has no bindings and the initial trie memo is sound. -/
+private theorem ProviderReadCache.empty_sound (ctx : ReadContext) :
+    (∀ address : Address, ProviderReadCache.empty.addresses[address]? = none) ∧
+      ReadMemo.Sound ctx ProviderReadCache.empty.tries := by
+  refine ⟨?_, ReadMemo.empty_sound ctx⟩
+  intro address
+  simp [ProviderReadCache.empty]
+
+/-- A state root action over the complete block diff, run in the provider's cache monad.
+The caller supplies it. -/
+private abbrev RootProvider := BlockDiff → StateM ProviderReadCache (Except WitnessError Hash32)
+
+/-- Install the witness reads in the existing `PreState` fields and forward the supplied
+root action. EELS `src/ethereum/forks/amsterdam/witness_state.py:75–81,96–137` at the pin. -/
+private def cachedProvider (ctx : ReadContext) (parent : Hash32) (codes : CodeDB)
+    (root : RootProvider) : PreState (StateM ProviderReadCache) :=
+  { getAccount? := fun address cache ↦
+      let ((observed, addresses), tries) :=
+        (readAccount ctx parent address cache.addresses).run cache.tries
+      (observed, ⟨addresses, tries⟩)
+    getStorage := fun address slot cache ↦
+      let ((observed, addresses), tries) :=
+        (readStorage ctx parent address slot cache.addresses).run cache.tries
+      (observed, ⟨addresses, tries⟩)
+    getCode := fun digest cache ↦ (codes.getCode ctx.consts digest, cache)
+    stateRoot := root }
+
+/-- Running the account field on a cache runs `readAccount` on its address table and trie
+memo and returns the reader's complete result with both reached tables. -/
+private theorem cachedProvider_getAccount_run (ctx : ReadContext) (parent : Hash32)
+    (codes : CodeDB) (root : RootProvider) (address : Address) (cache : ProviderReadCache) :
+    ((cachedProvider ctx parent codes root).getAccount? address).run cache =
+      let ((observed, addresses), tries) :=
+        (readAccount ctx parent address cache.addresses).run cache.tries
+      (observed, ⟨addresses, tries⟩) := rfl
+
+/-- Running the storage field on a cache runs `readStorage` on its address table and trie
+memo and returns the reader's complete result with both reached tables. -/
+private theorem cachedProvider_getStorage_run (ctx : ReadContext) (parent : Hash32)
+    (codes : CodeDB) (root : RootProvider) (address : Address) (slot : Bytes32)
+    (cache : ProviderReadCache) :
+    ((cachedProvider ctx parent codes root).getStorage address slot).run cache =
+      let ((observed, addresses), tries) :=
+        (readStorage ctx parent address slot cache.addresses).run cache.tries
+      (observed, ⟨addresses, tries⟩) := rfl
+
+/-- Running the code field on a cache returns `CodeDB.getCode` with the caller's
+constants and leaves the cache unchanged. -/
+private theorem cachedProvider_getCode_run (ctx : ReadContext) (parent : Hash32)
+    (codes : CodeDB) (root : RootProvider) (digest : Hash32) (cache : ProviderReadCache) :
+    ((cachedProvider ctx parent codes root).getCode digest).run cache =
+      (codes.getCode ctx.consts digest, cache) := rfl
+
+/-- The root field is the supplied root action. -/
+private theorem cachedProvider_stateRoot (ctx : ReadContext) (parent : Hash32)
+    (codes : CodeDB) (root : RootProvider) :
+    (cachedProvider ctx parent codes root).stateRoot = root :=
   rfl
 
 end STFSpec.StateWitness.WitnessBackend
