@@ -1581,8 +1581,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   and ancestor authentication remain open.
 
 - **Raw chain context.** The three-field carrier and its private field
-  checks are supplied (§§3–5 and 7). Connect the private R-EB body entry to
-  execution. The EthStateless authenticated-history caller remains open.
+  checks are supplied (§§3–5 and 7). The private R-EB composition uses
+  this context for its supplied body. The production body and the
+  EthStateless authenticated-history caller remain open.
 
 - **Block access list:** the six raw records, outer array alias, six forward
   RLP models, typed hash and standalone Q101 gas-limit validator are supplied
@@ -1715,14 +1716,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   calls the gate before header validation and uses the accepted size for
   the final index proof. The packed fold materializes one legacy transaction
   wire at a time. Composed cost and host-resource evidence remain open.
-- **Prepared body entry (R-EB/R-AB).** The private environment projection and
-  initial accumulator carry the admitted state and final BAL index proof
-  (§§3–4 and 7). The ordered caller still needs to pass them into the actual
-  body and use the proof when setting the final index.
-- **Post-body commitments** (R-EB steps 6–9) are supplied for a reached
-  accumulator (§§3–4 and 7). The actual body caller must supply that
-  accumulator. Source trie and witness-root correspondence, provider
-  coherence and the public checked and guest entries remain open.
+- **Checked block composition (R-EB/R-AB).** The private composition
+  passes the admitted state and final BAL index proof to a supplied
+  body. It checks the reached accumulator only on body success
+  (§§3–4 and 7). Supply the production body and use the proof when
+  setting the final index. Source trie and witness-root correspondence,
+  provider coherence and the public checked and guest entries remain open.
 - **Sender recovery and block execution (P1, O5, X16).** Implement the ordered pipeline and sender recovery in §§2 and 5, and discharge the tests and laws in §§4 and 7. The D26 curve adapter and the refinement of signature failures to indexed transaction errors remain open. For a direct `recover_sender` call with `v < 35` outside `{27, 28}`, bad `r` or `s` still fails at its own guard. With valid scalars the source raises `AssertionError` in normal Python and `OverflowError` from checked subtraction with assertions disabled. R-PT 3 excludes these direct cases and also rejects a legacy chain ID that overflows U64 before recovery. The total completion and precise diagnostic for direct calls with malformed `v` remain open. EELS `transactions.py:860–875,892–906` and `fork.py:1044–1051` [V at `59c1473d`].
 - **Ancestor tracking (X16).** `apply_body` no longer calls `track_ancestor_access` after the EIP-2935 system call (PR #3657; EthState §10). R-AB gives the current call sequence.
 
