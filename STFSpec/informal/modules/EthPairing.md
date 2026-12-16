@@ -1,6 +1,6 @@
 # `EthPairing`: BN254 and BLS12-381 pairings, pairing checks and KZG verification
 
-*Status: informal specification, draft; KZG G1 wire constants and setup bytes supplied. Date: 2026-12-06. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. KZG G1 wire constants, setup bytes and the private setup reference certificate are supplied. Date: 2026-12-16. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D21 · questions: B13/Q40/Q42, Q39, Q44, Q45.*
 
 Tags: **[V]** verified against pinned source or by running the pinned dependency; **[I]**
@@ -103,7 +103,7 @@ where EELS raises, `.ok false` where the pairing check fails.
 | `crypto/kzg.py::BYTES_PER_COMMITMENT` | 55 | `Kzg.bytesPerCommitment : Nat` | Supplied, 48 bytes |
 | `crypto/kzg.py::BYTES_PER_PROOF` | 56 | `Kzg.bytesPerProof : Nat` | Supplied, 48 bytes |
 | `crypto/kzg.py::G1_POINT_AT_INFINITY` | 58 | `Kzg.g1PointAtInfinity : ByteArray` | Supplied, `0xc0 ‖ 0⁴⁷` |
-| `crypto/kzg.py::KZG_SETUP_G2_MONOMIAL_1` | 62 | `Kzg.setupG2Monomial1Bytes`, `Kzg.tauG2 : Bls12381.G2Proj` | R7 |
+| `crypto/kzg.py::KZG_SETUP_G2_MONOMIAL_1` | 62, 164 | `Kzg.setupG2Monomial1Bytes`, private `tauReference` and `tauReference_certificate` | R7 supplies the bytes and reference certificate. Public `Kzg.tauG2 : Bls12381.G2Proj` remains planned. |
 | `crypto/kzg.py::validate_kzg_g1` | 77 | `Kzg.validateKzgG1 : ByteArray → Except KzgError Bls12381.G1Proj` | R6 |
 | `crypto/kzg.py::bytes_to_kzg_commitment` | 88 | `Kzg.bytesToKzgCommitment` | |
 | `crypto/kzg.py::bytes_to_kzg_proof` | 107 | `Kzg.bytesToKzgProof` | |
@@ -118,8 +118,9 @@ effects or failure paths. They do not perform R6 validation.
 The supplied `Kzg.setupG2Monomial1Bytes : ByteArray` is a closed constant in
 [`KzgSetup.lean`](../../Pairing/KzgSetup.lean). It gives all 96 pinned bytes in source order.
 The operation takes no inputs, has no effects and cannot fail. The `KzgSetupBytesControls`
-width and complete literal guards discharge the byte contract in R7. The decoded `tauG2`
-and its certificate remain open.
+width and complete literal guards discharge the byte contract in R7. The same module stores
+the six canonical coefficients in a private `Proj (Fp2 (PrimeFieldRef Bls12381.q))`.
+The proof-only reference certificate is in §7.
 
 The KZG items owned elsewhere: the versioned-hash items (need SHA-256) are in `EthPrecompiles`;
 the scalar-field items are in `EthField`; the point-type aliases are in `EthCurve`.
@@ -158,8 +159,10 @@ EthPrecompiles owns `VERSIONED_HASH_VERSION_KZG` (`:54`) in `STFSpec.Precompiles
     the complete 48-byte infinity encoding through the public facade;
   - fixed setup bytes (R7): `KzgSetupBytesControls` checks the exact width and all pinned bytes
     through the public facade;
-  - fixed setup point (R7): compare exact recompression and all six canonical projective
-    coefficients with the pinned decode. Check the finite, curve and order conditions;
+  - fixed setup reference point (R7): the focused control compares all 96 recompressed bytes
+    and all six canonical projective coefficients with the EELS setup decoder at `59c1473d`.
+    The private certificate checks the finite, curve and order conditions on the reference
+    point. The selected-carrier comparison remains open;
   - adversarial: KZG commitment/proof that is on the curve but outside G1; non-canonical infinity
     encodings; `z = r`, `y = 2^256 − 1`; a Miller-loop input where a line denominator vanishes
     (`linefunc` vertical-line branch, `optimized_pairing.py:131–146`).
@@ -245,6 +248,13 @@ as the legible reference. `@[csimp]` is banned.
 
 ## 7. Contract and laws
 
+- [C] **Fixed setup reference certificate (R7, Q42).** The private certificate checks both
+  canonical x limbs, the nonzero second word, all three flags and exact recompression. It
+  proves `z = (1, 0)`, the ordinate equation and the opposite ordinate's different sign.
+  It also proves finiteness, the projective curve predicate and the arithmetic subgroup test
+  at order `r`. The scalar proof uses the supplied `Proj.mulNat` equation on the reference
+  operations. The ordinate uniqueness proof in the quadratic field model and transport to
+  the selected carrier remain open.
 - [C] On admitted inputs, `pairingCheck l` is true exactly when the product of the
   mathematical model pairings is one. The two-pair BLS12-381 check agrees with the list check
   on `[a, b]` using the multiplicative law of final exponentiation. The executable-to-model
@@ -338,11 +348,13 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   conformance runtime (the number of pairings in the corpus has not been counted).
 - **KZG G1 validation (R6).** The two wire widths and canonical infinity bytes are supplied.
   The validators, decoded commitment and proof types, and caller checks remain open.
-- **Setup certificate and assumptions** (R7, Q42). The fixed source bytes are supplied.
-  Supply the fixed-point certificate and exact source comparison for the selected carrier.
-  Connect its subgroup check to the mathematical G2 group. KZG completeness also needs the
-  independent `SetupConsistent` ceremony hypothesis relating the point to the G1 setup.
-  The policy for a separate ceremony transcript check remains open.
+- **Setup certificate and assumptions** (R7, Q42). The private reference certificate and
+  complete pinned-decoder comparison are supplied. Prove ordinate uniqueness in the
+  corresponding quadratic field model. Materialize public `Kzg.tauG2` and transport the
+  certificate and comparison to the selected carrier (D6). Connect its arithmetic subgroup
+  test to the mathematical G2 group. KZG completeness also needs the independent
+  `SetupConsistent` ceremony hypothesis relating the point to the G1 setup. The policy for
+  a separate ceremony transcript check remains open.
 - **KZG binding proof**: the `q`-SDH reduction is not formalised anywhere we know of in Lean;
   VCV-io has no KZG or pairing-group definitions [V: grep of VCV-io at `f5119c6`]. The statement is
   `EthSecurity`'s (DECISIONS Q44).
