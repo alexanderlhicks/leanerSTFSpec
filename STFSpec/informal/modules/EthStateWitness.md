@@ -65,7 +65,38 @@
   replay defaults. Q146 projects the fresh decoder error at the root
   passed to the reached acquisition (§7).
 - W7. **History condition.** Step 4's default means EELS's root depends on which addresses were looked up earlier. `EthState` guarantees every address in `accountChanges` was looked up (`AccountWritesLookedUp`, `EthState` R32). Under that condition, at concrete Id with its stable hash interpretation, looking the account up again (deterministic, and certain to succeed because it succeeded before) gives the same storage root; the Id prototype does so and needs no mutable cache. This is a reachable-value argument, not a generic stateful/failing-query effect equivalence (Q55).
-- W8. **Order.** Preserve account first-write order and both storage-address and storage-slot first-write orders in BlockDiff. Step 1 partitions each ordered slot list into nonzero writes followed by zero writes, preserving order within each group. No map iteration substitutes for those lists. Step 3's storage-root-only rewrites of present accounts are conjectured to commute, but this needs proof for every accepted encoding, **including failures and observations**, before choosing a deterministic set order. Cross-address independence does not alone establish identical failure priority. This is F7 (open): `storageClears` has no clear order, so either prove the commutation or add a clear order to `BlockDiff` (`EthState` §7.5). A prototype's traversal (storage-address order, then the remaining clears in key order) is not adopted, and a first-clear order alone does not reproduce Python set iteration. The account, storage-address and slot orders are settled by B1.
+- W8. **Order.** W6 steps 1 and 4 use the B1 storage-address and account
+  first-write orders. Step 1 partitions the stored slot order into nonzero
+  writes followed by zero writes and keeps the order within each group.
+
+  The candidate for step 3 enumerates eligible addresses once in ascending
+  order. Form the eligible set from the union of the outer storage-patch
+  keys and clear keys, then remove every explicit account-change key.
+  A present empty storage map contributes its address. An explicit
+  tombstone excludes its address.
+
+  For distinct complete eligible schedules, prove that the complete
+  successful roots or the complete guest O4 outcomes agree on a named
+  reached concrete `Id` domain with its local premises. The existing
+  collision alternative identifies two distinct eligible addresses with
+  distinct address preimages and the same Keccak digest. Its proved
+  premises include Q105, an explicit account-change key for every clear,
+  common successful ordered storage preparation and fresh account decode,
+  complete duplicate-free eligible lists, and a common explicit suffix
+  whose writes agree with the diff. The reached setter error adapter still
+  owes its O4 classification (W9).
+
+  Under matching schedules, compare the exact first reached typed result
+  at the corresponding stage using that stage's projection. Include a
+  failed original W3 read-trie acquisition and the Q145 results. On matched
+  preparation and the process's filtered order, compare the ordered
+  address-key projection after successful original W3 read-trie acquisition.
+  Retain the full traces and identify any
+  additional reached queries for encoded trie nodes. Q55 still requires
+  exact query occurrence, preimage, answer, order and first-failure fidelity
+  within each reached Lean action. Q146 governs the fresh acquisitions in
+  W6 steps 1 and 2. Q55 owns the separate generic oracle coupling.
+  Production step-3 order remains open.
 - W9. **Typed witness failures are O4** and become `false` (`stateless.py:294`): missing root preimage, malformed reachable node, stub on a lookup/update path or collapsing onto a stub, missing code, and leaf-decoding failures (`EthStateCommit` SC5–SC6). Underlying Q55 query-monad failures propagate in their original channel until the caller's owning adapter; no new O4/O11/O12 projection is supplied.
 - W10. **Read-memo ownership** (F6 and ARCHITECTURE §7). One witness backend
   owns one initially empty memo. The root is sufficient as the key only with
@@ -106,7 +137,7 @@
 
 EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and the trie decoder and lookup used by W2–W4. EthStateCommit owns `_decode_account_from_leaf` and storage-leaf decoding (SC5–SC6).
 
-**External semantics.** `ethereum_rlp.rlp` decodes leaves (`EthStateCommit`). Python dicts preserve insertion order in W6 steps 1 and 4. Step 3 follows Python's hash-dependent set order. F7 requires agreement in failures and observations as well as roots (W8).
+**External semantics.** `ethereum_rlp.rlp` decodes leaves (`EthStateCommit`). Python dicts preserve insertion order in W6 steps 1 and 4. Step 3 follows the process's Python set order. W8 specifies how F7 compares that traversal with a candidate schedule.
 
 ## 4. Tests
 
@@ -127,6 +158,7 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
   per input for `CodeDB.getCode`. The read returns the complete `60425000` bytes
   or the exact typed missing-code hash and leaves the query trace unchanged.
 - **`core` `#guard` cases:** a malformed storage trie never accessed (accepted); a malformed account-trie node off every path (rejected, even for a block that reads no account before root computation); a storage read of an account without storage (no decode); account-trie delete whose collapse needs a stub sibling, with the insertion ordered before and after it (W8 step 4); a pure storage clear of an untouched-account address (step 3); `getAccount?` failure surfacing first in `getStorage`; missing code; history condition: a root computation whose `accountChanges` address was never looked up (EELS uses `EMPTY_TRIE_ROOT`; documents why W7's precondition matters).
+- **F7 comparisons (W8).** For matching schedules, record the reached preparation and the process's filtered step-3 order. Compare the exact first reached typed result at the corresponding stage and the ordered address-key projection after successful original W3 read-trie acquisition. Retain the full traces. For differing complete schedules, use the complete root or guest O4 outcome as the comparison on the stated reached domain.
 - **Differential:** against `EthStateFull` on complete witnesses (identical roots); against EELS `WitnessState` on random pruned witnesses (bug-finding).
 
 - **Raw memoized reads (W2/W10).** Out-of-tree checks use the actual private
@@ -432,7 +464,7 @@ The historical storage baseline repeats work that the source shares by root
   stay fresh, and its prerequisite and original-account reads still use W3.
   W7 owns the address-cache history premise. Q55 owns generic query-effect
   agreement. The historical account thunk can retain a failed acquisition.
-- [C] **Order laws:** step-3 commutation (W8; F7, open) and step-1 independence still need proofs. Slot iteration uses the diff's stored order, filtered into the nonzero and zero groups, so no insert/delete group commutation premise is required by the working interface.
+- [C] **Order laws.** Prove the reached F7 comparison for step 3 under W8 and establish step-1 independence. Slot iteration uses the diff's stored order within the nonzero and zero groups.
 
 ### Informal correctness argument
 
@@ -444,9 +476,9 @@ the full code/node preimage set, EthCommit lenient decoding laws, immutable
 pre-state queries and read-before-write for changed accounts. The historical
 `WitnessBackend.WF` form in §5 uses the thunk comparison instead.
 
-**Argument.** Build node and code dictionaries in input order with the reference's duplicate-key policy. Lookup authenticates the relevant path and updates the account storage-root cache. On a reachable trace, read-before-write records a storage root for every explicitly changed account. When replay uses that cache entry, the concrete Id provider can repeat the successful immutable read to obtain the same root (W7). Root computation processes storage addresses in the order retained in BlockDiff, with nonzero writes before zero deletions and slot order preserved within each group. It decodes the account trie afresh, applies the storage-root-only rewrites in source set order, then applies the explicit account changes in first-write order. Induct over these operations, applying the path/update agreement or extracting a collision. Preserve original raw encodings of unchanged nodes.
+**Argument.** Build node and code dictionaries in input order with the reference's duplicate-key policy. Lookup authenticates the relevant path and updates the account storage-root cache. On a reachable trace, read-before-write records a storage root for every explicitly changed account. When replay uses that cache entry, the concrete Id provider can repeat the successful immutable read to obtain the same root (W7). Root computation processes storage addresses in the order retained in BlockDiff, with nonzero writes before zero deletions and slot order preserved within each group. EELS decodes the account trie afresh, applies the storage-root-only rewrites in its set order and applies the explicit account changes in first-write order. W8 gives the proof standard for comparing step-3 schedules. Induct over these operations, applying the path/update agreement or extracting a collision. Preserve original raw encodings of unchanged nodes.
 
-**Open obligations.** Establish agreement for the storage-root-only traversal for all accepted witness encodings, including failures and observations as well as roots (F7). Complete cache-history reachability and implement the collision extractor including σ's code bytes. Canonical full-state agreement is conditional; witness availability and host-resource compatibility cannot be deduced from the root alone.
+**Open obligations.** Prove the reached F7 comparison in W8 and the setter error projection under W9 before selecting the production step-3 order. Complete cache-history reachability and implement the collision extractor including σ's code bytes. Canonical full-state agreement is conditional; witness availability and host-resource compatibility cannot be deduced from the root alone.
 
 See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [REVIEW](../REVIEW.md) for implementation gates. This is a conditional informal argument, not a completed Lean proof.
 
@@ -467,10 +499,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - Q145 (accepted): use the requested root for reached malformed trie errors in W3 and W4 (§7).
 - Q146 (accepted): use the requested root for a reached malformed fresh W6 acquisition (§7). Implementation is tracked in §10.
 - NEW-STATE-1 (from `EthState`): resolved: DECISIONS B1 (Q29).
-- NEW-WIT-1: resolved: DECISIONS B1 (Q36); only the clear order remains (F7).
+- NEW-WIT-1: resolved: DECISIONS B1 (Q36). F7 separately governs step 3.
 - NEW-WIT-2: resolved: DECISIONS B4 (Q37): no construction-time decoding (W11).
 - F6 selects the shared concrete read policy and the internal runtime carrier (W2/W10). The private provider is supplied. Integrated refinement remains open (§10).
-- F7 (open): clear iteration order in W6 step 3 (W8).
+- F7 (comparison scope approved): use the reached comparison in W8. Production step-3 order remains open.
 
 ## 10. Gaps
 
@@ -482,7 +514,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   availability and guest error classification remain open.
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
-- **Order equivalences** (W8 step 3, which is F7, open; insert/delete groups) are unproved. A minimal example establishes step-4 order dependence [executed at `e1a316a0`]. No fixture in `tests-zkevm@v21.0.0` tests it on the account trie.
+- **Witness step-3 order (F7, W8).** Prove the reached cross-schedule result for the ascending candidate and the matching-schedule typed result and observation comparison. Prove the setter error projection to O4 (W9). Production order, step-1 independence and generic oracle coupling remain open. A minimal example establishes step-4 order dependence [executed at `e1a316a0`]. No fixture in `tests-zkevm@v21.0.0` tests it on the account trie.
 - **Generic action lifetime (Q55).** Prove sequencing at reached W2 decoder calls, successful-result ownership and lifetime, first-failure behavior and
   the adapter. Stable Id results do not prove generic stateful or failing-query
   equivalence.
