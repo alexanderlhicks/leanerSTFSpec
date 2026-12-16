@@ -1,6 +1,6 @@
 # `EthStateless`: the stateless guest (bytes → bytes), payload validation and header chain
 
-*Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer, zero sentinel, selected input decoder with its canonicality proof, execution request group encoder, R7 ordered versioned-hash guard, nominal payload error carrier and guest outcome projection supplied. Guest execution remains open. Date: 2026-12-15. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer, zero sentinel, selected input decoder with its canonicality proof, execution request group encoder, R4 header-chain validator, R7 ordered versioned-hash guard, nominal payload error carrier and guest outcome projection supplied. Guest execution remains open. Date: 2026-12-15. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F4, F6, F13, F14, F18, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D13, D14, D18, D19 · questions: B12 (Q4), Q5, Q6/Q20, Q80, Q81, Q87, Q88, Q141, Q142, O2, O13.*
 
 Source references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** marks a claim checked by reading the pinned source or by running the pinned EELS or the pinned fixtures (environment and reproduction: [REVIEW §2](../REVIEW.md)); **[I]** marks an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -22,8 +22,9 @@ Limits that must be enforced by decoding, not later: witness state nodes ≤ `MA
 
 **R3. Request root (O2).** `computeNewPayloadRequestRoot` must return SSZ `hash_tree_root(new_payload_request)` (`stateless.py:210–216`). It is outside the inner handler in EELS (`stateless.py:261–263`), so a failure there gives the sentinel. In the spec it is a total function of a decoded value, so O2 has no reachable constructor; the spec must *prove* this ([T] L-root) rather than silently drop the row, and adds a constructor only if that proof fails (DECISIONS §3, O2). L-root must discharge the two candidate sites that the failure ledger (maintained outside this repository) leaves unresolved at `stateless.py:216` (the `hash_tree_root()` call and the `Hash32(…)` constructor). The only EELS test reaching O2 monkeypatches `hash_tree_root` to raise (`tests/json_loader/test_stateless_guest.py:558–578` [V]); it has no spec analogue.
 
-**R4. Header chain (O3, O3a).** `validateHeaders` follows `stateless.py:230–252`
-[V] in order.
+**R4. Header chain (O3, O3a).** `validateHeaders` in
+`STFSpec/Stateless/HeaderChain.lean` follows `stateless.py:230–252` [V]
+in order.
 
 1. Check `len ≤ 256`. R2 already establishes this bound on valid SSZ input.
    See CONTRACT §4 for failure precedence.
@@ -110,7 +111,7 @@ The payload's BAL bytes are only hashed at this level; `execute_block` compares 
 
 | EELS item | Line | Spec declaration | Notes |
 |---|---|---|---|
-| `forks/amsterdam/stateless.py::MAX_WITNESS_HEADERS` | 32 | `maxWitnessHeaders : Nat` | supplied transparent alias of `Fork.Amsterdam.MAX_WITNESS_HEADERS` (F8); the actual witness schema uses it as the SSZ list limit (`STFSpec/Stateless/ExecutionWitnessSsz.lean`); the R4 assert remains a future consumer |
+| `forks/amsterdam/stateless.py::MAX_WITNESS_HEADERS` | 32 | `maxWitnessHeaders : Nat` | supplied transparent alias of `Fork.Amsterdam.MAX_WITNESS_HEADERS` (F8); the actual witness schema uses it as the SSZ list limit (`STFSpec/Stateless/ExecutionWitnessSsz.lean`). The R4 validator checks the same bound before decoding |
 | `forks/amsterdam/stateless.py::MAX_BYTES_PER_CODE` | 33 | `maxBytesPerCode : Nat` | supplied transparent alias of `Fork.Amsterdam.MAX_BYTES_PER_CODE` (F8) |
 | `forks/amsterdam/stateless.py::MAX_BYTES_PER_HEADER` | 34 | `maxBytesPerHeader : Nat` | supplied transparent alias of `Fork.Amsterdam.MAX_BYTES_PER_HEADER` (F8) |
 | `forks/amsterdam/stateless.py::MAX_BYTES_PER_WITNESS_NODE` | 35 | `maxBytesPerWitnessNode : Nat` | supplied transparent alias of `Fork.Amsterdam.MAX_BYTES_PER_WITNESS_NODE` (F8) |
@@ -124,8 +125,8 @@ The payload's BAL bytes are only hashed at this level; `execute_block` compares 
 | `forks/amsterdam/stateless.py::StatelessInput` | 144–165 | `StatelessInput` (`STFSpec/Stateless/Input.lean`) | supplied exact three-field raw carrier and actual ordinary Q81 dictionary/certificates below; guest remains separate |
 | `forks/amsterdam/stateless.py::StatelessValidationResult` | 171–206 | `StatelessValidationResult` (`STFSpec/Stateless/Output.lean`) | supplied: complete four-field carrier; §7 output laws and §4 controls |
 | `forks/amsterdam/stateless.py::compute_new_payload_request_root` | 210 | `computeNewPayloadRequestRoot` | total (R3) |
-| `forks/amsterdam/stateless.py::_decode_header` | 219–227 | `decodeHeader` (internal, planned) | Select the two named EthBlock dictionaries in R4 order (Q141). A reached fallback follows the Amsterdam RLP error. Preserve both errors if the fallback also fails. |
-| `forks/amsterdam/stateless.py::validate_headers` | 230 | `validateHeaders` | R4 remains open. The private R2 admission law establishes the defensive count bound on decoded input. |
+| `forks/amsterdam/stateless.py::_decode_header` | 219–227 | Private `decodeHeader` in `STFSpec/Stateless/HeaderChain.lean` | Select the two named EthBlock dictionaries in R4 order (Q141). A reached fallback follows the Amsterdam RLP error. Preserve both errors if the fallback also fails. |
+| `forks/amsterdam/stateless.py::validate_headers` | 230–252 | `validateHeaders` in `STFSpec/Stateless/HeaderChain.lean` | Checks the count, completes indexed decoding, hashes the original wires in order, and reports the first broken link. Sections 4 and 7 give the controls and action equations. |
 | `forks/amsterdam/stateless.py::verify_stateless_new_payload` | 255 | `verifyStatelessNewPayload{,Checked}`, private `prepareAfterHeaders` and `prepareWitness` (`STFSpec/Stateless/Guest.lean`) | R5. The private stages consume a supplied R4 result, select the last header, build the context, acquire the constants and build the databases at 274–286. See §§4 and 7. |
 | `forks/amsterdam/stateless_guest.py::serialize_stateless_output` | 19–23 | `serializeStatelessOutput` (`STFSpec/Stateless/Output.lean`) | supplied on every raw carrier value; §7 complete layout/size/injectivity laws; §4 whole-byte controls |
 | `forks/amsterdam/stateless_guest.py::_default_failed_stateless_output` | 41–50 | `zeroSentinel` (`STFSpec/Stateless/Output.lean`) | supplied; §7 complete field and byte equations; §4 controls |
@@ -1107,7 +1108,14 @@ For every reached oracle failure, the trace ends after the failed query.
 - Typical: a minimal valid input (one parent header, empty block, empty witness DB except the root node) → `(root, true, 1, 0x1501)`; the expected root computed independently.
 - Edge: header list of length 0 (O3a), 1, 256; a BPO5-shape parent header; payload with zero requests (all lists empty → `encodeExecutionRequests = #[]`); `extra_data` of 32 bytes.
 - Adversarial: every O1 variant above; 257 headers (O1, not O3); a header decodable only as the previous fork in the middle of the chain; decode failure at j and contiguity break at i < j (decode wins); an empty transaction together with a wrong block hash (empty tx wins); an unknown tx type byte `0x05` (reported as `invalidVersionedHashes`); tx byte `0xFF`.
-- **R4 query-order control (Q141).** Exercise an accepted previous-fork header
+- **R4 header-chain controls (Q141).** Out-of-tree controls compare the
+  public validator with both pinned interpreter modes. They cover empty
+  input, previous-fork fallback, a linked mixed-fork chain, two indexed
+  decode failures and a first broken link. A later malformed wire
+  suppresses all Keccak queries even when an earlier link is broken.
+  A broken link after successful decoding retains every raw-wire query.
+  A separate Lean control checks the raw 257-header rejection.
+- **Pending R4 and R-VH query-order control (Q141).** Exercise an accepted previous-fork header
   and a scripted oracle that returns distinct answers for the identical R4
   raw and later R-VH encoded-parent preimages. Compare both ordered requests
   and both supplied answers.
@@ -1235,8 +1243,8 @@ def deserializeStatelessInput : ByteArray → Except DecodeError StatelessInput 
 def serializeStatelessOutput : StatelessValidationResult → ByteArray                    -- public
 def zeroSentinel : StatelessValidationResult                                            -- public
 def computeNewPayloadRequestRoot : StatelessInput → Hash32                              -- public, total
-def decodeHeader : ByteArray → Except (RlpError × RlpError) AnyHeader                   -- internal, Q141
-def validateHeaders : Array ByteArray → m (Except HeaderError (Array AnyHeader × Array Hash32)) -- public; hashes queried
+def decodeHeader : ByteArray → Except (RlpError × RlpError) ParentHeader                -- private, Q141
+def validateHeaders : Array ByteArray → m (Except HeaderError (Array ParentHeader × Array Hash32)) -- supplied, public
 def encodeExecutionRequests : ExecutionRequests → Array ByteArray                       -- supplied, public
 def payloadHeader (consts : HashConsts) : ExecutionPayload → Hash32 → ExecutionRequests → m Header            -- internal, total; trie roots queried
 def payloadTransactionToBlockTransaction : ByteArray → Except TxDecodeError BlockTx     -- internal
@@ -1870,7 +1878,19 @@ an outcome as input, makes no queries and selects no validation phase.
   defensive R4 check. The RLP, adjacency and nonempty-parent checks belong
   to R4 and R5.
 - [C] **L-output-codec**: `serializeStatelessOutput` is injective, and the host-side decoder (`EthConformance`) is its left inverse.
-- [C] **L-headers**: `validateHeaders hs = .ok (ds, bh) → ds.size = hs.size ∧ bh = hs.map keccak256 ∧ ∀ i, 0 < i → ds[i].parentHash = bh[i-1]`, and conversely on success of every decode; error precedence as in R4.
+- [C] **L-headers.** Private equations give the complete `validateHeaders`
+  action for each count and decode branch under `Monad` and `KeccakQuery`.
+  Excess count and the first reached decode error return `pure` errors.
+  Successful decoding runs the raw-wire hash array before the adjacency
+  scan. The scan starts at index one, advances on equality and stops at
+  the first unequal link. The empty action returns two empty arrays in
+  a lawful monad. The private success equation at `Id` holds in both
+  directions. Success with `(headers, hashes)` holds exactly when the
+  count fits, indexed decoding yields `headers`, `hashes` is the map
+  of Keccak over the original wires, and each decoded header at
+  `0 < i < headers.size` points to `hashes[i - 1]`. Both result arrays
+  have the input size. The scan's no-mismatch law covers the whole
+  checked range.
 - [C] **L-requests**: `encodeExecutionRequests` supplies one blob per nonempty
   array, with tags `0x00` through `0x04` in ascending order and bodies formed by
   concatenating the fixed item bytes in their original order
@@ -1982,9 +2002,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Guest outcome projection.** `HeaderError`, `StatelessError`, `GuestOutcome`
   and the result projection are supplied (§§3–5 and 7). EthBlock supplies the
-  Q141 named readers and their raw graph laws. The R4 adapter and chain
-  validation, error routing, classifier and checked guest composition remain
-  open.
+  Q141 named readers and their raw graph laws. The R4 adapter, public
+  validator, private phase equations and complete `Id` success law are
+  supplied (§§3–4 and 7). Guest error routing, the classifier and
+  checked guest composition remain open.
   Successful R2 admission proves the header count and byte bounds used at
   the R4 boundary (§7). R3 and the O2 and O11 obligations remain
   separate.

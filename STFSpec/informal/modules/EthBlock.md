@@ -893,8 +893,8 @@ instance search for both carriers unset.
 | Amsterdam `blocks.py:72–270`, `forks/bpo5/blocks.py:71–247` and typed `ethereum_rlp/rlp.py:162–171,217–229` (0.1.6) | `Header.rlpDecode` and `PrevHeader.rlpDecode` | Check the complete arity with `Rlp.toFields`, then read typed fields in order. Both readers share the 21-field prefix. Amsterdam then reads the BAL hash and slot number. Preserve the existing raw Codec diagnostics and all admitted values. | The two complete raw graph laws (§7) cover both variants. Out-of-tree facade and source comparisons are recorded in §4. |
 
 EELS `src/ethereum/forks/amsterdam/stateless.py:219–227` uses both source
-schemas for fallback. The Lean fallback and its ordered effects remain in
-EthStateless R4. Q47 governs the assembled encoded-wire inverse.
+schemas for fallback. EthStateless R4 supplies the ordered Lean fallback
+and owns the chain effects. Q47 governs the assembled encoded-wire inverse.
 
 ### Implemented header gas-limit check
 
@@ -3619,10 +3619,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   forward-wire comparisons for six source-admitted typed inputs (§4). The
   history observer supplies the latest-history-header hash. The two Q141 named
   typed readers and exact raw graph laws are supplied (§§3, 5 and 7). Their
-  focused controls are out of tree (§4). Ordered previous-fork fallback,
-  header validation, parent authentication and the block and guest callers
-  remain open. General source and host correspondence, execution, resource and
-  readiness also remain open.
+  focused controls are out of tree (§4). EthStateless R4 supplies ordered
+  previous-fork fallback. Header validation, parent authentication and the
+  block and guest callers remain open. General source and host
+  correspondence, execution, resource and readiness also remain open.
 
 - **Implemented bounded scope:** `countTokensInData`, `extractDepositData`, `computeRequestsHash` and `logsBloom`, with their complete all-finite result/action laws, extraction success-size law and lawful Bloom empty/sequential-append laws, are supplied (§3/§5/§7). Their 266-case, 142-case, 298-case and 20-case complete native/source observations supply finite coupling only. Bloom observations retain all 85 ordered query occurrences of its 20-case catalogue; the operation requires no oracle law or `LawfulMonad`, while the action laws use lawful sequencing. Its independent single-log test attribution repair is owned by §4. Actual receipt/block integration, generic oracle coupling, compiled ownership and all C1–C4 claims remain open. The request commitment retains each inner and outer Q46 bound for source/FIPS agreement, host/API/native premises, separate streaming/materialized-storage limits and no cryptographic binding claim. Original fixture literal provenance adds no fixture/EVM execution claim. Source/runtime authentication, intermediate allocation and host-resource guarantees, BlockError/request collection integration, composed intrinsic gas/floor and the remaining block pipeline remain open. No readiness or resource gate closes.
 
