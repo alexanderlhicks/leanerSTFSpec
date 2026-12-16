@@ -1077,4 +1077,9 @@ private def rawZeroScale (input : Triple) : Bool :=
     (0, 0),
     (0, 0))
 
+/-- Map a canonical field pair to G2 and clear the effective cofactor once. -/
+def mapFp2ToG2CanonicalRef (input : Fp2 (PrimeFieldRef STFSpec.Field.Bls12381.q)) :
+    Proj (Fp2 (PrimeFieldRef STFSpec.Field.Bls12381.q)) :=
+  mapFp2ToG2Ref input
+
 end STFSpec.Curve.Internal.BlsG2MapReference

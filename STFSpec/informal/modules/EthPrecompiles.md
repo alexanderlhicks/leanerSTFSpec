@@ -1,6 +1,6 @@
 # `EthPrecompiles`: the Amsterdam precompiled contracts
 
-*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY, BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD, G2ADD, G1MSM, G2MSM and MODEXP entries and the KZG versioned-hash helper are supplied. The address identifiers, three PointEvaluation constants and private BLS map staging are supplied. Date: 2026-12-15. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY, BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD, G2ADD, G1MSM, G2MSM, MAP_FP2_TO_G2 and MODEXP entries and the KZG versioned-hash helper are supplied. The address identifiers, three PointEvaluation constants and private BLS map staging are supplied. Date: 2026-12-16. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F3, F8, F9, F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D4, D5, D6, D7, D12, D14, D15, D17, D18, D21 · questions: B8/Q43, B13/Q40–Q42, Q19, Q46, Q73, Q83, Q135, Q136.*
 
 Tags: **[V]** verified by reading the pinned source (or running the pinned dependency);
@@ -216,8 +216,11 @@ U256(BLS_MODULUS).to_be_bytes32()` (`:69–72`).
   (`:51–63`); output `0³¹‖01` iff the product of pairings is one, else `0³²` (`:67–70`).
 - MAP_FP_TO_G1: `fp = data` as a 64-byte integer, `≥ q` halts (`g1.py:144–146`); output
   `EthCurve.Bls12381.clearCofactorG1 (mapToCurveG1 fp)` (`:148–149`).
-- MAP_FP2_TO_G2: `bytes_to_fq2(data)` (twice; the duplicate call and the `assert isinstance` at
-  `g2.py:145–148` are no-ops); output `clearCofactorG2 (mapToCurveG2 u)`.
+- MAP_FP2_TO_G2: require 128 bytes, pay the configured price and decode
+  the canonical field pair in c0, c1 order. The standalone entry calls the
+  EthCurve R8 bridge for the once-cleared point and returns all 256 normalized
+  bytes. EELS repeats its pure field decode before mapping
+  (`g2.py:137–151` at `59c1473d`).
 
 **Standalone BLS12-381 MSM pricing (Q136).** Each constructor
 takes the two local proofs in §5. It does not need the other curve's array.
@@ -367,7 +370,7 @@ a shared lower owner for the tag remains open.
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::LENGTH_PER_PAIR` | 37 | `Bls12.g2PairLength = 288` | |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::bls12_g2_add` | 40–68 | `bls12G2Add (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/BlsAdd.lean` | Supplied. Require 512 bytes before payment, then decode the two canonical G2 points in order and return the complete normalized sum. |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::bls12_g2_msm` | 71–119 | `bls12G2Msm` in `STFSpec/Precompiles/BlsAdd.lean` | Supplied under Q136. Use the selected G2 discount-array and divisor proofs. Admit 288-byte pairs, quote, pay and decode in that order. |
-| `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::bls12_map_fp2_to_g2` | 122 | Private `mapG2Result` in `STFSpec/Precompiles/BlsAdd.lean` | Width, configured payment, ordered field-pair admission and encoding of a supplied cleared point are available. The `bls12MapFp2ToG2` entry remains open. |
+| `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::bls12_map_fp2_to_g2` | 137–151 at `59c1473d` | `bls12MapFp2ToG2` in `STFSpec/Precompiles/BlsAdd.lean` | Supplied standalone entry. Use the private width, payment, canonical pair decode and encoding stages with the EthCurve once-cleared bridge. Table installation remains open. |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_pairing.py::bls12_pairing` | 25 | `bls12Pairing : Precompile` | |
 | `forks/amsterdam/vm/precompiled_contracts/p256verify.py::p256verify` | 31–90 | `p256verify (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/P256Verify.lean` | Supplied charge, exact-width input, ordered checks, Q128 verification and complete output. Amsterdam selects 6,900 through configuration. |
 
@@ -458,6 +461,17 @@ unequal coordinates, nonunit scale and zero scale to check the complete
 normalized bytes and all six success meter fields. These are wrapper controls,
 not outputs of the actual maps or a fixture replay. The equations in §7
 identify the exact configured price of each specialization.
+
+**Standalone BLS12-381 G2 map controls.**
+`STFSpec/Conformance/Precompiles/BlsAddControls.lean` checks both wrong
+widths, payment priority over component rejection, each coefficient bound,
+complete normalized bytes for the zero pair and the two unequal unit
+pairs, and a configured large tariff. It compares all six success meter
+fields. An out-of-tree raw comparison checks 12 cases in both pinned modes,
+including six successful results and 1,536 bytes. An out-of-tree
+authenticated archive comparison checks 35 reached G2 calls, including 12
+successes and all 3,072 successful bytes, through the standalone Lean
+facade. The repository does not commit these comparisons.
 
 **Standalone MSM controls (Q136).**
 `STFSpec/Conformance/Precompiles/BlsMsmControls.lean` uses both standalone
@@ -683,9 +697,12 @@ def bls12G2Msm {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig)
     (discountReady : 128 ≤ cfg.costs.blsG2KDiscount.size)
     (divisorReady : 0 < cfg.costs.blsMultiplier) : PrecompileFn m
 
+-- Supplied standalone G2 map entry.
+def bls12MapFp2ToG2 {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : VmConfig) : PrecompileFn m
+
 -- Remaining precompile entries.
 def altBn128PairingCheck pointEvaluation
-    bls12Pairing bls12MapFpToG1 bls12MapFp2ToG2 (cfg : VmConfig) : Precompile m
+    bls12Pairing bls12MapFpToG1 (cfg : VmConfig) : Precompile m
 def ecrecoverSpec … p256verifySpec (cfg : VmConfig) : PrecompileSpec m   -- normal forms (public, for proofs)
 
 -- Q83 preserves these Monad-only sketches; no constructor strengthening is selected.
@@ -881,8 +898,16 @@ bytes of the supplied cleared point and the entry meter with precisely
 the selected price debited from `gasLeft`. The `MeterOk` proof covers all
 branches. A pure lift of this result has the private Q83 witness under
 `LawfulMonad`. This stages the boundaries in `bls12_381/bls12_381_g1.py:136–149`
-and `bls12_381/bls12_381_g2.py:137–151` at `59c1473d` without supplying
-the actual maps, their providers or installed entries.
+and `bls12_381/bls12_381_g2.py:137–151` at `59c1473d`.
+
+**Supplied standalone G2 map laws.** `bls12MapFp2ToG2` specializes the
+private stage to the named EthCurve canonical G2 bridge. Its private
+action only uses the monad and makes no Keccak query. The full equation
+fixes the exact width, configured price, ordered decoder and complete
+encoder. Separate laws cover wrong width, denied payment, paid decoder
+rejection, success and its 256-byte output. Successful execution debits
+only `gasLeft`. The lawful-monad meter proof covers every branch. The
+all-input semantic correspondence and installed table remain open.
 
 **Supplied standalone MSM laws (Q136).** Valid length gives a positive
 pair count. At `k ≤ 128` the selected proof gives the slot `k - 1`. Above
@@ -1095,8 +1120,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **BLS12-381 map entries:** The private width, payment, field-admission,
   normalized output and meter laws are supplied (§§3–4 and 7). The
-  once-cleared map providers, standalone entries and installed table
-  remain open. The local controls do not establish group or guest agreement.
+  standalone G2 entry uses the canonical once-cleared reference. The G1
+  entry, installed table, all-input map correspondence, Q83 normal forms
+  and whole-precompile gates remain open.
 
 - **KZG tag owner:** The PointEvaluation tag aliases `Kzg.versionedHashVersionKzg`.
   Pinned EELS also defines the tag in `forks/amsterdam/transactions.py:64`.
