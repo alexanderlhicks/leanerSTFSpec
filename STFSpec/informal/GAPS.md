@@ -1659,10 +1659,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   adapter (EthVmRunner R-LOOP-3 and §7) into the checked caller and
   settlement remain open.
 
-- **F8 request configuration migration.** Implement the two approved BlockConfig
-  fields and the raw RequestTags record (§5). Prove the constructor and
-  projection laws. Connect the selected topic and tags to the ordered
-  R-RQ action with its reached failure and append law (§§2.10 and 7).
+- **F8 request configuration migration.** The two raw BlockConfig fields and
+  RequestTags record are supplied with constructor, projection, copy and
+  runner-configuration controls (§§3–5 and 7). EthFork supplies the selected
+  values. Connect them to the ordered R-RQ action with its reached failure and append law
+  (§§2.10 and 7).
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
@@ -1821,8 +1822,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Execution request group encoding.** Sections 3–5 and 7 supply the public
   group encoder, its private complete byte model, and full-group controls.
-  F8 transport from the shared Fork tag record, the inverse parser, payload
-  header and guest integration, and measured cost remain open.
+  The shared Fork tag record supplies the F8 transport. The inverse parser,
+  payload header and guest integration, and measured cost remain open.
 
 - **Implemented raw payload/request carriers.** The exact nineteen-field
   ExecutionPayload and four-field NewPayloadRequest over actual provider types,

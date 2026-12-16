@@ -36,8 +36,10 @@ private def config (cap : Nat := 200) (blobLimit : Nat := 2) : BlockConfig Id wh
   block := STFSpec.Fork.Amsterdam.blockParams
   tx := { STFSpec.Fork.Amsterdam.txParams with blobCountLimit := blobLimit }
   system := STFSpec.Fork.Amsterdam.systemAddrs
+  depositEventSignatureHash := Hash32.ofBytes32 (FixedBytes.ofNat 5)
   precompiles := emptyTable
   limits := { STFSpec.Fork.Amsterdam.vmLimits with maxInitCodeSize := 2 }
+  requestTags := ⟨97, 0, 193, 5, 97⟩
 
 private def sender : Address := Address.ofNat 0
 private def data : Bytes := Bytes.ofList [255]
