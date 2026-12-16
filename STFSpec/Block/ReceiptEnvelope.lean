@@ -193,4 +193,11 @@ theorem EncodedReceipt.trieValue_valid (value : Option EncodedReceipt) :
        | some (.legacy _) => True
        | some (.typed bytes) => bytes ≠ ByteArray.empty) := Iff.rfl
 
+/-- Certify the complete ordered trie values of produced receipts with assembled RLP bounds. -/
+def ProducedReceiptValues (wires : Array ByteArray) : Prop :=
+  ∃ receipts : List (Transaction × Receipt),
+    wires.toList = receipts.map (fun entry =>
+      EncodedReceipt.trieValue.encode (some (encodeReceipt entry.1 entry.2))) ∧
+    ∀ entry ∈ receipts, Rlp.Encodable (RlpEncode.toRlp entry.2)
+
 end STFSpec.Block
