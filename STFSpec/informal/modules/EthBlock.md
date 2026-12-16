@@ -1079,11 +1079,12 @@ The transport uses the existing `RunnerEnv m` constructor. EthFork supplies
 concrete prices and addresses. The selected Fork configuration and table
 construction, validity premises and actual runner callers remain open.
 
-The supplied configuration has seven fields. F8 approves the two additions
-in §5. Both are stored independently of the original fields. The new
-`RequestTags` constructor and its projections retain each raw octet.
-`BlockConfig.runnerEnv` continues to read the original table, VM inputs and
-system address. The record migration and R-RQ wiring remain open.
+The supplied nine-field configuration and five-field `RequestTags` record
+in `STFSpec/Block/BlockConfig.lean` retain the approved F8 fields in §5 order.
+The topic and tag record are stored independently of the original fields.
+`BlockConfig.runnerEnv` reads the supplied table, VM inputs and system
+address. EthFork supplies the selected topic and tag values. The configured
+Block entry and R-RQ caller remain open.
 
 ### Implemented fixed deposit extraction
 
@@ -1389,14 +1390,15 @@ separate obligations.
   control forwards a synthetic caller address, zero and large policy
   inputs, and a certified entry that returns the complete meter and bytes.
 
-- **Request configuration (F8, pending).** Through the Block facade, check
-  full constructor and projection order, independent updates and reconstruction
-  of both raw records. Vary the topic and tags independently of the address,
-  runner environment and pricing inputs. Check the reached R-RQ calls and
-  complete appended bytes for empty, sparse, repeated and descending raw tag
-  cases, preexisting groups, an opaque return body, and failure at each
-  reached action. For topic selection, cover an absent first topic, a match
-  only at a later topic, and independent address and first-topic matches.
+- **Request configuration (F8).** The Block facade and
+  `BlockConfigChecks.lean` check full constructor and projection order,
+  independent updates and reconstruction of both records. Controls vary
+  the full topic and each tag independently of the address and runner
+  policy, including repeated, zero and nonmonotone raw tags. The migrated
+  pricing, static admission and signed STOP controls keep their existing
+  observations. The R-RQ caller still needs complete appended-byte and
+  reached-failure controls for sparse groups, preexisting entries and opaque
+  bodies, along with independent topic and address selection cases.
 
 - **Header gas limit (Q103).** `GasLimitControls.lean` calls the Block facade and
   compares 19 whole Bool results. It uses the actual Amsterdam gas schedule for
@@ -1985,7 +1987,7 @@ structure SystemAddrs where
   systemAddress beaconRoots historyStorage withdrawalRequests consolidationRequests
     builderDeposits builderExits depositContract : Address
   txGas maxSstoresPerCall : Nat
--- Approved request configuration (F8), implementation pending.
+-- Supplied request configuration (F8).
 structure RequestTags where
   deposit : UInt8
   withdrawal : UInt8
@@ -3662,10 +3664,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   adapter (EthVmRunner R-LOOP-3 and §7) into the checked caller and
   settlement remain open.
 
-- **F8 request configuration migration.** Implement the two approved BlockConfig
-  fields and the raw RequestTags record (§5). Prove the constructor and
-  projection laws. Connect the selected topic and tags to the ordered
-  R-RQ action with its reached failure and append law (§§2.10 and 7).
+- **F8 request configuration migration.** The two raw BlockConfig fields and
+  RequestTags record are supplied with constructor, projection, copy and
+  runner-configuration controls (§§3–5 and 7). EthFork supplies the selected
+  values. Connect them to the ordered R-RQ action with its reached failure and append law
+  (§§2.10 and 7).
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 

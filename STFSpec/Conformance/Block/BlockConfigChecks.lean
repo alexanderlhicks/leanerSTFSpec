@@ -17,19 +17,49 @@ namespace STFSpec.Conformance.Block.BlockConfigChecks
 
 open STFSpec.Base STFSpec.Block STFSpec.Vm.Core STFSpec.Vm.Runner
 
+/-- The five request tags of `tags` in group order. -/
+private def tagFields (tags : RequestTags) : UInt8 × UInt8 × UInt8 × UInt8 × UInt8 :=
+  (tags.deposit, tags.withdrawal, tags.consolidation, tags.builderDeposit, tags.builderExit)
+
+/-- The anonymous constructor retains each of the five tags in its field. -/
+private theorem retainsTagFields
+    (deposit withdrawal consolidation builderDeposit builderExit : UInt8) :
+    tagFields ⟨deposit, withdrawal, consolidation, builderDeposit, builderExit⟩ =
+      (deposit, withdrawal, consolidation, builderDeposit, builderExit) := rfl
+
+/-- Rebuilding a tag record from its five projections gives the same record. -/
+private theorem reconstructTags (tags : RequestTags) :
+    (⟨tags.deposit, tags.withdrawal, tags.consolidation, tags.builderDeposit, tags.builderExit⟩ :
+      RequestTags) = tags := by
+  cases tags
+  rfl
+
 private theorem retainsFields {m : Type → Type} [Monad m]
     (gas : GasCosts) (stateGas : StateGasCosts) (block : BlockParams)
-    (tx : TxParams) (system : SystemAddrs) (table : PrecompileTable m)
-    (limits : VmLimits) :
-    let cfg : BlockConfig m := ⟨gas, stateGas, block, tx, system, table, limits⟩
-    (cfg.gas, cfg.stateGas, cfg.block, cfg.tx, cfg.system, cfg.precompiles, cfg.limits) =
-      (gas, stateGas, block, tx, system, table, limits) := rfl
+    (tx : TxParams) (system : SystemAddrs) (topic : Hash32) (table : PrecompileTable m)
+    (limits : VmLimits) (tags : RequestTags) :
+    let cfg : BlockConfig m := ⟨gas, stateGas, block, tx, system, topic, table, limits, tags⟩
+    (cfg.gas, cfg.stateGas, cfg.block, cfg.tx, cfg.system, cfg.depositEventSignatureHash,
+      cfg.precompiles, cfg.limits, cfg.requestTags) =
+      (gas, stateGas, block, tx, system, topic, table, limits, tags) := rfl
 
 private theorem reconstruct {m : Type → Type} [Monad m] (cfg : BlockConfig m) :
-    (⟨cfg.gas, cfg.stateGas, cfg.block, cfg.tx, cfg.system, cfg.precompiles, cfg.limits⟩ :
-      BlockConfig m) = cfg := by
+    (⟨cfg.gas, cfg.stateGas, cfg.block, cfg.tx, cfg.system, cfg.depositEventSignatureHash,
+      cfg.precompiles, cfg.limits, cfg.requestTags⟩ : BlockConfig m) = cfg := by
   cases cfg
   rfl
+
+/-- Updating the deposit topic changes only that field. -/
+private theorem changeTopic {m : Type → Type} [Monad m] (cfg : BlockConfig m) (topic : Hash32) :
+    { cfg with depositEventSignatureHash := topic } =
+      ⟨cfg.gas, cfg.stateGas, cfg.block, cfg.tx, cfg.system, topic,
+        cfg.precompiles, cfg.limits, cfg.requestTags⟩ := rfl
+
+/-- Updating the request tags changes only that field. -/
+private theorem changeTags {m : Type → Type} [Monad m] (cfg : BlockConfig m) (tags : RequestTags) :
+    { cfg with requestTags := tags } =
+      ⟨cfg.gas, cfg.stateGas, cfg.block, cfg.tx, cfg.system, cfg.depositEventSignatureHash,
+        cfg.precompiles, cfg.limits, tags⟩ := rfl
 
 private theorem exactRunnerEnv {m : Type → Type} [Monad m] (cfg : BlockConfig m) :
     cfg.runnerEnv =
@@ -47,9 +77,15 @@ private theorem transportedCertificate {m : Type → Type} [Monad m] (cfg : Bloc
   cfg.runnerEnv.precompiles.meter_law address entry input meter installed
 
 private theorem irrelevantInputs {m : Type → Type} [Monad m] (cfg : BlockConfig m)
-    (block : BlockParams) (tx : TxParams) (system : SystemAddrs)
+    (block : BlockParams) (tx : TxParams) (system : SystemAddrs) (topic : Hash32)
+    (tags : RequestTags)
     (sameAddress : system.systemAddress = cfg.system.systemAddress) :
-    ({ cfg with block := block, tx := tx, system := system }).runnerEnv = cfg.runnerEnv := by
+    ({ cfg with
+      block := block
+      tx := tx
+      system := system
+      depositEventSignatureHash := topic
+      requestTags := tags }).runnerEnv = cfg.runnerEnv := by
   simp only [BlockConfig.runnerEnv, sameAddress]
 
 private theorem changePolicy {m : Type → Type} [Monad m] (cfg : BlockConfig m)
@@ -91,8 +127,25 @@ private def sample : BlockConfig Id where
   block := ⟨0, 1, 2 ^ 80 + 3⟩
   tx := ⟨2 ^ 70 + 13, 0, 17⟩
   system := { STFSpec.Fork.Amsterdam.systemAddrs with systemAddress := rawCaller, txGas := 0 }
+  depositEventSignatureHash := Hash32.ofBytes32 (FixedBytes.ofNat (2 ^ 255 + 0xa5))
   precompiles := table
   limits := ⟨0, 2 ^ 65 + 19, 1⟩
+  requestTags := ⟨255, 0, 17, 17, 128⟩
+
+#guard sample.depositEventSignatureHash.toBytes.toList == [0x80] ++ List.replicate 30 0 ++ [0xa5]
+#guard tagFields sample.requestTags == (255, 0, 17, 17, 128)
+
+/-- The sample configuration with a different deposit topic. -/
+private def changedTopic : BlockConfig Id :=
+  { sample with depositEventSignatureHash := Hash32.ofBytes32 (FixedBytes.ofNat 37) }
+
+/-- The changed-topic configuration with different request tags. -/
+private def changedTags : BlockConfig Id :=
+  { changedTopic with requestTags := ⟨0, 255, 128, 8, 8⟩ }
+
+#guard changedTags.depositEventSignatureHash.toBytes.toList == List.replicate 31 0 ++ [37]
+#guard tagFields changedTopic.requestTags == (255, 0, 17, 17, 128)
+#guard tagFields changedTags.requestTags == (0, 255, 128, 8, 8)
 
 private def meterFields (g : GasMeter) :=
   (g.gasLeft, g.stateGasLeft, g.stateGasBaseline, g.refundCounter, g.stateGasSpilled,

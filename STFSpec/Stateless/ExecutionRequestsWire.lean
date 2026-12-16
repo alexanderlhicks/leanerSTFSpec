@@ -3,6 +3,7 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 -/
 
 import STFSpec.Base.IntegerBytes
+import STFSpec.Fork.Amsterdam.RequestTags
 import STFSpec.Stateless.ExecutionRequests
 
 /-!
@@ -15,6 +16,7 @@ Spec guidance: `STFSpec/informal/modules/EthStateless.md` L-requests.
 namespace STFSpec.Stateless
 
 open STFSpec.Base
+open STFSpec.Fork.Amsterdam (requestTags)
 
 private def u64le (value : U64) : ByteArray :=
   value.toLeBytes8.toBytes.toByteArray
@@ -69,19 +71,20 @@ private theorem group_model {α : Type} (tag : UInt8) (encode : α → ByteArray
 /-- Emit one tagged group per nonempty request array in tag order.
 EELS `src/ethereum/forks/amsterdam/execution_engine/requests.py:148–170`. -/
 def encodeExecutionRequests (requests : ExecutionRequests) : Array ByteArray :=
-  (#[group 0 depositBytes requests.deposits,
-     group 1 withdrawalBytes requests.withdrawals,
-     group 2 consolidationBytes requests.consolidations,
-     group 3 builderDepositBytes requests.builderDeposits,
-     group 4 builderExitBytes requests.builderExits]).filterMap id
+  (#[group requestTags.deposit depositBytes requests.deposits,
+     group requestTags.withdrawal withdrawalBytes requests.withdrawals,
+     group requestTags.consolidation consolidationBytes requests.consolidations,
+     group requestTags.builderDeposit builderDepositBytes requests.builderDeposits,
+     group requestTags.builderExit builderExitBytes requests.builderExits]).filterMap id
 
 private theorem encodeExecutionRequests_model (requests : ExecutionRequests) :
     (encodeExecutionRequests requests).toList.map (fun packed => packed.data.toList) =
-      [groupModel 0 depositBytes requests.deposits,
-       groupModel 1 withdrawalBytes requests.withdrawals,
-       groupModel 2 consolidationBytes requests.consolidations,
-       groupModel 3 builderDepositBytes requests.builderDeposits,
-       groupModel 4 builderExitBytes requests.builderExits].filterMap id := by
+      [groupModel requestTags.deposit depositBytes requests.deposits,
+       groupModel requestTags.withdrawal withdrawalBytes requests.withdrawals,
+       groupModel requestTags.consolidation consolidationBytes requests.consolidations,
+       groupModel requestTags.builderDeposit builderDepositBytes requests.builderDeposits,
+       groupModel requestTags.builderExit builderExitBytes requests.builderExits].filterMap
+        id := by
   have packModel (groups : List (Option ByteArray)) :
       (groups.filterMap id).map (fun packed => packed.data.toList) =
         (groups.map fun entry => entry.map (fun packed => packed.data.toList)).filterMap id := by
@@ -89,5 +92,16 @@ private theorem encodeExecutionRequests_model (requests : ExecutionRequests) :
     rfl
   simp only [encodeExecutionRequests, Array.toList_filterMap, packModel, List.map_cons,
     List.map_nil, group_model]
+
+/-- With the selected Amsterdam tags, `encodeExecutionRequests` is the literal tag action
+with tags 0 to 4. -/
+private theorem encodeExecutionRequests_selectedTags (requests : ExecutionRequests) :
+    encodeExecutionRequests requests =
+      (#[group 0 depositBytes requests.deposits,
+        group 1 withdrawalBytes requests.withdrawals,
+        group 2 consolidationBytes requests.consolidations,
+        group 3 builderDepositBytes requests.builderDeposits,
+        group 4 builderExitBytes requests.builderExits]).filterMap id :=
+  rfl
 
 end STFSpec.Stateless
