@@ -95,20 +95,24 @@ private def repriced : VmConfig :=
 
 /-! Standalone MAP_FP2_TO_G2 through the same facade. -/
 
+/-- The G2 map entry at the Amsterdam configuration. -/
 private def mapG2 := bls12MapFp2ToG2 (m := Id) cfg
 
+/-- The pinned EELS output for the field pair `(0, 0)`. -/
 private def mappedZero : Bytes :=
   word 0x18320896ec9eef9d5e619848dc29ce266f413d02dd31d9b9d44ec0c79cd61f18b075ddba6d7bd20b7ff27a4b324bfce ++
   word 0xa67d12118b5a35bb02d2e86b3ebfa7e23410db93de39fb06d7025fa95e96ffa428a7a27c3ae4dd4b40bd251ac658892 ++
   word 0x260e03644d1a2c321256b3246bad2b895cad13890cbe6f85df55106a0d334604fb143c7a042d878006271865bc35941 ++
   word 0x4c69777a43f0bda07679d5805e63f18cf4e0e7c6112ac7f70266d199b4f76ae27c6269a3ceebdae30806e9a76aadf5c
 
+/-- The pinned EELS output for the field pair `(1, 0)`. -/
 private def mappedRealOne : Bytes :=
   word 0x1770d4f641225e1a1c0f7d05857299763e98e47ec6355b81dd6cdaf6db6825052f71d35ede3af8b70f046474c48d712e ++
   word 0xe12b55d801607d9760f8637ac80a4fececd3eb74045b342ee3c7dddd2037e72dedccc27e9a89491d4e57bde555fead ++
   word 0x5695a740eaae8452a882e7647f22bc17782b00afa7b6be2d974824a2a7cba7eece26c60671d41145266582912235323 ++
   word 0x143ef77ba72f284b5b4f5c5ea227d269d98a8cf74a5c048a07852874d50632806cf66bc25db089319df2ee3f0212fc1c
 
+/-- The pinned EELS output for the field pair `(0, 1)`. -/
 private def mappedImaginaryOne : Bytes :=
   word 0xf5ab9ab512bac0e5aa9d4be326afefbfa5db2dba6c88000f1cfeaa0cd62b2b2604935e2794933d76f9887bae7ed2851 ++
   word 0x5d991fb690fdad1923ac1834188ed45d160a15ee5547a4476b836a158a9884236846408b8abd5d99217876d12f8f5d6 ++
@@ -124,11 +128,14 @@ private def mappedImaginaryOne : Bytes :=
 #guard checkAdd mapG2 (word 1 ++ word 0) 23801 (.ok (1, mappedRealOne))
 #guard checkAdd mapG2 (word 0 ++ word 1) 23802 (.ok (2, mappedImaginaryOne))
 
+/-- The Amsterdam configuration with the G2 map price raised to `2 ^ 257`. -/
 private def mapG2Repriced : VmConfig :=
   { cfg with costs := { cfg.costs with precompileBlsG2Map := 2 ^ 257 } }
 
-#guard checkAdd (bls12MapFp2ToG2 (m := Id) mapG2Repriced) (zeros 128) (2 ^ 257 - 1) (.error .outOfGas)
-#guard checkAdd (bls12MapFp2ToG2 (m := Id) mapG2Repriced) (zeros 128) (2 ^ 257) (.ok (0, mappedZero))
+/-- The G2 map entry at the large repriced configuration. -/
+private def mapG2Large := bls12MapFp2ToG2 (m := Id) mapG2Repriced
 
+#guard checkAdd mapG2Large (zeros 128) (2 ^ 257 - 1) (.error .outOfGas)
+#guard checkAdd mapG2Large (zeros 128) (2 ^ 257) (.ok (0, mappedZero))
 
 end STFSpec.Conformance.Precompiles

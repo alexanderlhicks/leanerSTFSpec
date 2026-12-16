@@ -1,6 +1,6 @@
 # `EthCurve`: elliptic-curve groups, ECDSA, hash-to-curve maps and point codecs
 
-*Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates, raw negation, doubling, addition, normalization, natural scalar multiplication, the raw subgroup test, the internal bounded MSM kernel, the signature error carrier, secp256k1 recovery, P-256 verification, the BLS12-381 effective cofactor constants and internal map data, and the private G1 and G2 map references and a named canonical G2 bridge are supplied. The public `Proj.msm` operations are planned. Date: 2026-12-16. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Raw coefficient and point carriers, projective construction, predicates, raw negation, doubling, addition, normalization, natural scalar multiplication, the raw subgroup test, the internal bounded MSM kernel, the signature error carrier, secp256k1 recovery, P-256 verification, the BLS12-381 effective cofactor constants and internal map data, the private G1 and G2 map references and a named canonical G2 bridge are supplied. The public `Proj.msm` operations are planned. Date: 2026-12-16. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: Montgomery backend results in `EthField` §6 and D6 · interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D25, D26 · questions: B13/Q41, Q44, Q45, Q122, Q123, Q124, Q127, Q128.*
 
 Tags: **[V]** verified by reading pinned source or running the pinned dependency (`esvenv`,
@@ -696,15 +696,16 @@ and 758. Private ordinary proofs check `4 · e₁ + 3 = q` and
 `16 · e₂ + 9 = q²`. No selected-field or public caller law follows
 from the data checks.
 
-**Private G1 and G2 map references (R8, supplied).** The definitions consume
-only canonical reference residues or pairs, the fixed R8 data and Q127
-operations. `mapFp2ToG2CanonicalRef` forwards to the private G2 evaluator,
-including exactly one effective cofactor multiplication. The bridge takes
-the canonical reference pair and returns the raw cleared triple. The §4 branch controls
-check the complete triples and separate the effective cofactor step from
-the isogeny. All-input Lean correspondence with source triples, tracked
-group membership proofs and an all-input wire law remain open. The bounded
-controls do not establish a production backend, a replacement law or C1–C4.
+**Private G1 and G2 map references (R8, supplied).** The definitions
+consume only canonical reference residues or pairs, the fixed R8 data and
+Q127 operations. `mapFp2ToG2CanonicalRef` forwards to the private G2
+evaluator, including exactly one effective cofactor multiplication. The
+bridge takes the canonical reference pair and returns the raw cleared
+triple. The §4 branch controls check the complete triples and separate the
+effective cofactor step from the isogeny. All-input Lean correspondence
+with source triples, tracked group membership proofs and an all-input wire
+law remain open. The bounded controls do not establish a production
+backend, a replacement law or C1–C4.
 
 **Direct secp256k1 recovery (supplied).** R10 applies to the complete
 typed signature and digest domain. The reference uses the existing

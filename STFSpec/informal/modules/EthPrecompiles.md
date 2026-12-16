@@ -467,10 +467,11 @@ identify the exact configured price of each specialization.
 widths, payment priority over component rejection, each coefficient bound,
 complete normalized bytes for the zero pair and the two unequal unit
 pairs, and a configured large tariff. It compares all six success meter
-fields. A separate raw comparison checks 12 cases in both pinned modes,
-including six successful results and 1,536 bytes. The authenticated archive
-comparison checks 35 reached G2 calls, including 12 successes and all 3,072
-successful bytes, through the standalone Lean facade.
+fields. An out-of-tree raw comparison checks 12 cases in both pinned modes,
+including six successful results and 1,536 bytes. An out-of-tree
+authenticated archive comparison checks 35 reached G2 calls, including 12
+successes and all 3,072 successful bytes, through the standalone Lean
+facade. The repository does not commit these comparisons.
 
 **Standalone MSM controls (Q136).**
 `STFSpec/Conformance/Precompiles/BlsMsmControls.lean` uses both standalone
