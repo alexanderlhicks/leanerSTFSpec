@@ -1773,8 +1773,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   under §§3–4 and 7. The public Q142 block-hash check and its two private
   action equations are supplied. Q143 supplies the checked alias and its one
   public member law. The private preparation supplies the ordered checks and
-  block construction through R7 step 4. Outcome routing and the block execution
-  call remain open.
+  block construction through R7 step 4. The private checked handoff supplies
+  the callback boundary and result routing (§7). Connect the public payload
+  entry to the actual block driver. Guest outcome routing remains open.
   Optimized-source agreement at the reserved envelope tag and the O12 host
   obligations remain separate (DISC-001/006).
 

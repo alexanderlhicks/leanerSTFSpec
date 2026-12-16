@@ -3,13 +3,16 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 -/
 
 import STFSpec.Block.Block
+import STFSpec.Block.ChainContext
 import STFSpec.Block.Header
 import STFSpec.Block.HeaderRlp
 import STFSpec.Block.RequestsHash
 import STFSpec.Block.TransactionEnvelope
 import STFSpec.Block.WithdrawalRlp
 import STFSpec.Commit.Root
+import STFSpec.State.PreState
 import STFSpec.Stateless.ExecutionRequestsWire
+import STFSpec.Stateless.GuestOutcome
 import STFSpec.Stateless.Payload
 import STFSpec.Stateless.PayloadError
 import STFSpec.Stateless.VersionedHashes
@@ -502,5 +505,52 @@ private theorem acceptedPayloadBlockReturnsBlock {m : Type → Type} [Monad m] [
       pure (.ok ⟨header, converted.toArray, #[], req.executionPayload.withdrawals⟩)) := by
   obtain ⟨converted, conversions⟩ := acceptedRequestConverts req accepted
   exact ⟨converted, payloadBlock_ok consts req.executionPayload _ _ converted conversions⟩
+
+open STFSpec.State (BlockDiff PreState)
+open STFSpec.Vm.Runner (CheckedResult)
+
+/-- A checked block action over the hash constants, block, pre-state and chain context. -/
+private abbrev ExecutePreparedBlock (m : Type → Type) :=
+  HashConsts → Block → PreState m → ChainContext →
+    m (CheckedResult BlockError BlockDiff)
+
+/-- Prepare the payload, then run the supplied checked block action on success.
+Preserve the prepared block in the successful result. EELS
+`src/ethereum/forks/amsterdam/execution_engine/new_payload.py:100–127` at the pin. -/
+private def executePreparedPayload {m : Type → Type} [Monad m] [KeccakQuery m]
+    (consts : HashConsts) (req : NewPayloadRequest) (pre : PreState m) (ctx : ChainContext)
+    (execute : ExecutePreparedBlock m) :
+    m (CheckedResult StatelessError (BlockDiff × Block)) := do
+  match ← preparePayloadBlock consts req with
+  | .error problem => pure (.ok (.error (.payload problem)))
+  | .ok block =>
+    match ← execute consts block pre ctx with
+    | .error problem => pure (.error problem)
+    | .ok (.error problem) => pure (.ok (.error (.block problem)))
+    | .ok (.ok diff) => pure (.ok (.ok (diff, block)))
+
+/-- If payload preparation is `pure (.error problem)`, `executePreparedPayload` returns
+`problem` as a payload error and does not call `execute`. -/
+private theorem executePreparedPayload_rejected {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m] (consts : HashConsts) (req : NewPayloadRequest) (pre : PreState m)
+    (ctx : ChainContext) (execute : ExecutePreparedBlock m) (problem : PayloadError)
+    (rejected : preparePayloadBlock (m := m) consts req = pure (.error problem)) :
+    executePreparedPayload consts req pre ctx execute =
+      pure (.ok (.error (.payload problem))) := by
+  simp only [executePreparedPayload, rejected, pure_bind]
+
+/-- If payload preparation is `pure (.ok block)`, `executePreparedPayload` calls `execute`
+once on `block`. An internal error stays outer, a block error becomes a stateless block
+error and success returns the diff with `block`. -/
+private theorem executePreparedPayload_accepted {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m] (consts : HashConsts) (req : NewPayloadRequest) (pre : PreState m)
+    (ctx : ChainContext) (execute : ExecutePreparedBlock m) (block : Block)
+    (accepted : preparePayloadBlock (m := m) consts req = pure (.ok block)) :
+    executePreparedPayload consts req pre ctx execute = (do
+      match ← execute consts block pre ctx with
+      | .error problem => pure (.error problem)
+      | .ok (.error problem) => pure (.ok (.error (.block problem)))
+      | .ok (.ok diff) => pure (.ok (.ok (diff, block)))) := by
+  simp only [executePreparedPayload, accepted, pure_bind]
 
 end STFSpec.Stateless
