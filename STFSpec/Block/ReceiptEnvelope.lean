@@ -193,10 +193,16 @@ theorem EncodedReceipt.trieValue_valid (value : Option EncodedReceipt) :
        | some (.legacy _) => True
        | some (.typed bytes) => bytes ≠ ByteArray.empty) := Iff.rfl
 
-/-- Certify the complete ordered trie values of produced receipts with assembled RLP bounds. -/
+/-- Certify the complete ordered trie values of produced receipts with assembled RLP bounds.
+The wires are exactly the trie values of an ordered list of transaction and receipt pairs,
+and every receipt in the list satisfies the assembled `Rlp.Encodable` bound (Q47). The
+predicate does not state chronology, which the receipt producer must establish. EELS
+`src/ethereum/forks/amsterdam/fork.py:1072–1084` sets one receipt per transaction in order.
+`src/ethereum/forks/amsterdam/blocks.py:394–414` gives the stored value, and
+`src/ethereum/merkle_patricia_trie.py:252–269` gives the bytes of a legacy receipt. -/
 def ProducedReceiptValues (wires : Array ByteArray) : Prop :=
   ∃ receipts : List (Transaction × Receipt),
-    wires.toList = receipts.map (fun entry =>
+    wires.toList = receipts.map (fun entry ↦
       EncodedReceipt.trieValue.encode (some (encodeReceipt entry.1 entry.2))) ∧
     ∀ entry ∈ receipts, Rlp.Encodable (RlpEncode.toRlp entry.2)
 

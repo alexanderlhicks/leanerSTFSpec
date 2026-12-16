@@ -1887,10 +1887,11 @@ These are future consumer checks; the guidance clarification claims no new confo
   - `HashConsts.query` at `Id`: `emptyOmmerHash = 1dcc4de8…9347`.
   - `computeRequestsHash`: complete ordered request/digest native rows, empty-list versus one-empty, duplicates, order reversals, arbitrary prefixes, split boundaries, inner lengths at the 55/56 and 64 SHA-256 padding boundaries and count 256; private facade-law clients and strict normal/optimized parser controls as in §3. Source coupling compares both original-source modes, separately from authenticated packet/host provenance.
   - `extractDepositData`: supplied complete 142-case catalog and interpreted controls in §3, including the pinned default 576-byte test/fixture literal payload and all eleven corruptions; actual whole-fixture execution remains open.
-  - **Produced receipt values (Q144).** Local Block facade clients derive the
-    empty certificate, extend it through the receipt producer under
-    assembled Q47 and recover the exact wire and receipt bound at an
-    ordinal. The actual R-PT proof and parser remain open.
+  - **Produced receipt values (Q144).** Out-of-tree Block facade clients
+    derive the empty certificate, extend it through the receipt producer
+    under assembled Q47 and recover the exact wire and receipt bound at an
+    ordinal. The repository does not commit these clients. The actual R-PT
+    proof and parser remain open.
   - **Archived deposit request commitment (R-RQ).**
     `DepositCommitmentControls.lean` starts with two logs from the captured
     legacy receipt of block 0 in `extra_logs.json` (`_info.hash` begins
@@ -2580,7 +2581,7 @@ array to the output remain caller steps. EELS `fork.py:113,1096–1115` and
 
 **Produced receipt values (Q144).** `ProducedReceiptValues` supplies the
 local proposition for the complete dense receipt array. The wire list
-equals the chronological list of transaction and receipt pairs mapped
+equals an ordered list of transaction and receipt pairs mapped
 through `encodeReceipt` and `EncodedReceipt.trieValue.encode` on
 present receipts. It separately requires assembled Q47 for every
 receipt in that list, including legacy. R-AB initialization must
