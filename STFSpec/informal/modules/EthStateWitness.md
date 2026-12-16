@@ -133,7 +133,7 @@
 | `forks/amsterdam/witness_state.py::WitnessState.get_account_optional` | 96–110 at `59c1473d` | Private `readAccount` and `cachedProvider.getAccount?` in `STFSpec/StateWitness/WitnessBackend.lean` | Runs `readTriePath` at the parent root, projects the reached Q145 error and runs SC5 on a present leaf. Success records the storage root or the empty root for account absence. The provider returns the result and both reached tables. |
 | `forks/amsterdam/witness_state.py::WitnessState.get_storage` | 112–127 at `59c1473d` | Private `readStorage` and `cachedProvider.getStorage` in `STFSpec/StateWitness/WitnessBackend.lean` | Completes the account prerequisite on an address-table miss. Returns zero at an empty storage root. At a nonempty root it runs `readTriePath`, projects the reached Q145 error and runs SC6 on a present leaf. The provider returns the result and both reached tables. |
 | `forks/amsterdam/witness_state.py::WitnessState.get_code` | 129–137 at `59c1473d` | `CodeDB.getCode` in `STFSpec/StateWitness/CodeDB.lean` and private `cachedProvider.getCode` | Standalone W5 read supplied (Q133). The provider lifts its complete result and retains both tables. The successful-read authentication law is in §7. |
-| `forks/amsterdam/witness_state.py::WitnessState.compute_state_root` | 139–202 at `59c1473d` | Planned `STFSpec.StateWitness.computeStateRoot` (Q139) | W6 replays the complete diff and returns the state root. The witness factory binds `PreState.stateRoot` to the partially applied helper. Implementation remains open. |
+| `forks/amsterdam/witness_state.py::WitnessState.compute_state_root` | 139–202 at `59c1473d` | Private `replayBlockDiffPrefix` in `STFSpec/StateWitness/WitnessBackend.lean` for steps 1–2 (151–178). Planned `STFSpec.StateWitness.computeStateRoot` for complete replay (Q139). | The prefix uses B1 storage order and Q146 fresh acquisition errors. It returns computed storage roots and the parent mutation trie with both reached read tables. Steps 3–5 and the provider binding remain open. |
 
 EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and the trie decoder and lookup used by W2–W4. EthStateCommit owns `_decode_account_from_leaf` and storage-leaf decoding (SC5–SC6).
 
@@ -242,6 +242,16 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
   and a missing root stops before the slot-key query. Both failure modes
   skip the fresh account mutation trie and rewrite. These direct calls leave
   witness replay integration, read memo behavior, F7 and S2 open.
+
+- **Concrete replay preparation (W6 steps 1 and 2).**
+  `StorageArchiveGuards.lean` calls the actual private prefix using the
+  authenticated complete-witness input above. Derived successful cases
+  compare all bytes of the computed storage root, the parent trie root and
+  original account leaf, and check both reached read tables. The cases
+  cover the same write with a cold or warm prerequisite, an empty patch,
+  and a cleared empty patch with cold or warm tables. A finite slot-order
+  guard checks that the two groups retain their relative order. The
+  private laws in §7 cover the first reached failure symbolically.
 
 ## 5. Interface
 
@@ -424,7 +434,7 @@ The historical storage baseline repeats work that the source shares by root
   Preserve the selected read's successful values, ordered queries, ambient
   failures and resulting trie memo and address cache (W2–W4, W9). The same
   W3 rule applies to the ordinary account reads in W6.
-- [C] **Fresh replay acquisition errors (W6 steps 1 and 2, Q146, planned).**
+- [C] **Fresh replay acquisition errors (W6 steps 1 and 2, Q146).**
   Apply the table above to the result of the fresh secured decoder.
   Step 1 supplies the selected storage root, which can be the empty root.
   Step 2 supplies the parent state root. Each reached acquisition runs the
@@ -435,6 +445,20 @@ The historical storage baseline repeats work that the source shares by root
   Forward any earlier W3 failure in full and any ambient query failure in
   its original channel. W9 owns the typed failure outcome. Setter errors
   have a separate contract.
+- [C] **Concrete replay preparation (W6 steps 1 and 2).**
+  `replayBlockDiffPrefix` uses the caller's storage-address and slot orders.
+  The Q105 domain gives complete, duplicate-free orders. Within each
+  storage patch, a stable partition puts nonzero writes before zero
+  deletions. A clear selects the supplied empty root before any read.
+  An uncleared miss runs W3 and retains its reached tables. The patch
+  then acquires its storage trie freshly, even when its slot list is
+  empty. The reached setter failure retains the address, storage root,
+  slot and raw `TrieError`. The storage fold stops on its first error.
+  After all storage patches succeed, the action acquires the parent
+  mutation trie freshly with the same reached tables. Both acquisitions
+  use the concrete `Id` decoder and leave the read memo intact. The
+  result identifies the reached prerequisite, storage acquisition,
+  storage setter or parent acquisition on failure.
 - [C] **Private W3 and W4 read laws.** `readAccount_run` finishes the result
   of `readTriePath` with the complete reached trie memo. The address table
   gains an entry only on account success or authenticated absence.
@@ -530,10 +554,13 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   the projection and ordering in §7, including the complete SC5/SC6 results.
   X1 tracks the individual O4 failure sites in the guest.
 - **Exponential decode on DAG witnesses** (`EthCommit` C17) remains a host-resource question (DISC-004, DISC-001, O12 unresolved). The single-node RLP-nesting probes exceed guest SSZ admission and establish no admitted-guest divergence (DISC-001). Deep chains of trie nodes no longer give the recorded recursion-output divergence once every decode here is secured (Q90, below; EthCommit C17); executable memory costs remain separate. Q55's total mathematical baseline and any unselected B15 memo remain unreconciled with the remaining host-resource behavior.
-- **Witness root replay (W6, Q139).** Implement the planned root-only helper and bind the existing provider field directly to its partial application (§§5 and 7). Establish the backend argument and factory receiver. The error adapter, F6 memo realization, F7 order and Q55 observations remain separate.
-- **Fresh replay acquisition errors (W6 steps 1 and 2, Q146).** W2 uses
-  `decodeWitnessToMpt` with secured validation (GAPS-CROSSCUTTING X16).
-  Bind the fresh W6 secured calls to the selected roots and prove the §7
-  projection and first-failure order. The guest adapter still owes the
-  W9 projection to O4(b) for a reached `.malformed .securedPathLength`.
+- **Witness root replay (W6, Q139).** Compose the supplied concrete
+  preparation with steps 3–5. Implement the root-only helper and bind the
+  existing provider field directly to its partial application (§§5 and 7).
+  Establish the backend argument and factory receiver. The setter error
+  adapter, F6 integration, F7 order and Q55 observations remain open.
+- **Guest projection of fresh replay acquisition errors (Q146).** The
+  concrete preparation supplies the §7 projection and first-failure order.
+  The guest adapter still owes the W9 projection to O4(b) for a reached
+  `.malformed .securedPathLength`. Q55 owns the generic query channel.
 - **No fixtures** for malformed nodes, cycles, non-canonical encodings, malformed account or storage leaves, or balance overflow from witness data.
