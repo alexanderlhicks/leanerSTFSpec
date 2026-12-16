@@ -17,13 +17,17 @@ namespace STFSpec.Conformance.Block.BlockConfigChecks
 
 open STFSpec.Base STFSpec.Block STFSpec.Vm.Core STFSpec.Vm.Runner
 
+/-- The five request tags of `tags` in group order. -/
 private def tagFields (tags : RequestTags) : UInt8 × UInt8 × UInt8 × UInt8 × UInt8 :=
   (tags.deposit, tags.withdrawal, tags.consolidation, tags.builderDeposit, tags.builderExit)
 
-private theorem retainsTagFields (deposit withdrawal consolidation builderDeposit builderExit : UInt8) :
+/-- The anonymous constructor retains each of the five tags in its field. -/
+private theorem retainsTagFields
+    (deposit withdrawal consolidation builderDeposit builderExit : UInt8) :
     tagFields ⟨deposit, withdrawal, consolidation, builderDeposit, builderExit⟩ =
       (deposit, withdrawal, consolidation, builderDeposit, builderExit) := rfl
 
+/-- Rebuilding a tag record from its five projections gives the same record. -/
 private theorem reconstructTags (tags : RequestTags) :
     (⟨tags.deposit, tags.withdrawal, tags.consolidation, tags.builderDeposit, tags.builderExit⟩ :
       RequestTags) = tags := by
@@ -45,11 +49,13 @@ private theorem reconstruct {m : Type → Type} [Monad m] (cfg : BlockConfig m) 
   cases cfg
   rfl
 
+/-- Updating the deposit topic changes only that field. -/
 private theorem changeTopic {m : Type → Type} [Monad m] (cfg : BlockConfig m) (topic : Hash32) :
     { cfg with depositEventSignatureHash := topic } =
       ⟨cfg.gas, cfg.stateGas, cfg.block, cfg.tx, cfg.system, topic,
         cfg.precompiles, cfg.limits, cfg.requestTags⟩ := rfl
 
+/-- Updating the request tags changes only that field. -/
 private theorem changeTags {m : Type → Type} [Monad m] (cfg : BlockConfig m) (tags : RequestTags) :
     { cfg with requestTags := tags } =
       ⟨cfg.gas, cfg.stateGas, cfg.block, cfg.tx, cfg.system, cfg.depositEventSignatureHash,
@@ -71,7 +77,8 @@ private theorem transportedCertificate {m : Type → Type} [Monad m] (cfg : Bloc
   cfg.runnerEnv.precompiles.meter_law address entry input meter installed
 
 private theorem irrelevantInputs {m : Type → Type} [Monad m] (cfg : BlockConfig m)
-    (block : BlockParams) (tx : TxParams) (system : SystemAddrs) (topic : Hash32) (tags : RequestTags)
+    (block : BlockParams) (tx : TxParams) (system : SystemAddrs) (topic : Hash32)
+    (tags : RequestTags)
     (sameAddress : system.systemAddress = cfg.system.systemAddress) :
     ({ cfg with
       block := block
@@ -128,9 +135,11 @@ private def sample : BlockConfig Id where
 #guard sample.depositEventSignatureHash.toBytes.toList == [0x80] ++ List.replicate 30 0 ++ [0xa5]
 #guard tagFields sample.requestTags == (255, 0, 17, 17, 128)
 
+/-- The sample configuration with a different deposit topic. -/
 private def changedTopic : BlockConfig Id :=
   { sample with depositEventSignatureHash := Hash32.ofBytes32 (FixedBytes.ofNat 37) }
 
+/-- The changed-topic configuration with different request tags. -/
 private def changedTags : BlockConfig Id :=
   { changedTopic with requestTags := ⟨0, 255, 128, 8, 8⟩ }
 

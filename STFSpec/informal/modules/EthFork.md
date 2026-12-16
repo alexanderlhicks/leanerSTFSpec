@@ -1,6 +1,6 @@
 # `EthFork`: the Amsterdam composition
 
-*Status: informal specification, draft; Amsterdam block, transaction, system-address, VM parameter, input wire-limit and schema identifier values supplied; `config`, the precompile table and block execution unimplemented. Date: 2026-12-16. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft; Amsterdam block, transaction, system-address, VM parameter, input wire-limit, schema identifier and request tag values supplied; `config`, the precompile table and block execution unimplemented. Date: 2026-12-16. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F8, F9, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D13, D17, D21 · questions: B8 (Q1/Q26/Q43), B11, Q5, Q8, Q83, Q135.*
 
 Line references are to `src/ethereum/forks/amsterdam/`. **[V]** means read (or evaluated) at the pin; **[I]** means an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -297,11 +297,14 @@ is not a benchmark, configuration assembly or behaviour/readiness result.
   - R-F2 has private public-facade exact type/complete record controls, all 160 actual address bytes and each independent budget (§3); the out-of-tree interpreted full-table comparison retains field order. Consumer controls remain separate.
   - R-F4 currently supplied VM values have the complete independent literal, interpreted guard, public-import and native-reader controls listed in §3. R-F3 has all three actual projection guards and the private complete-record control in §3. R-F1 has all three actual public projection/triple controls and the two owner-private operand guards in §3; inspect the actual subtraction expression separately. The separate state amount observations remain to be implemented and checked.
   - R-F2 byte contents are supplied above. Both config.system/config.runnerEnv projections (F8) remain future checks. Actual context/child/producer controls remain future work at Runner/Instructions; the local pure helper controls are supplied by EthVmCore §3.
-  - The request configuration controls (F8) check the complete deposit
-    topic, all five tag projections and the privacy of the constants through
-    the Fork facade. Both pinned interpreter modes agree on the source bytes.
-    A local assembly supplies those values alongside a caller-supplied table.
-    The actual selected configuration and its projection laws remain open.
+  - Out-of-tree request configuration controls (F8) check the complete
+    deposit topic, all five tag projections and the privacy of the constants
+    through the Fork facade. Both pinned interpreter modes agree on the source
+    bytes. A local assembly supplies those values alongside a caller-supplied
+    table. The repository does not commit these controls. The committed
+    `BlockConfigChecks.lean` controls cover the constructor, projections,
+    updates and reconstruction of the two new fields. The actual selected
+    configuration and its projection laws remain open.
   - `precompiles.addresses` equals the 18-element set.
   - `maxRlpBlockSize = 8 388 608` (supplied: `AmsterdamBlockParamsGuards.lean`).
   - Each discharge lemma of §7 as a `decide`-free `#guard` on the concrete numbers.

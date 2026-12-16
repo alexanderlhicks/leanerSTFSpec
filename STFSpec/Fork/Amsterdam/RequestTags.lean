@@ -6,10 +6,24 @@ import STFSpec.Block.BlockConfig
 
 namespace STFSpec.Fork.Amsterdam
 
+/-- The Amsterdam deposit request type byte.
+EELS `src/ethereum/forks/amsterdam/requests.py:71`. -/
 private def DEPOSIT_REQUEST_TYPE : UInt8 := 0x00
+
+/-- The Amsterdam withdrawal request type byte.
+EELS `src/ethereum/forks/amsterdam/requests.py:78`. -/
 private def WITHDRAWAL_REQUEST_TYPE : UInt8 := 0x01
+
+/-- The Amsterdam consolidation request type byte.
+EELS `src/ethereum/forks/amsterdam/requests.py:86`. -/
 private def CONSOLIDATION_REQUEST_TYPE : UInt8 := 0x02
+
+/-- The Amsterdam builder deposit request type byte.
+EELS `src/ethereum/forks/amsterdam/requests.py:93`. -/
 private def BUILDER_DEPOSIT_REQUEST_TYPE : UInt8 := 0x03
+
+/-- The Amsterdam builder exit request type byte.
+EELS `src/ethereum/forks/amsterdam/requests.py:100`. -/
 private def BUILDER_EXIT_REQUEST_TYPE : UInt8 := 0x04
 
 /-- The selected Amsterdam request type bytes in source group order.

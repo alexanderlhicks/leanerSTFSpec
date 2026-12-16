@@ -999,9 +999,11 @@ ordered multiple and repeated items. Focused source comparisons check sixteen
 selected pinned fixture records and five constructed cases in both Python
 modes. These compare complete group bytes across all five tags, including
 withdrawal and consolidation groups. The fixture controls also check the
-resulting requests hash. The F8 migration reruns complete group and
-commitment controls with each tag drawn from the shared Fork record. The
-actual selected Block configuration remains a separate assembly obligation.
+resulting requests hash. After the F8 migration, the committed group guards
+exercise the encoder, which reads each tag from the shared Fork record,
+against literal tags 0 to 4. An out-of-tree rerun repeats the commitment
+comparisons. The repository does not commit this rerun. The actual selected
+Block configuration remains a separate assembly obligation.
 
 **Payload withdrawals root controls.** `PayloadWithdrawalsRootControls.lean`
 builds an unsecured trie from captured Amsterdam withdrawal lists in

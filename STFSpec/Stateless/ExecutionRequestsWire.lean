@@ -83,7 +83,8 @@ private theorem encodeExecutionRequests_model (requests : ExecutionRequests) :
        groupModel requestTags.withdrawal withdrawalBytes requests.withdrawals,
        groupModel requestTags.consolidation consolidationBytes requests.consolidations,
        groupModel requestTags.builderDeposit builderDepositBytes requests.builderDeposits,
-       groupModel requestTags.builderExit builderExitBytes requests.builderExits].filterMap id := by
+       groupModel requestTags.builderExit builderExitBytes requests.builderExits].filterMap
+        id := by
   have packModel (groups : List (Option ByteArray)) :
       (groups.filterMap id).map (fun packed => packed.data.toList) =
         (groups.map fun entry => entry.map (fun packed => packed.data.toList)).filterMap id := by
@@ -92,6 +93,8 @@ private theorem encodeExecutionRequests_model (requests : ExecutionRequests) :
   simp only [encodeExecutionRequests, Array.toList_filterMap, packModel, List.map_cons,
     List.map_nil, group_model]
 
+/-- With the selected Amsterdam tags, `encodeExecutionRequests` is the literal tag action
+with tags 0 to 4. -/
 private theorem encodeExecutionRequests_selectedTags (requests : ExecutionRequests) :
     encodeExecutionRequests requests =
       (#[group 0 depositBytes requests.deposits,
