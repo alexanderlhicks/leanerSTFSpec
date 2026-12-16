@@ -16,8 +16,9 @@ import STFSpec.Stateless.HeaderChain
 Library `EthStateless`. The witness preparation stage builds the two databases
 for the selected parent and carries the caller's hash constants. The private
 post-header stage selects the last header and acquires the hash constants record.
+The private composition validates the witness headers first.
 Spec guidance: `STFSpec/informal/modules/EthStateless.md` R5.
-Reference: `src/ethereum/forks/amsterdam/stateless.py:274–286` at the pin.
+Reference: `src/ethereum/forks/amsterdam/stateless.py:273–286` at the pin.
 -/
 
 namespace STFSpec.Stateless
@@ -102,12 +103,6 @@ private theorem prepareAfterHeaders_parent {m : Type → Type} [Monad m] [Keccak
       pure (.ok (⟨chainId, hashes, parent⟩, prepared))) := by
   simp only [prepareAfterHeaders, selected]
 
-end STFSpec.Stateless
-
-namespace STFSpec.Stateless
-
-open STFSpec.Base STFSpec.Block STFSpec.Commit STFSpec.Hash STFSpec.StateWitness
-
 /-- Validate the witness headers, then prepare the context and databases for the
 selected parent. EELS `src/ethereum/forks/amsterdam/stateless.py:273–286`
 at the pin. -/
@@ -117,18 +112,24 @@ private def prepareWitnessContext {m : Type → Type} [Monad m] [KeccakQuery m]
   let checked ← validateHeaders witness.headers
   prepareAfterHeaders checked chainId witness
 
+/-- `prepareWitnessContext` binds header validation once and passes its result to
+`prepareAfterHeaders`. -/
 private theorem prepareWitnessContext_eq {m : Type → Type} [Monad m] [KeccakQuery m]
     (chainId : U64) (witness : ExecutionWitness) :
     prepareWitnessContext (m := m) chainId witness = (do
       let checked ← validateHeaders witness.headers
       prepareAfterHeaders checked chainId witness) := rfl
 
+/-- If header validation is `pure (.error problem)`, `prepareWitnessContext` returns
+`problem` as a header error. EELS `src/ethereum/forks/amsterdam/stateless.py:273`. -/
 private theorem prepareWitnessContext_rejected {m : Type → Type} [Monad m] [LawfulMonad m]
     [KeccakQuery m] (chainId : U64) (witness : ExecutionWitness) (problem : HeaderError)
     (validated : validateHeaders (m := m) witness.headers = pure (.error problem)) :
     prepareWitnessContext (m := m) chainId witness = pure (.error (.headers problem)) := by
   simp only [prepareWitnessContext, validated, pure_bind, prepareAfterHeaders_error]
 
+/-- If header validation is `pure (.ok (#[], #[]))`, `prepareWitnessContext` returns
+`missingParentHeader`. EELS `src/ethereum/forks/amsterdam/stateless.py:274`. -/
 private theorem prepareWitnessContext_missingParent {m : Type → Type} [Monad m] [LawfulMonad m]
     [KeccakQuery m] (chainId : U64) (witness : ExecutionWitness)
     (validated : validateHeaders (m := m) witness.headers = pure (.ok (#[], #[]))) :
@@ -136,6 +137,11 @@ private theorem prepareWitnessContext_missingParent {m : Type → Type} [Monad m
   simp only [prepareWitnessContext, validated, pure_bind]
   exact prepareAfterHeaders_noParent #[] #[] rfl chainId witness
 
+/-- If header validation is `pure (.ok (headers, hashes))` and the last of `headers` is
+`parent`, `prepareWitnessContext` acquires the hash constants, builds the node database and
+then the code database. It returns the chain context of `chainId`, `hashes` and `parent`
+with the witness at `parent.stateRoot`. The constant acquisition has no EELS step. EELS
+`src/ethereum/forks/amsterdam/stateless.py:274–286`. -/
 private theorem prepareWitnessContext_selected {m : Type → Type} [Monad m] [LawfulMonad m]
     [KeccakQuery m] (chainId : U64) (witness : ExecutionWitness)
     (headers : Array ParentHeader) (hashes : Array Hash32) (parent : ParentHeader)

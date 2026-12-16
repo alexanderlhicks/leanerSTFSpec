@@ -1104,15 +1104,16 @@ The oracle supplies different answers at repeated preimages. Each run
 retains the four acquired constants and builds both exact databases.
 For every reached oracle failure, the trace ends after the failed query.
 
-**Actual R4 to witness context (R5).** Four authenticated archive controls,
-including two transition cases, compare the selected parent and root, chain
-ID, complete header hashes and both databases with both pinned Python modes.
-They check 107 ordered query input and output pairs over 17,658 complete
-preimage bytes, including the four F20 queries in each Lean run. Additional
-controls check the complete ordered header history, an empty header array,
-and adjacency rejection after all its header queries. Scripted constants
-differ from the literal values. Oracle failures stop at the reached query
-during header hashing, constant acquisition, node or code construction.
+**Actual R4 to witness context (R5).** Four out-of-tree authenticated
+archive controls, including two transition cases, compare the selected
+parent and root, chain ID, complete header hashes and both databases with
+both pinned Python modes. They check 107 ordered query input and output pairs
+over 17,658 complete preimage bytes, including the four F20 queries in each
+Lean run. Additional out-of-tree controls check the complete ordered header
+history, an empty header array, and adjacency rejection after all its header
+queries. Scripted constants differ from the literal values. Oracle failures
+stop at the reached query during header hashing, constant acquisition, node
+or code construction. The repository does not commit these controls.
 
 **`core` `#guard` cases.**
 - Typical: a minimal valid input (one parent header, empty block, empty witness DB except the root node) → `(root, true, 1, 0x1501)`; the expected root computed independently.
@@ -1137,8 +1138,8 @@ during header hashing, constant acquisition, node or code construction.
   Compare provider reads under EthStateWitness §7's fixed concrete premises.
   The oracle trace may omit a cached acquisition.
 - F20 integration cases to implement at the guest caller, using the R5 query order:
-  - A guest decode failure acquires no record. The local R4 to witness action
-    already checks header rejection, empty headers and query order.
+  - A guest decode failure acquires no record. The §7 L-witness-context laws
+    already state header rejection, the empty header array and the query order.
   - With successful nonempty headers, connect the prepared context, preserving
     acquisition before witness construction and the payload guards.
   - Use a synthetic record differing from literals; the witness backend, both payload-header constructions, block validation and context consumers receive or observe that record.
