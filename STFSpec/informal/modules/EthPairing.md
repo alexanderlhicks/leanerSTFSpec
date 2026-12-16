@@ -159,10 +159,11 @@ EthPrecompiles owns `VERSIONED_HASH_VERSION_KZG` (`:54`) in `STFSpec.Precompiles
     the complete 48-byte infinity encoding through the public facade;
   - fixed setup bytes (R7): `KzgSetupBytesControls` checks the exact width and all pinned bytes
     through the public facade;
-  - fixed setup reference point (R7): the focused control compares all 96 recompressed bytes
-    and all six canonical projective coefficients with the EELS setup decoder at `59c1473d`.
-    The private certificate checks the finite, curve and order conditions on the reference
-    point. The selected-carrier comparison remains open;
+  - fixed setup reference point (R7): an out-of-tree focused control compares all 96
+    recompressed bytes and all six canonical projective coefficients with the EELS setup
+    decoder at `59c1473d`. The repository does not commit this control. The committed private
+    certificate checks the recompression and the finite, curve and order conditions on the
+    reference point. The selected-carrier comparison remains open;
   - adversarial: KZG commitment/proof that is on the curve but outside G1; non-canonical infinity
     encodings; `z = r`, `y = 2^256 − 1`; a Miller-loop input where a line denominator vanishes
     (`linefunc` vertical-line branch, `optimized_pairing.py:131–146`).
@@ -348,13 +349,13 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   conformance runtime (the number of pairings in the corpus has not been counted).
 - **KZG G1 validation (R6).** The two wire widths and canonical infinity bytes are supplied.
   The validators, decoded commitment and proof types, and caller checks remain open.
-- **Setup certificate and assumptions** (R7, Q42). The private reference certificate and
-  complete pinned-decoder comparison are supplied. Prove ordinate uniqueness in the
-  corresponding quadratic field model. Materialize public `Kzg.tauG2` and transport the
-  certificate and comparison to the selected carrier (D6). Connect its arithmetic subgroup
-  test to the mathematical G2 group. KZG completeness also needs the independent
-  `SetupConsistent` ceremony hypothesis relating the point to the G1 setup. The policy for
-  a separate ceremony transcript check remains open.
+- **Setup certificate and assumptions** (R7, Q42). The private reference certificate is
+  supplied. The complete pinned-decoder comparison is out of tree. The repository does not
+  commit it. Prove ordinate uniqueness in the corresponding quadratic field model. Materialize
+  public `Kzg.tauG2` and transport the certificate and comparison to the selected carrier (D6).
+  Connect its arithmetic subgroup test to the mathematical G2 group. KZG completeness also
+  needs the independent `SetupConsistent` ceremony hypothesis relating the point to the G1
+  setup. The policy for a separate ceremony transcript check remains open.
 - **KZG binding proof**: the `q`-SDH reduction is not formalised anywhere we know of in Lean;
   VCV-io has no KZG or pairing-group definitions [V: grep of VCV-io at `f5119c6`]. The statement is
   `EthSecurity`'s (DECISIONS Q44).
