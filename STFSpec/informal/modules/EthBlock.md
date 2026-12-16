@@ -2666,7 +2666,7 @@ existing admission action with its local arithmetic and size premises.
 The rejection equation returns the admission error in the inner layer
 before the supplied body is called. The accepted-entry equation gives
 the whole body continuation on the prepared input. An internal body
-failure remains outer; a typed body failure remains inner. Body success
+failure remains outer. A typed body failure remains inner. Body success
 runs `checkBlockExecutionResult` exactly once on the reached accumulator
 and wraps its result in the inner layer. The operation needs `Monad`
 and `KeccakQuery`. Its three ordinary action equations use `LawfulMonad`

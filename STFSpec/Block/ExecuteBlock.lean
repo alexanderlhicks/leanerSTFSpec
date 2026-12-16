@@ -6,8 +6,8 @@ import STFSpec.Base.TaylorExponential
 import STFSpec.Block.BaseFee
 import STFSpec.Block.Block
 import STFSpec.Block.BlockAcc
-import STFSpec.Block.BlockConfig
 import STFSpec.Block.BlockAccessListHash
+import STFSpec.Block.BlockConfig
 import STFSpec.Block.BlockError
 import STFSpec.Block.BlockParams
 import STFSpec.Block.ChainContext
@@ -26,8 +26,9 @@ import STFSpec.Vm.Core.Environments
 # Execute an Amsterdam block
 
 Library `EthBlock`. Check the block entry and create its initial state. Check the
-commitments of a reached block body and return the extracted block diff. EELS
-`src/ethereum/forks/amsterdam/fork.py:292–301,324–358,424–478`.
+commitments of a reached block body and return the extracted block diff. Compose the entry,
+a supplied body and the commitment check. EELS
+`src/ethereum/forks/amsterdam/fork.py:292–358,424–478`.
 Spec guidance: `STFSpec/informal/modules/EthBlock.md` R-EB and §§3–4, 7.
 -/
 
@@ -801,12 +802,15 @@ private theorem prepareBlockBody_eq {m : Type → Type} (ctx : ChainContext) (bl
         (⟨0, 0, 0, #[], #[], #[], .empty, U64.zero, #[], #[]⟩, entry.state, BalBuilder.empty),
         entry.finalBalIndexFits⟩ := rfl
 
-end STFSpec.Block
+open STFSpec.Vm.Runner (CheckedResult)
 
-namespace STFSpec.Block
-
-open STFSpec.Base STFSpec.Hash STFSpec.State STFSpec.Vm.Core STFSpec.Vm.Runner
-
+/-- Execute a block through a supplied body, following EELS `execute_block`
+(`fork.py:292–358`). The block entry runs first with the admission premises `blob`, `fees`
+and `size`, and an entry rejection returns as a typed block error without calling `body`.
+On entry success, `body` runs on the prepared body. Its internal error stays outer and its
+typed block error stays inner. Only a reached body accumulator is checked, once, against
+`block.header`. The check reads the provider and constants of the reached state, so the
+source correspondence needs a body that retains the entry's provider and constants. -/
 private def executeBlockThrough {m : Type → Type} [Monad m] [KeccakQuery m]
     (cfg : BlockConfig m) (consts : HashConsts) (block : Block) (preState : PreState m)
     (ctx : ChainContext) (blob : ExcessBlobGasDivisors cfg.gas ctx.parentHeader)
@@ -814,7 +818,8 @@ private def executeBlockThrough {m : Type → Type} [Monad m] [KeccakQuery m]
     (size : cfg.block.maxRlpBlockSize + 1 < 2 ^ 32)
     (body : PreparedBlockBody m block → BlockM m (BlockAcc m)) :
     m (CheckedResult BlockError BlockDiff) := do
-  match ← prepareBlockEntry consts preState cfg.gas cfg.block ctx.parentHeader block blob fees size with
+  match ← prepareBlockEntry consts preState cfg.gas cfg.block ctx.parentHeader block blob fees
+      size with
   | .error problem => pure (.ok (.error problem))
   | .ok entry =>
     match ← (body (prepareBlockBody ctx block entry)).run.run with
@@ -824,6 +829,8 @@ private def executeBlockThrough {m : Type → Type} [Monad m] [KeccakQuery m]
       let checked ← checkBlockExecutionResult block.header reached
       pure (.ok checked)
 
+/-- If the block entry action is `pure (.error problem)`, `executeBlockThrough` returns
+`problem` as a typed block error and does not run `body`. -/
 private theorem executeBlockThrough_entryRejected {m : Type → Type} [Monad m] [LawfulMonad m]
     [KeccakQuery m] (cfg : BlockConfig m) (consts : HashConsts) (block : Block)
     (preState : PreState m) (ctx : ChainContext)
@@ -831,12 +838,15 @@ private theorem executeBlockThrough_entryRejected {m : Type → Type} [Monad m] 
     (fees : HeaderBaseFeeDivisors cfg.gas cfg.block ctx.parentHeader block.header)
     (size : cfg.block.maxRlpBlockSize + 1 < 2 ^ 32)
     (body : PreparedBlockBody m block → BlockM m (BlockAcc m)) (problem : BlockError)
-    (rejected : prepareBlockEntry consts preState cfg.gas cfg.block ctx.parentHeader block blob fees size =
-      pure (.error problem)) :
+    (rejected :
+      prepareBlockEntry consts preState cfg.gas cfg.block ctx.parentHeader block blob fees size =
+        pure (.error problem)) :
     executeBlockThrough cfg consts block preState ctx blob fees size body =
       pure (.ok (.error problem)) := by
   simp only [executeBlockThrough, rejected, pure_bind]
 
+/-- If the block entry action is `pure (.ok entry)`, `executeBlockThrough` runs `body` on the
+prepared body of `entry` and checks only a reached accumulator. -/
 private theorem executeBlockThrough_entryAccepted {m : Type → Type} [Monad m] [LawfulMonad m]
     [KeccakQuery m] (cfg : BlockConfig m) (consts : HashConsts) (block : Block)
     (preState : PreState m) (ctx : ChainContext)
@@ -845,8 +855,9 @@ private theorem executeBlockThrough_entryAccepted {m : Type → Type} [Monad m] 
     (size : cfg.block.maxRlpBlockSize + 1 < 2 ^ 32)
     (body : PreparedBlockBody m block → BlockM m (BlockAcc m))
     (entry : PreparedBlockEntry m block)
-    (accepted : prepareBlockEntry consts preState cfg.gas cfg.block ctx.parentHeader block blob fees size =
-      pure (.ok entry)) :
+    (accepted :
+      prepareBlockEntry consts preState cfg.gas cfg.block ctx.parentHeader block blob fees size =
+        pure (.ok entry)) :
     executeBlockThrough cfg consts block preState ctx blob fees size body = (do
       match ← (body (prepareBlockBody ctx block entry)).run.run with
       | .error problem => pure (.error problem)
@@ -856,6 +867,9 @@ private theorem executeBlockThrough_entryAccepted {m : Type → Type} [Monad m] 
         pure (.ok checked)) := by
   simp only [executeBlockThrough, accepted, pure_bind]
 
+/-- If the block entry action is `pure (.ok entry)` and the body run is
+`pure (.ok (.ok reached))`, `executeBlockThrough` checks `reached` against `block.header`
+once and returns the checked result. -/
 private theorem executeBlockThrough_bodyAccepted {m : Type → Type} [Monad m] [LawfulMonad m]
     [KeccakQuery m] (cfg : BlockConfig m) (consts : HashConsts) (block : Block)
     (preState : PreState m) (ctx : ChainContext)
@@ -864,8 +878,9 @@ private theorem executeBlockThrough_bodyAccepted {m : Type → Type} [Monad m] [
     (size : cfg.block.maxRlpBlockSize + 1 < 2 ^ 32)
     (body : PreparedBlockBody m block → BlockM m (BlockAcc m))
     (entry : PreparedBlockEntry m block) (reached : BlockAcc m)
-    (accepted : prepareBlockEntry consts preState cfg.gas cfg.block ctx.parentHeader block blob fees size =
-      pure (.ok entry))
+    (accepted :
+      prepareBlockEntry consts preState cfg.gas cfg.block ctx.parentHeader block blob fees size =
+        pure (.ok entry))
     (executed : (body (prepareBlockBody ctx block entry)).run.run = pure (.ok (.ok reached))) :
     executeBlockThrough cfg consts block preState ctx blob fees size body = (do
       let checked ← checkBlockExecutionResult block.header reached
