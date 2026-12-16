@@ -178,8 +178,12 @@ private def trieReadError (requestedRoot : Hash32) : TrieError → WitnessError
   | .unresolved child => .unresolved child
   | .malformed _ => .malformed (.node requestedRoot)
 
+/-- The result of one account read: a witness error or the optional account. -/
 private abbrev AccountRead := Except WitnessError (Option Account)
 
+/-- Finish an account read from its reached path. A path error maps through
+`trieReadError` at the parent root. An absent path records the empty trie root, a decoded
+leaf records its storage root, and a leaf decode error leaves the table unchanged. -/
 private def finishAccountRead (consts : HashConsts) (parent : Hash32) (address : Address)
     (roots : AddressRoots) (path : ReadPathResult) : AccountRead × AddressRoots :=
   match path with
@@ -198,12 +202,17 @@ private def readAccount (ctx : ReadContext) (parent : Hash32) (address : Address
   let path ← readTriePath ctx parent address.toBytes.toByteArray
   return finishAccountRead ctx.consts parent address roots path
 
+/-- Finish a storage read from its reached path. A path error maps through `trieReadError`
+at the selected root, an absent path gives zero and a present leaf is decoded. -/
 private def finishStorageRead (root : Hash32) (path : ReadPathResult) : Except WitnessError U256 :=
   match path with
   | .error problem | .ok (.error problem) => .error (trieReadError root problem)
   | .ok (.ok none) => .ok U256.zero
   | .ok (.ok (some leaf)) => decodeStorageLeaf leaf
 
+/-- Read a storage slot under a selected storage root. The empty trie root returns zero
+before any trie acquisition. EELS
+`src/ethereum/forks/amsterdam/witness_state.py:121–127` at the pin. -/
 private def readStorageAtRoot (ctx : ReadContext) (root : Hash32) (slot : Bytes32) :
     StateM ReadMemo (Except WitnessError U256) := do
   if root = ctx.consts.emptyTrieRoot then return .ok U256.zero
@@ -239,15 +248,17 @@ private theorem readAccount_run (ctx : ReadContext) (parent : Hash32) (address :
 /-- Empty storage returns zero with the original trie memo. -/
 private theorem readStorage_empty (ctx : ReadContext) (slot : Bytes32) (memo : ReadMemo) :
     (readStorageAtRoot ctx ctx.consts.emptyTrieRoot slot).run memo = (.ok U256.zero, memo) := by
-  simp [readStorageAtRoot]
+  simp only [readStorageAtRoot, ↓reduceIte, StateT.run_pure]
   rfl
 
 /-- Forward a failed account prerequisite with its reached tables. -/
 private theorem readStorage_forwards_account_failure (ctx : ReadContext) (parent : Hash32)
-    (address : Address) (slot : Bytes32) (roots updated : AddressRoots) (memo reached : ReadMemo)
-    (absent : roots[address]? = none) (problem : WitnessError)
-    (failed : (readAccount ctx parent address roots).run memo = ((.error problem, updated), reached)) :
-    (readStorage ctx parent address slot roots).run memo = ((.error problem, updated), reached) := by
+    (address : Address) (slot : Bytes32) (roots updated : AddressRoots)
+    (memo reached : ReadMemo) (absent : roots[address]? = none) (problem : WitnessError)
+    (failed :
+      (readAccount ctx parent address roots).run memo = ((.error problem, updated), reached)) :
+    (readStorage ctx parent address slot roots).run memo =
+      ((.error problem, updated), reached) := by
   unfold readStorage
   simp only [absent, StateT.run_bind, failed]
   rfl

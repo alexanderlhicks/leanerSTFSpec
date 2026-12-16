@@ -141,11 +141,22 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
   hashes, the address entry and every acquired trie key. The cases include
   distinct parent, storage and malformed descendant hashes, a missing root,
   an unresolved child and the empty-storage return. Pinned EELS observations
-  give the ordered Keccak calls on the first attempt and retry.
+  give the ordered Keccak calls on the first attempt and retry. The
+  repository does not commit these controls or observations.
 
-  Local controls also check malformed selected paths and SC5/SC6 leaf
-  failures. They compare the retained trie memo and address table, including
-  W4 forwarding a failed SC5 before storage work.
+  Further out-of-tree controls check malformed selected paths and SC5/SC6
+  leaf failures. They compare the retained trie memo and address table,
+  including W4 forwarding a failed SC5 before storage work. The repository
+  does not commit these controls. Committed same-module controls remain to
+  add for eager off-path acquisition failure in W3, in W4's account
+  prerequisite and after W4 selects a nonempty storage root. They also
+  remain to add for the requested-root projection on a malformed selected
+  path and for `.malformed .leaf` on reached SC5 and SC6 failures. Committed
+  controls also remain to add for the full hashes in missing-root and
+  unresolved-path results, for the ordered Keccak calls and both caches
+  through a retry, and for a successful W3 prerequisite in W4 that keeps its
+  address entry when the storage stage fails. Their expected values come from
+  the reached stages and observations of pinned EELS.
 
 - **F6 implementation controls to add.** Check fresh-backend isolation, reuse of
   an equal read root across addresses and read kinds, and a failed acquisition
