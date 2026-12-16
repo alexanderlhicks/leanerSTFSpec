@@ -6616,6 +6616,8 @@ namespace STFSpec.Stateless.Decoder.InputModel
 
 open STFSpec.Stateless STFSpec.Base STFSpec.Codec
 
+/-- If a new-payload request is serializable, so are its payload, versioned hashes, parent
+beacon block root and execution requests fields. -/
 private theorem request_children_serializable (q : NewPayloadRequest)
     (h : Ssz.Serializable NewPayloadRequest.instSszSchema.type
       (NewPayloadRequest.instSszSchema.toValue q)) :
@@ -6636,6 +6638,8 @@ private theorem request_children_serializable (q : NewPayloadRequest)
       ExecutionRequests.instSszSchema.toValue q.executionRequests) ?_⟩ <;>
     simp
 
+/-- If an execution payload is serializable, so are its transactions, withdrawals, extra
+data and block access list fields. -/
 private theorem payload_children_serializable (p : ExecutionPayload)
     (h : Ssz.Serializable ExecutionPayload.instSszSchema.type
       (ExecutionPayload.instSszSchema.toValue p)) :
@@ -6654,12 +6658,15 @@ private theorem payload_children_serializable (p : ExecutionPayload)
     hs (.progressiveByteList, .bytes p.blockAccessList) ?_⟩ <;>
     simp
 
+/-- The element counts of the eight lists in a new-payload request: versioned hashes,
+transactions, withdrawals and the five execution request lists. -/
 private def requestCounts (q : NewPayloadRequest) : List Nat :=
   [q.versionedHashes.size, q.executionPayload.transactions.size,
    q.executionPayload.withdrawals.size, q.executionRequests.deposits.size,
    q.executionRequests.withdrawals.size, q.executionRequests.consolidations.size,
    q.executionRequests.builderDeposits.size, q.executionRequests.builderExits.size]
 
+/-- Each list count of a request is at most its `requestSize`. -/
 private theorem counts_le_requestSize (q : NewPayloadRequest) :
     ∀ n ∈ requestCounts q, n ≤ requestSize q := by
   intro n hn
@@ -6667,6 +6674,7 @@ private theorem counts_le_requestSize (q : NewPayloadRequest) :
   rcases hn with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     dsimp only [requestSize, payloadSize, transactionSize, requestsSize] <;> omega
 
+/-- If `b` is a member of `bs`, then its size is at most the sum of the sizes in `bs`. -/
 private theorem member_size_le_sum (bs : List ByteArray) (b : ByteArray)
     (hb : b ∈ bs) : b.size ≤ (bs.map ByteArray.size).sum := by
   induction bs with
@@ -6679,6 +6687,8 @@ private theorem member_size_le_sum (bs : List ByteArray) (b : ByteArray)
     · have hm := ih hb
       omega
 
+/-- If `b` is a transaction of the request's payload, then its size is at most
+`requestSize`. -/
 private theorem transaction_le_requestSize (q : NewPayloadRequest)
     (b : ByteArray) (hb : b ∈ q.executionPayload.transactions.toList) :
     b.size ≤ requestSize q := by
@@ -6686,11 +6696,14 @@ private theorem transaction_le_requestSize (q : NewPayloadRequest)
   dsimp only [requestSize, payloadSize, transactionSize, requestsSize]
   omega
 
+/-- The block access list of the request's payload has size at most `requestSize`. -/
 private theorem blockAccessList_le_requestSize (q : NewPayloadRequest) :
     q.executionPayload.blockAccessList.size ≤ requestSize q := by
   dsimp only [requestSize, payloadSize]
   omega
 
+/-- If the request is serializable, each of its list counts is at most the size of its SSZ
+encoding. -/
 private theorem counts_le_request_encoded_size (q : NewPayloadRequest)
     (h : Ssz.Serializable NewPayloadRequest.instSszSchema.type
       (NewPayloadRequest.instSszSchema.toValue q)) :
@@ -6698,6 +6711,8 @@ private theorem counts_le_request_encoded_size (q : NewPayloadRequest)
   rw [request_encoded_size q h]
   exact counts_le_requestSize q
 
+/-- If the request is serializable and `b` is a transaction of its payload, then the size
+of `b` is at most the size of the request's SSZ encoding. -/
 private theorem transaction_le_request_encoded_size (q : NewPayloadRequest)
     (h : Ssz.Serializable NewPayloadRequest.instSszSchema.type
       (NewPayloadRequest.instSszSchema.toValue q))
@@ -6706,6 +6721,8 @@ private theorem transaction_le_request_encoded_size (q : NewPayloadRequest)
   rw [request_encoded_size q h]
   exact transaction_le_requestSize q b hb
 
+/-- If the request is serializable, its block access list has size at most the size of its
+SSZ encoding. -/
 private theorem blockAccessList_le_request_encoded_size (q : NewPayloadRequest)
     (h : Ssz.Serializable NewPayloadRequest.instSszSchema.type
       (NewPayloadRequest.instSszSchema.toValue q)) :
@@ -6713,55 +6730,72 @@ private theorem blockAccessList_le_request_encoded_size (q : NewPayloadRequest)
   rw [request_encoded_size q h]
   exact blockAccessList_le_requestSize q
 
+/-- A fixed byte string of length `n` is rootable as an `n`-byte vector. -/
 private theorem bytes_rootable {n : Nat} (bytes : FixedBytes n) :
     Ssz.Rootable (.byteVector n) (.bytes bytes.toBytes.toByteArray) := by
   rw [Ssz.rootable_iff]
   exact (Bytes.size_toByteArray _).trans (FixedBytes.size_toBytes bytes)
 
+/-- An address is rootable as a 20-byte vector. -/
 private theorem address_rootable (address : Address) :
     Ssz.Rootable (.byteVector 20) (.bytes address.toBytes.toByteArray) := by
   rw [Ssz.rootable_iff]
   exact (Bytes.size_toByteArray _).trans (Address.size_toBytes address)
 
+/-- A `U64` value is rootable as an 8-byte unsigned integer. -/
 private theorem uint_rootable (word : U64) :
     Ssz.Rootable (.uint 8) (.uint word.toNat) := by
   rw [Ssz.rootable_iff]
   exact ⟨by decide, word.toNat_lt⟩
 
+/-- Every deposit request is rootable under its SSZ schema. -/
 private theorem deposit_rootable (a : DepositRequest) :
-    Ssz.Rootable DepositRequest.instSszSchema.type (DepositRequest.instSszSchema.toValue a) := by
+    Ssz.Rootable DepositRequest.instSszSchema.type
+      (DepositRequest.instSszSchema.toValue a) := by
   dsimp only [SszSchema.type, SszSchema.toValue, DepositRequest.instSszSchema]
   rw [Ssz.rootable_iff]
   simp [bytes_rootable, uint_rootable]
 
+/-- Every withdrawal request is rootable under its SSZ schema. -/
 private theorem withdrawal_rootable (a : WithdrawalRequest) :
-    Ssz.Rootable WithdrawalRequest.instSszSchema.type (WithdrawalRequest.instSszSchema.toValue a) := by
+    Ssz.Rootable WithdrawalRequest.instSszSchema.type
+      (WithdrawalRequest.instSszSchema.toValue a) := by
   dsimp only [SszSchema.type, SszSchema.toValue, WithdrawalRequest.instSszSchema]
   rw [Ssz.rootable_iff]
   simp [bytes_rootable, address_rootable, uint_rootable]
 
+/-- Every consolidation request is rootable under its SSZ schema. -/
 private theorem consolidation_rootable (a : ConsolidationRequest) :
-    Ssz.Rootable ConsolidationRequest.instSszSchema.type (ConsolidationRequest.instSszSchema.toValue a) := by
+    Ssz.Rootable ConsolidationRequest.instSszSchema.type
+      (ConsolidationRequest.instSszSchema.toValue a) := by
   dsimp only [SszSchema.type, SszSchema.toValue, ConsolidationRequest.instSszSchema]
   rw [Ssz.rootable_iff]
   simp [bytes_rootable, address_rootable]
 
+/-- Every builder deposit request is rootable under its SSZ schema. -/
 private theorem builder_deposit_rootable (a : BuilderDepositRequest) :
-    Ssz.Rootable BuilderDepositRequest.instSszSchema.type (BuilderDepositRequest.instSszSchema.toValue a) := by
+    Ssz.Rootable BuilderDepositRequest.instSszSchema.type
+      (BuilderDepositRequest.instSszSchema.toValue a) := by
   dsimp only [SszSchema.type, SszSchema.toValue, BuilderDepositRequest.instSszSchema]
   rw [Ssz.rootable_iff]
   simp [bytes_rootable, uint_rootable]
 
+/-- Every builder exit request is rootable under its SSZ schema. -/
 private theorem builder_exit_rootable (a : BuilderExitRequest) :
-    Ssz.Rootable BuilderExitRequest.instSszSchema.type (BuilderExitRequest.instSszSchema.toValue a) := by
+    Ssz.Rootable BuilderExitRequest.instSszSchema.type
+      (BuilderExitRequest.instSszSchema.toValue a) := by
   dsimp only [SszSchema.type, SszSchema.toValue, BuilderExitRequest.instSszSchema]
   rw [Ssz.rootable_iff]
   simp [bytes_rootable, address_rootable]
 
+/-- If `s` has container shape `fields` and every value of `s` is rootable, then a
+progressive list of `s` values is rootable exactly when it has fewer than `2 ^ 256`
+elements. -/
 private theorem array_rootable_iff {α : Type} (s : SszSchema α) (fields : List SszType)
     (shape : s.type = .container fields)
     (support : ∀ a, Ssz.Rootable s.type (s.toValue a)) (xs : Array α) :
-    Ssz.Rootable (.progressiveList s.type) (.list (xs.toList.map s.toValue)) ↔ xs.size < 2 ^ 256 := by
+    Ssz.Rootable (.progressiveList s.type) (.list (xs.toList.map s.toValue)) ↔
+      xs.size < 2 ^ 256 := by
   rw [Ssz.rootable_iff]
   have members : ∀ v ∈ xs.toList.map s.toValue, Ssz.Rootable s.type v := by
     intro v member
@@ -6774,10 +6808,14 @@ private theorem array_rootable_iff {α : Type} (s : SszSchema α) (fields : List
   · intro h
     exact ⟨h, members, by simp only [shape]⟩
 
+/-- Execution requests are rootable exactly when each of the five request lists has fewer
+than `2 ^ 256` elements. -/
 private theorem requests_rootable_iff (r : ExecutionRequests) :
-    Ssz.Rootable ExecutionRequests.instSszSchema.type (ExecutionRequests.instSszSchema.toValue r) ↔
-      r.deposits.size < 2 ^ 256 ∧ r.withdrawals.size < 2 ^ 256 ∧ r.consolidations.size < 2 ^ 256 ∧
-      r.builderDeposits.size < 2 ^ 256 ∧ r.builderExits.size < 2 ^ 256 := by
+    Ssz.Rootable ExecutionRequests.instSszSchema.type
+        (ExecutionRequests.instSszSchema.toValue r) ↔
+      r.deposits.size < 2 ^ 256 ∧ r.withdrawals.size < 2 ^ 256 ∧
+        r.consolidations.size < 2 ^ 256 ∧ r.builderDeposits.size < 2 ^ 256 ∧
+        r.builderExits.size < 2 ^ 256 := by
   change Ssz.Rootable (.progressiveContainer [true, true, true, true, true]
       [.progressiveList DepositRequest.instSszSchema.type,
         .progressiveList WithdrawalRequest.instSszSchema.type,
@@ -6801,17 +6839,19 @@ private theorem requests_rootable_iff (r : ExecutionRequests) :
       array_rootable_iff BuilderExitRequest.instSszSchema _ rfl builder_exit_rootable]
   simp
 
-
+/-- A hash is rootable as a 32-byte vector. -/
 private theorem hash_rootable (hash : Hash32) :
     Ssz.Rootable (.byteVector 32) (.bytes hash.toBytes.toByteArray) := by
   rw [Ssz.rootable_iff]
   exact (Bytes.size_toByteArray _).trans (Hash32.size_toBytes hash)
 
+/-- A `U256` value is rootable as a 32-byte unsigned integer. -/
 private theorem fee_rootable (fee : U256) :
     Ssz.Rootable (.uint 32) (.uint fee.toNat) := by
   rw [Ssz.rootable_iff]
   exact ⟨by decide, fee.toNat_lt⟩
 
+/-- Every payload withdrawal is rootable under its SSZ schema. -/
 private theorem withdrawal_record_rootable (a : STFSpec.Block.Withdrawal) :
     Ssz.Rootable STFSpec.Block.Withdrawal.instSszSchema.type
       (STFSpec.Block.Withdrawal.instSszSchema.toValue a) := by
@@ -6819,71 +6859,97 @@ private theorem withdrawal_record_rootable (a : STFSpec.Block.Withdrawal) :
   rw [Ssz.rootable_iff]
   simp [address_rootable, uint_rootable]
 
+/-- A byte string is rootable as a progressive byte list exactly when it has fewer than
+`2 ^ 256` bytes. -/
 private theorem raw_bytes_rootable_iff (bs : ByteArray) :
     Ssz.Rootable .progressiveByteList (.bytes bs) ↔ bs.size < 2 ^ 256 := Ssz.rootable_iff _ _
 
+/-- Extra data is rootable exactly when it has at most `maxExtraDataBytes` bytes. -/
 private theorem extra_rootable_iff (bs : ByteArray) :
     Ssz.Rootable (.byteList maxExtraDataBytes) (.bytes bs) ↔ bs.size ≤ maxExtraDataBytes := by
   rw [Ssz.rootable_iff]
-  exact ⟨And.left, fun h => ⟨h, Nat.lt_of_le_of_lt h (by decide)⟩⟩
+  exact ⟨And.left, fun h ↦ ⟨h, Nat.lt_of_le_of_lt h (by decide)⟩⟩
 
+/-- A transaction list is rootable exactly when it has fewer than `2 ^ 256` transactions
+and each transaction has fewer than `2 ^ 256` bytes. -/
 private theorem transactions_rootable_iff (xs : Array ByteArray) :
-    Ssz.Rootable (.progressiveList .progressiveByteList) (.list (xs.toList.map SszValue.bytes)) ↔
+    Ssz.Rootable (.progressiveList .progressiveByteList)
+        (.list (xs.toList.map SszValue.bytes)) ↔
       xs.size < 2 ^ 256 ∧ ∀ x ∈ xs.toList, x.size < 2 ^ 256 := by
   rw [Ssz.rootable_iff]
   simp [raw_bytes_rootable_iff]
 
+/-- A versioned hash list is rootable exactly when it has fewer than `2 ^ 256` hashes. -/
 private theorem versionedHashes_rootable_iff (xs : Array VersionedHash) :
     Ssz.Rootable (.progressiveList (.byteVector 32))
-      (.list (xs.toList.map (fun h => .bytes h.toBytes.toByteArray))) ↔ xs.size < 2 ^ 256 := by
+      (.list (xs.toList.map (fun h ↦ .bytes h.toBytes.toByteArray))) ↔ xs.size < 2 ^ 256 := by
   rw [Ssz.rootable_iff]
   simp [hash_rootable]
 
+/-- The size bounds under which an execution payload is rootable: extra data within
+`maxExtraDataBytes`, fewer than `2 ^ 256` transactions, each of fewer than `2 ^ 256`
+bytes, fewer than `2 ^ 256` withdrawals and a block access list of fewer than `2 ^ 256`
+bytes. -/
 private def PayloadRootBounds (p : ExecutionPayload) : Prop :=
   p.extraData.size ≤ maxExtraDataBytes ∧
   p.transactions.size < 2 ^ 256 ∧ (∀ b ∈ p.transactions.toList, b.size < 2 ^ 256) ∧
   p.withdrawals.size < 2 ^ 256 ∧ p.blockAccessList.size < 2 ^ 256
 
+/-- An execution payload is rootable exactly when it meets `PayloadRootBounds`. -/
 private theorem payload_rootable_iff (p : ExecutionPayload) :
-    Ssz.Rootable ExecutionPayload.instSszSchema.type (ExecutionPayload.instSszSchema.toValue p) ↔
+    Ssz.Rootable ExecutionPayload.instSszSchema.type
+        (ExecutionPayload.instSszSchema.toValue p) ↔
       PayloadRootBounds p := by
   have withdrawals := array_rootable_iff STFSpec.Block.Withdrawal.instSszSchema _
     rfl withdrawal_record_rootable p.withdrawals
-  dsimp only [SszSchema.type, SszSchema.toValue, STFSpec.Block.Withdrawal.instSszSchema] at withdrawals
+  dsimp only [SszSchema.type, SszSchema.toValue, STFSpec.Block.Withdrawal.instSszSchema]
+    at withdrawals
   dsimp only [SszSchema.type, SszSchema.toValue, ExecutionPayload.instSszSchema]
   rw [Ssz.rootable_iff]
-  simp [PayloadRootBounds, List.replicate_succ, hash_rootable, address_rootable, bytes_rootable, uint_rootable,
-    fee_rootable, extra_rootable_iff, transactions_rootable_iff, withdrawals, raw_bytes_rootable_iff, and_assoc]
+  simp [PayloadRootBounds, List.replicate_succ, hash_rootable, address_rootable, bytes_rootable,
+    uint_rootable, fee_rootable, extra_rootable_iff, transactions_rootable_iff, withdrawals,
+    raw_bytes_rootable_iff, and_assoc]
 
+/-- The size bounds under which execution requests are rootable: each of the five request
+lists has fewer than `2 ^ 256` elements. -/
 private def RequestRootBounds (r : ExecutionRequests) : Prop :=
   r.deposits.size < 2 ^ 256 ∧ r.withdrawals.size < 2 ^ 256 ∧ r.consolidations.size < 2 ^ 256 ∧
   r.builderDeposits.size < 2 ^ 256 ∧ r.builderExits.size < 2 ^ 256
 
+/-- A new-payload request is rootable exactly when its payload meets `PayloadRootBounds`,
+it has fewer than `2 ^ 256` versioned hashes and its execution requests meet
+`RequestRootBounds`. -/
 private theorem newPayload_rootable_iff (r : NewPayloadRequest) :
-    Ssz.Rootable NewPayloadRequest.instSszSchema.type (NewPayloadRequest.instSszSchema.toValue r) ↔
-      PayloadRootBounds r.executionPayload ∧ r.versionedHashes.size < 2 ^ 256 ∧ RequestRootBounds r.executionRequests := by
+    Ssz.Rootable NewPayloadRequest.instSszSchema.type
+        (NewPayloadRequest.instSszSchema.toValue r) ↔
+      PayloadRootBounds r.executionPayload ∧ r.versionedHashes.size < 2 ^ 256 ∧
+        RequestRootBounds r.executionRequests := by
   change Ssz.Rootable (.container [ExecutionPayload.instSszSchema.type,
       .progressiveList (.byteVector 32), .byteVector 32,
       ExecutionRequests.instSszSchema.type])
     (.container [ExecutionPayload.instSszSchema.toValue r.executionPayload,
-      .list (r.versionedHashes.toList.map (fun h => .bytes h.toBytes.toByteArray)),
+      .list (r.versionedHashes.toList.map (fun h ↦ .bytes h.toBytes.toByteArray)),
       .bytes r.parentBeaconBlockRoot.toBytes.toByteArray,
       ExecutionRequests.instSszSchema.toValue r.executionRequests]) ↔ _
   rw [Ssz.rootable_iff]
   simp [payload_rootable_iff, versionedHashes_rootable_iff, hash_rootable, requests_rootable_iff,
     RequestRootBounds]
 
+/-- If the request is serializable and its SSZ encoding has fewer than `2 ^ 256` bytes,
+then the request is rootable. -/
 private theorem request_rootable_of_supported_encoding (q : NewPayloadRequest)
     (support : Ssz.Serializable NewPayloadRequest.instSszSchema.type
       (NewPayloadRequest.instSszSchema.toValue q))
     (length : (Ssz.encode _ _ support).size < 2 ^ 256) :
-    Ssz.Rootable NewPayloadRequest.instSszSchema.type (NewPayloadRequest.instSszSchema.toValue q) := by
+    Ssz.Rootable NewPayloadRequest.instSszSchema.type
+      (NewPayloadRequest.instSszSchema.toValue q) := by
   have payload := (request_children_serializable q support).1
   have extra := (payload_children_serializable q.executionPayload payload).2.2.1
-  have counts : ∀ n ∈ requestCounts q, n < 2 ^ 256 := fun n member =>
+  have counts : ∀ n ∈ requestCounts q, n < 2 ^ 256 := fun n member ↦
     Nat.lt_of_le_of_lt (counts_le_request_encoded_size q support n member) length
   have transactions : ∀ b ∈ q.executionPayload.transactions.toList, b.size < 2 ^ 256 :=
-    fun b member => Nat.lt_of_le_of_lt (transaction_le_request_encoded_size q support b member) length
+    fun b member ↦
+      Nat.lt_of_le_of_lt (transaction_le_request_encoded_size q support b member) length
   have bal := Nat.lt_of_le_of_lt (blockAccessList_le_request_encoded_size q support) length
   apply (newPayload_rootable_iff q).mpr
   exact ⟨⟨(Ssz.serializable_iff _ _).mp extra,
@@ -6893,6 +6959,7 @@ private theorem request_rootable_of_supported_encoding (q : NewPayloadRequest)
       counts _ (by simp [requestCounts]), counts _ (by simp [requestCounts]),
       counts _ (by simp [requestCounts])⟩⟩
 
+/-- If a stateless input is serializable, its new-payload request is rootable. -/
 private theorem input_request_rootable_of_serializable (a : StatelessInput)
     (support : Ssz.Serializable actual.type (actual.toValue a)) :
     Ssz.Rootable NewPayloadRequest.instSszSchema.type
@@ -6909,16 +6976,20 @@ namespace STFSpec.Stateless.Decoder.Canonicality
 open STFSpec.Stateless STFSpec.Base STFSpec.Codec
 open STFSpec.Stateless.Decoder.InputModel
 
+/-- The input's new-payload request is rootable, so the caller can compute its root. -/
 private abbrev RequestRootDomain (a : StatelessInput) : Prop :=
   Ssz.Rootable NewPayloadRequest.instSszSchema.type
     (NewPayloadRequest.instSszSchema.toValue a.newPayloadRequest)
 
+/-- If `deserializeStatelessInput wire = .ok a`, then the new-payload request of `a` is
+rootable. -/
 private theorem accepted_request_rootable (wire : ByteArray) (a : StatelessInput)
     (accepted : deserializeStatelessInput wire = .ok a) : RequestRootDomain a := by
   obtain ⟨supported, _, _⟩ := production_accepted_canonical wire a accepted
   exact input_request_rootable_of_serializable a supported
 
-
+/-- Run `deserializeStatelessInput`. On success, attach the rootability certificate of the
+decoded request. On failure, return the original error. -/
 private def admitRootableInput (wire : ByteArray) :
     Except DecodeError { input : StatelessInput //
       Ssz.Rootable NewPayloadRequest.instSszSchema.type
@@ -6927,6 +6998,8 @@ private def admitRootableInput (wire : ByteArray) :
   | .error problem => .error problem
   | .ok input => .ok ⟨input, accepted_request_rootable wire input accepted⟩
 
+/-- If `deserializeStatelessInput wire = .error problem`, then the admitted decode returns
+the same `problem`. -/
 private theorem admitRootableInput_error (wire : ByteArray) (problem : DecodeError)
     (rejected : deserializeStatelessInput wire = .error problem) :
     admitRootableInput wire = .error problem := by
@@ -6940,6 +7013,8 @@ private theorem admitRootableInput_error (wire : ByteArray) (problem : DecodeErr
     rw [rejected] at seen
     cases seen
 
+/-- If `deserializeStatelessInput wire = .ok input`, then the admitted decode returns
+`input` with its rootability certificate. -/
 private theorem admitRootableInput_ok (wire : ByteArray) (input : StatelessInput)
     (accepted : deserializeStatelessInput wire = .ok input) :
     admitRootableInput wire = .ok ⟨input, accepted_request_rootable wire input accepted⟩ := by
@@ -6968,6 +7043,7 @@ def decodeAdmittedInput (wire : ByteArray) :
         (NewPayloadRequest.instSszSchema.toValue input.newPayloadRequest) } :=
   admitRootableInput wire
 
+/-- The public admitted decoder unfolds to `admitRootableInput`. -/
 private theorem decodeAdmittedInput_eq (wire : ByteArray) :
     decodeAdmittedInput wire = admitRootableInput wire := rfl
 
