@@ -9,6 +9,7 @@ import STFSpec.Stateless.ExecutionWitness
 import STFSpec.Stateless.ExecutionWitnessSsz
 import STFSpec.Stateless.Guest
 import STFSpec.Stateless.GuestOutcome
+import STFSpec.Stateless.HeaderChain
 import STFSpec.Stateless.Input
 import STFSpec.Stateless.InputDecode
 import STFSpec.Stateless.InputSsz
