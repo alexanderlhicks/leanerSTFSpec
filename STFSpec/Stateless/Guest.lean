@@ -8,6 +8,7 @@ import STFSpec.Commit.NodeDB
 import STFSpec.StateWitness.CodeDB
 import STFSpec.Stateless.ExecutionWitness
 import STFSpec.Stateless.GuestOutcome
+import STFSpec.Stateless.HeaderChain
 
 /-!
 # Stateless guest composition
@@ -100,5 +101,52 @@ private theorem prepareAfterHeaders_parent {m : Type → Type} [Monad m] [Keccak
       let prepared ← prepareWitness consts witness parent
       pure (.ok (⟨chainId, hashes, parent⟩, prepared))) := by
   simp only [prepareAfterHeaders, selected]
+
+end STFSpec.Stateless
+
+namespace STFSpec.Stateless
+
+open STFSpec.Base STFSpec.Block STFSpec.Commit STFSpec.Hash STFSpec.StateWitness
+
+/-- Validate the witness headers, then prepare the context and databases for the
+selected parent. EELS `src/ethereum/forks/amsterdam/stateless.py:273–286`
+at the pin. -/
+private def prepareWitnessContext {m : Type → Type} [Monad m] [KeccakQuery m]
+    (chainId : U64) (witness : ExecutionWitness) :
+    m (Except StatelessError (ChainContext × PreparedWitness)) := do
+  let checked ← validateHeaders witness.headers
+  prepareAfterHeaders checked chainId witness
+
+private theorem prepareWitnessContext_eq {m : Type → Type} [Monad m] [KeccakQuery m]
+    (chainId : U64) (witness : ExecutionWitness) :
+    prepareWitnessContext (m := m) chainId witness = (do
+      let checked ← validateHeaders witness.headers
+      prepareAfterHeaders checked chainId witness) := rfl
+
+private theorem prepareWitnessContext_rejected {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m] (chainId : U64) (witness : ExecutionWitness) (problem : HeaderError)
+    (validated : validateHeaders (m := m) witness.headers = pure (.error problem)) :
+    prepareWitnessContext (m := m) chainId witness = pure (.error (.headers problem)) := by
+  simp only [prepareWitnessContext, validated, pure_bind, prepareAfterHeaders_error]
+
+private theorem prepareWitnessContext_missingParent {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m] (chainId : U64) (witness : ExecutionWitness)
+    (validated : validateHeaders (m := m) witness.headers = pure (.ok (#[], #[]))) :
+    prepareWitnessContext (m := m) chainId witness = pure (.error .missingParentHeader) := by
+  simp only [prepareWitnessContext, validated, pure_bind]
+  exact prepareAfterHeaders_noParent #[] #[] rfl chainId witness
+
+private theorem prepareWitnessContext_selected {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m] (chainId : U64) (witness : ExecutionWitness)
+    (headers : Array ParentHeader) (hashes : Array Hash32) (parent : ParentHeader)
+    (validated : validateHeaders (m := m) witness.headers = pure (.ok (headers, hashes)))
+    (selected : headers.back? = some parent) :
+    prepareWitnessContext (m := m) chainId witness = (do
+      let consts ← HashConsts.query
+      let nodes ← NodeDB.build witness.state
+      let codes ← CodeDB.build witness.codes
+      pure (.ok (⟨chainId, hashes, parent⟩, ⟨nodes, parent.stateRoot, codes, consts⟩))) := by
+  simp only [prepareWitnessContext, validated, pure_bind,
+    prepareAfterHeaders_parent headers hashes parent selected, prepareWitness_eq, bind_assoc]
 
 end STFSpec.Stateless
