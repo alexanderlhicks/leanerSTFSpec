@@ -1800,6 +1800,21 @@ the hash of a malformed descendant.
 | A. Existing node item | `.malformed (.node requestedRoot)` | Keep the existing `WitnessItem` cases. The read contract defines what this hash identifies. |
 | B. Requested-root item | `.malformed (.trieRoot requestedRoot)` | Add `WitnessItem.trieRoot (h : Hash32)`. Its constructor identifies the hash's role and adds a case to exhaustive matches. |
 
+**Fresh witness replay acquisition diagnostic options (Q146).** DECISIONS
+Q146 owns the selection. EthStateWitness W6 and §7 specify how both
+fresh secured acquisitions project their raw decoder result. The storage
+acquisition uses the selected storage root and the account acquisition
+uses the parent state root. A malformed descendant can have a different hash.
+
+| Option | Reached malformed acquisition | Effect on consumers |
+|---|---|---|
+| A. Existing node item | `.malformed (.node requestedRoot)` | Use the same diagnostic shape as the Q145 read contract and keep the existing cases. |
+| B. Requested-root item | `.malformed (.trieRoot requestedRoot)` | Give the acquisition root its own constructor and add a case to exhaustive matches. |
+
+Both choices preserve the exact missing or unresolved hash and the same
+W9 outcome. This choice covers acquisition. Setter errors have their own
+proof and projection obligations.
+
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).

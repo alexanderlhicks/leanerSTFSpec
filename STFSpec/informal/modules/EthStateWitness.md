@@ -1,7 +1,7 @@
 # `EthStateWitness`: the witness-state backend
 
 *Status: draft. The private concrete read provider, code database and standalone code read are supplied. Date: 2026-12-16. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F4, F6, F7, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D8, D18, D19 · questions: B1 (Q29/Q36), B4 (Q37), B15 (Q35), F6, F7, Q55, Q57, Q90, Q133, Q139, Q145; DISC-001, DISC-004.*
+*Navigation: interface findings F1, F4, F6, F7, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D8, D18, D19 · questions: B1 (Q29/Q36), B4 (Q37), B15 (Q35), F6, F7, Q55, Q57, Q90, Q133, Q139, Q145, Q146; DISC-001, DISC-004.*
 
 `ws:` = `forks/amsterdam/witness_state.py`. "[executed]" = run against the pinned EELS; "[inference]" = argued only. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -62,7 +62,8 @@
   The replay acquisitions in steps 1 and 2 do not consult or mutate a read
   memo entry. Prerequisite or original-account reads in steps 1 and 3 use W3
   and the ordinary read memo, with the read interpretation distinct from both
-  replay defaults.
+  replay defaults. Q146 projects the fresh decoder error at the root
+  passed to the reached acquisition (§7).
 - W7. **History condition.** Step 4's default means EELS's root depends on which addresses were looked up earlier. `EthState` guarantees every address in `accountChanges` was looked up (`AccountWritesLookedUp`, `EthState` R32). Under that condition, at concrete Id with its stable hash interpretation, looking the account up again (deterministic, and certain to succeed because it succeeded before) gives the same storage root; the Id prototype does so and needs no mutable cache. This is a reachable-value argument, not a generic stateful/failing-query effect equivalence (Q55).
 - W8. **Order.** Preserve account first-write order and both storage-address and storage-slot first-write orders in BlockDiff. Step 1 partitions each ordered slot list into nonzero writes followed by zero writes, preserving order within each group. No map iteration substitutes for those lists. Step 3's storage-root-only rewrites of present accounts are conjectured to commute, but this needs proof for every accepted encoding, **including failures and observations**, before choosing a deterministic set order. Cross-address independence does not alone establish identical failure priority. This is F7 (open): `storageClears` has no clear order, so either prove the commutation or add a clear order to `BlockDiff` (`EthState` §7.5). A prototype's traversal (storage-address order, then the remaining clears in key order) is not adopted, and a first-clear order alone does not reproduce Python set iteration. The account, storage-address and slot orders are settled by B1.
 - W9. **Typed witness failures are O4** and become `false` (`stateless.py:294`): missing root preimage, malformed reachable node, stub on a lookup/update path or collapsing onto a stub, missing code, and leaf-decoding failures (`EthStateCommit` SC5–SC6). Underlying Q55 query-monad failures propagate in their original channel until the caller's owning adapter; no new O4/O11/O12 projection is supplied.
@@ -390,8 +391,18 @@ The historical storage baseline repeats work that the source shares by root
 
   Preserve the selected read's successful values, ordered queries, ambient
   failures and resulting trie memo and address cache (W2–W4, W9). The same
-  W3 rule applies to the ordinary account reads in W6. The fresh replay
-  acquisitions and mutations use the W6 diagnostics contract.
+  W3 rule applies to the ordinary account reads in W6.
+- [C] **Fresh replay acquisition errors (W6 steps 1 and 2, Q146, planned).**
+  Apply the table above to the result of the fresh secured decoder.
+  Step 1 supplies the selected storage root, which can be the empty root.
+  Step 2 supplies the parent state root. Each reached acquisition runs the
+  decoder once with the supplied constants and node database. A malformed
+  node or Q90 path-length failure returns the requested root. Missing and
+  unresolved results retain the decoder's exact hash. A decoder error
+  stops before trie writes or root computation for that acquisition.
+  Forward any earlier W3 failure in full and any ambient query failure in
+  its original channel. W9 owns the typed failure outcome. Setter errors
+  have a separate contract.
 - [C] **Private W3 and W4 read laws.** `readAccount_run` finishes the result
   of `readTriePath` with the complete reached trie memo. The address table
   gains an entry only on account success or authenticated absence.
@@ -453,7 +464,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - D19 (accepted): eager decoding from the reference's trigger (W11).
 - Q133 (accepted): supply the named standalone W5 read before the backend (§5).
 - Q139 (accepted): use the named W6 root helper and bind the provider field directly (§§5 and 7). The backend argument, factory receiver and error adapter remain open.
-- Q145 (accepted). Use the requested root for reached malformed trie errors in W3 and W4 (§7). Implementation is tracked in §10.
+- Q145 (accepted). Use the requested root for reached malformed trie errors in W3 and W4 (§7).
+- Q146 (accepted). Use the requested root for a reached malformed fresh W6 acquisition (§7). Implementation is tracked in §10.
 - NEW-STATE-1 (from `EthState`): resolved: DECISIONS B1 (Q29).
 - NEW-WIT-1: resolved: DECISIONS B1 (Q36); only the clear order remains (F7).
 - NEW-WIT-2: resolved: DECISIONS B4 (Q37): no construction-time decoding (W11).
@@ -487,7 +499,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   X1 tracks the individual O4 failure sites in the guest.
 - **Exponential decode on DAG witnesses** (`EthCommit` C17) remains a host-resource question (DISC-004, DISC-001, O12 unresolved). The single-node RLP-nesting probes exceed guest SSZ admission and establish no admitted-guest divergence (DISC-001). Deep chains of trie nodes no longer give the recorded recursion-output divergence once every decode here is secured (Q90, below; EthCommit C17); executable memory costs remain separate. Q55's total mathematical baseline and any unselected B15 memo remain unreconciled with the remaining host-resource behavior.
 - **Witness root replay (W6, Q139).** Implement the planned root-only helper and bind the existing provider field directly to its partial application (§§5 and 7). Establish the backend argument and factory receiver. The error adapter, F6 memo realization, F7 order and Q55 observations remain separate.
-- **Backend decoding after the re-pin (GAPS-CROSSCUTTING X16).** W2 uses
-  `decodeWitnessToMpt` with secured validation. W6 still owes its fresh secured
-  replay acquisitions and their adapter to O4(b) on `.malformed .securedPathLength`.
+- **Fresh replay acquisition errors (W6 steps 1 and 2, Q146).** W2 uses
+  `decodeWitnessToMpt` with secured validation (GAPS-CROSSCUTTING X16).
+  Bind the fresh W6 secured calls to the selected roots and prove the §7
+  projection and first-failure order. The guest adapter still owes the
+  W9 projection to O4(b) for a reached `.malformed .securedPathLength`.
 - **No fixtures** for malformed nodes, cycles, non-canonical encodings, malformed account or storage leaves, or balance overflow from witness data.
