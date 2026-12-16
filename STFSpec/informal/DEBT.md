@@ -505,3 +505,39 @@ profiles. A replacement needs the D25 equality to the complete reference
 action, including normalization and every output byte, and measurements
 under the same local gate. Whole-block and zkVM workload performance
 remain open.
+
+## DEBT-BLS-G1-MAP-REFERENCE — fixed-width canonical G1 map
+
+**Status:** open, 2026-12-16. **Owner:** EthCurve and EthPrecompiles maintainers. **Authority:** D18, D25.
+
+The standalone G1 entry uses the legible R8 SSWU and 11-isogeny over
+canonical reference-field residues and one Q127 multiplication by the fixed
+64-bit effective cofactor. This retains the exact ordered admission and
+payment, complete normalized bytes and paid meter of EthPrecompiles §7.
+The work applies after a paid 64-byte input passes canonical field admission.
+The fixed input width and scalar bound limit this exception to the G1 map.
+
+Local benchmarking used Lean v4.35.0, the G1 reference in
+`STFSpec/Curve/Internal/BlsG1MapReference.lean` and private staging in
+`STFSpec/Precompiles/BlsAdd.lean` from STFspec
+`f68601865f7f15ca752212d83feb5894e6cd8d71`. The pinned EELS run used commit
+`59c1473ddfba341babaeca1c97a50e996f639a0b` and py-ecc 8.0.0.
+Across five trials of 60 successful G1 calls each, the native median was
+1.383 ms per call and the trial range was 1.254–1.553 ms. Pinned EELS
+medians were 3.142 ms in normal mode and 3.290 ms in optimized mode.
+
+To reproduce the workload, build the two owner libraries with
+`lake build EthCurve EthPrecompiles --wfail`. Use Amsterdam prices and run
+12 repetitions of the five residues `0`, `1`, `q − 1`, `3` and `⌊q/2⌋` per
+trial, with big-endian 64-byte words. Set the execution gas grants to 5,500,
+5,501, 9,000, 7,000 and 6,000, respectively. Initialize the other five meter
+fields to 37, 61, −11, 6 and 3. Time the calls and retain their results, then
+compare the complete outputs and paid meters outside the timed region
+against pinned EELS. The corresponding deterministic facade controls live
+in `STFSpec/Conformance/Precompiles/BlsAddControls.lean`.
+
+Review for release, a toolchain change or a material cost in representative
+profiles. A replacement needs the D25 equality to the complete reference
+action, including normalization and every output byte, and measurements
+under the same local gate. Whole-block and zkVM workload performance
+remain open.
