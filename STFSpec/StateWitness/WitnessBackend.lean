@@ -21,8 +21,9 @@ Library `EthStateWitness`. Account and storage reads share one success-only memo
 secured tries. The address table records the storage roots of successful account reads.
 The private provider carries both tables in pure `StateM`. Replay prepares the
 storage roots before freshly acquiring the parent mutation trie. Finalization applies
-explicit writes to the supplied account trie and commits its root.
-Spec guidance: `STFSpec/informal/modules/EthStateWitness.md` W2–W4, W6 steps 1–2 and 4–5, W10 and §7.
+explicit writes to the supplied account trie and commits its root. Replay composes
+these steps around implicit rewrites in a supplied eligible order.
+Spec guidance: `STFSpec/informal/modules/EthStateWitness.md` W2–W4, W6, W10 and §7.
 -/
 
 namespace STFSpec.StateWitness.WitnessBackend
@@ -724,5 +725,148 @@ private theorem finalizeBlockDiff_preserves_cache (consts : HashConsts) (diff : 
     (computed : ComputedStorageRoots) (afterImplicit : IncrementalMPT) (cache : ProviderReadCache) :
     ((finalizeBlockDiff consts diff computed afterImplicit).run cache).2 = cache :=
   rfl
+
+/-! W6 step 3 and composition on a supplied eligible address order. -/
+
+private inductive ImplicitReplayFailure where
+  | originalAccount (address : Address) (error : WitnessError)
+  | accountWrite (address : Address) (error : TrieError)
+
+/-- Read the original account before rewriting its storage root.
+EELS `src/ethereum/forks/amsterdam/witness_state.py:179–190` at the pin. -/
+private def rewriteImplicitAccount (ctx : ReadContext) (parent : Hash32) (computed : ComputedStorageRoots)
+    (address : Address) (current : IncrementalMPT) :
+    StateM ProviderReadCache (Except ImplicitReplayFailure IncrementalMPT) := fun cache ↦
+  let (found, reached) := (readCachedAccount ctx parent address).run cache
+  match found with
+  | .error problem => (.error (.originalAccount address problem), reached)
+  | .ok none => (.ok current, reached)
+  | .ok (some account) =>
+    let storageRoot := (computed[address]?).getD ctx.consts.emptyTrieRoot
+    let encoded := STFSpec.StateCommit.encodeAccount account storageRoot
+    ((mptSet (m := Id) current address.toBytes.toByteArray (some encoded)).mapError (.accountWrite address),
+      reached)
+
+private def replaySuppliedImplicit (ctx : ReadContext) (parent : Hash32) (computed : ComputedStorageRoots) :
+    List Address → IncrementalMPT → StateM ProviderReadCache (Except ImplicitReplayFailure IncrementalMPT)
+  | [], current => pure (.ok current)
+  | address :: later, current => fun cache ↦
+    match (rewriteImplicitAccount ctx parent computed address current).run cache with
+    | (.error problem, reached) => (.error problem, reached)
+    | (.ok next, reached) => (replaySuppliedImplicit ctx parent computed later next).run reached
+
+private theorem rewriteImplicitAccount_read_failure (ctx : ReadContext) (parent : Hash32)
+    (computed : ComputedStorageRoots) (address : Address) (current : IncrementalMPT)
+    (before reached : ProviderReadCache) (problem : WitnessError)
+    (failed : (readCachedAccount ctx parent address).run before = (.error problem, reached)) :
+    (rewriteImplicitAccount ctx parent computed address current).run before =
+      (.error (.originalAccount address problem), reached) := by
+  simp only [StateT.run] at failed
+  simp only [rewriteImplicitAccount, StateT.run, failed]
+
+private theorem rewriteImplicitAccount_absent (ctx : ReadContext) (parent : Hash32)
+    (computed : ComputedStorageRoots) (address : Address) (current : IncrementalMPT)
+    (before reached : ProviderReadCache)
+    (absent : (readCachedAccount ctx parent address).run before = (.ok none, reached)) :
+    (rewriteImplicitAccount ctx parent computed address current).run before = (.ok current, reached) := by
+  simp only [StateT.run] at absent
+  simp only [rewriteImplicitAccount, StateT.run, absent]
+
+private theorem rewriteImplicitAccount_present (ctx : ReadContext) (parent : Hash32)
+    (computed : ComputedStorageRoots) (address : Address) (current : IncrementalMPT)
+    (before reached : ProviderReadCache) (account : Account)
+    (found : (readCachedAccount ctx parent address).run before = (.ok (some account), reached)) :
+    (rewriteImplicitAccount ctx parent computed address current).run before =
+      ((mptSet (m := Id) current address.toBytes.toByteArray
+        (some (STFSpec.StateCommit.encodeAccount account ((computed[address]?).getD ctx.consts.emptyTrieRoot)))).mapError
+          (.accountWrite address), reached) := by
+  simp only [StateT.run] at found
+  simp only [rewriteImplicitAccount, StateT.run, found]
+
+private theorem replaySuppliedImplicit_first_failure (ctx : ReadContext) (parent : Hash32)
+    (computed : ComputedStorageRoots) (address : Address) (later : List Address) (current : IncrementalMPT)
+    (before reached : ProviderReadCache) (problem : ImplicitReplayFailure)
+    (failed : (rewriteImplicitAccount ctx parent computed address current).run before = (.error problem, reached)) :
+    (replaySuppliedImplicit ctx parent computed (address :: later) current).run before =
+      (.error problem, reached) := by
+  simp only [StateT.run] at failed
+  simp only [replaySuppliedImplicit, StateT.run, failed]
+
+private theorem replaySuppliedImplicit_append (ctx : ReadContext) (parent : Hash32)
+    (computed : ComputedStorageRoots) (earlier later : List Address) (current : IncrementalMPT)
+    (cache : ProviderReadCache) :
+    (replaySuppliedImplicit ctx parent computed (earlier ++ later) current).run cache =
+      match (replaySuppliedImplicit ctx parent computed earlier current).run cache with
+      | (.error problem, reached) => (.error problem, reached)
+      | (.ok changed, reached) => (replaySuppliedImplicit ctx parent computed later changed).run reached := by
+  induction earlier generalizing current cache with
+  | nil => rfl
+  | cons address earlier ih =>
+    simp only [List.cons_append, replaySuppliedImplicit, StateT.run]
+    cases rewriteImplicitAccount ctx parent computed address current cache with
+    | mk observed reached =>
+      cases observed with
+      | error _ => rfl
+      | ok changed => exact ih changed reached
+
+private theorem replaySuppliedImplicit_first_reached_failure (ctx : ReadContext) (parent : Hash32)
+    (computed : ComputedStorageRoots) (earlier later : List Address) (address : Address)
+    (current prepared : IncrementalMPT) (entry reached after : ProviderReadCache)
+    (problem : ImplicitReplayFailure)
+    (earlierDone : (replaySuppliedImplicit ctx parent computed earlier current).run entry = (.ok prepared, reached))
+    (failed : (rewriteImplicitAccount ctx parent computed address prepared).run reached = (.error problem, after)) :
+    (replaySuppliedImplicit ctx parent computed (earlier ++ address :: later) current).run entry =
+      (.error problem, after) := by
+  rw [replaySuppliedImplicit_append, earlierDone]
+  exact replaySuppliedImplicit_first_failure ctx parent computed address later prepared reached after problem failed
+
+private inductive SuppliedRootReplayFailure where
+  | preparation (problem : PreparationFailure)
+  | implicitAccount (problem : ImplicitReplayFailure)
+  | explicitAccount (problem : ExplicitReplayFailure)
+
+/-- Replay the block diff with the caller's eligible order for the implicit rewrites. -/
+private def replaySuppliedRoot (ctx : ReadContext) (parent : Hash32) (diff : BlockDiff)
+    (schedule : List Address) : StateM ProviderReadCache (Except SuppliedRootReplayFailure Hash32) := fun cache ↦
+  match (replayBlockDiffPrefix ctx parent diff).run cache with
+  | (.error problem, reached) => (.error (.preparation problem), reached)
+  | (.ok (roots, accounts), reached) =>
+    match (replaySuppliedImplicit ctx parent roots schedule accounts).run reached with
+    | (.error problem, after) => (.error (.implicitAccount problem), after)
+    | (.ok changed, after) =>
+      let (final, retained) := (finalizeBlockDiff ctx.consts diff roots changed).run after
+      (final.mapError .explicitAccount, retained)
+
+private theorem replaySuppliedRoot_preparation_failure (ctx : ReadContext) (parent : Hash32)
+    (diff : BlockDiff) (schedule : List Address) (cache reached : ProviderReadCache)
+    (problem : PreparationFailure)
+    (failed : (replayBlockDiffPrefix ctx parent diff).run cache = (.error problem, reached)) :
+    (replaySuppliedRoot ctx parent diff schedule).run cache = (.error (.preparation problem), reached) := by
+  simp only [StateT.run] at failed
+  simp only [replaySuppliedRoot, StateT.run, failed]
+
+private theorem replaySuppliedRoot_implicit_failure (ctx : ReadContext) (parent : Hash32)
+    (diff : BlockDiff) (schedule : List Address) (cache reached after : ProviderReadCache)
+    (roots : ComputedStorageRoots) (accounts : IncrementalMPT) (problem : ImplicitReplayFailure)
+    (prefixDone : (replayBlockDiffPrefix ctx parent diff).run cache = (.ok (roots, accounts), reached))
+    (failed : (replaySuppliedImplicit ctx parent roots schedule accounts).run reached = (.error problem, after)) :
+    (replaySuppliedRoot ctx parent diff schedule).run cache = (.error (.implicitAccount problem), after) := by
+  simp only [StateT.run] at prefixDone failed
+  simp only [replaySuppliedRoot, StateT.run, prefixDone, failed]
+
+private theorem replaySuppliedRoot_complete_suffix (ctx : ReadContext) (parent : Hash32)
+    (diff : BlockDiff) (schedule : List Address) (cache reached after : ProviderReadCache)
+    (roots : ComputedStorageRoots) (accounts changed : IncrementalMPT)
+    (prefixDone : (replayBlockDiffPrefix ctx parent diff).run cache = (.ok (roots, accounts), reached))
+    (implicitDone : (replaySuppliedImplicit ctx parent roots schedule accounts).run reached = (.ok changed, after)) :
+    (replaySuppliedRoot ctx parent diff schedule).run cache =
+      (((finalizeBlockDiff ctx.consts diff roots changed).run after).1.mapError .explicitAccount, after) := by
+  have kept := finalizeBlockDiff_preserves_cache ctx.consts diff roots changed after
+  simp only [StateT.run] at prefixDone implicitDone kept
+  simp only [replaySuppliedRoot, StateT.run, prefixDone, implicitDone]
+  cases observed : finalizeBlockDiff ctx.consts diff roots changed after with
+  | mk result retained =>
+    rw [observed] at kept
+    exact Prod.ext rfl kept
 
 end STFSpec.StateWitness.WitnessBackend

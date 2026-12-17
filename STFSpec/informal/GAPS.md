@@ -891,12 +891,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   the projection and ordering in §7, including the complete SC5/SC6 results.
   X1 tracks the individual O4 failure sites in the guest.
 - **Exponential decode on DAG witnesses** (`EthCommit` C17) remains a host-resource question (DISC-004, DISC-001, O12 unresolved). The single-node RLP-nesting probes exceed guest SSZ admission and establish no admitted-guest divergence (DISC-001). Deep chains of trie nodes no longer give the recorded recursion-output divergence once every decode here is secured (Q90, below; EthCommit C17); executable memory costs remain separate. Q55's total mathematical baseline and any unselected B15 memo remain unreconciled with the remaining host-resource behavior.
-- **Witness root replay (W6, Q139).** Supply step 3 and compose it with
-  the concrete preparation and finalization. Implement the root-only helper
-  and bind the existing provider field directly to its partial application
-  (§§5 and 7).
-  Establish the backend argument and factory receiver. The setter error
-  adapter, F6 integration, F7 order and Q55 observations remain open.
+- **Witness root replay (W6, Q139).** The private concrete composition
+  takes an eligible order as input. Implement the root-only helper and
+  bind the existing provider field directly to its partial application
+  (§§5 and 7). Establish the backend argument and factory receiver. The
+  setter error adapter, F6 integration, F7 order and Q55 observations
+  remain open.
 - **Guest projection of fresh replay acquisition errors (Q146).** The
   concrete preparation supplies the §7 projection and first-failure order.
   The guest adapter still owes the W9 projection to O4(b) for a reached
