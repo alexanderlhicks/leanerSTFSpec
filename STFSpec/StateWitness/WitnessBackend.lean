@@ -8,19 +8,21 @@ import STFSpec.Commit.Lookup
 import STFSpec.Commit.Set
 import STFSpec.State.PreState
 import STFSpec.State.Structural
+import STFSpec.StateCommit.Account
 import STFSpec.StateCommit.AccountDecode
 import STFSpec.StateCommit.Storage
 import STFSpec.StateCommit.StorageDecode
 import STFSpec.StateWitness.CodeDB
 
 /-!
-# Witness trie reads and replay preparation
+# Witness trie reads and replay
 
 Library `EthStateWitness`. Account and storage reads share one success-only memo of
 secured tries. The address table records the storage roots of successful account reads.
 The private provider carries both tables in pure `StateM`. Replay prepares the
-storage roots before freshly acquiring the parent mutation trie.
-Spec guidance: `STFSpec/informal/modules/EthStateWitness.md` W2–W4, W6 steps 1–2, W10 and §7.
+storage roots before freshly acquiring the parent mutation trie. Finalization applies
+explicit writes to the supplied account trie and commits its root.
+Spec guidance: `STFSpec/informal/modules/EthStateWitness.md` W2–W4, W6 steps 1–2 and 4–5, W10 and §7.
 -/
 
 namespace STFSpec.StateWitness.WitnessBackend
@@ -570,5 +572,157 @@ private theorem replayBlockDiffPrefix_parent_acquisition (ctx : ReadContext) (pa
   simp only [StateT.run] at completed
   simp only [replayBlockDiffPrefix, StateT.run, completed, acquireReplayTrie, freshReadTrie]
   cases decodeWitnessToMpt (m := Id) ctx.consts.emptyTrieRoot ctx.nodes parent true <;> rfl
+
+
+/-! W6 steps 4 and 5 use the trie and read tables reached after step 3. -/
+
+private structure ExplicitReplayFailure where
+  address : Address
+  error : TrieError
+
+private abbrev ExplicitAccountWrite := Address × Option Account
+
+private def orderedAccountWrites (diff : BlockDiff) (order : List Address) :
+    List ExplicitAccountWrite :=
+  order.filterMap fun address ↦ diff.accountChanges[address]?.map (address, ·)
+
+private theorem orderedAccountWrites_order (diff : BlockDiff) (order : List Address)
+    (present : ∀ address ∈ order, diff.accountChanges[address]?.isSome = true) :
+    (orderedAccountWrites diff order).map Prod.fst = order := by
+  induction order with
+  | nil => rfl
+  | cons address later ih =>
+    have head := present address List.mem_cons_self
+    cases entry : diff.accountChanges[address]? with
+    | none => simp [entry] at head
+    | some change =>
+      simp only [orderedAccountWrites, List.filterMap_cons, entry, Option.map_some, List.map_cons]
+      exact congrArg (address :: ·)
+        (ih fun key member ↦ present key (List.mem_cons_of_mem address member))
+
+private theorem orderedAccountWrites_contains (diff : BlockDiff) (order : List Address)
+    (address : Address) (change : Option Account) :
+    (address, change) ∈ orderedAccountWrites diff order ↔
+      address ∈ order ∧ diff.accountChanges[address]? = some change := by
+  simp only [orderedAccountWrites, List.mem_filterMap]
+  constructor
+  · intro ⟨key, listed, entry⟩
+    cases found : diff.accountChanges[key]? with
+    | none => simp only [found, Option.map_none, reduceCtorEq] at entry
+    | some value =>
+      simp only [found, Option.map_some, Option.some.injEq, Prod.mk.injEq] at entry
+      obtain ⟨rfl, rfl⟩ := entry
+      exact ⟨listed, found⟩
+  · intro ⟨listed, found⟩
+    exact ⟨address, listed, by rw [found, Option.map_some]⟩
+
+private theorem orderedAccountWrites_admitted (model : MathState) (diff : BlockDiff)
+    (wellFormed : BlockDiff.WF model diff) :
+    (orderedAccountWrites diff diff.accountOrder).map Prod.fst = diff.accountOrder ∧
+      ∀ address change, (address, change) ∈ orderedAccountWrites diff diff.accountOrder ↔
+        diff.accountChanges[address]? = some change := by
+  have domain := ((BlockDiff.wf_iff model diff).mp wellFormed).2.1.2
+  refine ⟨orderedAccountWrites_order diff _ (fun address listed ↦ (domain address).mp listed), ?_⟩
+  intro address change
+  rw [orderedAccountWrites_contains]
+  exact ⟨And.right, fun found ↦ ⟨(domain address).mpr (by rw [found]; rfl), found⟩⟩
+
+private def explicitStorageRoot (emptyRoot : Hash32) (diff : BlockDiff)
+    (computed : ComputedStorageRoots) (recorded : AddressRoots) (address : Address) : Hash32 :=
+  match computed[address]? with
+  | some root => root
+  | none => if address ∈ diff.storageClears then emptyRoot else recorded[address]?.getD emptyRoot
+
+private theorem explicitStorageRoot_computed (emptyRoot : Hash32) (diff : BlockDiff)
+    (computed : ComputedStorageRoots) (recorded : AddressRoots) (address : Address) (root : Hash32)
+    (found : computed[address]? = some root) :
+    explicitStorageRoot emptyRoot diff computed recorded address = root := by
+  simp only [explicitStorageRoot, found]
+
+private theorem explicitStorageRoot_clear (emptyRoot : Hash32) (diff : BlockDiff)
+    (computed : ComputedStorageRoots) (recorded : AddressRoots) (address : Address)
+    (missing : computed[address]? = none) (cleared : address ∈ diff.storageClears) :
+    explicitStorageRoot emptyRoot diff computed recorded address = emptyRoot := by
+  simp only [explicitStorageRoot, missing, ite_eq_left cleared]
+
+private theorem explicitStorageRoot_recorded (emptyRoot : Hash32) (diff : BlockDiff)
+    (computed : ComputedStorageRoots) (recorded : AddressRoots) (address : Address)
+    (missing : computed[address]? = none) (uncleared : address ∉ diff.storageClears) :
+    explicitStorageRoot emptyRoot diff computed recorded address = recorded[address]?.getD emptyRoot := by
+  simp only [explicitStorageRoot, missing, ite_eq_right uncleared]
+
+private def explicitAccountValue (emptyRoot : Hash32) (diff : BlockDiff)
+    (computed : ComputedStorageRoots) (recorded : AddressRoots) (entry : ExplicitAccountWrite) :
+    Option ByteArray :=
+  entry.2.map fun account ↦
+    STFSpec.StateCommit.encodeAccount account (explicitStorageRoot emptyRoot diff computed recorded entry.1)
+
+private theorem explicitAccountValue_tombstone (emptyRoot : Hash32) (diff : BlockDiff)
+    (computed : ComputedStorageRoots) (recorded : AddressRoots) (address : Address) :
+    explicitAccountValue emptyRoot diff computed recorded (address, none) = none :=
+  rfl
+
+private def setExplicitAccount (emptyRoot : Hash32) (diff : BlockDiff)
+    (computed : ComputedStorageRoots) (recorded : AddressRoots)
+    (current : IncrementalMPT) (entry : ExplicitAccountWrite) :
+    Except ExplicitReplayFailure IncrementalMPT :=
+  (mptSet (m := Id) current entry.1.toBytes.toByteArray
+    (explicitAccountValue emptyRoot diff computed recorded entry)).mapError (⟨entry.1, ·⟩)
+
+/-- Apply explicit account writes, then commit the resulting account trie.
+EELS `src/ethereum/forks/amsterdam/witness_state.py:192–202` at the pin. -/
+private def replayExplicitAccounts (emptyRoot : Hash32) (diff : BlockDiff)
+    (computed : ComputedStorageRoots) (recorded : AddressRoots)
+    (afterImplicit : IncrementalMPT) (entries : List ExplicitAccountWrite) :
+    Except ExplicitReplayFailure Hash32 :=
+  (entries.foldlM (setExplicitAccount emptyRoot diff computed recorded) afterImplicit).map
+    (mptRoot (m := Id) emptyRoot)
+
+private theorem replayExplicitAccounts_nil (emptyRoot : Hash32) (diff : BlockDiff)
+    (computed : ComputedStorageRoots) (recorded : AddressRoots) (current : IncrementalMPT) :
+    replayExplicitAccounts emptyRoot diff computed recorded current [] =
+      .ok (mptRoot (m := Id) emptyRoot current) :=
+  rfl
+
+private theorem replayExplicitAccounts_finished (emptyRoot : Hash32) (diff : BlockDiff)
+    (computed : ComputedStorageRoots) (recorded : AddressRoots) (current reached : IncrementalMPT)
+    (entries : List ExplicitAccountWrite)
+    (completed : entries.foldlM (setExplicitAccount emptyRoot diff computed recorded) current = .ok reached) :
+    replayExplicitAccounts emptyRoot diff computed recorded current entries =
+      .ok (mptRoot (m := Id) emptyRoot reached) := by
+  rw [replayExplicitAccounts, completed]
+  rfl
+
+private theorem replayExplicitAccounts_first_failure (emptyRoot : Hash32) (diff : BlockDiff)
+    (computed : ComputedStorageRoots) (recorded : AddressRoots) (initial reached : IncrementalMPT)
+    (earlier later : List ExplicitAccountWrite) (entry : ExplicitAccountWrite) (problem : TrieError)
+    (prefixDone : earlier.foldlM (setExplicitAccount emptyRoot diff computed recorded) initial = .ok reached)
+    (failed : mptSet (m := Id) reached entry.1.toBytes.toByteArray
+      (explicitAccountValue emptyRoot diff computed recorded entry) = .error problem) :
+    replayExplicitAccounts emptyRoot diff computed recorded initial (earlier ++ entry :: later) =
+      .error ⟨entry.1, problem⟩ := by
+  simp only [replayExplicitAccounts, List.foldlM_append, prefixDone]
+  change ((entry :: later).foldlM (setExplicitAccount emptyRoot diff computed recorded) reached).map _ = _
+  rw [List.foldlM_cons, setExplicitAccount, failed]
+  rfl
+
+private def finalizeBlockDiff (consts : HashConsts) (diff : BlockDiff)
+    (computed : ComputedStorageRoots) (afterImplicit : IncrementalMPT) :
+    StateM ProviderReadCache (Except ExplicitReplayFailure Hash32) :=
+  fun cache ↦
+    (replayExplicitAccounts consts.emptyTrieRoot diff computed cache.addresses afterImplicit
+      (orderedAccountWrites diff diff.accountOrder), cache)
+
+private theorem finalizeBlockDiff_run (consts : HashConsts) (diff : BlockDiff)
+    (computed : ComputedStorageRoots) (afterImplicit : IncrementalMPT) (cache : ProviderReadCache) :
+    (finalizeBlockDiff consts diff computed afterImplicit).run cache =
+      (replayExplicitAccounts consts.emptyTrieRoot diff computed cache.addresses afterImplicit
+        (orderedAccountWrites diff diff.accountOrder), cache) :=
+  rfl
+
+private theorem finalizeBlockDiff_preserves_cache (consts : HashConsts) (diff : BlockDiff)
+    (computed : ComputedStorageRoots) (afterImplicit : IncrementalMPT) (cache : ProviderReadCache) :
+    ((finalizeBlockDiff consts diff computed afterImplicit).run cache).2 = cache :=
+  rfl
 
 end STFSpec.StateWitness.WitnessBackend

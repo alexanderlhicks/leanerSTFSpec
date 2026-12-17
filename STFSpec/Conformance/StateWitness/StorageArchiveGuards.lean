@@ -713,8 +713,8 @@ private def replayCompleteFixture : Option ReplayFixture :=
     0xe269c14fd03de119c5afc3b7551efde812e9edf4d31a790bb48b6fc822d0e1f3
     #[14, 3, 6, 7, 12, 2, 9, 11, 13, 4, 10, 8] #[0, 5, 1]
 
-/-- Conformance access to the actual private W6 preparation owner. -/
-local macro "w6Preparation% " declaration:ident : term =>
+/-- Conformance access to the private W6 replay declarations. -/
+local macro "w6Backend% " declaration:ident : term =>
   pure (Lean.mkIdent ((Lean.Name.num `_private.STFSpec.StateWitness.WitnessBackend 0
     ++ `STFSpec.StateWitness.WitnessBackend) ++ declaration.getId.eraseMacroScopes))
 
@@ -724,8 +724,8 @@ private def checkPreparation (slots : List (Bytes32 × U256)) (expected : Hash32
   let consts := HashConsts.query (m := Id)
   let address := Address.ofNat 0x4a6dfb3406a1888fc14f2f85f2bcfa4721ca8dfb
   if address.toBytes.toByteArray != fixture.address then none else
-    let ctx := (w6Preparation% ReadContext.mk) consts fixture.nodeDb
-    let empty := w6Preparation% ProviderReadCache.empty
+    let ctx := (w6Backend% ReadContext.mk) consts fixture.nodeDb
+    let empty := w6Backend% ProviderReadCache.empty
     let slotMap := slots.foldl (fun (map : Std.ExtTreeMap Bytes32 U256) (slot, word) ↦
       map.insert slot word) ∅
     let diff : BlockDiff :=
@@ -738,13 +738,13 @@ private def checkPreparation (slots : List (Bytes32 × U256)) (expected : Hash32
         storageClears := if cleared then (∅ : Std.ExtTreeSet Address).insert address else ∅ }
     let initial ← if warm then
       let (.ok (some account), reached) :=
-        ((w6Preparation% readCachedAccount) ctx fixture.parent address).run empty | none
+        ((w6Backend% readCachedAccount) ctx fixture.parent address).run empty | none
       if account == fixture.account then some reached else none
       else some empty
     let (.ok (roots, accounts), reached) :=
-      ((w6Preparation% replayBlockDiffPrefix) ctx fixture.parent diff).run initial | none
-    let addressRoots := (w6Preparation% ProviderReadCache.addresses) reached
-    let tries := (w6Preparation% ProviderReadCache.tries) reached
+      ((w6Backend% replayBlockDiffPrefix) ctx fixture.parent diff).run initial | none
+    let addressRoots := (w6Backend% ProviderReadCache.addresses) reached
+    let tries := (w6Backend% ProviderReadCache.tries) reached
     let .ok leaf := lookup accounts.root (nibbleKey fixture.addressHash) | none
     let rootOf (trie : IncrementalMPT) : Hash32 := Id.run (mptRoot consts.emptyTrieRoot trie)
     let populated := warm || !cleared
@@ -764,7 +764,7 @@ private def orderedPreparationSlots : Bool :=
   let value := U256.ofNat 5
   let patch := (∅ : Std.ExtTreeMap Bytes32 U256)
     |>.insert slot1 value |>.insert slot2 U256.zero |>.insert slot3 value |>.insert slot4 U256.zero
-  (w6Preparation% orderedSlots) patch [slot4, slot3, slot2, slot1] ==
+  (w6Backend% orderedSlots) patch [slot4, slot3, slot2, slot1] ==
     [(slot3, value), (slot1, value), (slot4, U256.zero), (slot2, U256.zero)]
 
 #guard orderedPreparationSlots
@@ -781,6 +781,56 @@ private def orderedPreparationSlots : Bool :=
 #guard checkPreparation [] HashConsts.literals.emptyTrieRoot true false
 
 #guard checkPreparation [] HashConsts.literals.emptyTrieRoot true true
+
+private def checkFinalization (expected : Hash32) (writeStorage cleared warm tombstone : Bool := false) :
+    Bool := ((do
+  let fixture ← replayCompleteFixture
+  let consts := HashConsts.query (m := Id)
+  let address := Address.ofNat 0x4a6dfb3406a1888fc14f2f85f2bcfa4721ca8dfb
+  let ctx := (w6Backend% ReadContext.mk) consts fixture.nodeDb
+  let empty := w6Backend% ProviderReadCache.empty
+  let initial ← if warm then
+    let (.ok (some account), reached) :=
+      ((w6Backend% readCachedAccount) ctx fixture.parent address).run empty | none
+    if account == fixture.account then some reached else none
+    else some empty
+  let slot : Bytes32 := FixedBytes.ofNat 24
+  let patch := (∅ : Std.ExtTreeMap Bytes32 U256).insert slot (U256.ofNat 2)
+  let diff : BlockDiff :=
+    { accountChanges := (∅ : Std.ExtTreeMap Address _).insert address
+        (if tombstone then none else some fixture.account)
+      accountOrder := [address]
+      storageChanges := if writeStorage then (∅ : Std.ExtTreeMap Address _).insert address patch else ∅
+      storageAddressOrder := if writeStorage then [address] else []
+      storageSlotOrder := if writeStorage then (∅ : Std.ExtTreeMap Address _).insert address [slot] else ∅
+      codeChanges := ∅
+      storageClears := if cleared then (∅ : Std.ExtTreeSet Address).insert address else ∅ }
+  let (.ok (computed, accounts), reached) :=
+    ((w6Backend% replayBlockDiffPrefix) ctx fixture.parent diff).run initial | none
+  let (.ok root, finished) :=
+    ((w6Backend% finalizeBlockDiff) consts diff computed accounts).run reached | none
+  let addresses := (w6Backend% ProviderReadCache.addresses) finished
+  let tries := (w6Backend% ProviderReadCache.tries) finished
+  let rootOf (trie : IncrementalMPT) : Hash32 := Id.run (mptRoot consts.emptyTrieRoot trie)
+  let cacheSize := if warm then 1 else 0
+  return root == expected && addresses.size == cacheSize && tries.size == cacheSize &&
+    addresses[address]? == (if warm then some fixture.oldStorage else none) &&
+    tries[fixture.parent]?.map rootOf == (if warm then some fixture.parent else none)
+  ) : Option Bool).getD false
+
+#guard checkFinalization (hash 0xd6b11190e3849778ae2eefdb152a4fa8a422985d33d7602e2a3206ecfe05fe51)
+  (writeStorage := true) (cleared := true) (warm := true)
+
+#guard checkFinalization (hash 0x657584d7b778d0e5cb101ad00d2e9fc3b2e65a899b6f1eee5005c55ff10478e8)
+  (cleared := true) (warm := true)
+
+#guard checkFinalization (hash 0x12b28ecfe220256e19c114d3e64d5bde33a4244cf0c7c08f5da6d46dacac21cb)
+  (warm := true)
+
+#guard checkFinalization (hash 0x657584d7b778d0e5cb101ad00d2e9fc3b2e65a899b6f1eee5005c55ff10478e8)
+
+#guard checkFinalization (hash 0x1c622a4d1670dc02a132af7aedad38ec75b5ac0bc52b39e5384a5a3746d93c76)
+  (cleared := true) (warm := true) (tombstone := true)
 
 private def replayMissingLeafFixture : Option ReplayFixture :=
   prepareReplay (HashConsts.query (m := Id))
