@@ -71,7 +71,7 @@ evm-asm's per-opcode theorems use `BitVec 256`, so the `structure U256` needs a 
 Several literature items were read at abstract level only; the full text of Allain, Clément, Moine & Scherer, *Snapshottable Stores* (ICFP 2024), was not accessible. The first-pass benchmark numbers remain provisional, and some must not be cited: the first-pass 256-bit word timings predate a limb-multiplier carry fix and fold a checksum into the timed loop, and the other first-pass figures are orders of magnitude only.
 
 ### X10. The witness post-state root depends on write order and on earlier lookups
-- **Order.** EELS applies account changes in first-write order, with inserts and deletes interleaved (`witness_state.py:199–200`). A delete that collapses a branch onto a missing sibling fails before an insert under that branch, and succeeds after it (run by the EthState/EthStateWitness authors). Storage tries apply non-zero writes, then zero writes, each in first-write order. `BlockDiff` carries the account, storage-address and slot orders (B1). Their clear/rollback/merge laws are outstanding, and so is the iteration order of storage clears (DECISIONS F7, open).
+- **Order.** EELS applies account changes in first-write order, with inserts and deletes interleaved (`witness_state.py:199–200`). A delete that collapses a branch onto a missing sibling fails before an insert under that branch, and succeeds after it (run by the EthState/EthStateWitness authors). Storage tries apply non-zero writes, then zero writes, each in first-write order. `BlockDiff` carries the account, storage-address and slot orders (B1). Their clear, rollback and merge laws are outstanding. Production order for W6 step 3 still needs the F7 proof (EthStateWitness W8).
 - **Earlier lookups.** For changed accounts, the storage root comes from a cache filled by earlier lookups, and is the empty root if the address was never looked up. This is safe only because every account write is preceded by a lookup: an invariant to prove (COMPOSITION §3, item 2).
 
 ### X11. Reference acceptance is not canonical
@@ -93,7 +93,7 @@ All 24 module documents and COMPOSITION contain conditional arguments. Implement
 ### X15. Open interface obligations from the interface prototype
 Implementation and proof obligations remain from the interface prototype (DECISIONS §3).
 - **F6:** the concrete read-memo policy is adopted. Its implementation and refinement remain open (EthStateWitness §10).
-- **F7:** the iteration order of storage clears in the witness root replay (EthState, EthStateWitness). It must agree on failures and observations, not only on roots.
+- **F7:** production order for W6 step 3 remains open. EthStateWitness W8 gives the approved standards for reached cross-schedule results and matching-schedule diagnostics and observations.
 - **O2:** the proof that request-root computation cannot fail on decoded values (EthStateless).
 
 **Owners:** as listed.
@@ -626,7 +626,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Account-change order** (R6) is preserved by ARCHITECTURE §5.3 and B1; its refinement proof and a committed account-trie regression input remain outstanding. The order-dependence claim is from reading `incremental_mpt.py:746–790` and `witness_state.py:199–200`; no fixture exercises an account-trie collapse whose success depends on order (`eip8025_optional_proofs/test_witness_state_replay_order.py` covers the storage trie's insert-before-delete order only). A regression input must be built.
 - **State errors under O13** (R29): `balanceOverflow` is argued reachable in the ledger from the pinned `U256` semantics [verified by execution] but has no fixture; honest-chain unreachability is an argument, not a proof. `balanceUnderflow` and `storageOnMissingAccount` are unresolved failure-ledger entries. `StateError` cannot be frozen (B14) until they close.
-- **Clear order** (F7, open; §7.5): no clear order in `BlockDiff`, and no proof that the witness step-3 iteration is unobservable.
+- **Witness step-3 order** (F7, §7.5). Prove the reached comparison in EthStateWitness W8 before selecting a production order.
 - **Generic-`m` contract:** `ModelsLookups` and the §7 laws are stated at `PreState Id`; their coupling for a generic oracle monad is open (D5).
 - **Supplied-record lookup support (Q57):** the R8/§5 definition and ordinary private
   positive/negative guards are supplied (§3/§4). The contextual account law at the
@@ -875,7 +875,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   availability and guest error classification remain open.
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
-- **Order equivalences** (W8 step 3, which is F7, open; insert/delete groups) are unproved. A minimal example establishes step-4 order dependence [executed at `e1a316a0`]. No fixture in `tests-zkevm@v21.0.0` tests it on the account trie.
+- **Witness step-3 order (F7, W8).** Prove the reached cross-schedule result for the ascending candidate and the matching-schedule typed result and observation comparison. Prove the setter error projection to O4 (W9). Production order, step-1 independence and generic oracle coupling remain open. A minimal example establishes step-4 order dependence [executed at `e1a316a0`]. No fixture in `tests-zkevm@v21.0.0` tests it on the account trie.
 - **Generic action lifetime (Q55).** Prove sequencing at reached W2 decoder calls, successful-result ownership and lifetime, first-failure behavior and
   the adapter. Stable Id results do not prove generic stateful or failing-query
   equivalence.
@@ -891,12 +891,16 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   the projection and ordering in §7, including the complete SC5/SC6 results.
   X1 tracks the individual O4 failure sites in the guest.
 - **Exponential decode on DAG witnesses** (`EthCommit` C17) remains a host-resource question (DISC-004, DISC-001, O12 unresolved). The single-node RLP-nesting probes exceed guest SSZ admission and establish no admitted-guest divergence (DISC-001). Deep chains of trie nodes no longer give the recorded recursion-output divergence once every decode here is secured (Q90, below; EthCommit C17); executable memory costs remain separate. Q55's total mathematical baseline and any unselected B15 memo remain unreconciled with the remaining host-resource behavior.
-- **Witness root replay (W6, Q139).** Implement the planned root-only helper and bind the existing provider field directly to its partial application (§§5 and 7). Establish the backend argument and factory receiver. The error adapter, F6 memo realization, F7 order and Q55 observations remain separate.
-- **Fresh replay acquisition errors (W6 steps 1 and 2, Q146).** W2 uses
-  `decodeWitnessToMpt` with secured validation (GAPS-CROSSCUTTING X16).
-  Bind the fresh W6 secured calls to the selected roots and prove the §7
-  projection and first-failure order. The guest adapter still owes the
-  W9 projection to O4(b) for a reached `.malformed .securedPathLength`.
+- **Witness root replay (W6, Q139).** The private concrete composition
+  takes an eligible order as input. Implement the root-only helper and
+  bind the existing provider field directly to its partial application
+  (§§5 and 7). Establish the backend argument and factory receiver. The
+  setter error adapter, F6 integration, F7 order and Q55 observations
+  remain open.
+- **Guest projection of fresh replay acquisition errors (Q146).** The
+  concrete preparation supplies the §7 projection and first-failure order.
+  The guest adapter still owes the W9 projection to O4(b) for a reached
+  `.malformed .securedPathLength`. Q55 owns the generic query channel.
 - **No fixtures** for malformed nodes, cycles, non-canonical encodings, malformed account or storage leaves, or balance overflow from witness data.
 
 ### [`EthVmCore`](modules/EthVmCore.md)
