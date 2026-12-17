@@ -451,7 +451,10 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   reference action. Laws at `Id` prove the zero-fuel result, the complete
   routing of a single fetch, and exclusion of a returned continuation.
   Increasing fuel preserves a completed result of the uncounted identity
-  specialization.
+  specialization. The counted law preserves a reached VM fault or the exact
+  indexed boundary and reached world. A boundary's residual increases by the
+  added fuel. The fetched CREATE control's reached `stop` result has the same
+  residual law.
   Out-of-tree controls check STOP at the final fuel unit, end of code, invalid
   opcode, out-of-gas and REVERT. In the reached STATICCALL suspension they
   check the held PC and stack, target and gas grant, ordered provider reads
@@ -1061,11 +1064,14 @@ counted specialization also returns the fuel left after the boundary fetch. At
 through `runVmChecked`. A VM fault keeps its exact payload inside the checked
 result. A successful frame exit or suspension keeps the exact reached world.
 Increasing fuel preserves a completed result of the uncounted identity
-specialization, including a typed VM fault. The segment stops at the first
-child request. The counted CREATE stop projection preserves the exact terminal
-frame, output and reached world of the reference loop. The composed caller
-still supplies settlement, child execution, resumption and the per-frame
-policy.
+specialization, including a typed VM fault. For a counted run whose checked
+result is `.ok`, increasing fuel preserves the complete fault or the exact
+indexed boundary and reached world. A boundary's residual increases by the
+added fuel. The segment stops at the first child request. The counted CREATE
+stop projection preserves the reference terminal frame, output and reached
+world. Increasing fuel keeps them and adds exactly the extra fuel to the
+residual. The composed caller still supplies settlement, child execution,
+resumption and the per-frame policy.
 
 **Structural** [T]: the mutual definition is accepted by `termination_by` with the measure of R-TERM-1 (G3). No `partial`, no global fuel, no helper without its own measure.
 

@@ -152,6 +152,36 @@ private theorem ordinarySegment_completed_stable (ctx : FrameCtx) (fuel larger :
         | «continue» next => exact ih larger next reached (Nat.le_of_succ_le_succ enough) completed
         | stop _ _ | revert _ _ | halt _ _ | call _ _ _ _ | create _ _ _ _ => exact completed
 
+/-- On `Id`, if the checked run of `ordinarySegmentCounted` with `fuel` returns `result`
+without an internal failure, then the run with `fuel + extra` preserves the exact VM fault or
+the same indexed boundary and reached world. A boundary's residual increases by `extra`. -/
+private theorem ordinarySegmentCounted_completed_extension (ctx : FrameCtx) (fuel extra : Nat)
+    (frame : Frame) (world : VmWorld Id)
+    (result : Except VmFault ((StepResult ctx × Nat) × VmWorld Id))
+    (completed : runVmChecked (ordinarySegmentCounted ctx fuel frame) world = .ok result) :
+    runVmChecked (ordinarySegmentCounted ctx (fuel + extra) frame) world =
+      .ok (result.map fun ((boundary, left), reached) ↦ ((boundary, left + extra), reached)) := by
+  induction fuel generalizing frame world with
+  | zero =>
+    change Except.error (InternalError.fuelExhausted ctx.depth) = .ok result at completed
+    cases completed
+  | succ fuel ih =>
+    rw [Nat.succ_add, ordinarySegmentCounted, ordinarySegmentWith_succ]
+    rw [ordinarySegmentCounted, ordinarySegmentWith_succ] at completed
+    generalize ((step ctx frame).run world).run = outcome at completed ⊢
+    cases outcome with
+    | error fault =>
+      change Except.ok (.error fault) = .ok result at completed
+      cases completed
+      rfl
+    | ok observed =>
+      obtain ⟨boundary, reached⟩ := observed
+      cases boundary with
+      | «continue» next => exact ih next reached completed
+      | stop _ _ | revert _ _ | halt _ _ | call _ _ _ _ | create _ _ _ _ =>
+        cases completed
+        rfl
+
 /-- On `Id`, the checked run of `ordinarySegment` never returns a continuation. A returned
 step result is a frame exit or a child suspension. -/
 private theorem ordinarySegment_ne_continue (ctx : FrameCtx) (fuel : Nat)
@@ -1932,6 +1962,24 @@ private theorem countedFetchedStop_erases (ctx : FrameCtx) (fuel : Nat) (frame :
       cases result with
       | «continue» next => exact ih next reached
       | stop _ _ | revert _ _ | halt _ _ | call _ _ _ _ | create _ _ _ _ => rfl
+
+/-- Increasing fuel preserves the reached `stop` frame, output and world, and adds the
+increase to its recorded residual. -/
+private theorem countedFetchedStop_completed_extension (ctx : FrameCtx) (fuel extra : Nat)
+    (frame : Frame) (world : VmWorld Id) (terminal : Frame) (output : Bytes) (reached : VmWorld Id)
+    (left : Nat)
+    (completed :
+      countedFetchedStop ctx fuel frame world = some ((terminal, output, reached), left)) :
+    countedFetchedStop ctx (fuel + extra) frame world =
+      some ((terminal, output, reached), left + extra) := by
+  unfold countedFetchedStop at completed
+  split at completed
+  · rename_i stopped
+    cases completed
+    unfold countedFetchedStop
+    rw [ordinarySegmentCounted_completed_extension ctx fuel extra frame world _ stopped]
+    rfl
+  · cases completed
 
 /-- The fetched CREATE control through the counted segment with the given fuel. It returns the
 complete observation and the fuel left after the child's stop. The result is `none` when a
