@@ -49,7 +49,8 @@ inductive SszValue where
   /-- Ordered raw container fields. -/
   | container (xs : List SszValue)
 
-/-- Nominal diagnostics used by `Ssz.decode`. Q88 leaves their priority unspecified. -/
+/-- Nominal SSZ diagnostics. `Ssz.decode` returns some of these tags on rejection.
+Q88 leaves the tag and the guard priority unspecified. -/
 inductive SszError where
   /-- Length diagnostic tag. -/
   | length

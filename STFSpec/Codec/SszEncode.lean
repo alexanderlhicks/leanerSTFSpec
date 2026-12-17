@@ -7,12 +7,13 @@ import STFSpec.Base.IntegerBytes
 import STFSpec.Codec.SszFixedSize
 
 /-!
-# Supported SSZ serialization
+# Supported SSZ serialization and decoding
 
-Library `EthCodec`. Actual-value byte support and a two-pass packed serializer.
-Source: `src/ethereum/utils/ssz.py:124–126,174–253,258–291` and locked
+Library `EthCodec`. Actual-value byte support, a two-pass packed serializer and
+the packed canonical decoder with its Q87 and Q88 laws.
+Source: `src/ethereum/utils/ssz.py:124–126,132–141,174–253,258–291` and locked
 eth-remerkleable 0.1.31 `basic.py`, `complex.py`, `byte_arrays.py`, `progressive.py`.
-Spec guidance: `STFSpec/informal/modules/EthCodec.md` §§3–7 (Q80).
+Spec guidance: `STFSpec/informal/modules/EthCodec.md` §§3–7 (Q80, Q87 and Q88).
 -/
 
 namespace STFSpec.Codec
@@ -997,11 +998,10 @@ mutual
         · exact determinedFields E law fs xs p hp h
 end
 
-
 private theorem certifiedChildLengths (ps : List (SszType × SszValue)) (bs : List ByteArray)
     (supported : ∀ p ∈ ps, Ssz.Serializable p.1 p.2)
     (certified : Certificate Ssz.encode ps bs) :
-    bs.map ByteArray.size = ps.map (fun p => byteLengthModel p.1 p.2) := by
+    bs.map ByteArray.size = ps.map (fun p ↦ byteLengthModel p.1 p.2) := by
   induction ps generalizing bs with
   | nil => cases bs <;> simp [Certificate] at certified ⊢
   | cons pair pairs ih =>
@@ -1014,15 +1014,15 @@ private theorem certifiedChildLengths (ps : List (SszType × SszValue)) (bs : Li
       have firstSize : bytes.size = byteLengthModel pair.1 pair.2 :=
         (congrArg ByteArray.size firstBytes).symm.trans (encode_size pair.1 pair.2 firstSupported)
       have tailSupported : ∀ p ∈ pairs, Ssz.Serializable p.1 p.2 :=
-        fun p mem => supported p (List.mem_cons_of_mem _ mem)
+        fun p mem ↦ supported p (List.mem_cons_of_mem _ mem)
       have tailCertified : Certificate Ssz.encode pairs suffix :=
-        ⟨Nat.succ.inj length, fun p mem h => exactBytes p (by simpa using Or.inr mem) h⟩
+        ⟨Nat.succ.inj length, fun p mem h ↦ exactBytes p (by simpa using Or.inr mem) h⟩
       simp only [List.map_cons, firstSize, ih suffix tailSupported tailCertified]
 
 private theorem certifiedChildStarts (ps : List (SszType × SszValue)) (bs : List ByteArray)
     (supported : ∀ p ∈ ps, Ssz.Serializable p.1 p.2)
     (certified : Certificate Ssz.encode ps bs) :
-    starts ps (bs.map ByteArray.size) = starts ps (ps.map (fun p => byteLengthModel p.1 p.2)) := by
+    starts ps (bs.map ByteArray.size) = starts ps (ps.map (fun p ↦ byteLengthModel p.1 p.2)) := by
   rw [certifiedChildLengths ps bs supported certified]
 
 private theorem encodeFixedWidth (t : SszType) (v : SszValue) (h : Ssz.Serializable t v)
@@ -1041,13 +1041,12 @@ private theorem certifiedChildWidths (ps : List (SszType × SszValue)) (bs : Lis
   exact (congrArg ByteArray.size bytes).symm.trans
     (encodeFixedWidth q.1.1 q.1.2 h width fixed)
 
-
 namespace SszDecoder
 
 open STFSpec.Base
 
 private def digits (width value : Nat) : List UInt8 :=
-  (List.range width).map (fun i => UInt8.ofNat ((value / 256 ^ i) % 256))
+  (List.range width).map (fun i ↦ UInt8.ofNat ((value / 256 ^ i) % 256))
 
 private def readDigits : List UInt8 → Nat
   | [] => 0
@@ -1094,19 +1093,19 @@ private theorem digits_readDigits (data : List UInt8) :
     have high : (byte.toNat + 256 * readDigits tail) / 256 = readDigits tail := by omega
     rw [List.length_cons, digits_succ, readDigits, low, high, UInt8.ofNat_toNat, ih]
 
-private def supportedWidth (width : Nat) :=
+private abbrev supportedWidth (width : Nat) :=
   width = 1 ∨ width = 2 ∨ width = 4 ∨ width = 8 ∨ width = 16 ∨ width = 32
 
 private def decodeLeaf (descriptor : SszType) (data : ByteArray) : Except SszError SszValue :=
   match descriptor with
   | .uint width =>
-    if decide (width = 1 ∨ width = 2 ∨ width = 4 ∨ width = 8 ∨ width = 16 ∨ width = 32) &&
-        data.size == width then
+    if decide (supportedWidth width) && data.size == width then
       .ok (.uint (Uint.ofLeBytes (Bytes.ofByteArray data)))
     else .error .length
   | .bool =>
     match data.data.toList with
-    | [b] => if b = 0 then .ok (.bool false) else if b = 1 then .ok (.bool true) else .error .boolByte
+    | [b] =>
+      if b = 0 then .ok (.bool false) else if b = 1 then .ok (.bool true) else .error .boolByte
     | _ => .error .length
   | .byteVector width => if data.size = width then .ok (.bytes data) else .error .length
   | .byteList limit => if data.size ≤ limit then .ok (.bytes data) else .error .limit
@@ -1126,19 +1125,22 @@ private theorem byteArray_of_dataList (a b : ByteArray) (same : a.data.toList = 
 
 private theorem byteArray_listLength (data : ByteArray) : data.data.toList.length = data.size := rfl
 
-private theorem uint_wire_model (width value : Nat) (h : Ssz.Serializable (.uint width) (.uint value)) :
+private theorem uint_wire_model (width value : Nat)
+    (h : Ssz.Serializable (.uint width) (.uint value)) :
     (Ssz.encode (.uint width) (.uint value) h).data.toList = digits width value :=
   Ssz.encode_eq _ _ h
 
 private theorem uint_leaf_success (width : Nat) (data : ByteArray) (value : Nat) :
     decodeLeaf (.uint width) data = .ok (.uint value) ↔
       ∃ h : Ssz.Serializable (.uint width) (.uint value),
-        Ssz.CountRecoverable (.uint width) (.uint value) ∧ Ssz.encode (.uint width) (.uint value) h = data := by
+        Ssz.CountRecoverable (.uint width) (.uint value) ∧
+          Ssz.encode (.uint width) (.uint value) h = data := by
   have observed : Uint.ofLeBytes (Bytes.ofByteArray data) = readDigits data.data.toList :=
     (readDigits_eq_uint (Bytes.ofByteArray data)).symm
   constructor
   · intro decoded
-    have selection : supportedWidth width ∧ data.size = width ∧ value = readDigits data.data.toList := by
+    have selection :
+        supportedWidth width ∧ data.size = width ∧ value = readDigits data.data.toList := by
       by_cases supported : width = 1 ∨ width = 2 ∨ width = 4 ∨ width = 8 ∨ width = 16 ∨ width = 32
       · by_cases size : data.size = width
         · simp only [decodeLeaf, supported, decide_true, size, beq_self_eq_true, Bool.and_self,
@@ -1158,7 +1160,9 @@ private theorem uint_leaf_success (width : Nat) (data : ByteArray) (value : Nat)
     have widthPlaced : (Ssz.encode (.uint width) (.uint value) h).size = width := by
       rw [← byteArray_listLength, uint_wire_model]
       simp [digits]
-    have readValue : Uint.ofLeBytes (Bytes.ofByteArray (Ssz.encode (.uint width) (.uint value) h)) = value := by
+    have readValue :
+        Uint.ofLeBytes (Bytes.ofByteArray (Ssz.encode (.uint width) (.uint value) h)) =
+          value := by
       rw [← readDigits_eq_uint]
       change readDigits ((Ssz.encode (.uint width) (.uint value) h).data.toList) = _
       rw [uint_wire_model]
@@ -1246,10 +1250,8 @@ private theorem progressive_byte_list_leaf_success (data value : ByteArray) :
     exact ⟨h, (Ssz.countRecoverable_iff _ _).mpr trivial,
       byteArray_of_dataList _ _ (Ssz.encode_eq .progressiveByteList (.bytes data) h)⟩
   · rintro ⟨h, _, rfl⟩
-    simp [decodeLeaf, byteArray_of_dataList _ _ (Ssz.encode_eq .progressiveByteList (.bytes value) h)]
-
-
-
+    simp [decodeLeaf,
+      byteArray_of_dataList _ _ (Ssz.encode_eq .progressiveByteList (.bytes value) h)]
 
 private def fixedChunks {α : Type} (width : Nat) : Nat → List α → List (List α)
   | 0, _ => []
@@ -1293,7 +1295,7 @@ private theorem fixedChunks_flatten {α : Type} (width : Nat) (chunks : List (Li
   | nil => rfl
   | cons chunk chunks ih =>
     have head := uniform chunk List.mem_cons_self
-    have tail : ∀ rest ∈ chunks, List.length rest = width := fun rest h =>
+    have tail : ∀ rest ∈ chunks, List.length rest = width := fun rest h ↦
       uniform rest (List.mem_cons_of_mem _ h)
     simp only [List.length_cons, List.flatten_cons, fixedChunks, List.take_left' head,
       List.drop_left' head, ih tail]
@@ -1305,7 +1307,7 @@ private theorem uniform_length_flatten {α : Type} (width : Nat) (chunks : List 
   | nil => simp
   | cons chunk chunks ih =>
     have head := uniform chunk List.mem_cons_self
-    have tail : ∀ rest ∈ chunks, List.length rest = width := fun rest h =>
+    have tail : ∀ rest ∈ chunks, List.length rest = width := fun rest h ↦
       uniform rest (List.mem_cons_of_mem _ h)
     simp only [List.flatten_cons, List.length_append, head, ih tail,
       List.length_cons, Nat.succ_mul, Nat.add_comm]
@@ -1314,7 +1316,8 @@ private def splitFixed {α : Type} (width : Nat) (bytes : List α) : Option (Lis
   if width = 0 ∨ bytes.length % width ≠ 0 then none
   else some (fixedChunks width (bytes.length / width) bytes)
 
-private theorem splitFixed_success {α : Type} (width : Nat) (bytes : List α) (chunks : List (List α)) :
+private theorem splitFixed_success {α : Type} (width : Nat) (bytes : List α)
+    (chunks : List (List α)) :
     splitFixed width bytes = some chunks ↔
       0 < width ∧ chunks.flatten = bytes ∧ ∀ chunk ∈ chunks, chunk.length = width := by
   constructor
@@ -1323,8 +1326,8 @@ private theorem splitFixed_success {α : Type} (width : Nat) (bytes : List α) (
     · simp [splitFixed, valid] at observed
     · simp [splitFixed, valid] at observed
       subst chunks
-      have positive : 0 < width := Nat.pos_of_ne_zero (fun zero => valid (.inl zero))
-      have divisible : bytes.length % width = 0 := Classical.byContradiction (fun remainder =>
+      have positive : 0 < width := Nat.pos_of_ne_zero (fun zero ↦ valid (.inl zero))
+      have divisible : bytes.length % width = 0 := Classical.byContradiction (fun remainder ↦
         valid (.inr remainder))
       have size := Nat.mod_add_div bytes.length width
       rw [divisible, Nat.zero_add, Nat.mul_comm] at size
@@ -1334,13 +1337,11 @@ private theorem splitFixed_success {α : Type} (width : Nat) (bytes : List α) (
     have divides : width ∣ chunks.flatten.length := ⟨chunks.length, size.trans (Nat.mul_comm _ _)⟩
     have valid : ¬ (width = 0 ∨ chunks.flatten.length % width ≠ 0) := by
       intro rejected
-      exact rejected.elim (Nat.ne_of_gt positive) (fun remainder => remainder (Nat.mod_eq_zero_of_dvd divides))
+      exact rejected.elim (Nat.ne_of_gt positive)
+        (fun remainder ↦ remainder (Nat.mod_eq_zero_of_dvd divides))
     have count : chunks.flatten.length / width = chunks.length := by
       rw [size, Nat.mul_div_cancel _ positive]
     rw [splitFixed, ite_eq_right valid, count, fixedChunks_flatten width chunks uniform]
-
-
-
 
 private def encodeOffsets (offsets : List Nat) : List UInt8 :=
   (offsets.map (digits 4)).flatten
@@ -1418,7 +1419,7 @@ private def splitVariable {α : Type} (base : Nat) (bytes : List α) :
     let next := rest.headD (base + bytes.length)
     if start = base ∧ base ≤ next ∧ next ≤ base + bytes.length then
       (splitVariable next (bytes.drop (next - base)) rest).map
-        (fun chunks => bytes.take (next - base) :: chunks)
+        (fun chunks ↦ bytes.take (next - base) :: chunks)
     else none
 
 private theorem headD_startsFrom {α : Type} (base default : Nat) (head : List α)
@@ -1463,7 +1464,7 @@ private theorem splitVariable_eq_some {α : Type} (base : Nat) (bytes : List α)
       have step : splitVariable base bytes (start :: rest) =
           if start = base ∧ base ≤ next ∧ next ≤ base + bytes.length then
             (splitVariable next (bytes.drop (next - base)) rest).map
-              (fun suffix => bytes.take (next - base) :: suffix)
+              (fun suffix ↦ bytes.take (next - base) :: suffix)
           else none := rfl
       rw [step] at observed
       by_cases admitted : start = base ∧ base ≤ next ∧ next ≤ base + bytes.length
@@ -1487,9 +1488,6 @@ private theorem splitVariable_eq_some {α : Type} (base : Nat) (bytes : List α)
   · rintro ⟨rfl, rfl⟩
     exact splitVariable_flatten base chunks
 
-
-
-
 private theorem decodeOffsets_length (count : Nat) (bytes : List UInt8) :
     (decodeOffsets count bytes).length = count := by
   rw [decodeOffsets, List.length_map, fixedChunks_length]
@@ -1512,7 +1510,8 @@ private def splitVariableByCount (count : Nat) (wire : List UInt8) : Option (Lis
     splitVariable size (wire.drop size) (decodeOffsets count (wire.take size))
   else none
 
-private theorem splitVariableByCount_eq_some (count : Nat) (wire : List UInt8) (chunks : List (List UInt8)) :
+private theorem splitVariableByCount_eq_some (count : Nat) (wire : List UInt8)
+    (chunks : List (List UInt8)) :
     splitVariableByCount count wire = some chunks ↔
       chunks.length = count ∧ variableListOffsetsFit chunks ∧ variableListWire chunks = wire := by
   constructor
@@ -1596,7 +1595,8 @@ private theorem splitVariableList_eq_some (wire : List UInt8) (chunks : List (Li
       have nonempty : (variableListWire (head :: tail)).isEmpty = false := by
         rw [List.isEmpty_eq_false_iff]
         intro empty
-        have size : (variableListWire (head :: tail)).length = base + (head :: tail).flatten.length := by
+        have size :
+            (variableListWire (head :: tail)).length = base + (head :: tail).flatten.length := by
           rw [variableListWire, List.length_append, offsetByteLength, startsFrom_length]
         rw [empty, List.length_nil] at size
         simp only [base, List.length_cons, Nat.succ_mul] at size
@@ -1610,8 +1610,6 @@ private theorem splitVariableList_eq_some (wire : List UInt8) (chunks : List (Li
       simp only [Bool.false_eq_true, ite_false, Nat.mul_div_cancel _ (by decide : 0 < 4)]
       exact (splitVariableByCount_eq_some _ _ _).mpr ⟨rfl, fits, rfl⟩
 
-
-
 private abbrev LayoutState := Nat × List UInt8 × List UInt8
 
 private def appendVariable (layout : LayoutState) (data : ByteArray) : LayoutState :=
@@ -1619,7 +1617,7 @@ private def appendVariable (layout : LayoutState) (data : ByteArray) : LayoutSta
 
 private theorem variable_layout_fold (chunks : List ByteArray) (base : Nat)
     (header body : List UInt8) :
-    let lists := chunks.map (fun data => data.data.toList)
+    let lists := chunks.map (fun data ↦ data.data.toList)
     let folded := chunks.foldl appendVariable (base, header, body)
     folded.2.1 = header ++ encodeOffsets (startsFrom base lists) ∧
       folded.2.2 = body ++ lists.flatten := by
@@ -1631,10 +1629,12 @@ private theorem variable_layout_fold (chunks : List ByteArray) (base : Nat)
     have step : appendVariable (base, header, body) first =
         (base + first.size, header ++ digits 4 base, body ++ first.data.toList) := rfl
     rw [step]
-    simp only [List.map_cons, startsFrom, encodeOffsets, List.flatten_cons, ← List.append_assoc] at *
+    simp only [List.map_cons, startsFrom, encodeOffsets, List.flatten_cons,
+      ← List.append_assoc] at *
     exact rest
 
-private def codecLayoutStep (state : LayoutState) (part : (SszType × SszValue) × ByteArray) : LayoutState :=
+private def codecLayoutStep (state : LayoutState) (part : (SszType × SszValue) × ByteArray) :
+    LayoutState :=
   match SszType.fixedSize? part.1.1 with
   | some _ => (state.1, state.2.1 ++ part.2.data.toList, state.2.2)
   | none => (state.1 + part.2.size, state.2.1 ++ digits 4 state.1, state.2.2 ++ part.2.data.toList)
@@ -1642,7 +1642,7 @@ private def codecLayoutStep (state : LayoutState) (part : (SszType × SszValue) 
 private theorem variable_layout_zip (elem : SszType) (elementVariable : elem.fixedSize? = none)
     (values : List SszValue) (bytes : List ByteArray) (count : values.length = bytes.length)
     (state : LayoutState) :
-    (((values.map (fun value => (elem, value))).zip bytes).foldl codecLayoutStep state) =
+    (((values.map (fun value ↦ (elem, value))).zip bytes).foldl codecLayoutStep state) =
       bytes.foldl appendVariable state := by
   induction values generalizing bytes state with
   | nil =>
@@ -1654,43 +1654,44 @@ private theorem variable_layout_zip (elem : SszType) (elementVariable : elem.fix
     | nil => simp at count
     | cons data suffix =>
       have tailCount : tail.length = suffix.length := Nat.succ.inj count
-      simp only [List.map_cons, List.zip_cons_cons, List.foldl_cons, codecLayoutStep, elementVariable, appendVariable]
+      simp only [List.map_cons, List.zip_cons_cons, List.foldl_cons, codecLayoutStep,
+        elementVariable, appendVariable]
       exact ih suffix tailCount _
 
 private theorem variable_head_length (elem : SszType) (elementVariable : elem.fixedSize? = none)
     (values : List SszValue) :
-    (((values.map (fun value => (elem, value))).map
-      (fun part => part.1.fixedSize?.getD 4)).sum) = values.length * 4 := by
+    (((values.map (fun value ↦ (elem, value))).map
+      (fun part ↦ part.1.fixedSize?.getD 4)).sum) = values.length * 4 := by
   induction values with
   | nil => rfl
   | cons value tail ih =>
     simp only [List.map_cons, elementVariable, Option.getD_none, List.sum_cons, List.length_cons,
       Nat.succ_mul, ih, Nat.add_comm]
 
-private theorem variable_list_encode_wire (elem : SszType) (elementVariable : elem.fixedSize? = none)
+private theorem variable_list_encode_wire (elem : SszType)
+    (elementVariable : elem.fixedSize? = none)
     (limit : Nat) (values : List SszValue) (encoded : List ByteArray)
     (serial : Ssz.Serializable (.list elem limit) (.list values))
     (count : values.length = encoded.length)
-    (parts : ∀ part ∈ (values.map (fun value => (elem, value))).zip encoded,
+    (parts : ∀ part ∈ (values.map (fun value ↦ (elem, value))).zip encoded,
       ∀ certificate : Ssz.Serializable part.1.1 part.1.2,
         Ssz.encode part.1.1 part.1.2 certificate = part.2) :
     (Ssz.encode (.list elem limit) (.list values) serial).data.toList =
-      variableListWire (encoded.map (fun data => data.data.toList)) := by
+      variableListWire (encoded.map (fun data ↦ data.data.toList)) := by
   have observed := Ssz.encode_eq (.list elem limit) (.list values) serial
   have measured := observed encoded ⟨by simpa only [List.length_map] using count, parts⟩
-  let base := (((values.map (fun v => (elem, v))).map (fun q => q.1.fixedSize?.getD 4)).sum)
-  let fold := ((values.map (fun v => (elem, v))).zip encoded).foldl codecLayoutStep (base, [], [])
-  change (Ssz.encode (.list elem limit) (.list values) serial).data.toList = fold.2.1 ++ fold.2.2 at measured
+  let base := (((values.map (fun v ↦ (elem, v))).map (fun q ↦ q.1.fixedSize?.getD 4)).sum)
+  let fold := ((values.map (fun v ↦ (elem, v))).zip encoded).foldl codecLayoutStep (base, [], [])
+  change (Ssz.encode (.list elem limit) (.list values) serial).data.toList =
+    fold.2.1 ++ fold.2.2 at measured
   have folded := variable_layout_zip elem elementVariable values encoded count (base, [], [])
   change fold = encoded.foldl appendVariable (base, [], []) at folded
   obtain ⟨header, body⟩ := variable_layout_fold encoded base [] []
-  have start : base = (encoded.map (fun data => data.data.toList)).length * 4 := by
-    change (((values.map (fun v => (elem, v))).map (fun q => q.1.fixedSize?.getD 4)).sum) = _
+  have start : base = (encoded.map (fun data ↦ data.data.toList)).length * 4 := by
+    change (((values.map (fun v ↦ (elem, v))).map (fun q ↦ q.1.fixedSize?.getD 4)).sum) = _
     rw [variable_head_length elem elementVariable values, count, List.length_map]
   rw [measured, folded, header, body, List.nil_append, List.nil_append, start]
   rfl
-
-
 
 private inductive HeadField where
   | fixed : List UInt8 → HeadField
@@ -1708,9 +1709,11 @@ private def encodeHead (fields : List HeadField) : List UInt8 :=
 private inductive HeadShape : List (Option Nat) → List HeadField → Prop where
   | nil : HeadShape [] []
   | fixed {width : Nat} {raw : List UInt8} {sizes : List (Option Nat)} {fields : List HeadField} :
-      raw.length = width → HeadShape sizes fields → HeadShape (some width :: sizes) (.fixed raw :: fields)
+      raw.length = width → HeadShape sizes fields →
+        HeadShape (some width :: sizes) (.fixed raw :: fields)
   | offset {position : Nat} {sizes : List (Option Nat)} {fields : List HeadField} :
-      position < 256 ^ 4 → HeadShape sizes fields → HeadShape (none :: sizes) (.offset position :: fields)
+      position < 256 ^ 4 → HeadShape sizes fields →
+        HeadShape (none :: sizes) (.offset position :: fields)
 
 private def readHeadField (size : Option Nat) (bytes : List UInt8) : HeadField :=
   match size with
@@ -1723,7 +1726,7 @@ private def readHead (sizes : List (Option Nat)) (wire : List UInt8) : Option (L
   | size :: tail =>
     let width := fieldWidth size
     if width ≤ wire.length then
-      (readHead tail (wire.drop width)).map (fun fields =>
+      (readHead tail (wire.drop width)).map (fun fields ↦
         readHeadField size (wire.take width) :: fields)
     else none
 
@@ -1740,7 +1743,7 @@ private theorem readHead_encode (sizes : List (Option Nat)) (fields : List HeadF
     rw [readHead]
     change (if width ≤ (raw ++ encodeHead fields).length then
       (readHead sizes ((raw ++ encodeHead fields).drop width)).map
-        (fun suffix => HeadField.fixed ((raw ++ encodeHead fields).take width) :: suffix)
+        (fun suffix ↦ HeadField.fixed ((raw ++ encodeHead fields).take width) :: suffix)
       else none) = _
     rw [ite_eq_left fits, List.drop_left' exactWidth, List.take_left' exactWidth, ih]
     rfl
@@ -1752,13 +1755,16 @@ private theorem readHead_encode (sizes : List (Option Nat)) (fields : List HeadF
     rw [readHead]
     change (if 4 ≤ (digits 4 position ++ encodeHead fields).length then
       (readHead sizes ((digits 4 position ++ encodeHead fields).drop 4)).map
-        (fun rest => HeadField.offset (readDigits ((digits 4 position ++ encodeHead fields).take 4)) :: rest)
+        (fun rest ↦
+          HeadField.offset (readDigits ((digits 4 position ++ encodeHead fields).take 4)) :: rest)
       else none) = _
     have width := digits_length 4 position
-    rw [ite_eq_left fits, List.drop_left' width, List.take_left' width, readDigits_digits 4 position within, ih]
+    rw [ite_eq_left fits, List.drop_left' width, List.take_left' width,
+      readDigits_digits 4 position within, ih]
     rfl
 
-private theorem readHead_eq_some (sizes : List (Option Nat)) (wire : List UInt8) (fields : List HeadField) :
+private theorem readHead_eq_some (sizes : List (Option Nat)) (wire : List UInt8)
+    (fields : List HeadField) :
     readHead sizes wire = some fields ↔ HeadShape sizes fields ∧ encodeHead fields = wire := by
   constructor
   · intro observed
@@ -1773,7 +1779,7 @@ private theorem readHead_eq_some (sizes : List (Option Nat)) (wire : List UInt8)
     | cons size tail ih =>
       have step : readHead (size :: tail) wire =
           if fieldWidth size ≤ wire.length then
-            (readHead tail (wire.drop (fieldWidth size))).map (fun rows =>
+            (readHead tail (wire.drop (fieldWidth size))).map (fun rows ↦
               readHeadField size (wire.take (fieldWidth size)) :: rows)
           else none := rfl
       rw [step] at observed
@@ -1818,10 +1824,8 @@ private theorem headShape_encode_length (sizes : List (Option Nat)) (fields : Li
     change (digits 4 position ++ encodeHead fields).length = 4 + (sizes.map fieldWidth).sum
     rw [List.length_append, digits_length, ih]
 
-
-
 private def observedOffsets (head : List HeadField) : List Nat :=
-  head.filterMap fun row =>
+  head.filterMap fun row ↦
     match row with
     | .fixed _ => none
     | .offset position => some position
@@ -1830,18 +1834,20 @@ private def fillHead (head : List HeadField) (variableData : List (List UInt8)) 
     Option (List (List UInt8)) :=
   match head with
   | [] => if variableData.isEmpty then some [] else none
-  | .fixed bytes :: rest => (fillHead rest variableData).map (fun values => bytes :: values)
+  | .fixed bytes :: rest => (fillHead rest variableData).map (fun values ↦ bytes :: values)
   | .offset _ :: rest =>
     match variableData with
     | [] => none
-    | bytes :: more => (fillHead rest more).map (fun values => bytes :: values)
+    | bytes :: more => (fillHead rest more).map (fun values ↦ bytes :: values)
 
 private inductive FilledHead : List HeadField → List (List UInt8) → List (List UInt8) → Prop where
   | nil : FilledHead [] [] []
   | fixed {bytes : List UInt8} {head : List HeadField} {tails values : List (List UInt8)} :
       FilledHead head tails values → FilledHead (.fixed bytes :: head) tails (bytes :: values)
-  | offset {position : Nat} {bytes : List UInt8} {head : List HeadField} {tails values : List (List UInt8)} :
-      FilledHead head tails values → FilledHead (.offset position :: head) (bytes :: tails) (bytes :: values)
+  | offset {position : Nat} {bytes : List UInt8} {head : List HeadField}
+      {tails values : List (List UInt8)} :
+      FilledHead head tails values →
+        FilledHead (.offset position :: head) (bytes :: tails) (bytes :: values)
 
 private theorem fillHead_eq_some (head : List HeadField) (variableData values : List (List UInt8)) :
     fillHead head variableData = some values ↔ FilledHead head variableData values := by
@@ -1880,10 +1886,11 @@ private theorem fillHead_eq_some (head : List HeadField) (variableData values : 
     | fixed tail ih => simp [fillHead, ih]
     | offset tail ih => simp [fillHead, ih]
 
-private def readMixed (sizes : List (Option Nat)) (wire : List UInt8) : Option (List (List UInt8)) :=
+private def readMixed (sizes : List (Option Nat)) (wire : List UInt8) :
+    Option (List (List UInt8)) :=
   let base := (sizes.map fieldWidth).sum
-  (readHead sizes (wire.take base)).bind fun head =>
-    (splitVariable base (wire.drop base) (observedOffsets head)).bind fun tails =>
+  (readHead sizes (wire.take base)).bind fun head ↦
+    (splitVariable base (wire.drop base) (observedOffsets head)).bind fun tails ↦
       fillHead head tails
 
 private theorem readMixed_eq_some (sizes : List (Option Nat)) (wire : List UInt8)
@@ -1903,16 +1910,15 @@ private theorem readMixed_eq_some (sizes : List (Option Nat)) (wire : List UInt8
       by rw [headWire, tailWire, List.take_append_drop]⟩
   · rintro ⟨head, tails, shape, filled, offsets, rfl⟩
     have length : (encodeHead head).length = base := headShape_encode_length sizes head shape
-    change ((readHead sizes ((encodeHead head ++ tails.flatten).take base)).bind fun observed =>
-      (splitVariable base ((encodeHead head ++ tails.flatten).drop base) (observedOffsets observed)).bind
-        (fun remaining => fillHead observed remaining)) = _
+    change ((readHead sizes ((encodeHead head ++ tails.flatten).take base)).bind fun observed ↦
+      (splitVariable base ((encodeHead head ++ tails.flatten).drop base)
+          (observedOffsets observed)).bind
+        (fun remaining ↦ fillHead observed remaining)) = _
     rw [List.take_left' length, List.drop_left' length]
     refine Option.bind_eq_some_iff.mpr ⟨head, readHead_encode sizes head shape, ?_⟩
     refine Option.bind_eq_some_iff.mpr ⟨tails, ?_, (fillHead_eq_some _ _ _).mpr filled⟩
     rw [offsets]
     exact splitVariable_flatten _ _
-
-
 
 private def bytesFromList (data : List UInt8) : ByteArray :=
   ByteArray.mk data.toArray
@@ -1922,12 +1928,14 @@ private def requireSlices (error : SszError) :
   | none => .error error
   | some chunks => .ok chunks
 
-private def listSlices (element : SszType) (wire : ByteArray) : Except SszError (List (List UInt8)) :=
+private def listSlices (element : SszType) (wire : ByteArray) :
+    Except SszError (List (List UInt8)) :=
   match element.fixedSize? with
   | some width => requireSlices .length (splitFixed width wire.data.toList)
   | none => requireSlices .offset (splitVariableList wire.data.toList)
 
-private def containerSlices (fields : List SszType) (wire : ByteArray) : Except SszError (List (List UInt8)) :=
+private def containerSlices (fields : List SszType) (wire : ByteArray) :
+    Except SszError (List (List UInt8)) :=
   requireSlices .offset (readMixed (fields.map SszType.fixedSize?) wire.data.toList)
 
 private def decodeStructural (descriptor : SszType) (wire : ByteArray) : Except SszError SszValue :=
@@ -1939,14 +1947,14 @@ private def decodeStructural (descriptor : SszType) (wire : ByteArray) : Except 
     if chunks.length > limit then
       throw .limit
     else
-      return .list (← chunks.mapM fun raw => decodeStructural element (bytesFromList raw))
+      return .list (← chunks.mapM fun raw ↦ decodeStructural element (bytesFromList raw))
   | .progressiveList element => do
     let chunks ← listSlices element wire
-    return .list (← chunks.mapM fun raw => decodeStructural element (bytesFromList raw))
+    return .list (← chunks.mapM fun raw ↦ decodeStructural element (bytesFromList raw))
   | .container fields | .progressiveContainer _ fields => do
     let chunks ← containerSlices fields wire
     let pairs := fields.attach.zip chunks
-    return .container (← pairs.mapM fun pair => decodeStructural pair.1.val (bytesFromList pair.2))
+    return .container (← pairs.mapM fun pair ↦ decodeStructural pair.1.val (bytesFromList pair.2))
 termination_by sizeOf descriptor
 decreasing_by
   all_goals simp_wf
@@ -1990,7 +1998,7 @@ private theorem decodeChildren_eq_ok {α β error : Type} (decode : α → Excep
           · intro failed
             cases failed
           · rintro ⟨length, members⟩
-            have conflict := (ih more).mpr ⟨Nat.succ.inj length, fun pair mem =>
+            have conflict := (ih more).mpr ⟨Nat.succ.inj length, fun pair mem ↦
               members pair (List.mem_cons_of_mem _ mem)⟩
             rw [later] at conflict
             cases conflict
@@ -2004,16 +2012,18 @@ private theorem decodeChildren_eq_ok {α β error : Type} (decode : α → Excep
           simp only [Except.ok.injEq, List.cons.injEq, List.length_cons, Nat.succ.injEq,
             List.zip_cons_cons, List.mem_cons, forall_eq_or_imp, firstResult]
           rw [shape]
-          exact ⟨fun ⟨one, count, rest⟩ => ⟨count, one, rest⟩,
-            fun ⟨count, one, rest⟩ => ⟨one, count, rest⟩⟩
+          exact ⟨fun ⟨one, count, rest⟩ ↦ ⟨count, one, rest⟩,
+            fun ⟨count, one, rest⟩ ↦ ⟨one, count, rest⟩⟩
 
-private def CanonicalListSlices (element : SszType) (wire : ByteArray) (sections : List (List UInt8)) : Prop :=
+private def CanonicalListSlices (element : SszType) (wire : ByteArray)
+    (sections : List (List UInt8)) : Prop :=
   match element.fixedSize? with
   | some width => 0 < width ∧ sections.flatten = wire.data.toList ∧
       ∀ slice ∈ sections, slice.length = width
   | none => variableListOffsetsFit sections ∧ variableListWire sections = wire.data.toList
 
-private theorem listSlices_eq_ok (element : SszType) (wire : ByteArray) (sections : List (List UInt8)) :
+private theorem listSlices_eq_ok (element : SszType) (wire : ByteArray)
+    (sections : List (List UInt8)) :
     listSlices element wire = .ok sections ↔ CanonicalListSlices element wire sections := by
   cases shape : element.fixedSize? with
   | none =>
@@ -2034,7 +2044,8 @@ private theorem decodeStructural_list_success (element : SszType) (limit : Nat) 
     decodeStructural (.list element limit) wire = .ok (.list values) ↔
       values.length ≤ limit ∧ ∃ sections,
         CanonicalListSlices element wire sections ∧ sections.length = values.length ∧
-          ∀ pair ∈ sections.zip values, decodeStructural element (bytesFromList pair.1) = .ok pair.2 := by
+          ∀ pair ∈ sections.zip values,
+            decodeStructural element (bytesFromList pair.1) = .ok pair.2 := by
   rw [decodeStructural]
   cases sliced : listSlices element wire with
   | error problem =>
@@ -2060,7 +2071,7 @@ private theorem decodeStructural_list_success (element : SszType) (limit : Nat) 
         subst actual
         omega
     · rw [ite_eq_right tooMany]
-      cases children : sections.mapM (fun raw => decodeStructural element (bytesFromList raw)) with
+      cases children : sections.mapM (fun raw ↦ decodeStructural element (bytesFromList raw)) with
       | error problem =>
         constructor
         · intro failed
@@ -2068,8 +2079,9 @@ private theorem decodeStructural_list_success (element : SszType) (limit : Nat) 
         · rintro ⟨_, actual, observed, count, accepted⟩
           have hSame := unique actual observed
           subst actual
-          have impossible := (decodeChildren_eq_ok (fun raw => decodeStructural element (bytesFromList raw)) sections values).mpr
-            ⟨count, accepted⟩
+          have impossible :=
+            (decodeChildren_eq_ok (fun raw ↦ decodeStructural element (bytesFromList raw))
+              sections values).mpr ⟨count, accepted⟩
           simp [children] at impossible
       | ok decoded =>
         change Except.ok (ε := SszError) (SszValue.list decoded) = .ok (.list values) ↔ _
@@ -2082,18 +2094,18 @@ private theorem decodeStructural_list_success (element : SszType) (limit : Nat) 
         · rintro ⟨_, actual, observed, count, accepted⟩
           have hSame := unique actual observed
           subst actual
-          have same := (decodeChildren_eq_ok (fun raw => decodeStructural element (bytesFromList raw)) sections values).mpr
-            ⟨count, accepted⟩
+          have same :=
+            (decodeChildren_eq_ok (fun raw ↦ decodeStructural element (bytesFromList raw))
+              sections values).mpr ⟨count, accepted⟩
           rw [children] at same
           rw [Except.ok.inj same]
-
-
 
 private theorem decodeStructural_progressiveList_success (element : SszType) (wire : ByteArray)
     (values : List SszValue) :
     decodeStructural (.progressiveList element) wire = .ok (.list values) ↔
       ∃ sections, CanonicalListSlices element wire sections ∧ sections.length = values.length ∧
-        ∀ pair ∈ sections.zip values, decodeStructural element (bytesFromList pair.1) = .ok pair.2 := by
+        ∀ pair ∈ sections.zip values,
+          decodeStructural element (bytesFromList pair.1) = .ok pair.2 := by
   rw [decodeStructural]
   cases sliced : listSlices element wire with
   | error problem =>
@@ -2109,7 +2121,7 @@ private theorem decodeStructural_progressiveList_success (element : SszType) (wi
       have same := (listSlices_eq_ok element wire actual).mpr seen
       exact Except.ok.inj (same.symm.trans sliced)
     simp only [bind, Except.bind]
-    cases children : sections.mapM (fun raw => decodeStructural element (bytesFromList raw)) with
+    cases children : sections.mapM (fun raw ↦ decodeStructural element (bytesFromList raw)) with
     | error problem =>
       constructor
       · intro failed
@@ -2117,8 +2129,9 @@ private theorem decodeStructural_progressiveList_success (element : SszType) (wi
       · rintro ⟨actual, observed, count, accepted⟩
         have hSame := unique actual observed
         subst actual
-        have impossible := (decodeChildren_eq_ok (fun raw => decodeStructural element (bytesFromList raw))
-          sections values).mpr ⟨count, accepted⟩
+        have impossible :=
+          (decodeChildren_eq_ok (fun raw ↦ decodeStructural element (bytesFromList raw))
+            sections values).mpr ⟨count, accepted⟩
         rw [children] at impossible
         cases impossible
     | ok decoded =>
@@ -2132,24 +2145,27 @@ private theorem decodeStructural_progressiveList_success (element : SszType) (wi
       · rintro ⟨actual, observed, count, accepted⟩
         have hSame := unique actual observed
         subst actual
-        have same := (decodeChildren_eq_ok (fun raw => decodeStructural element (bytesFromList raw))
+        have same := (decodeChildren_eq_ok (fun raw ↦ decodeStructural element (bytesFromList raw))
           sections values).mpr ⟨count, accepted⟩
         rw [children] at same
         rw [Except.ok.inj same]
 
-private theorem containerSlices_eq_ok (fields : List SszType) (wire : ByteArray) (sections : List (List UInt8)) :
-    containerSlices fields wire = .ok sections ↔ readMixed (fields.map SszType.fixedSize?) wire.data.toList =
-      some sections := by
+private theorem containerSlices_eq_ok (fields : List SszType) (wire : ByteArray)
+    (sections : List (List UInt8)) :
+    containerSlices fields wire = .ok sections ↔
+      readMixed (fields.map SszType.fixedSize?) wire.data.toList =
+        some sections := by
   unfold containerSlices
   cases readMixed (fields.map SszType.fixedSize?) wire.data.toList <;> simp [requireSlices]
 
 private def decodeContainerFields (fields : List SszType) (chunks : List (List UInt8)) :
     Except SszError (List SszValue) :=
-  (fields.attach.zip chunks).mapM fun pair => decodeStructural pair.1.val (bytesFromList pair.2)
+  (fields.attach.zip chunks).mapM fun pair ↦ decodeStructural pair.1.val (bytesFromList pair.2)
 
 private theorem decodeStructural_container_action (descriptor : SszType) (fields : List SszType)
     (wire : ByteArray)
-    (kind : descriptor = .container fields ∨ ∃ mask, descriptor = .progressiveContainer mask fields) :
+    (kind : descriptor = .container fields ∨
+      ∃ mask, descriptor = .progressiveContainer mask fields) :
     decodeStructural descriptor wire = (do
       let chunks ← containerSlices fields wire
       return .container (← decodeContainerFields fields chunks)) := by
@@ -2157,7 +2173,8 @@ private theorem decodeStructural_container_action (descriptor : SszType) (fields
 
 private theorem decodeStructural_container_success (descriptor : SszType) (fields : List SszType)
     (wire : ByteArray) (values : List SszValue)
-    (kind : descriptor = .container fields ∨ ∃ mask, descriptor = .progressiveContainer mask fields) :
+    (kind : descriptor = .container fields ∨
+      ∃ mask, descriptor = .progressiveContainer mask fields) :
     decodeStructural descriptor wire = .ok (.container values) ↔
       ∃ sections, readMixed (fields.map SszType.fixedSize?) wire.data.toList = some sections ∧
         (fields.attach.zip sections).length = values.length ∧
@@ -2174,11 +2191,12 @@ private theorem decodeStructural_container_success (descriptor : SszType) (field
   | ok sections =>
     have support := (containerSlices_eq_ok fields wire sections).mp sliced
     have unique (actual : List (List UInt8))
-        (seen : readMixed (fields.map SszType.fixedSize?) wire.data.toList = some actual) : actual = sections := by
+        (seen : readMixed (fields.map SszType.fixedSize?) wire.data.toList = some actual) :
+        actual = sections := by
       exact Option.some.inj (seen.symm.trans support)
     simp only [bind, Except.bind]
     let read : { x // x ∈ fields } × List UInt8 → Except SszError SszValue :=
-      fun pair => decodeStructural pair.1.val (bytesFromList pair.2)
+      fun pair ↦ decodeStructural pair.1.val (bytesFromList pair.2)
     have relation (result : List SszValue) :
         decodeContainerFields fields sections = .ok result ↔
           (fields.attach.zip sections).length = result.length ∧
@@ -2210,8 +2228,6 @@ private theorem decodeStructural_container_success (descriptor : SszType) (field
         rw [children] at same
         rw [Except.ok.inj same]
 
-
-
 private def leafKind : SszType → SszValue → Prop
   | .uint _, .uint _ | .bool, .bool _ | .byteVector _, .bytes _ |
     .byteList _, .bytes _ | .progressiveByteList, .bytes _ => True
@@ -2224,7 +2240,8 @@ private theorem decodeLeaf_hasKind (descriptor : SszType) (wire : ByteArray) (va
   all_goals repeat (first | contradiction | cases observed | split at observed)
 
 private theorem serializableLeaf_hasKind (descriptor : SszType) (value : SszValue)
-    (leaf : isLeaf descriptor) (certified : Ssz.Serializable descriptor value) : leafKind descriptor value := by
+    (leaf : isLeaf descriptor) (certified : Ssz.Serializable descriptor value) :
+    leafKind descriptor value := by
   cases descriptor <;> cases value <;> try exact True.intro
   all_goals first | exact False.elim leaf | exact (Ssz.serializable_iff _ _).mp certified
 
@@ -2253,38 +2270,37 @@ private theorem decodeLeaf_eq_ok_iff (descriptor : SszType) (wire : ByteArray) (
       | exact (byte_list_leaf_success _ _ _).mpr ⟨certified, count, bytes⟩
       | exact (progressive_byte_list_leaf_success _ _).mpr ⟨certified, count, bytes⟩
 
-
-private theorem variable_progressive_list_encode_wire (elem : SszType) (elementVariable : elem.fixedSize? = none)
+private theorem variable_progressive_list_encode_wire (elem : SszType)
+    (elementVariable : elem.fixedSize? = none)
     (values : List SszValue) (encoded : List ByteArray)
     (serial : Ssz.Serializable (.progressiveList elem) (.list values))
     (count : values.length = encoded.length)
-    (parts : ∀ part ∈ (values.map (fun value => (elem, value))).zip encoded,
+    (parts : ∀ part ∈ (values.map (fun value ↦ (elem, value))).zip encoded,
       ∀ certificate : Ssz.Serializable part.1.1 part.1.2,
         Ssz.encode part.1.1 part.1.2 certificate = part.2) :
     (Ssz.encode (.progressiveList elem) (.list values) serial).data.toList =
-      variableListWire (encoded.map (fun data => data.data.toList)) := by
+      variableListWire (encoded.map (fun data ↦ data.data.toList)) := by
   have observed := Ssz.encode_eq (.progressiveList elem) (.list values) serial
   have measured := observed encoded ⟨by simpa only [List.length_map] using count, parts⟩
-  let base := (((values.map (fun v => (elem, v))).map (fun q => q.1.fixedSize?.getD 4)).sum)
-  let fold := ((values.map (fun v => (elem, v))).zip encoded).foldl codecLayoutStep (base, [], [])
-  change (Ssz.encode (.progressiveList elem) (.list values) serial).data.toList = fold.2.1 ++ fold.2.2 at measured
+  let base := (((values.map (fun v ↦ (elem, v))).map (fun q ↦ q.1.fixedSize?.getD 4)).sum)
+  let fold := ((values.map (fun v ↦ (elem, v))).zip encoded).foldl codecLayoutStep (base, [], [])
+  change (Ssz.encode (.progressiveList elem) (.list values) serial).data.toList =
+    fold.2.1 ++ fold.2.2 at measured
   have folded := variable_layout_zip elem elementVariable values encoded count (base, [], [])
   change fold = encoded.foldl appendVariable (base, [], []) at folded
   obtain ⟨header, body⟩ := variable_layout_fold encoded base [] []
-  have start : base = (encoded.map (fun data => data.data.toList)).length * 4 := by
-    change (((values.map (fun v => (elem, v))).map (fun q => q.1.fixedSize?.getD 4)).sum) = _
+  have start : base = (encoded.map (fun data ↦ data.data.toList)).length * 4 := by
+    change (((values.map (fun v ↦ (elem, v))).map (fun q ↦ q.1.fixedSize?.getD 4)).sum) = _
     rw [variable_head_length elem elementVariable values, count, List.length_map]
   rw [measured, folded, header, body, List.nil_append, List.nil_append, start]
   rfl
-
-
 
 private def appendFixed (layout : LayoutState) (data : ByteArray) : LayoutState :=
   (layout.1, layout.2.1 ++ data.data.toList, layout.2.2)
 
 private theorem fixed_fold (bytes : List ByteArray) (base : Nat) (head body : List UInt8) :
     bytes.foldl appendFixed (base, head, body) =
-      (base, head ++ (bytes.map (fun data => data.data.toList)).flatten, body) := by
+      (base, head ++ (bytes.map (fun data ↦ data.data.toList)).flatten, body) := by
   induction bytes generalizing head with
   | nil => simp
   | cons first tail ih =>
@@ -2293,10 +2309,11 @@ private theorem fixed_fold (bytes : List ByteArray) (base : Nat) (head body : Li
     rw [ih]
     simp only [List.map_cons, List.flatten_cons, List.append_assoc]
 
-private theorem fixed_layout_zip (elem : SszType) (width : Nat) (fixed : elem.fixedSize? = some width)
+private theorem fixed_layout_zip (elem : SszType) (width : Nat)
+    (fixed : elem.fixedSize? = some width)
     (values : List SszValue) (bytes : List ByteArray) (count : values.length = bytes.length)
     (state : LayoutState) :
-    (((values.map (fun value => (elem, value))).zip bytes).foldl codecLayoutStep state) =
+    (((values.map (fun value ↦ (elem, value))).zip bytes).foldl codecLayoutStep state) =
       bytes.foldl appendFixed state := by
   induction values generalizing bytes state with
   | nil =>
@@ -2308,23 +2325,26 @@ private theorem fixed_layout_zip (elem : SszType) (width : Nat) (fixed : elem.fi
     | nil => simp at count
     | cons data suffix =>
       have tailCount : tail.length = suffix.length := Nat.succ.inj count
-      simp only [List.map_cons, List.zip_cons_cons, List.foldl_cons, codecLayoutStep, fixed, appendFixed]
+      simp only [List.map_cons, List.zip_cons_cons, List.foldl_cons, codecLayoutStep, fixed,
+        appendFixed]
       exact ih suffix tailCount _
 
 private theorem fixed_list_encode_wire (descriptor : SszType) (elem : SszType) (width : Nat)
     (kind : (∃ limit, descriptor = .list elem limit) ∨ descriptor = .progressiveList elem)
     (fixed : elem.fixedSize? = some width) (values : List SszValue) (encoded : List ByteArray)
     (serial : Ssz.Serializable descriptor (.list values)) (count : values.length = encoded.length)
-    (parts : ∀ part ∈ (values.map (fun value => (elem, value))).zip encoded,
+    (parts : ∀ part ∈ (values.map (fun value ↦ (elem, value))).zip encoded,
       ∀ certificate : Ssz.Serializable part.1.1 part.1.2,
         Ssz.encode part.1.1 part.1.2 certificate = part.2) :
     (Ssz.encode descriptor (.list values) serial).data.toList =
-      (encoded.map (fun data => data.data.toList)).flatten := by
-  let pairs := values.map (fun value => (elem, value))
-  let base := (pairs.map (fun q => q.1.fixedSize?.getD 4)).sum
+      (encoded.map (fun data ↦ data.data.toList)).flatten := by
+  let pairs := values.map (fun value ↦ (elem, value))
+  let base := (pairs.map (fun q ↦ q.1.fixedSize?.getD 4)).sum
   let fold := (pairs.zip encoded).foldl codecLayoutStep (base, [], [])
-  have exactWire : (Ssz.encode descriptor (.list values) serial).data.toList = fold.2.1 ++ fold.2.2 := by
-    have length : pairs.length = encoded.length := by simpa only [pairs, List.length_map] using count
+  have exactWire :
+      (Ssz.encode descriptor (.list values) serial).data.toList = fold.2.1 ++ fold.2.2 := by
+    have length : pairs.length = encoded.length := by
+      simpa only [pairs, List.length_map] using count
     rcases kind with ⟨limit, schema⟩ | schema
     · subst descriptor
       exact Ssz.encode_eq (.list elem limit) (.list values) serial encoded ⟨length, parts⟩
@@ -2334,8 +2354,6 @@ private theorem fixed_list_encode_wire (descriptor : SszType) (elem : SszType) (
     fixed_layout_zip elem width fixed values encoded count (base, [], [])
   rw [exactWire, observed, fixed_fold]
   simp
-
-
 
 private abbrev WirePart := (SszType × SszValue) × ByteArray
 
@@ -2371,14 +2389,15 @@ private theorem mixedPlan_valid (base : Nat) (parts : List WirePart)
     (fixedSizes : ∀ part ∈ parts, ∀ width, part.1.1.fixedSize? = some width → part.2.size = width)
     (offsetsFit : ∀ offset ∈ observedOffsets (mixedPlan base parts).1, offset < 256 ^ 4) :
     let plan := mixedPlan base parts
-    HeadShape (parts.map (fun q => q.1.1.fixedSize?)) plan.1 ∧
-      FilledHead plan.1 plan.2 (parts.map (fun q => q.2.data.toList)) ∧
+    HeadShape (parts.map (fun q ↦ q.1.1.fixedSize?)) plan.1 ∧
+      FilledHead plan.1 plan.2 (parts.map (fun q ↦ q.2.data.toList)) ∧
       observedOffsets plan.1 = startsFrom base plan.2 := by
   induction parts generalizing base with
   | nil => exact ⟨.nil, .nil, rfl⟩
   | cons first tail ih =>
-    have laterFixed : ∀ part ∈ tail, ∀ width, part.1.1.fixedSize? = some width → part.2.size = width :=
-      fun part member => fixedSizes part (List.mem_cons_of_mem _ member)
+    have laterFixed :
+        ∀ part ∈ tail, ∀ width, part.1.1.fixedSize? = some width → part.2.size = width :=
+      fun part member ↦ fixedSizes part (List.mem_cons_of_mem _ member)
     cases check : first.1.1.fixedSize? with
     | some width =>
       have laterFits : ∀ offset ∈ observedOffsets (mixedPlan base tail).1, offset < 256 ^ 4 := by
@@ -2395,16 +2414,18 @@ private theorem mixedPlan_valid (base : Nat) (parts : List WirePart)
       rw [emitted] at offsetsFit
       have firstFits := offsetsFit base List.mem_cons_self
       have laterFits : ∀ offset ∈ observedOffsets (mixedPlan (base + first.2.size) tail).1,
-          offset < 256 ^ 4 := fun offset member => offsetsFit offset (List.mem_cons_of_mem _ member)
+          offset < 256 ^ 4 := fun offset member ↦ offsetsFit offset (List.mem_cons_of_mem _ member)
       obtain ⟨headShape, fill, starts⟩ := ih (base + first.2.size) laterFixed laterFits
       simp only [List.map_cons, mixedPlan, check]
       refine ⟨.offset firstFits headShape, .offset fill, ?_⟩
       change base :: observedOffsets (mixedPlan (base + first.2.size) tail).1 =
-        base :: startsFrom (base + first.2.data.toList.length) (mixedPlan (base + first.2.size) tail).2
+        base :: startsFrom (base + first.2.data.toList.length)
+          (mixedPlan (base + first.2.size) tail).2
       exact congrArg (List.cons base) starts
 
 private theorem zip_map_first {α β γ : Type} (f : α → γ) (left : List α) (right : List β)
-    (size : left.length = right.length) : (List.zip left right).map (fun pair => f pair.1) = left.map f := by
+    (size : left.length = right.length) :
+    (List.zip left right).map (fun pair ↦ f pair.1) = left.map f := by
   induction left generalizing right with
   | nil => rfl
   | cons head tail ih =>
@@ -2414,7 +2435,8 @@ private theorem zip_map_first {α β γ : Type} (f : α → γ) (left : List α)
       simp only [List.zip_cons_cons, List.map_cons, ih _ (Nat.succ.inj size)]
 
 private theorem zip_map_second {α β γ : Type} (f : β → γ) (left : List α) (right : List β)
-    (size : left.length = right.length) : (List.zip left right).map (fun pair => f pair.2) = right.map f := by
+    (size : left.length = right.length) :
+    (List.zip left right).map (fun pair ↦ f pair.2) = right.map f := by
   induction right generalizing left with
   | nil => simp
   | cons first rest ih =>
@@ -2434,47 +2456,54 @@ private theorem container_encode_slices (descriptor : SszType) (fields : List Ss
     (fixedSizes : ∀ part ∈ (fields.zip values).zip encoded,
       ∀ width, part.1.1.fixedSize? = some width → part.2.size = width)
     (offsetsFit : ∀ offset ∈ observedOffsets
-      (mixedPlan ((fields.map (fun ty => fieldWidth ty.fixedSize?)).sum) ((fields.zip values).zip encoded)).1,
+      (mixedPlan ((fields.map (fun ty ↦ fieldWidth ty.fixedSize?)).sum)
+        ((fields.zip values).zip encoded)).1,
       offset < 256 ^ 4) :
-    readMixed (fields.map SszType.fixedSize?) (Ssz.encode descriptor (.container values) serial).data.toList =
-      some (encoded.map (fun data => data.data.toList)) := by
+    readMixed (fields.map SszType.fixedSize?)
+        (Ssz.encode descriptor (.container values) serial).data.toList =
+      some (encoded.map (fun data ↦ data.data.toList)) := by
   let pairs := fields.zip values
   have count : pairs.length = encoded.length := by
     change (fields.zip values).length = encoded.length
     rw [List.length_zip, fieldCount, Nat.min_self, encodedCount]
-  let base := (fields.map (fun ty => fieldWidth ty.fixedSize?)).sum
+  let base := (fields.map (fun ty ↦ fieldWidth ty.fixedSize?)).sum
   let measured : LayoutState := (pairs.zip encoded).foldl codecLayoutStep (base, [], [])
-  have baseEq : (pairs.map (fun q => q.1.fixedSize?.getD 4)).sum = base := by
-    exact congrArg List.sum (zip_map_first (fun ty : SszType => fieldWidth ty.fixedSize?) fields values fieldCount)
+  have baseEq : (pairs.map (fun q ↦ q.1.fixedSize?.getD 4)).sum = base := by
+    exact congrArg List.sum
+      (zip_map_first (fun ty : SszType ↦ fieldWidth ty.fixedSize?) fields values fieldCount)
   have wire : (Ssz.encode descriptor (.container values) serial).data.toList =
       measured.2.1 ++ measured.2.2 := by
     rcases kind with h | ⟨mask, h⟩
     · subst descriptor
-      have exactOwner := Ssz.encode_eq (.container fields) (.container values) serial encoded ⟨count, parts⟩
+      have exactOwner :=
+        Ssz.encode_eq (.container fields) (.container values) serial encoded ⟨count, parts⟩
       change (Ssz.encode (.container fields) (.container values) serial).data.toList =
         (((pairs.zip encoded).foldl codecLayoutStep
-          ((pairs.map (fun q => q.1.fixedSize?.getD 4)).sum, [], [])).2.1) ++
+          ((pairs.map (fun q ↦ q.1.fixedSize?.getD 4)).sum, [], [])).2.1) ++
           (((pairs.zip encoded).foldl codecLayoutStep
-            ((pairs.map (fun q => q.1.fixedSize?.getD 4)).sum, [], [])).2.2) at exactOwner
+            ((pairs.map (fun q ↦ q.1.fixedSize?.getD 4)).sum, [], [])).2.2) at exactOwner
       rwa [baseEq] at exactOwner
     · subst descriptor
-      have exactOwner := Ssz.encode_eq (.progressiveContainer mask fields) (.container values) serial
-        encoded ⟨count, parts⟩
-      change (Ssz.encode (.progressiveContainer mask fields) (.container values) serial).data.toList =
+      have exactOwner :=
+        Ssz.encode_eq (.progressiveContainer mask fields) (.container values) serial
+          encoded ⟨count, parts⟩
+      change (Ssz.encode (.progressiveContainer mask fields) (.container values)
+          serial).data.toList =
         (((pairs.zip encoded).foldl codecLayoutStep
-          ((pairs.map (fun q => q.1.fixedSize?.getD 4)).sum, [], [])).2.1) ++
+          ((pairs.map (fun q ↦ q.1.fixedSize?.getD 4)).sum, [], [])).2.1) ++
           (((pairs.zip encoded).foldl codecLayoutStep
-            ((pairs.map (fun q => q.1.fixedSize?.getD 4)).sum, [], [])).2.2) at exactOwner
+            ((pairs.map (fun q ↦ q.1.fixedSize?.getD 4)).sum, [], [])).2.2) at exactOwner
       rwa [baseEq] at exactOwner
   let plan := mixedPlan base (pairs.zip encoded)
   obtain ⟨head, body⟩ := mixedPlan_fold base (pairs.zip encoded) [] []
   obtain ⟨shape, filled, offsets⟩ := mixedPlan_valid base (pairs.zip encoded) fixedSizes offsetsFit
-  have schema : ((pairs.zip encoded).map (fun q => q.1.1.fixedSize?)) = fields.map SszType.fixedSize? := by
-    rw [zip_map_first (fun q : SszType × SszValue => q.1.fixedSize?) pairs encoded count]
+  have schema :
+      ((pairs.zip encoded).map (fun q ↦ q.1.1.fixedSize?)) = fields.map SszType.fixedSize? := by
+    rw [zip_map_first (fun q : SszType × SszValue ↦ q.1.fixedSize?) pairs encoded count]
     exact zip_map_first SszType.fixedSize? fields values fieldCount
-  have valuesWire : ((pairs.zip encoded).map (fun q => q.2.data.toList)) =
-      encoded.map (fun data => data.data.toList) :=
-    zip_map_second (fun data : ByteArray => data.data.toList) pairs encoded count
+  have valuesWire : ((pairs.zip encoded).map (fun q ↦ q.2.data.toList)) =
+      encoded.map (fun data ↦ data.data.toList) :=
+    zip_map_second (fun data : ByteArray ↦ data.data.toList) pairs encoded count
   rw [schema] at shape
   rw [valuesWire] at filled
   apply (readMixed_eq_some _ _ _).mpr
@@ -2488,10 +2517,8 @@ private theorem container_encode_slices (descriptor : SszType) (fields : List Ss
     change measured.2.2 = [] ++ plan.2.flatten at body
     rw [head, body, List.nil_append, List.nil_append]
 
-
-
 private theorem mixedPlan_starts_fold (base : Nat) (parts : List WirePart) (previous : List Nat) :
-    (parts.foldl (fun (state : Nat × List Nat) part =>
+    (parts.foldl (fun (state : Nat × List Nat) part ↦
       match part.1.1.fixedSize? with
       | some _ => state
       | none => (state.1 + part.2.size, state.2 ++ [state.1])) (base, previous)).2 =
@@ -2523,7 +2550,6 @@ private theorem fitted_mixedPlan (pairs : List (SszType × SszValue)) (bodies : 
       ∀ off ∈ observedOffsets (mixedPlan (headSize pairs) (pairs.zip bodies)).1, off < 256 ^ 4 := by
   rw [fits, ← certifiedChildStarts _ _ supported certified, rawStarts_mixedPlan]
 
-
 private def wireOwns (descriptor : SszType) (value : SszValue) (bytes : ByteArray) : Prop :=
   ∃ h : Ssz.Serializable descriptor value,
     Ssz.CountRecoverable descriptor value ∧ Ssz.encode descriptor value h = bytes
@@ -2533,7 +2559,7 @@ private theorem homogeneous_child_certificate (elem : SszType) (slices : List (L
     (witnesses : ∀ q ∈ slices.zip values, wireOwns elem q.2 (bytesFromList q.1)) :
     (∀ value ∈ values, Ssz.Serializable elem value) ∧
       (∀ value ∈ values, Ssz.CountRecoverable elem value) ∧
-      Certificate Ssz.encode (values.map (fun v => (elem, v))) (slices.map bytesFromList) := by
+      Certificate Ssz.encode (values.map (fun v ↦ (elem, v))) (slices.map bytesFromList) := by
   induction values generalizing slices with
   | nil =>
     have empty : slices = [] := List.length_eq_zero_iff.mp count
@@ -2546,7 +2572,7 @@ private theorem homogeneous_child_certificate (elem : SszType) (slices : List (L
       obtain ⟨headSupported, headCount, headWire⟩ :=
         witnesses (raw, first) List.mem_cons_self
       have later : ∀ q ∈ suffix.zip tail, wireOwns elem q.2 (bytesFromList q.1) :=
-        fun q atTail => witnesses q (List.mem_cons_of_mem _ atTail)
+        fun q atTail ↦ witnesses q (List.mem_cons_of_mem _ atTail)
       obtain ⟨supported, recovered, length, encoded⟩ := ih suffix (Nat.succ.inj count) later
       refine ⟨?_, ?_, ?_⟩
       · intro value member
@@ -2565,25 +2591,30 @@ private theorem homogeneous_child_certificate (elem : SszType) (slices : List (L
         · exact encoded q inTail proof
 
 private theorem homogeneous_fixed_plan_offsets (elem : SszType) (width : Nat)
-    (fixed : elem.fixedSize? = some width) (base : Nat) (values : List SszValue) (bodies : List ByteArray) :
-    observedOffsets (mixedPlan base ((values.map (fun v => (elem, v))).zip bodies)).1 = [] := by
+    (fixed : elem.fixedSize? = some width) (base : Nat) (values : List SszValue)
+    (bodies : List ByteArray) :
+    observedOffsets (mixedPlan base ((values.map (fun v ↦ (elem, v))).zip bodies)).1 = [] := by
   induction values generalizing bodies with
   | nil => rfl
   | cons first tail ih =>
     cases bodies with
     | nil => rfl
     | cons bytes suffix =>
-      have step : (mixedPlan base (((first :: tail).map (fun v => (elem, v))).zip (bytes :: suffix))).1 =
-          .fixed bytes.data.toList :: (mixedPlan base ((tail.map (fun v => (elem, v))).zip suffix)).1 := by
+      have step :
+          (mixedPlan base (((first :: tail).map (fun v ↦ (elem, v))).zip (bytes :: suffix))).1 =
+            .fixed bytes.data.toList ::
+              (mixedPlan base ((tail.map (fun v ↦ (elem, v))).zip suffix)).1 := by
         simp only [List.map_cons, List.zip_cons_cons, mixedPlan, fixed]
       rw [step]
       exact ih suffix
 
-private theorem homogeneous_variable_plan (elem : SszType) (variableElement : elem.fixedSize? = none)
-    (base : Nat) (values : List SszValue) (bodies : List ByteArray) (count : values.length = bodies.length) :
-    let plan := mixedPlan base ((values.map (fun v => (elem, v))).zip bodies)
-    plan.2 = bodies.map (fun data => data.data.toList) ∧
-      observedOffsets plan.1 = startsFrom base (bodies.map (fun data => data.data.toList)) := by
+private theorem homogeneous_variable_plan (elem : SszType)
+    (variableElement : elem.fixedSize? = none)
+    (base : Nat) (values : List SszValue) (bodies : List ByteArray)
+    (count : values.length = bodies.length) :
+    let plan := mixedPlan base ((values.map (fun v ↦ (elem, v))).zip bodies)
+    plan.2 = bodies.map (fun data ↦ data.data.toList) ∧
+      observedOffsets plan.1 = startsFrom base (bodies.map (fun data ↦ data.data.toList)) := by
   induction values generalizing bodies base with
   | nil =>
     have empty : bodies = [] := List.length_eq_zero_iff.mp count.symm
@@ -2597,10 +2628,10 @@ private theorem homogeneous_variable_plan (elem : SszType) (variableElement : el
       simp only [List.map_cons, List.zip_cons_cons, mixedPlan, variableElement]
       refine ⟨congrArg (List.cons data.data.toList) chunks, ?_⟩
       change base :: observedOffsets
-          (mixedPlan (base + data.size) ((tail.map (fun v => (elem, v))).zip suffix)).1 =
-        base :: startsFrom (base + data.data.toList.length) (suffix.map (fun data => data.data.toList))
+          (mixedPlan (base + data.size) ((tail.map (fun v ↦ (elem, v))).zip suffix)).1 =
+        base :: startsFrom (base + data.data.toList.length)
+          (suffix.map (fun data ↦ data.data.toList))
       exact congrArg (List.cons base) offsets
-
 
 private theorem homogeneous_list_wire_sound (descriptor elem : SszType)
     (wire : ByteArray) (sections : List (List UInt8)) (values : List SszValue)
@@ -2609,9 +2640,9 @@ private theorem homogeneous_list_wire_sound (descriptor elem : SszType)
     (frame : CanonicalListSlices elem wire sections) (count : sections.length = values.length)
     (children : ∀ q ∈ sections.zip values, wireOwns elem q.2 (bytesFromList q.1)) :
     wireOwns descriptor (.list values) wire := by
-  let pairs := values.map (fun v => (elem, v))
+  let pairs := values.map (fun v ↦ (elem, v))
   let bodies := sections.map bytesFromList
-  have bodyLists : (bodies.map (fun data => data.data.toList)) = sections := by
+  have bodyLists : (bodies.map (fun data ↦ data.data.toList)) = sections := by
     simp [bodies, bytesFromList, List.map_map, Function.comp_def]
   obtain ⟨supported, recovered, certificate⟩ :=
     homogeneous_child_certificate elem sections values count children
@@ -2628,11 +2659,13 @@ private theorem homogeneous_list_wire_sound (descriptor elem : SszType)
       simp
     | none =>
       have logicalFit : variableListOffsetsFit sections := by
-        exact (show variableListOffsetsFit sections ∧ variableListWire sections = wire.data.toList from by
+        exact (show variableListOffsetsFit sections ∧
+            variableListWire sections = wire.data.toList from by
           simpa only [CanonicalListSlices, kindWidth] using frame).1
-      have step := (homogeneous_variable_plan elem kindWidth (headSize pairs) values bodies bodyCount).2
+      have step :=
+        (homogeneous_variable_plan elem kindWidth (headSize pairs) values bodies bodyCount).2
       have base : headSize pairs = sections.length * 4 := by
-        change (((values.map (fun v => (elem, v))).map (fun q => q.1.fixedSize?.getD 4)).sum) = _
+        change (((values.map (fun v ↦ (elem, v))).map (fun q ↦ q.1.fixedSize?.getD 4)).sum) = _
         rw [variable_head_length elem kindWidth values, count]
       rw [step, base, bodyLists]
       exact logicalFit
@@ -2645,7 +2678,8 @@ private theorem homogeneous_list_wire_sound (descriptor elem : SszType)
   have widthPositive : elem.fixedSize? ≠ some 0 := by
     intro impossible
     have no : 0 < (0 : Nat) := (show 0 < (0 : Nat) ∧ sections.flatten = wire.data.toList ∧
-        ∀ raw ∈ sections, raw.length = 0 from by simpa only [CanonicalListSlices, impossible] using frame).1
+        ∀ raw ∈ sections, raw.length = 0 from by
+          simpa only [CanonicalListSlices, impossible] using frame).1
     omega
   have recoverable : Ssz.CountRecoverable descriptor (.list values) := by
     rcases kind with ⟨limit, schema, within⟩ | schema
@@ -2657,33 +2691,37 @@ private theorem homogeneous_list_wire_sound (descriptor elem : SszType)
     apply bytes_ext
     cases kindWidth : elem.fixedSize? with
     | some width =>
-      have listKind : (∃ limit, descriptor = .list elem limit) ∨ descriptor = .progressiveList elem := by
+      have listKind :
+          (∃ limit, descriptor = .list elem limit) ∨ descriptor = .progressiveList elem := by
         rcases kind with ⟨limit, schema, within⟩ | schema
         · exact .inl ⟨limit, schema⟩
         · exact .inr schema
-      rw [fixed_list_encode_wire descriptor elem width listKind kindWidth values bodies checked bodyCount certificate.2,
+      rw [fixed_list_encode_wire descriptor elem width listKind kindWidth values bodies checked
+          bodyCount certificate.2,
         bodyLists]
       exact (show 0 < width ∧ sections.flatten = wire.data.toList ∧
-        ∀ raw ∈ sections, raw.length = width from by simpa only [CanonicalListSlices, kindWidth] using frame).2.1
+        ∀ raw ∈ sections, raw.length = width from by
+          simpa only [CanonicalListSlices, kindWidth] using frame).2.1
     | none =>
       have wireExact : variableListWire sections = wire.data.toList := (show
         variableListOffsetsFit sections ∧ variableListWire sections = wire.data.toList from by
           simpa only [CanonicalListSlices, kindWidth] using frame).2
       rcases kind with ⟨limit, schema, within⟩ | schema
       · subst descriptor
-        rw [variable_list_encode_wire elem kindWidth limit values bodies checked bodyCount certificate.2,
+        rw [variable_list_encode_wire elem kindWidth limit values bodies checked bodyCount
+            certificate.2,
           bodyLists, wireExact]
       · subst descriptor
-        rw [variable_progressive_list_encode_wire elem kindWidth values bodies checked bodyCount certificate.2,
+        rw [variable_progressive_list_encode_wire elem kindWidth values bodies checked bodyCount
+            certificate.2,
           bodyLists, wireExact]
   exact ⟨checked, recoverable, bytesExact⟩
-
 
 private theorem homogeneous_child_wires (elem : SszType) (values : List SszValue)
     (bodies : List ByteArray) (supported : ∀ value ∈ values, Ssz.Serializable elem value)
     (recovered : ∀ value ∈ values, Ssz.CountRecoverable elem value)
-    (certified : Certificate Ssz.encode (values.map (fun v => (elem, v))) bodies) :
-    ∀ q ∈ (bodies.map (fun b => b.data.toList)).zip values,
+    (certified : Certificate Ssz.encode (values.map (fun v ↦ (elem, v))) bodies) :
+    ∀ q ∈ (bodies.map (fun b ↦ b.data.toList)).zip values,
       wireOwns elem q.2 (bytesFromList q.1) := by
   induction values generalizing bodies with
   | nil => simp
@@ -2703,11 +2741,11 @@ private theorem homogeneous_child_wires (elem : SszType) (values : List SszValue
       · have same := certified.1
         simp only [List.map_cons, List.length_map, List.length_cons] at same
         have length := Nat.succ.inj same
-        have tailCertificate : Certificate Ssz.encode (tail.map (fun v => (elem, v))) suffix :=
+        have tailCertificate : Certificate Ssz.encode (tail.map (fun v ↦ (elem, v))) suffix :=
           ⟨by simpa only [List.length_map] using length,
-            fun p mem h => certified.2 p (List.mem_cons_of_mem _ mem) h⟩
-        exact ih suffix (fun v mem => supported v (List.mem_cons_of_mem _ mem))
-          (fun v mem => recovered v (List.mem_cons_of_mem _ mem)) tailCertificate q inTail
+            fun p mem h ↦ certified.2 p (List.mem_cons_of_mem _ mem) h⟩
+        exact ih suffix (fun v mem ↦ supported v (List.mem_cons_of_mem _ mem))
+          (fun v mem ↦ recovered v (List.mem_cons_of_mem _ mem)) tailCertificate q inTail
 
 private theorem homogeneous_list_wire_complete (descriptor elem : SszType)
     (wire : ByteArray) (values : List SszValue)
@@ -2716,7 +2754,7 @@ private theorem homogeneous_list_wire_complete (descriptor elem : SszType)
     ∃ sections, CanonicalListSlices elem wire sections ∧ sections.length = values.length ∧
       ∀ q ∈ sections.zip values, wireOwns elem q.2 (bytesFromList q.1) := by
   obtain ⟨checked, countRecovered, wireEquals⟩ := owned
-  let pairs := values.map (fun v => (elem, v))
+  let pairs := values.map (fun v ↦ (elem, v))
   have supportedAndFits : (∀ value ∈ values, Ssz.Serializable elem value) ∧ fits pairs := by
     rcases kind with ⟨limit, schema⟩ | schema
     · subst descriptor
@@ -2735,10 +2773,11 @@ private theorem homogeneous_list_wire_complete (descriptor elem : SszType)
     obtain ⟨value, member, rfl⟩ := List.mem_map.mp reached
     exact supportedAndFits.1 value member
   obtain ⟨bodies, certified⟩ := certificate_exists pairs supportedPairs
-  let sections := bodies.map (fun data => data.data.toList)
-  have length : values.length = bodies.length := by simpa only [pairs, List.length_map] using certified.1
+  let sections := bodies.map (fun data ↦ data.data.toList)
+  have length : values.length = bodies.length := by
+    simpa only [pairs, List.length_map] using certified.1
   have sectionsLength : sections.length = values.length := by simpa [sections] using length.symm
-  have equalBytes := congrArg (fun data : ByteArray => data.data.toList) wireEquals
+  have equalBytes := congrArg (fun data : ByteArray ↦ data.data.toList) wireEquals
   refine ⟨sections, ?_, sectionsLength,
     homogeneous_child_wires elem values bodies supportedAndFits.1 countSupport.2 certified⟩
   cases fixed : elem.fixedSize? with
@@ -2748,7 +2787,8 @@ private theorem homogeneous_list_wire_complete (descriptor elem : SszType)
       · subst width
         exact False.elim (countSupport.1 fixed)
       · exact Nat.pos_of_ne_zero zero
-    have same := fixed_list_encode_wire descriptor elem width kind fixed values bodies checked length certified.2
+    have same := fixed_list_encode_wire descriptor elem width kind fixed values bodies checked
+      length certified.2
     have uniform : ∀ sectionBytes ∈ sections, sectionBytes.length = width := by
       intro sectionBytes member
       obtain ⟨body, present, rfl⟩ := List.mem_map.mp member
@@ -2764,21 +2804,23 @@ private theorem homogeneous_list_wire_complete (descriptor elem : SszType)
     rw [CanonicalListSlices, fixed]
     exact ⟨positive, same.symm.trans equalBytes, uniform⟩
   | none =>
-    have fitsOffsets := (fitted_mixedPlan pairs bodies supportedPairs certified).mp supportedAndFits.2
+    have fitsOffsets :=
+      (fitted_mixedPlan pairs bodies supportedPairs certified).mp supportedAndFits.2
     have offsets := (homogeneous_variable_plan elem fixed (headSize pairs) values bodies length).2
     have base : headSize pairs = sections.length * 4 := by
-      change (((values.map (fun v => (elem, v))).map (fun q => q.1.fixedSize?.getD 4)).sum) = _
+      change (((values.map (fun v ↦ (elem, v))).map (fun q ↦ q.1.fixedSize?.getD 4)).sum) = _
       rw [variable_head_length elem fixed values, sectionsLength]
     rw [offsets, base] at fitsOffsets
-    have wireEq : (Ssz.encode descriptor (.list values) checked).data.toList = variableListWire sections := by
+    have wireEq : (Ssz.encode descriptor (.list values) checked).data.toList =
+        variableListWire sections := by
       rcases kind with ⟨limit, schema⟩ | schema
       · subst descriptor
         exact variable_list_encode_wire elem fixed limit values bodies checked length certified.2
       · subst descriptor
-        exact variable_progressive_list_encode_wire elem fixed values bodies checked length certified.2
+        exact variable_progressive_list_encode_wire elem fixed values bodies checked length
+          certified.2
     rw [CanonicalListSlices, fixed]
     exact ⟨fitsOffsets, wireEq.symm.trans equalBytes⟩
-
 
 private theorem decodeStructural_list_exact (elem : SszType) (limit : Nat) (wire : ByteArray)
     (values : List SszValue)
@@ -2822,7 +2864,6 @@ private theorem decodeStructural_progressiveList_exact (elem : SszType) (wire : 
     intro pair found
     exact (children pair.2 (List.of_mem_zip found).2 _).mpr (witness pair found)
 
-
 private def canonicalMixedPlan (base : Nat) :
     List (Option Nat) → List (List UInt8) → List HeadField × List (List UInt8)
   | [], _ | _, [] => ([], [])
@@ -2850,7 +2891,8 @@ private theorem canonicalMixedPlan_of_filled (base : Nat) (sizes : List (Option 
   | @offset position sizes head fits shape ih =>
     cases filled with
     | @offset _ raw _ tail values filled =>
-      change position :: observedOffsets head = base :: startsFrom (base + raw.length) tail at offsets
+      change position :: observedOffsets head =
+        base :: startsFrom (base + raw.length) tail at offsets
       obtain ⟨same, rest⟩ := List.cons.inj offsets
       subst position
       rw [canonicalMixedPlan, ih (base + raw.length) tail _ filled rest]
@@ -2911,7 +2953,6 @@ private theorem shapedHead_offsets_bounded (sizes : List (Option Nat)) (head : L
     · exact bounded
     · exact ih offset inTail
 
-
 private theorem certifiedChildWires (fields : List SszType) (values : List SszValue)
     (bodies : List ByteArray) (count : (fields.zip values).length = bodies.length)
     (observed : ∀ q ∈ (fields.zip values).zip bodies, wireOwns q.1.1 q.1.2 q.2) :
@@ -2925,15 +2966,15 @@ private theorem certifiedChildWires (fields : List SszType) (values : List SszVa
     have inMap : p ∈ (((fields.zip values).zip bodies).map Prod.fst) := by rwa [projection]
     obtain ⟨pair, member, rfl⟩ := List.mem_map.mp inMap
     exact ⟨pair.2, observed pair member⟩
-  refine ⟨fun p mem => (reached p mem).choose_spec.choose,
-    fun p mem => (reached p mem).choose_spec.choose_spec.1, count, ?_⟩
+  refine ⟨fun p mem ↦ (reached p mem).choose_spec.choose,
+    fun p mem ↦ (reached p mem).choose_spec.choose_spec.1, count, ?_⟩
   intro p found proof
   obtain ⟨certificate, _, bytes⟩ := observed p found
   exact bytes
 
 private theorem mixedPlan_is_canonical (parts : List WirePart) (base : Nat) :
-    canonicalMixedPlan base (parts.map (fun p => p.1.1.fixedSize?))
-      (parts.map (fun p => p.2.data.toList)) = mixedPlan base parts := by
+    canonicalMixedPlan base (parts.map (fun p ↦ p.1.1.fixedSize?))
+      (parts.map (fun p ↦ p.2.data.toList)) = mixedPlan base parts := by
   induction parts generalizing base with
   | nil => rfl
   | cons first tail ih =>
@@ -2945,31 +2986,35 @@ private theorem container_wire_sound (descriptor : SszType) (fields : List SszTy
     (kind : descriptor = .container fields ∨ ∃ mask, descriptor = .progressiveContainer mask fields)
     (count : fields.length = values.length) (bodyCount : values.length = bodies.length)
     (layout : readMixed (fields.map SszType.fixedSize?) wire.data.toList =
-      some (bodies.map (fun data => data.data.toList)))
+      some (bodies.map (fun data ↦ data.data.toList)))
     (owned : ∀ q ∈ (fields.zip values).zip bodies, wireOwns q.1.1 q.1.2 q.2) :
     wireOwns descriptor (.container values) wire := by
   let pairs := fields.zip values
   have number : pairs.length = bodies.length := by
     change (fields.zip values).length = bodies.length
     rw [List.length_zip, count, Nat.min_self, bodyCount]
-  obtain ⟨supported, recovered, certificate⟩ := certifiedChildWires fields values bodies number owned
+  obtain ⟨supported, recovered, certificate⟩ :=
+    certifiedChildWires fields values bodies number owned
   obtain ⟨head, tails, shape, filled, offsets, _⟩ := (readMixed_eq_some _ _ _).mp layout
-  let base := (fields.map (fun ty => fieldWidth ty.fixedSize?)).sum
-  have schema : ((pairs.zip bodies).map (fun q => q.1.1.fixedSize?)) = fields.map SszType.fixedSize? := by
-    rw [zip_map_first (fun q : SszType × SszValue => q.1.fixedSize?) pairs bodies number]
+  let base := (fields.map (fun ty ↦ fieldWidth ty.fixedSize?)).sum
+  have schema :
+      ((pairs.zip bodies).map (fun q ↦ q.1.1.fixedSize?)) = fields.map SszType.fixedSize? := by
+    rw [zip_map_first (fun q : SszType × SszValue ↦ q.1.fixedSize?) pairs bodies number]
     exact zip_map_first SszType.fixedSize? fields values count
-  have valuesWire : ((pairs.zip bodies).map (fun q => q.2.data.toList)) =
-      bodies.map (fun data => data.data.toList) :=
-    zip_map_second (fun data : ByteArray => data.data.toList) pairs bodies number
+  have valuesWire : ((pairs.zip bodies).map (fun q ↦ q.2.data.toList)) =
+      bodies.map (fun data ↦ data.data.toList) :=
+    zip_map_second (fun data : ByteArray ↦ data.data.toList) pairs bodies number
   have baseLogical : headSize pairs = base :=
-    congrArg List.sum (zip_map_first (fun ty : SszType => fieldWidth ty.fixedSize?) fields values count)
+    congrArg List.sum
+      (zip_map_first (fun ty : SszType ↦ fieldWidth ty.fixedSize?) fields values count)
   have sameBase : ((fields.map SszType.fixedSize?).map fieldWidth).sum = base := by
     simp [base, List.map_map, Function.comp_def]
   rw [sameBase] at offsets
   have classified : mixedPlan base (pairs.zip bodies) = (head, tails) := by
     rw [← mixedPlan_is_canonical, schema, valuesWire]
     exact canonicalMixedPlan_of_filled base _ _ _ _ shape filled offsets
-  have startsFit : ∀ offset ∈ observedOffsets (mixedPlan base (pairs.zip bodies)).1, offset < 256 ^ 4 := by
+  have startsFit :
+      ∀ offset ∈ observedOffsets (mixedPlan base (pairs.zip bodies)).1, offset < 256 ^ 4 := by
     rw [classified]
     exact shapedHead_offsets_bounded _ _ shape
   have valid : fits pairs := by
@@ -2987,10 +3032,10 @@ private theorem container_wire_sound (descriptor : SszType) (fields : List SszTy
       exact (Ssz.countRecoverable_iff _ _).mpr ⟨count, recovered⟩
     · subst descriptor
       exact (Ssz.countRecoverable_iff _ _).mpr ⟨count, recovered⟩
-  have encodedLayout := container_encode_slices descriptor fields values bodies kind checked count bodyCount
-    certificate.2 (certifiedChildWidths pairs bodies supported certificate) startsFit
+  have encodedLayout :=
+    container_encode_slices descriptor fields values bodies kind checked count bodyCount
+      certificate.2 (certifiedChildWidths pairs bodies supported certificate) startsFit
   exact ⟨checked, recoveredAll, bytes_ext (readMixed_wire_unique _ _ _ _ encodedLayout layout)⟩
-
 
 private theorem container_wire_complete (descriptor : SszType) (fields : List SszType)
     (values : List SszValue) (wire : ByteArray)
@@ -2999,7 +3044,7 @@ private theorem container_wire_complete (descriptor : SszType) (fields : List Ss
     fields.length = values.length ∧
       ∃ bodies : List ByteArray, values.length = bodies.length ∧
         readMixed (fields.map SszType.fixedSize?) wire.data.toList =
-          some (bodies.map (fun data => data.data.toList)) ∧
+          some (bodies.map (fun data ↦ data.data.toList)) ∧
         ∀ q ∈ (fields.zip values).zip bodies, wireOwns q.1.1 q.1.2 q.2 := by
   obtain ⟨checked, recoverable, exactWire⟩ := owned
   let pairs := fields.zip values
@@ -3016,19 +3061,22 @@ private theorem container_wire_complete (descriptor : SszType) (fields : List Ss
     · subst descriptor
       exact ((Ssz.countRecoverable_iff (.container fields) (.container values)).mp recoverable).2
     · subst descriptor
-      exact ((Ssz.countRecoverable_iff (.progressiveContainer mask fields) (.container values)).mp recoverable).2
+      exact ((Ssz.countRecoverable_iff (.progressiveContainer mask fields) (.container values)).mp
+        recoverable).2
   obtain ⟨bodies, certified⟩ := certificate_exists pairs supported
   have bodyCount : values.length = bodies.length := by
     have number := certified.1
     change (fields.zip values).length = bodies.length at number
     rwa [List.length_zip, length, Nat.min_self] at number
-  let base := (fields.map (fun ty => fieldWidth ty.fixedSize?)).sum
+  let base := (fields.map (fun ty ↦ fieldWidth ty.fixedSize?)).sum
   have baseLogical : headSize pairs = base :=
-    congrArg List.sum (zip_map_first (fun ty : SszType => fieldWidth ty.fixedSize?) fields values length)
+    congrArg List.sum
+      (zip_map_first (fun ty : SszType ↦ fieldWidth ty.fixedSize?) fields values length)
   have startsFit := (fitted_mixedPlan pairs bodies supported certified).mp supportedAndFits.2
   rw [baseLogical] at startsFit
-  have actual := container_encode_slices descriptor fields values bodies kind checked length bodyCount
-    certified.2 (certifiedChildWidths pairs bodies supported certified) startsFit
+  have actual :=
+    container_encode_slices descriptor fields values bodies kind checked length bodyCount
+      certified.2 (certifiedChildWidths pairs bodies supported certified) startsFit
   rw [exactWire] at actual
   refine ⟨length, bodies, bodyCount, actual, ?_⟩
   intro q found
@@ -3036,10 +3084,9 @@ private theorem container_wire_complete (descriptor : SszType) (fields : List Ss
   have support := supported q.1 visible
   exact ⟨support, recovered q.1 visible, certified.2 q found support⟩
 
-
 private theorem zip_rotate_map {α β γ δ ε : Type} (f : α → δ) (g : β → ε)
     (first : List α) (second : List β) (third : List γ) :
-    (((first.zip second).zip third).map (fun q => ((f q.1.1, q.2), g q.1.2))) =
+    (((first.zip second).zip third).map (fun q ↦ ((f q.1.1, q.2), g q.1.2))) =
       ((first.map f).zip third).zip (second.map g) := by
   induction first generalizing second third with
   | nil => rfl
@@ -3049,7 +3096,7 @@ private theorem zip_rotate_map {α β γ δ ε : Type} (f : α → δ) (g : β �
 private theorem container_child_positions (fields : List SszType) (sections : List (List UInt8))
     (values : List SszValue) :
     ((((fields.attach.zip sections).zip values).map
-      (fun q => ((q.1.1.val, q.2), bytesFromList q.1.2)))) =
+      (fun q ↦ ((q.1.1.val, q.2), bytesFromList q.1.2)))) =
       (fields.zip values).zip (sections.map bytesFromList) := by
   simpa only [List.attach_map_subtype_val] using
     zip_rotate_map Subtype.val bytesFromList fields.attach sections values
@@ -3065,7 +3112,8 @@ private theorem mixed_read_field_count (fields : List SszType) (wire : ByteArray
 private theorem decodeStructural_container_exact (descriptor : SszType) (fields : List SszType)
     (values : List SszValue) (wire : ByteArray)
     (kind : descriptor = .container fields ∨ ∃ mask, descriptor = .progressiveContainer mask fields)
-    (children : ∀ t ∈ fields, ∀ value bytes, decodeStructural t bytes = .ok value ↔ wireOwns t value bytes) :
+    (children : ∀ t ∈ fields, ∀ value bytes,
+      decodeStructural t bytes = .ok value ↔ wireOwns t value bytes) :
     decodeStructural descriptor wire = .ok (.container values) ↔
       wireOwns descriptor (.container values) wire := by
   rw [decodeStructural_container_success descriptor fields wire values kind]
@@ -3077,10 +3125,10 @@ private theorem decodeStructural_container_exact (descriptor : SszType) (fields 
     let bodies := sections.map bytesFromList
     have bodyCount : values.length = bodies.length := by simpa [bodies] using valueCount.symm
     have byteLayout : readMixed (fields.map SszType.fixedSize?) wire.data.toList =
-        some (bodies.map (fun data => data.data.toList)) := by
+        some (bodies.map (fun data ↦ data.data.toList)) := by
       simpa [bodies, bytesFromList, List.map_map, Function.comp_def] using layout
-    refine container_wire_sound descriptor fields values bodies wire kind (readCount.trans valueCount)
-      bodyCount byteLayout ?_
+    refine container_wire_sound descriptor fields values bodies wire kind
+      (readCount.trans valueCount) bodyCount byteLayout ?_
     intro p member
     have positioned := container_child_positions fields sections values
     change p ∈ (fields.zip values).zip (sections.map bytesFromList) at member
@@ -3090,12 +3138,12 @@ private theorem decodeStructural_container_exact (descriptor : SszType) (fields 
   · intro owned
     obtain ⟨fieldCount, bodies, bodyCount, parsed, data⟩ := container_wire_complete
       descriptor fields values wire kind owned
-    let sections := bodies.map (fun body => body.data.toList)
+    let sections := bodies.map (fun body ↦ body.data.toList)
     have sectionCount : sections.length = values.length := by simpa [sections] using bodyCount.symm
     have graphCount : (fields.attach.zip sections).length = values.length := by
       rw [List.length_zip, List.length_attach, fieldCount, sectionCount, Nat.min_self]
     have packedAgain : sections.map bytesFromList = bodies := by
-      change (bodies.map (fun b => b.data.toList)).map bytesFromList = bodies
+      change (bodies.map (fun b ↦ b.data.toList)).map bytesFromList = bodies
       rw [List.map_map]
       calc
         _ = bodies.map id := by
@@ -3105,11 +3153,10 @@ private theorem decodeStructural_container_exact (descriptor : SszType) (fields 
         _ = _ := List.map_id _
     refine ⟨sections, parsed, graphCount, ?_⟩
     intro q found
-    have position := List.mem_map_of_mem (f := fun p : ({x // x ∈ fields} × List UInt8) × SszValue =>
+    have position := List.mem_map_of_mem (f := fun p : ({x // x ∈ fields} × List UInt8) × SszValue ↦
       ((p.1.1.val, p.2), bytesFromList p.1.2)) found
     rw [container_child_positions fields sections values, packedAgain] at position
     exact (children q.1.1.val q.1.1.property _ _).mpr (data _ position)
-
 
 private def kindMatches : SszType → SszValue → Prop
   | .uint _, .uint _ | .bool, .bool _ | .byteVector _, .bytes _ |
@@ -3125,8 +3172,10 @@ private theorem serializedKind (descriptor : SszType) (value : SszValue) (bytes 
     | exact trivial
     | exact False.elim supported
 
-private theorem stagedSuccess {α β error : Type} (prior : Except error α) (next : α → Except error β)
-    (value : β) (reached : prior.bind next = .ok value) : ∃ prefixValue, next prefixValue = .ok value := by
+private theorem stagedSuccess {α β error : Type} (prior : Except error α)
+    (next : α → Except error β)
+    (value : β) (reached : prior.bind next = .ok value) :
+    ∃ prefixValue, next prefixValue = .ok value := by
   cases prior with
   | error problem => cases reached
   | ok observed => exact ⟨observed, reached⟩
@@ -3186,7 +3235,8 @@ private theorem decodedKind (descriptor : SszType) (wire : ByteArray) (value : S
     obtain ⟨members, rfl⟩ := containerResultKind _ _ later
     exact trivial
 
-private theorem decodeStructural_eq_ok_iff (descriptor : SszType) (wire : ByteArray) (value : SszValue) :
+private theorem decodeStructural_eq_ok_iff (descriptor : SszType) (wire : ByteArray)
+    (value : SszValue) :
     decodeStructural descriptor wire = .ok value ↔ wireOwns descriptor value wire := by
   by_cases compatible : kindMatches descriptor value
   · cases descriptor <;> cases value <;> try exact False.elim compatible
@@ -3207,18 +3257,19 @@ private theorem decodeStructural_eq_ok_iff (descriptor : SszType) (wire : ByteAr
       exact decodeLeaf_eq_ok_iff .progressiveByteList wire (.bytes value) trivial
     case list.list element limit values =>
       exact decodeStructural_list_exact element limit wire values
-        (fun value _ encoded => decodeStructural_eq_ok_iff element encoded value)
+        (fun value _ encoded ↦ decodeStructural_eq_ok_iff element encoded value)
     case progressiveList.list element values =>
       exact decodeStructural_progressiveList_exact element wire values
-        (fun value _ encoded => decodeStructural_eq_ok_iff element encoded value)
+        (fun value _ encoded ↦ decodeStructural_eq_ok_iff element encoded value)
     case container.container fields values =>
       exact decodeStructural_container_exact (.container fields) fields values wire (.inl rfl)
-        (fun field member value encoded => decodeStructural_eq_ok_iff field encoded value)
+        (fun field member value encoded ↦ decodeStructural_eq_ok_iff field encoded value)
     case progressiveContainer.container mask fields values =>
       exact decodeStructural_container_exact (.progressiveContainer mask fields) fields values wire
-        (.inr ⟨mask, rfl⟩) (fun field member value encoded => decodeStructural_eq_ok_iff field encoded value)
-  · exact ⟨fun observed => False.elim (compatible (decodedKind descriptor wire value observed)),
-      fun owned => False.elim (compatible (serializedKind descriptor value wire owned))⟩
+        (.inr ⟨mask, rfl⟩)
+        (fun field member value encoded ↦ decodeStructural_eq_ok_iff field encoded value)
+  · exact ⟨fun observed ↦ False.elim (compatible (decodedKind descriptor wire value observed)),
+      fun owned ↦ False.elim (compatible (serializedKind descriptor value wire owned))⟩
 termination_by sizeOf descriptor
 decreasing_by
   all_goals simp_wf
@@ -3226,8 +3277,6 @@ decreasing_by
     | omega
     | have shrink := List.sizeOf_lt_of_mem member
       omega
-
-
 
 private def packedFixedChunks (wire : ByteArray) (width : Nat) : Nat → Nat → List ByteArray
   | 0, _ => []
@@ -3239,7 +3288,7 @@ private theorem extract_toList (wire : ByteArray) (start stop : Nat) :
   rw [ByteArray.data_extract, Array.toList_extract]
 
 private theorem packedFixedChunks_model (wire : ByteArray) (width count start : Nat) :
-    (packedFixedChunks wire width count start).map (fun slice => slice.data.toList) =
+    (packedFixedChunks wire width count start).map (fun slice ↦ slice.data.toList) =
       fixedChunks width count (wire.data.toList.drop start) := by
   induction count generalizing start with
   | zero => rfl
@@ -3252,7 +3301,7 @@ private def packedSplitFixed (width : Nat) (wire : ByteArray) : Option (List Byt
   else some (packedFixedChunks wire width (wire.size / width) 0)
 
 private theorem packedSplitFixed_model (width : Nat) (wire : ByteArray) :
-    (packedSplitFixed width wire).map (List.map (fun data => data.data.toList)) =
+    (packedSplitFixed width wire).map (List.map (fun data ↦ data.data.toList)) =
       splitFixed width wire.data.toList := by
   rw [packedSplitFixed, splitFixed, byteArray_listLength]
   split
@@ -3273,12 +3322,12 @@ private def packedSplitVariable (wire : ByteArray) (base : Nat) : List Nat → O
   | start :: rest =>
     let next := rest.headD wire.size
     if start = base ∧ base ≤ next ∧ next ≤ wire.size then
-      (packedSplitVariable wire next rest).map (fun tail => wire.extract base next :: tail)
+      (packedSplitVariable wire next rest).map (fun tail ↦ wire.extract base next :: tail)
     else none
 
 private theorem packedSplitVariable_model (wire : ByteArray) (base : Nat) (starts : List Nat)
     (within : base ≤ wire.size) :
-    (packedSplitVariable wire base starts).map (List.map (fun data => data.data.toList)) =
+    (packedSplitVariable wire base starts).map (List.map (fun data ↦ data.data.toList)) =
       splitVariable base (wire.data.toList.drop base) starts := by
   induction starts generalizing base with
   | nil =>
@@ -3304,12 +3353,13 @@ private theorem packedSplitVariable_model (wire : ByteArray) (base : Nat) (start
     rw [packedSplitVariable, splitVariable, endOfWire]
     let next := rest.headD wire.size
     by_cases valid : start = base ∧ base ≤ next ∧ next ≤ wire.size
-    · change Option.map (List.map (fun data => data.data.toList))
+    · change Option.map (List.map (fun data ↦ data.data.toList))
         (if start = base ∧ base ≤ next ∧ next ≤ wire.size then
-          (packedSplitVariable wire next rest).map (fun tail => wire.extract base next :: tail)
+          (packedSplitVariable wire next rest).map (fun tail ↦ wire.extract base next :: tail)
          else none) = _
       rw [ite_eq_left valid, ite_eq_left valid]
-      have suffix : (wire.data.toList.drop base).drop (next - base) = wire.data.toList.drop next := by
+      have suffix :
+          (wire.data.toList.drop base).drop (next - base) = wire.data.toList.drop next := by
         rw [List.drop_drop, Nat.add_sub_of_le valid.2.1]
       rw [suffix, ← ih next valid.2.2]
       cases remaining : packedSplitVariable wire next rest with
@@ -3317,16 +3367,15 @@ private theorem packedSplitVariable_model (wire : ByteArray) (base : Nat) (start
       | some chunks =>
         simp only [Option.map_some, List.map_cons, extract_toList]
         rfl
-    · change Option.map (List.map (fun data => data.data.toList))
+    · change Option.map (List.map (fun data ↦ data.data.toList))
         (if start = base ∧ base ≤ next ∧ next ≤ wire.size then
-          (packedSplitVariable wire next rest).map (fun tail => wire.extract base next :: tail)
+          (packedSplitVariable wire next rest).map (fun tail ↦ wire.extract base next :: tail)
          else none) = _
       rw [ite_eq_right valid, ite_eq_right valid]
       rfl
 
-
 private def packedDecodeOffsets (count : Nat) (wire : ByteArray) : List Nat :=
-  (packedFixedChunks wire 4 count 0).map fun part => Uint.ofLeBytes (Bytes.ofByteArray part)
+  (packedFixedChunks wire 4 count 0).map fun part ↦ Uint.ofLeBytes (Bytes.ofByteArray part)
 
 private theorem packedDecodeOffsets_model (count : Nat) (wire : ByteArray) :
     packedDecodeOffsets count wire = decodeOffsets count wire.data.toList := by
@@ -3343,7 +3392,7 @@ private def packedSplitVariableByCount (count : Nat) (wire : ByteArray) : Option
   else none
 
 private theorem packedSplitVariableByCount_model (count : Nat) (wire : ByteArray) :
-    (packedSplitVariableByCount count wire).map (List.map (fun data => data.data.toList)) =
+    (packedSplitVariableByCount count wire).map (List.map (fun data ↦ data.data.toList)) =
       splitVariableByCount count wire.data.toList := by
   rw [packedSplitVariableByCount, splitVariableByCount, byteArray_listLength]
   by_cases admitted : count * 4 ≤ wire.size
@@ -3361,7 +3410,7 @@ private def packedSplitVariableList (wire : ByteArray) : Option (List ByteArray)
     else none
 
 private theorem packedSplitVariableList_model (wire : ByteArray) :
-    (packedSplitVariableList wire).map (List.map (fun data => data.data.toList)) =
+    (packedSplitVariableList wire).map (List.map (fun data ↦ data.data.toList)) =
       splitVariableList wire.data.toList := by
   have observed : packedReadOffset wire 0 = readDigits (wire.data.toList.take 4) := by
     simpa only [List.drop_zero] using packedReadOffset_model wire 0
@@ -3382,8 +3431,6 @@ private theorem packedSplitVariableList_model (wire : ByteArray) :
     split
     · exact packedSplitVariableByCount_model _ _
     · rfl
-
-
 
 private inductive PackedHeadField where
   | fixed : ByteArray → PackedHeadField
@@ -3413,7 +3460,7 @@ private def readPackedHeadFrom (wire : ByteArray) (stop : Nat) (stopBound : stop
   | size :: sizes, cursor, _ =>
     let next := cursor + fieldWidth size
     if fits : next ≤ stop then
-      (readPackedHeadFrom wire stop stopBound sizes next fits).map (fun fields =>
+      (readPackedHeadFrom wire stop stopBound sizes next fits).map (fun fields ↦
         readPackedHeadField size (wire.extract cursor next) :: fields)
     else none
 
@@ -3438,13 +3485,15 @@ private theorem packedHeadWindow_drop (wire : ByteArray) (start stop width : Nat
 
 private theorem packedHeadWindow_take (wire : ByteArray) (start stop width : Nat)
     (within : start + width ≤ stop) :
-    (wire.extract start (start + width)).data.toList = (packedHeadWindow wire start stop).take width := by
+    (wire.extract start (start + width)).data.toList =
+      (packedHeadWindow wire start stop).take width := by
   rw [ByteArray.data_extract, Array.toList_extract, List.extract_eq_drop_take',
     packedHeadWindow, List.take_drop, List.take_take, Nat.min_eq_left within]
 
 private theorem readPackedHeadFrom_erasure (sizes : List (Option Nat)) (wire : ByteArray)
     (start stop : Nat) (startBound : start ≤ stop) (stopBound : stop ≤ wire.size) :
-    (readPackedHeadFrom wire stop stopBound sizes start startBound).map (List.map PackedHeadField.erase) =
+    (readPackedHeadFrom wire stop stopBound sizes start startBound).map
+        (List.map PackedHeadField.erase) =
       readHead sizes (packedHeadWindow wire start stop) := by
   induction sizes generalizing start with
   | nil =>
@@ -3461,7 +3510,8 @@ private theorem readPackedHeadFrom_erasure (sizes : List (Option Nat)) (wire : B
     have length := packedHeadWindow_length wire start stop stopBound
     by_cases valid : start + fieldWidth size ≤ stop
     · have widthFits : fieldWidth size ≤ (packedHeadWindow wire start stop).length := by omega
-      rw [readPackedHeadFrom, dite_eq_left valid, readHead, ite_eq_left widthFits, packedHeadWindow_drop]
+      rw [readPackedHeadFrom, dite_eq_left valid, readHead, ite_eq_left widthFits,
+        packedHeadWindow_drop]
       rw [← ih (start + fieldWidth size) valid]
       simp only [Option.map_map]
       congr 1
@@ -3472,9 +3522,11 @@ private theorem readPackedHeadFrom_erasure (sizes : List (Option Nat)) (wire : B
       rw [readPackedHeadFrom, dite_eq_right valid, readHead, ite_eq_right short]
       rfl
 
-private theorem readPackedHead_erasure (sizes : List (Option Nat)) (wire : ByteArray) (start stop : Nat) :
+private theorem readPackedHead_erasure (sizes : List (Option Nat)) (wire : ByteArray)
+    (start stop : Nat) :
     (readPackedHead sizes wire start stop).map (List.map PackedHeadField.erase) =
-      if start ≤ stop ∧ stop ≤ wire.size then readHead sizes (packedHeadWindow wire start stop) else none := by
+      if start ≤ stop ∧ stop ≤ wire.size then readHead sizes (packedHeadWindow wire start stop)
+      else none := by
   by_cases valid : start ≤ stop ∧ stop ≤ wire.size
   · rw [readPackedHead, dite_eq_left valid, ite_eq_left valid]
     exact readPackedHeadFrom_erasure sizes wire start stop valid.1 valid.2
@@ -3490,7 +3542,7 @@ private theorem readPackedHead_prefix_erasure (sizes : List (Option Nat)) (wire 
   rw [readPackedHead_erasure]
   by_cases fits : width ≤ wire.size
   · rw [ite_eq_left ⟨Nat.zero_le _, fits⟩, packedHeadWindow, List.drop_zero]
-  · rw [ite_eq_right (fun bound => fits bound.2)]
+  · rw [ite_eq_right (fun bound ↦ fits bound.2)]
     cases parsed : readHead sizes (wire.data.toList.take width) with
     | none => rfl
     | some fields =>
@@ -3500,7 +3552,7 @@ private theorem readPackedHead_prefix_erasure (sizes : List (Option Nat)) (wire 
       exact False.elim (fits (by omega))
 
 private def packedHeadOffsets (head : List PackedHeadField) : List Nat :=
-  head.filterMap fun field =>
+  head.filterMap fun field ↦
     match field with
     | .fixed _ => none
     | .offset position => some position
@@ -3518,15 +3570,17 @@ private def fillPackedHead (head : List PackedHeadField) (variableData : List By
     Option (List ByteArray) :=
   match head with
   | [] => if variableData.isEmpty then some [] else none
-  | .fixed bytes :: rest => (fillPackedHead rest variableData).map (fun values => bytes :: values)
+  | .fixed bytes :: rest => (fillPackedHead rest variableData).map (fun values ↦ bytes :: values)
   | .offset _ :: rest =>
     match variableData with
     | [] => none
-    | bytes :: more => (fillPackedHead rest more).map (fun values => bytes :: values)
+    | bytes :: more => (fillPackedHead rest more).map (fun values ↦ bytes :: values)
 
-private theorem fillPackedHead_erasure (head : List PackedHeadField) (variableData : List ByteArray) :
-    (fillPackedHead head variableData).map (List.map (fun data => data.data.toList)) =
-      fillHead (head.map PackedHeadField.erase) (variableData.map (fun data => data.data.toList)) := by
+private theorem fillPackedHead_erasure (head : List PackedHeadField)
+    (variableData : List ByteArray) :
+    (fillPackedHead head variableData).map (List.map (fun data ↦ data.data.toList)) =
+      fillHead (head.map PackedHeadField.erase)
+        (variableData.map (fun data ↦ data.data.toList)) := by
   induction head generalizing variableData with
   | nil => cases variableData <;> rfl
   | cons field rest ih =>
@@ -3543,9 +3597,10 @@ private theorem fillPackedHead_erasure (head : List PackedHeadField) (variableDa
         rw [← ih more]
         cases fillPackedHead rest more <;> rfl
 
-private def readPackedMixed (sizes : List (Option Nat)) (wire : ByteArray) : Option (List ByteArray) :=
+private def readPackedMixed (sizes : List (Option Nat)) (wire : ByteArray) :
+    Option (List ByteArray) :=
   let base := (sizes.map fieldWidth).sum
-  (readPackedHead sizes wire 0 base).bind fun head =>
+  (readPackedHead sizes wire 0 base).bind fun head ↦
     (packedSplitVariable wire base (packedHeadOffsets head)).bind (fillPackedHead head)
 
 private theorem readPackedHead_stop_bound (sizes : List (Option Nat)) (wire : ByteArray)
@@ -3558,13 +3613,13 @@ private theorem readPackedHead_stop_bound (sizes : List (Option Nat)) (wire : By
   · contradiction
 
 private theorem readPackedMixed_erasure (sizes : List (Option Nat)) (wire : ByteArray) :
-    (readPackedMixed sizes wire).map (List.map (fun data => data.data.toList)) =
+    (readPackedMixed sizes wire).map (List.map (fun data ↦ data.data.toList)) =
       readMixed sizes wire.data.toList := by
   let base := (sizes.map fieldWidth).sum
-  change ((readPackedHead sizes wire 0 base).bind (fun head =>
+  change ((readPackedHead sizes wire 0 base).bind (fun head ↦
       (packedSplitVariable wire base (packedHeadOffsets head)).bind (fillPackedHead head))).map
-        (List.map (fun data => data.data.toList)) =
-    (readHead sizes (wire.data.toList.take base)).bind (fun head =>
+        (List.map (fun data ↦ data.data.toList)) =
+    (readHead sizes (wire.data.toList.take base)).bind (fun head ↦
       (splitVariable base (wire.data.toList.drop base) (observedOffsets head)).bind (fillHead head))
   have headErasure : (readPackedHead sizes wire 0 base).map (List.map PackedHeadField.erase) =
       readHead sizes (wire.data.toList.take base) := readPackedHead_prefix_erasure sizes wire
@@ -3581,26 +3636,24 @@ private theorem readPackedMixed_erasure (sizes : List (Option Nat)) (wire : Byte
     | some tails =>
       simpa only [Option.map_some, Option.bind_some] using fillPackedHead_erasure head tails
 
-
-
-
 private def requirePackedSlices (error : SszError) :
     Option (List ByteArray) → Except SszError (List ByteArray)
   | none => .error error
   | some chunks => .ok chunks
 
 private theorem requirePackedSlices_erasure (error : SszError) (result : Option (List ByteArray)) :
-    (requirePackedSlices error result).map (List.map (fun data => data.data.toList)) =
-      requireSlices error (result.map (List.map (fun data => data.data.toList))) := by
+    (requirePackedSlices error result).map (List.map (fun data ↦ data.data.toList)) =
+      requireSlices error (result.map (List.map (fun data ↦ data.data.toList))) := by
   cases result <;> rfl
 
-private def listSlicesPacked (element : SszType) (wire : ByteArray) : Except SszError (List ByteArray) :=
+private def listSlicesPacked (element : SszType) (wire : ByteArray) :
+    Except SszError (List ByteArray) :=
   match element.fixedSize? with
   | some width => requirePackedSlices .length (packedSplitFixed width wire)
   | none => requirePackedSlices .offset (packedSplitVariableList wire)
 
 private theorem listSlicesPacked_erasure (element : SszType) (wire : ByteArray) :
-    (listSlicesPacked element wire).map (List.map (fun data => data.data.toList)) =
+    (listSlicesPacked element wire).map (List.map (fun data ↦ data.data.toList)) =
       listSlices element wire := by
   rw [listSlicesPacked, listSlices]
   cases element.fixedSize? with
@@ -3612,11 +3665,12 @@ private def containerSlicesPacked (fields : List SszType) (wire : ByteArray) :
   requirePackedSlices .offset (readPackedMixed (fields.map SszType.fixedSize?) wire)
 
 private theorem containerSlicesPacked_erasure (fields : List SszType) (wire : ByteArray) :
-    (containerSlicesPacked fields wire).map (List.map (fun data => data.data.toList)) =
+    (containerSlicesPacked fields wire).map (List.map (fun data ↦ data.data.toList)) =
       containerSlices fields wire := by
   rw [containerSlicesPacked, containerSlices, requirePackedSlices_erasure, readPackedMixed_erasure]
 
-private theorem bytesFromList_roundtrip (wire : ByteArray) : bytesFromList wire.data.toList = wire := by
+private theorem bytesFromList_roundtrip (wire : ByteArray) :
+    bytesFromList wire.data.toList = wire := by
   apply byteArray_of_dataList
   exact List.toList_toArray
 
@@ -3628,7 +3682,8 @@ private def decodePackedBool (wire : ByteArray) : Except SszError SszValue :=
     else .error .boolByte
   else .error .length
 
-private theorem decodePackedBool_model (wire : ByteArray) : decodePackedBool wire = decodeLeaf .bool wire := by
+private theorem decodePackedBool_model (wire : ByteArray) :
+    decodePackedBool wire = decodeLeaf .bool wire := by
   have compare (bytes : List UInt8) :
       decodePackedBool (bytesFromList bytes) = decodeLeaf .bool (bytesFromList bytes) := by
     cases bytes with
@@ -3645,7 +3700,8 @@ private theorem decodePackedBool_model (wire : ByteArray) : decodePackedBool wir
         rfl
   simpa only [bytesFromList_roundtrip] using compare wire.data.toList
 
-private def decodeStructuralPacked (descriptor : SszType) (wire : ByteArray) : Except SszError SszValue :=
+private def decodeStructuralPacked (descriptor : SszType) (wire : ByteArray) :
+    Except SszError SszValue :=
   match descriptor with
   | .bool => decodePackedBool wire
   | .uint _ | .byteVector _ | .byteList _ | .progressiveByteList => decodeLeaf descriptor wire
@@ -3654,14 +3710,14 @@ private def decodeStructuralPacked (descriptor : SszType) (wire : ByteArray) : E
     if chunks.length > limit then
       throw .limit
     else
-      return .list (← chunks.mapM fun raw => decodeStructuralPacked element raw)
+      return .list (← chunks.mapM fun raw ↦ decodeStructuralPacked element raw)
   | .progressiveList element => do
     let chunks ← listSlicesPacked element wire
-    return .list (← chunks.mapM fun raw => decodeStructuralPacked element raw)
+    return .list (← chunks.mapM fun raw ↦ decodeStructuralPacked element raw)
   | .container fields | .progressiveContainer _ fields => do
     let chunks ← containerSlicesPacked fields wire
     let pairs := fields.attach.zip chunks
-    return .container (← pairs.mapM fun pair => decodeStructuralPacked pair.1.val pair.2)
+    return .container (← pairs.mapM fun pair ↦ decodeStructuralPacked pair.1.val pair.2)
 termination_by sizeOf descriptor
 decreasing_by
   all_goals simp_wf
@@ -3673,7 +3729,8 @@ decreasing_by
 private theorem packedMapM_model (chunks : List ByteArray)
     (packed reference : ByteArray → Except SszError SszValue)
     (agree : ∀ bytes, packed bytes = reference bytes) :
-    chunks.mapM packed = (chunks.map (fun data => data.data.toList)).mapM (fun raw => reference (bytesFromList raw)) := by
+    chunks.mapM packed = (chunks.map (fun data ↦ data.data.toList)).mapM
+      (fun raw ↦ reference (bytesFromList raw)) := by
   rw [List.mapM_map]
   congr 1
   funext bytes
@@ -3682,9 +3739,9 @@ private theorem packedMapM_model (chunks : List ByteArray)
 private theorem packedZipMapM_model (fields : List SszType) (chunks : List ByteArray)
     (packed reference : SszType → ByteArray → Except SszError SszValue)
     (agree : ∀ field ∈ fields, ∀ bytes, packed field bytes = reference field bytes) :
-    (fields.attach.zip chunks).mapM (fun pair => packed pair.1.val pair.2) =
-      (fields.attach.zip (chunks.map (fun data => data.data.toList))).mapM
-        (fun pair => reference pair.1.val (bytesFromList pair.2)) := by
+    (fields.attach.zip chunks).mapM (fun pair ↦ packed pair.1.val pair.2) =
+      (fields.attach.zip (chunks.map (fun data ↦ data.data.toList))).mapM
+        (fun pair ↦ reference pair.1.val (bytesFromList pair.2)) := by
   rw [List.zip_map_right, List.mapM_map]
   congr 1
   funext pair
@@ -3694,18 +3751,20 @@ private theorem packedZipMapM_model (fields : List SszType) (chunks : List ByteA
 private theorem packedContainerStep_model (fields : List SszType) (wire : ByteArray)
     (packed reference : SszType → ByteArray → Except SszError SszValue)
     (agree : ∀ field ∈ fields, ∀ bytes, packed field bytes = reference field bytes) :
-    (containerSlicesPacked fields wire).bind (fun chunks =>
-      ((fields.attach.zip chunks).mapM (fun pair => packed pair.1.val pair.2)).map SszValue.container) =
-    (containerSlices fields wire).bind (fun chunks =>
-      ((fields.attach.zip chunks).mapM (fun pair => reference pair.1.val (bytesFromList pair.2))).map
+    (containerSlicesPacked fields wire).bind (fun chunks ↦
+      ((fields.attach.zip chunks).mapM (fun pair ↦ packed pair.1.val pair.2)).map
+        SszValue.container) =
+    (containerSlices fields wire).bind (fun chunks ↦
+      ((fields.attach.zip chunks).mapM (fun pair ↦ reference pair.1.val (bytesFromList pair.2))).map
         SszValue.container) := by
   rw [← containerSlicesPacked_erasure]
   cases containerSlicesPacked fields wire with
   | error error => rfl
   | ok chunks =>
-    change ((fields.attach.zip chunks).mapM (fun pair => packed pair.1.val pair.2)).map SszValue.container =
-      ((fields.attach.zip (chunks.map (fun data => data.data.toList))).mapM
-        (fun pair => reference pair.1.val (bytesFromList pair.2))).map SszValue.container
+    change ((fields.attach.zip chunks).mapM (fun pair ↦ packed pair.1.val pair.2)).map
+        SszValue.container =
+      ((fields.attach.zip (chunks.map (fun data ↦ data.data.toList))).mapM
+        (fun pair ↦ reference pair.1.val (bytesFromList pair.2))).map SszValue.container
     rw [packedZipMapM_model fields chunks packed reference agree]
 
 private theorem decodeStructuralPacked_model (descriptor : SszType) (wire : ByteArray) :
@@ -3719,23 +3778,26 @@ private theorem decodeStructuralPacked_model (descriptor : SszType) (wire : Byte
     | ok chunks =>
       change (if chunks.length > limit then throw .limit
           else do return SszValue.list (← chunks.mapM (decodeStructuralPacked element))) =
-        (if (chunks.map (fun data => data.data.toList)).length > limit then throw .limit
-         else do return SszValue.list (← (chunks.map (fun data => data.data.toList)).mapM
-           fun raw => decodeStructural element (bytesFromList raw)))
-      rw [List.length_map, packedMapM_model chunks _ _ (fun bytes => decodeStructuralPacked_model element bytes)]
+        (if (chunks.map (fun data ↦ data.data.toList)).length > limit then throw .limit
+         else do return SszValue.list (← (chunks.map (fun data ↦ data.data.toList)).mapM
+           fun raw ↦ decodeStructural element (bytesFromList raw)))
+      rw [List.length_map,
+        packedMapM_model chunks _ _ (fun bytes ↦ decodeStructuralPacked_model element bytes)]
   case progressiveList element =>
     rw [← listSlicesPacked_erasure]
     cases listSlicesPacked element wire with
     | error error => rfl
     | ok chunks =>
       change (do return SszValue.list (← chunks.mapM (decodeStructuralPacked element))) =
-        (do return SszValue.list (← (chunks.map (fun data => data.data.toList)).mapM
-          fun raw => decodeStructural element (bytesFromList raw)))
-      rw [packedMapM_model chunks _ _ (fun bytes => decodeStructuralPacked_model element bytes)]
+        (do return SszValue.list (← (chunks.map (fun data ↦ data.data.toList)).mapM
+          fun raw ↦ decodeStructural element (bytesFromList raw)))
+      rw [packedMapM_model chunks _ _ (fun bytes ↦ decodeStructuralPacked_model element bytes)]
   case container fields =>
-    exact packedContainerStep_model fields wire _ _ (fun field _ bytes => decodeStructuralPacked_model field bytes)
+    exact packedContainerStep_model fields wire _ _
+      (fun field _ bytes ↦ decodeStructuralPacked_model field bytes)
   case progressiveContainer _ fields =>
-    exact packedContainerStep_model fields wire _ _ (fun field _ bytes => decodeStructuralPacked_model field bytes)
+    exact packedContainerStep_model fields wire _ _
+      (fun field _ bytes ↦ decodeStructuralPacked_model field bytes)
 termination_by sizeOf descriptor
 decreasing_by
   all_goals simp_wf
@@ -3747,7 +3809,9 @@ decreasing_by
 end SszDecoder
 
 /-- Decode a complete canonical SSZ value under the supplied raw descriptor.
-The success domain is Q88. Rejection tags and guard order are unspecified. -/
+The success domain is Q88. Rejection tags and guard order are unspecified.
+Source: `src/ethereum/utils/ssz.py:132–141`, which decodes the typed view and
+compares its re-encoding with every input byte. -/
 def Ssz.decode (t : SszType) (b : ByteArray) : Except SszError SszValue :=
   SszDecoder.decodeStructuralPacked t b
 

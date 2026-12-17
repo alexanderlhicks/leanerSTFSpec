@@ -53,7 +53,7 @@ private theorem exactSuccess (t : SszType) (wire : ByteArray) (v : SszValue) :
       ∃ h : Ssz.Serializable t v, Ssz.CountRecoverable t v ∧ Ssz.encode t v h = wire :=
   Ssz.decode_eq_ok_iff t wire v
 
-#guard ([1, 2, 4, 8, 16, 32] : List Nat).all fun width =>
+#guard ([1, 2, 4, 8, 16, 32] : List Nat).all fun width ↦
   decodeSuccess (.uint width) (List.replicate width 255) (.uint (256 ^ width - 1))
 #guard decodeSuccess (.uint 2) [52, 18] (.uint 4660)
 #guard decodeFailure (.uint 3) [0, 0, 0]

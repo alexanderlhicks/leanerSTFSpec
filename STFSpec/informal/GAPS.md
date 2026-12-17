@@ -357,13 +357,14 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Source and typed refinement for raw decoding (Q87/Q88).** §§3, 4 and 7
   supply local count recovery, the packed decoder and its two complete laws.
-  The bounded source observations retain the actual routes, source identity
-  and typed-view result. General source refinement needs class and reflection
-  admission, correct recursive view construction, faithful backing and cache,
-  and the reached stream, child metadata and `uint32(scope)` premises (§3).
-  Differential roundtrips for every Amsterdam schema and Q88 boundary remain
-  open. Typed decoding, decoded-request Rootable support, O1/O2/O12/O13,
-  EEST, guest, security, resource and C1–C4 gates remain open.
+  The out-of-tree bounded source observations (§3) retain the actual routes,
+  source identity and typed-view result. General source refinement needs
+  class and reflection admission, correct recursive view construction,
+  faithful backing and cache, and the reached stream, child metadata and
+  `uint32(scope)` premises (§3). Differential roundtrips for every Amsterdam
+  schema and Q88 boundary remain open. Typed decoding, decoded-request
+  Rootable support, O1/O2/O12/O13, EEST, guest, security, resource and C1–C4
+  gates remain open.
 
 - **Generic schema forward seam (Q81) supplied; certification remains external.**
   The five metadata fields, two direct forward wrappers and complete ordinary
@@ -532,10 +533,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Reference evidence:** the D1r fuzzing ran under 0.1.7 (byte-identical `rlp.py`); a rerun under the locked 0.1.6 would remove the version caveat.
 - **Address derivation ownership.** Placing it here (not in `EthVmInstructions`) is a judgement call made in this spec, not an ARCHITECTURE decision.
 - **Performance.** Encoder construction probes and the RLP decode/discard
-  measurements are bounded evidence (§6). The local Q88 benchmark compares
-  packed decoding with the other routes on one corpus. Allocation, lifetimes,
-  maximal-witness behavior, native-client comparisons and composed C1–C4
-  remain open.
+  measurements are bounded evidence (§6). The out-of-tree Q88 benchmark (§6)
+  compares packed decoding with the other routes on one corpus. Allocation,
+  lifetimes, maximal-witness behavior, native-client comparisons and composed
+  C1–C4 remain open.
 - **The fixed-arity tuple laxity (D4r)** is deliberately not modelled. Any EELS change that introduces a fixed-arity RLP tuple target would silently diverge.
 
 ### [`EthState`](modules/EthState.md)

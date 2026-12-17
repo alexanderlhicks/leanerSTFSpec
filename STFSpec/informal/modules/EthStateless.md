@@ -1748,9 +1748,9 @@ accepted output wire.
 specifies all 43 zero bytes. The private concrete Q80 schema/value/support and child
 certificates consume `Ssz.serializable_iff`, `Ssz.encode_eq`, structural classifier laws
 and public Base laws. These certificates cover the private output schema and its
-serialization. All UInt16 schema IDs serialize without guest-policy restrictions. The boolean and integer
-byte equations establish output layout, without asserting that a supplied root commits
-to any request.
+serialization. All UInt16 schema IDs serialize without guest-policy restrictions. The
+boolean and integer byte equations establish output layout, without asserting that a
+supplied root commits to any request.
 
 **Outcome mapping (D14).**
 

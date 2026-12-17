@@ -1563,11 +1563,12 @@ dependency accepts some offset gaps by reading from the current stream
 position (`complex.py:947–960`). The raw decoder enforces the canonical
 boundaries directly. The choice of diagnostic on rejection is unspecified.
 
-Bounded source-only observations at `59c1473d` used locked eth-remerkleable
-0.1.31 with `-I -B` and `-I -B -O`. Both modes agreed on 13 accepted cases
-and eight zero-width-list rejections. An empty outer variable list succeeds
-when it leaves an inner zero-width-element list unvisited. Reaching the inner
-list rejects its empty wire. The reached outcomes agree with Q87 and Q88.
+Out-of-tree bounded source-only observations at `59c1473d` used locked
+eth-remerkleable 0.1.31 with `-I -B` and `-I -B -O`. Both modes agreed on 13
+accepted cases and eight zero-width-list rejections. An empty outer variable
+list succeeds when it leaves an inner zero-width-element list unvisited.
+Reaching the inner list rejects its empty wire. The reached outcomes agree
+with Q87 and Q88. The repository does not commit these observations.
 
 A canonical typed view of a singleton list containing an empty list of
 `uint16` decodes through the public EELS entry with both list levels. Calling
@@ -2236,13 +2237,14 @@ arrays. Head parsing advances a cursor and reads one field at a time.
 Validated starts delimit the packed child slices. The packed worker has a
 private ordinary whole-result equality with the readable list reference.
 
-A local native benchmark checked complete normalized results for 896
-accepted archive records before timing. Across five trials with rotating
-run order, median times for the corpus were 226.47 ms for the specialized
-packed decoder, 1513.91 ms for the generic list reference and 217.58 ms
-for the generic packed decoder. The two packed routes had comparable
-times on this host and corpus. Allocation, maximal-input behavior,
-native-client ratios and composed C1–C4 remain open.
+An out-of-tree local native benchmark checked complete normalized results
+for 896 accepted archive records before timing. Across five trials with
+rotating run order, median times for the corpus were 226.47 ms for the
+specialized packed decoder, 1513.91 ms for the generic list reference and
+217.58 ms for the generic packed decoder. The two packed routes had
+comparable times on this host and corpus. The repository does not commit
+this benchmark. Allocation, maximal-input behavior, native-client ratios and
+composed C1–C4 remain open.
 
 **Implemented raw RLP decoder costs.** Each recursive window references the original
 packed buffer. Byte leaves copy their exact validated scope once, including zero
@@ -3282,7 +3284,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Q80** owns the forward serialization disposition; §5/§7 owns exactly its
   four-declaration contract. §3/§4 records its supplied code/proofs/controls;
-  source, typed decoder, guest and resource bridges remain open in §10. It changes no Q67–Q79 provider contract.
+  source, typed decoder, guest and resource bridges remain open in §10. It changes
+  no Q67–Q79 provider contract.
 
 - **Q79** owns the direct complete root-result disposition; §5/§7 owns exactly
   the supplied operation/equation. The actual source/decoder/class/host, guest,
@@ -3335,13 +3338,14 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Source and typed refinement for raw decoding (Q87/Q88).** §§3, 4 and 7
   supply local count recovery, the packed decoder and its two complete laws.
-  The bounded source observations retain the actual routes, source identity
-  and typed-view result. General source refinement needs class and reflection
-  admission, correct recursive view construction, faithful backing and cache,
-  and the reached stream, child metadata and `uint32(scope)` premises (§3).
-  Differential roundtrips for every Amsterdam schema and Q88 boundary remain
-  open. Typed decoding, decoded-request Rootable support, O1/O2/O12/O13,
-  EEST, guest, security, resource and C1–C4 gates remain open.
+  The out-of-tree bounded source observations (§3) retain the actual routes,
+  source identity and typed-view result. General source refinement needs
+  class and reflection admission, correct recursive view construction,
+  faithful backing and cache, and the reached stream, child metadata and
+  `uint32(scope)` premises (§3). Differential roundtrips for every Amsterdam
+  schema and Q88 boundary remain open. Typed decoding, decoded-request
+  Rootable support, O1/O2/O12/O13, EEST, guest, security, resource and C1–C4
+  gates remain open.
 
 - **Generic schema forward seam (Q81) supplied; certification remains external.**
   The five metadata fields, two direct forward wrappers and complete ordinary
@@ -3510,8 +3514,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Reference evidence:** the D1r fuzzing ran under 0.1.7 (byte-identical `rlp.py`); a rerun under the locked 0.1.6 would remove the version caveat.
 - **Address derivation ownership.** Placing it here (not in `EthVmInstructions`) is a judgement call made in this spec, not an ARCHITECTURE decision.
 - **Performance.** Encoder construction probes and the RLP decode/discard
-  measurements are bounded evidence (§6). The local Q88 benchmark compares
-  packed decoding with the other routes on one corpus. Allocation, lifetimes,
-  maximal-witness behavior, native-client comparisons and composed C1–C4
-  remain open.
+  measurements are bounded evidence (§6). The out-of-tree Q88 benchmark (§6)
+  compares packed decoding with the other routes on one corpus. Allocation,
+  lifetimes, maximal-witness behavior, native-client comparisons and composed
+  C1–C4 remain open.
 - **The fixed-arity tuple laxity (D4r)** is deliberately not modelled. Any EELS change that introduces a fixed-arity RLP tuple target would silently diverge.
