@@ -353,17 +353,16 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthCodec`](modules/EthCodec.md)
 
-- **Local count recovery (Q87) supplied; decoder/inverse still open.** Exactly
-  the predicate and complete ordinary iff, structural actual-child recursion,
-  45 raw tag pairs/eight semantic groups and ten symbolic public-law clients are
-  supplied (§3/§4/§7). The future inverse domain is resolved as Serializable plus
-  CountRecoverable, and Q88 selects the success domain and unordered diagnostics
-  (§7); no decoder, inverse theorem or success-domain proof is supplied. Adopted
-  bounded source evidence retains actual routes, historical source-root metadata
-  and nominal internal-observer limits (§3). Actual
-  source/class/name/coercion/backing/cache/stream/host and visited `uint32(scope)`
-  premises, universal refinement, Rootable/request support for the actual schemas,
-  O2/O12/O13, EEST/guest/security and resource/C1–C4/readiness remain open.
+- **Source and typed refinement for raw decoding (Q87/Q88).** §§3, 4 and 7
+  supply local count recovery, the packed decoder and its two complete laws.
+  The out-of-tree bounded source observations (§3) retain the actual routes,
+  source identity and typed-view result. General source refinement needs
+  class and reflection admission, correct recursive view construction,
+  faithful backing and cache, and the reached stream, child metadata and
+  `uint32(scope)` premises (§3). Differential roundtrips for every Amsterdam
+  schema and Q88 boundary remain open. Typed decoding, decoded-request
+  Rootable support, O1/O2/O12/O13, EEST, guest, security, resource and C1–C4
+  gates remain open.
 
 - **Generic schema forward seam (Q81) supplied; certification remains external.**
   The five metadata fields, two direct forward wrappers and complete ordinary
@@ -374,7 +373,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   NewPayloadRequest and StatelessInput dictionaries, and EthBlock §3/§5/§7 the
   Withdrawal dictionary. All three per-instance §7 obligations remain required;
   raw support, source class/name/coercion/reflection refinement, typed decoding,
-  inverse/Q87 consumer bridges, decoded-request support and O2 freedom remain separate.
+  schema-specific roundtrips, decoded-request support and O2 freedom remain separate.
   The private output consumer is unchanged. No guest/resource/security/cost or
   readiness gate closes through this generic seam.
 
@@ -385,12 +384,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   controls are supplied (§3/§4). Fifty-five finite genuine source paths match the
   literals; six mathematical cases are separately labelled. Actual class/name/
   coercion/backing/cache/endian/host premises, universal source refinement and
-  source diagnostic/failure/resource order remain open. Consumers of the actual
-  certified schema instances,
-  inverse proof/strict decoder completion and actual Q87 consumer bridges, actual root/guest
-  domains, O1/O2/O12/O13, binding, EEST/security, measured allocation/lifetime/
-  throughput, C1–C4 and readiness remain open. Q67–Q79 contracts and remaining
-  obligations are unchanged.
+  source diagnostic/failure/resource order remain open. The typed schema
+  roundtrips, actual root and guest domains, O1/O2/O12/O13, binding, EEST,
+  security, allocation and lifetime measurements, C1–C4 and readiness remain
+  open. Q67–Q79 contracts and remaining obligations are unchanged.
 
 - **Computational raw roots (Q79) supplied; actual bridges open.** The operation,
   complete ordinary equation, actual-value termination, local witness availability
@@ -421,8 +418,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   The supplied SSZ interfaces are raw vocabulary, structural sizing, nameless WF
   and payload typing, raw byte packing, zero hashes, the Q74/Q75
   ordinary/progressive contents trees, the Q76/Q77 length/activity mix-ins,
-  Q78 local root support, the Q79 computational raw root, Q80 forward bytes, and
-  Q81 schema metadata/forward wrappers; raw/typed decoders remain unimplemented.
+  Q78 local root support, the Q79 computational raw root, Q80 forward bytes,
+  Q81 schema metadata and forward wrappers, Q87 count recovery, and Q88 raw
+  decoding. Typed schema decoding remains open.
   The whole typed-result equation and local single-channel
   observation are supplied without a new projection API. Local intended-source,
   reflection/callback/host and first-handler premises, actual schema-depth
@@ -433,12 +431,13 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   are supplied, together with raw `Ssz.pack`, zero hashes, the Q74/Q75
   ordinary/progressive contents trees, the Q76 local length and Q77 local activity
   mix-ins, `Ssz.Rootable`, the Q79 computational raw root and their complete
-  public equations, plus Q80 forward bytes and Q81 metadata/forward equations;
-  EthStateless §3/§5/§7 supplies the actual certified ExecutionWitness,
-  ExecutionPayload, five request-item, ExecutionRequests, NewPayloadRequest and
-  StatelessInput SSZ dictionaries, and EthBlock §3/§5/§7 the actual certified
-  Withdrawal SSZ dictionary. Other actual schema instances, such as the output
-  record, typed decoding and error producers remain open.
+  public equations, plus Q80 forward bytes, Q81 metadata and forward equations,
+  Q87 count recovery and the two Q88 raw decoder laws. EthStateless §3/§5/§7
+  supplies the actual certified ExecutionWitness, ExecutionPayload, five
+  request-item, ExecutionRequests, NewPayloadRequest and StatelessInput SSZ
+  dictionaries. EthBlock §3/§5/§7 supplies the actual certified Withdrawal SSZ
+  dictionary. Remaining actual schema instances, such as the output record,
+  typed decoding and source diagnostic correspondence remain open.
   Generic List composition requires supplied child instances and local inverses;
   the `toFields` leaf does not discharge schema child typing, and local diagnostic
   correspondence does not implement the consuming header/transaction handlers.
@@ -518,28 +517,24 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   controls and 16 public-law client groups are supplied; WT⇒WF is deliberately
   false and consumers needing WF supply it separately. Count/uint256 backing,
   scope, cache and actual codec/root bridges remain open. Q80 supplies forward
-  offset support and serialization separately; Q87 local count recovery
-  is supplied separately; its inverse theorem and total decoder completion remain open.
+  offset support and serialization. Q87 and Q88 supply local count recovery
+  and the raw decoder laws.
   Some fixed-zero schemas remain WF; positivity belongs locally at division/recovery.
   No source execution, class admission, runtime validator, error priority,
   acceptance cap, codec/root or larger readiness/resource/cost gate is supplied
   by this Prop-only implementation.
-- **"EELS accepts exactly the image of `encode`" (S3)** remains a prospective
-  domain-dependent claim. The re-encode check alone proves no reverse implication
-  that every encoding decodes. Zero-width fixed-element lists obstruct a generic
-  inverse argument in the pinned dependency: an offset bound `< 2^32` alone is
-  insufficient, and byte-slice decrease is not universal around zero-byte children.
-  Q80 selects the forward domain; Q87 supplies the local inverse premise. The
-  inverse theorem and total decoder completion remain open. Future differential round-trip coverage must include every
-  Amsterdam schema as well as the selected domain boundaries.
 - **D2r agreement** (deep nesting) is argued on the spec side. No fixture exercises it; it is tracked under DISC-001 (DECISIONS Q20), with probe `tx-deep-rlp-40000` as the reference-side reproducer. The claim that "no transaction schema nests more than about 4 levels" needs a check against every transaction type, including access lists, authorization lists and blob hashes. It also applies to the untyped `rlp.decode` sites (`incremental_mpt.py:929`, `witness_state.py:112,198`), which are protected only by the 2^10-byte node limit. That argument holds only if every such input comes from a bounded witness field. This is unverified for `witness_state.py:198`.
-- **Thin O1 coverage.** At this pin the zero-sentinel fixtures (10 per format, §4) add witness headers over the list count limit and over the per-header byte limit. They still do not test: `boolean` bytes other than 0 or 1, the per-element `ByteList` limits for witness nodes and codes (a 1025-byte witness node, a 65537-byte code), an empty non-zero-scope list, or offsets ≥ 2^31. `#guard`s are proposed, but these cases lack fixtures.
+- **Thin O1 coverage.** At this pin the zero-sentinel fixtures (10 per format, §4) add witness headers over the list count limit and over the per-header byte limit. Guest fixtures still lack out-of-range Boolean bytes, the per-element `ByteList` limits for witness nodes and codes, an empty non-zero-scope list and offsets ≥ 2^31. The generic Q88 controls in §4 cover raw decoder cases.
 - **SSZ emitted-offset support** (S6/Q80) has supplied generic forward support/serialization (§3); its concrete output consumer is EthStateless `serializeStatelessOutput` (`STFSpec/Stateless/Output.lean`), and the guest-level output theorem remains open. No `Envelope` field exists for it; by DECISIONS B6 one is added only when a named consumer theorem needs it (see `EthBase`).
 - **The binding [S] proof** is sketched only. It needs an owner in `EthSecurity`, and the SHA-256 assumption for requests must be reconciled with the Keccak ROM (D5).
 - **Schema fidelity.** Field order is checkable through `SszSchema.fieldNames` (F13): a prototype script outside this repository compared each adapter's names with REFERENCE-RECORDS. The core has no such check yet, and names alone do not check widths, limits or progressive versus plain types against `_infer`. The proposal for those is a `#guard` comparing `hashTreeRoot` of a sample value with a stored root generated from EELS; the generator script and stored roots do not exist yet.
 - **Reference evidence:** the D1r fuzzing ran under 0.1.7 (byte-identical `rlp.py`); a rerun under the locked 0.1.6 would remove the version caveat.
 - **Address derivation ownership.** Placing it here (not in `EthVmInstructions`) is a judgement call made in this spec, not an ARCHITECTURE decision.
-- **Performance.** Encoder structural/generated-C checks and local compiled construction diagnostics are bounded evidence (§6); allocator volume, cleanup/lifetime and native-client/guest cost acceptance remain open. Raw `decode` has bounded local compiled whole-tree and decode/discard diagnostics (§6); allocator volume, native-client/guest costs and SSZ decoding of a maximal witness remain unmeasured.
+- **Performance.** Encoder construction probes and the RLP decode/discard
+  measurements are bounded evidence (§6). The out-of-tree Q88 benchmark (§6)
+  compares packed decoding with the other routes on one corpus. Allocation,
+  lifetimes, maximal-witness behavior, native-client comparisons and composed
+  C1–C4 remain open.
 - **The fixed-arity tuple laxity (D4r)** is deliberately not modelled. Any EELS change that introduces a fixed-arity RLP tuple target would silently diverge.
 
 ### [`EthState`](modules/EthState.md)
@@ -1799,9 +1794,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   fifteen ordinary descriptor/adapter certificates are supplied in §3/§5/§7, with
   private actual Serializable, CountRecoverable and whole-wire clients/controls
   in §4. The selected input decoder reads these SSZ request items. The
-  group encoder uses the fixed request tags. The inverse group parser,
-  generic Q88 decoding, root computation and payload and guest composition
-  remain open. Source class/reflection/cache/coercion/backing and host agreement
+  group encoder uses the fixed request tags. Standalone typed decoding through
+  Q88, the inverse group parser, root computation and payload and guest
+  composition remain open. Source class/reflection/cache/coercion/backing and host agreement
   remain separate. No runtime admission, protocol validation, resource, security,
   cost or readiness obligation is discharged by these raw carriers.
 
@@ -1826,8 +1821,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   The actual NewPayloadRequest dictionary and its three Q81 certificates are supplied
   in §3/§5/§7, with private complete clients/count/layout and 96-case whole-wire
   controls in §4. The private root-support clients cover embedded requests.
-  General Q80 source refinement, generic Q88 decoding, transport from successful
-  decoding to root support, request-root computation, O2, block/header adapters
+  General Q80 source refinement, standalone typed decoding through Q88, transport
+  from successful decoding to root support, request-root computation, O2, block/header adapters
   and validation, request-group parser and caller wiring, F20/D5, guest/errors/fuel/S2/security and
   resources/costs remain separate. Static source-field correspondence supplies no source runtime,
   backing/coercion/cache/host or guest agreement; O12 remains with its owner.
@@ -1849,9 +1844,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   exact prefix diagnostics and whole-value controls. Its ordinary canonicality
   proof composes the actual payload and aggregate inverses with the witness,
   request and input layouts. The private witness row-width and count bounds
-  follow from successful decoding (§7). The generic Q87/Q88 decoder, source
-  serialization agreement and transport from successful decoding to request-root support,
-  request-root computation and O2, caller/guest execution, errors/fuel/F20/D5/backend/S2,
+  follow from successful decoding (§7). Integration of the generic raw decoder
+  with the selected input decoder, source serialization agreement and transport
+  from successful decoding to request-root support, request-root computation
+  and O2, caller/guest execution, errors/fuel/F20/D5/backend/S2,
   source-host agreement and resource/security/cost/readiness obligations remain open.
   Other owners' X16 execution/hint migration remains separate, as recorded below.
 
@@ -1868,7 +1864,13 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **O2** has no fixture and no reachable spec path; L-root is unproved (open, DECISIONS §3 O2). If a future SSZ type made `hash_tree_root` partial (e.g. a resource limit), the constructor would be needed.
 - **O12 candidates (DISC-001, unresolved).** DISC-001 owns the historical host measurements and their input/environment qualifications; DISC-006 owns the payload-transaction exception-catching phase. Secured deep trie-node chains remain subject to Q90/EthCommit C13/C17. Raw within-node RLP nesting is not bounded by that path check, but the recorded 33,330/33,331-depth nodes exceed the normal guest's per-node ByteList[1024] admission limit. They cannot demonstrate a guest divergence through that entrypoint. Witness headers are also byte-limited at SSZ admission; raw header probes likewise require that boundary to be checked before assigning a guest phase. Other admitted cross-node/DAG or host-resource cases remain separate investigations. A guest-level discrepancy requires an input admitted by the actual schema and observation of the complete guest path.
 - **Input size envelope.** Transactions, the BAL bytes and the progressive lists are unbounded in SSZ; the largest fixture input is 8.4 MB. There is no stated maximum input, memory or cycle envelope; `EthBase`'s `Envelope` record does not yet cover the guest.
-- **SSZ progressive types.** Correctness of `ProgressiveContainer`/progressive-list decoding and merkleization rests on `eth-remerkleable` 0.1.31 (EIP-7495/EIP-7916 as implemented there). EthCodec implements progressive merkleization, roots and forward encoding (Q75, Q79, Q80); the selected input decoder reads the actual progressive types. The generic decoder and complete source and host correspondence remain open under Q88. No independent reference beyond `eth-remerkleable` 0.1.31 is pinned.
+- **SSZ progressive types.** The pinned reference uses `eth-remerkleable`
+  0.1.31 for progressive decoding and merkleization (EIP-7495/EIP-7916).
+  EthCodec implements progressive merkleization, roots, forward encoding and
+  canonical raw decoding (Q75, Q79, Q80, Q88). The selected input decoder reads
+  the actual progressive types. Generic decoder integration and complete source
+  and host correspondence remain open. The pin supplies one dependency reference
+  for these operations.
 - **`payloadHeader` totality** is inferred: EELS catches any exception there, and the spec asserts none can occur on decoded values. Needs a line-by-line check of `Header` field constructors (e.g. `Uint`/`U256` widening, `Bytes8`).
 - **Order of `legacyDecode`.** `_payload_transaction_to_block_transaction` asserts the decoded type is legacy; after `is_valid_versioned_hashes` succeeds this is believed dead [I]; unproved.
 - **Input hint retirement.** CONTRACT §2/O5 and P1 retire this module's L-hint-equivalence obligation. This supplies no sender-recovery proof or backend/security theorem; the other owners' migration remains X16 work.
