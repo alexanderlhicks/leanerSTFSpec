@@ -1123,7 +1123,8 @@ private theorem byteArray_of_dataList (a b : ByteArray) (same : a.data.toList = 
   cases b
   exact congrArg ByteArray.mk (Array.toList_inj.mp same)
 
-private theorem byteArray_listLength (data : ByteArray) : data.data.toList.length = data.size := rfl
+private theorem byteArray_listLength (data : ByteArray) :
+    data.data.toList.length = data.size := rfl
 
 private theorem uint_wire_model (width value : Nat)
     (h : Ssz.Serializable (.uint width) (.uint value)) :
@@ -1566,7 +1567,8 @@ private theorem variableListWire_first (head : List UInt8) (tail : List (List UI
   let base := (head :: tail).length * 4
   have firstFits : base < 256 ^ 4 := fits base (startsFrom_first head tail base)
   change readDigits ((digits 4 base ++
-    (encodeOffsets (startsFrom (base + head.length) tail) ++ (head :: tail).flatten)).take 4) = base
+    (encodeOffsets (startsFrom (base + head.length) tail) ++
+      (head :: tail).flatten)).take 4) = base
   rw [List.take_left' (digits_length 4 base), readDigits_digits 4 base firstFits]
 
 private theorem splitVariableList_eq_some (wire : List UInt8) (chunks : List (List UInt8)) :
@@ -1849,7 +1851,8 @@ private inductive FilledHead : List HeadField → List (List UInt8) → List (Li
       FilledHead head tails values →
         FilledHead (.offset position :: head) (bytes :: tails) (bytes :: values)
 
-private theorem fillHead_eq_some (head : List HeadField) (variableData values : List (List UInt8)) :
+private theorem fillHead_eq_some (head : List HeadField)
+    (variableData values : List (List UInt8)) :
     fillHead head variableData = some values ↔ FilledHead head variableData values := by
   constructor
   · intro observed
@@ -1938,7 +1941,8 @@ private def containerSlices (fields : List SszType) (wire : ByteArray) :
     Except SszError (List (List UInt8)) :=
   requireSlices .offset (readMixed (fields.map SszType.fixedSize?) wire.data.toList)
 
-private def decodeStructural (descriptor : SszType) (wire : ByteArray) : Except SszError SszValue :=
+private def decodeStructural (descriptor : SszType) (wire : ByteArray) :
+    Except SszError SszValue :=
   match descriptor with
   | .uint _ | .bool | .byteVector _ | .byteList _ | .progressiveByteList =>
     decodeLeaf descriptor wire
@@ -2447,7 +2451,8 @@ private theorem zip_map_second {α β γ : Type} (f : β → γ) (left : List α
 
 private theorem container_encode_slices (descriptor : SszType) (fields : List SszType)
     (values : List SszValue) (encoded : List ByteArray)
-    (kind : descriptor = .container fields ∨ ∃ mask, descriptor = .progressiveContainer mask fields)
+    (kind : descriptor = .container fields ∨
+      ∃ mask, descriptor = .progressiveContainer mask fields)
     (serial : Ssz.Serializable descriptor (.container values))
     (fieldCount : fields.length = values.length) (encodedCount : values.length = encoded.length)
     (parts : ∀ part ∈ (fields.zip values).zip encoded,
@@ -2547,7 +2552,8 @@ private theorem fitted_mixedPlan (pairs : List (SszType × SszValue)) (bodies : 
     (supported : ∀ p ∈ pairs, Ssz.Serializable p.1 p.2)
     (certified : Certificate Ssz.encode pairs bodies) :
     fits pairs ↔
-      ∀ off ∈ observedOffsets (mixedPlan (headSize pairs) (pairs.zip bodies)).1, off < 256 ^ 4 := by
+      ∀ off ∈ observedOffsets (mixedPlan (headSize pairs) (pairs.zip bodies)).1,
+        off < 256 ^ 4 := by
   rw [fits, ← certifiedChildStarts _ _ supported certified, rawStarts_mixedPlan]
 
 private def wireOwns (descriptor : SszType) (value : SszValue) (bytes : ByteArray) : Prop :=
@@ -2583,7 +2589,8 @@ private theorem homogeneous_child_certificate (elem : SszType) (slices : List (L
         rcases List.mem_cons.mp member with rfl | inTail
         · exact headCount
         · exact recovered value inTail
-      · simp only [Certificate, List.map_cons, List.length_cons, Nat.succ.injEq, List.zip_cons_cons]
+      · simp only [Certificate, List.map_cons, List.length_cons, Nat.succ.injEq,
+          List.zip_cons_cons]
         refine ⟨length, ?_⟩
         intro q member proof
         rcases List.mem_cons.mp member with rfl | inTail
@@ -2983,7 +2990,8 @@ private theorem mixedPlan_is_canonical (parts : List WirePart) (base : Nat) :
 
 private theorem container_wire_sound (descriptor : SszType) (fields : List SszType)
     (values : List SszValue) (bodies : List ByteArray) (wire : ByteArray)
-    (kind : descriptor = .container fields ∨ ∃ mask, descriptor = .progressiveContainer mask fields)
+    (kind : descriptor = .container fields ∨
+      ∃ mask, descriptor = .progressiveContainer mask fields)
     (count : fields.length = values.length) (bodyCount : values.length = bodies.length)
     (layout : readMixed (fields.map SszType.fixedSize?) wire.data.toList =
       some (bodies.map (fun data ↦ data.data.toList)))
@@ -3039,7 +3047,8 @@ private theorem container_wire_sound (descriptor : SszType) (fields : List SszTy
 
 private theorem container_wire_complete (descriptor : SszType) (fields : List SszType)
     (values : List SszValue) (wire : ByteArray)
-    (kind : descriptor = .container fields ∨ ∃ mask, descriptor = .progressiveContainer mask fields)
+    (kind : descriptor = .container fields ∨
+      ∃ mask, descriptor = .progressiveContainer mask fields)
     (owned : wireOwns descriptor (.container values) wire) :
     fields.length = values.length ∧
       ∃ bodies : List ByteArray, values.length = bodies.length ∧
@@ -3111,7 +3120,8 @@ private theorem mixed_read_field_count (fields : List SszType) (wire : ByteArray
 
 private theorem decodeStructural_container_exact (descriptor : SszType) (fields : List SszType)
     (values : List SszValue) (wire : ByteArray)
-    (kind : descriptor = .container fields ∨ ∃ mask, descriptor = .progressiveContainer mask fields)
+    (kind : descriptor = .container fields ∨
+      ∃ mask, descriptor = .progressiveContainer mask fields)
     (children : ∀ t ∈ fields, ∀ value bytes,
       decodeStructural t bytes = .ok value ↔ wireOwns t value bytes) :
     decodeStructural descriptor wire = .ok (.container values) ↔
@@ -3153,8 +3163,9 @@ private theorem decodeStructural_container_exact (descriptor : SszType) (fields 
         _ = _ := List.map_id _
     refine ⟨sections, parsed, graphCount, ?_⟩
     intro q found
-    have position := List.mem_map_of_mem (f := fun p : ({x // x ∈ fields} × List UInt8) × SszValue ↦
-      ((p.1.1.val, p.2), bytesFromList p.1.2)) found
+    have position := List.mem_map_of_mem
+      (f := fun p : ({x // x ∈ fields} × List UInt8) × SszValue ↦
+        ((p.1.1.val, p.2), bytesFromList p.1.2)) found
     rw [container_child_positions fields sections values, packedAgain] at position
     exact (children q.1.1.val q.1.1.property _ _).mpr (data _ position)
 
@@ -3317,7 +3328,8 @@ private theorem packedReadOffset_model (wire : ByteArray) (start : Nat) :
   change readDigits ((wire.extract start (start + 4)).data.toList) = _
   rw [extract_toList, Nat.add_sub_cancel_left]
 
-private def packedSplitVariable (wire : ByteArray) (base : Nat) : List Nat → Option (List ByteArray)
+private def packedSplitVariable (wire : ByteArray) (base : Nat) :
+    List Nat → Option (List ByteArray)
   | [] => if base = wire.size then some [] else none
   | start :: rest =>
     let next := rest.headD wire.size
@@ -3385,7 +3397,8 @@ private theorem packedDecodeOffsets_model (count : Nat) (wire : ByteArray) :
   intro bytes _
   exact (readDigits_eq_uint (Bytes.ofByteArray bytes)).symm
 
-private def packedSplitVariableByCount (count : Nat) (wire : ByteArray) : Option (List ByteArray) :=
+private def packedSplitVariableByCount (count : Nat) (wire : ByteArray) :
+    Option (List ByteArray) :=
   let base := count * 4
   if base ≤ wire.size then
     packedSplitVariable wire base (packedDecodeOffsets count (wire.extract 0 base))
@@ -3479,7 +3492,8 @@ private theorem packedHeadWindow_length (wire : ByteArray) (start stop : Nat)
   exact (byteArray_listLength wire).symm ▸ within
 
 private theorem packedHeadWindow_drop (wire : ByteArray) (start stop width : Nat) :
-    (packedHeadWindow wire start stop).drop width = packedHeadWindow wire (start + width) stop := by
+    (packedHeadWindow wire start stop).drop width =
+      packedHeadWindow wire (start + width) stop := by
   rw [packedHeadWindow, List.drop_drop]
   rfl
 
@@ -3620,7 +3634,8 @@ private theorem readPackedMixed_erasure (sizes : List (Option Nat)) (wire : Byte
       (packedSplitVariable wire base (packedHeadOffsets head)).bind (fillPackedHead head))).map
         (List.map (fun data ↦ data.data.toList)) =
     (readHead sizes (wire.data.toList.take base)).bind (fun head ↦
-      (splitVariable base (wire.data.toList.drop base) (observedOffsets head)).bind (fillHead head))
+      (splitVariable base (wire.data.toList.drop base) (observedOffsets head)).bind
+        (fillHead head))
   have headErasure : (readPackedHead sizes wire 0 base).map (List.map PackedHeadField.erase) =
       readHead sizes (wire.data.toList.take base) := readPackedHead_prefix_erasure sizes wire
   rw [← headErasure]
@@ -3755,7 +3770,8 @@ private theorem packedContainerStep_model (fields : List SszType) (wire : ByteAr
       ((fields.attach.zip chunks).mapM (fun pair ↦ packed pair.1.val pair.2)).map
         SszValue.container) =
     (containerSlices fields wire).bind (fun chunks ↦
-      ((fields.attach.zip chunks).mapM (fun pair ↦ reference pair.1.val (bytesFromList pair.2))).map
+      ((fields.attach.zip chunks).mapM
+        (fun pair ↦ reference pair.1.val (bytesFromList pair.2))).map
         SszValue.container) := by
   rw [← containerSlicesPacked_erasure]
   cases containerSlicesPacked fields wire with
