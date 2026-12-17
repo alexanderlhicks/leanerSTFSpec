@@ -322,11 +322,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   the public checks. Prove that the internal evaluator agrees with the mathematical convention
   on those domains. Raw invalid inputs and concrete replacement proofs remain open.
 
-- **No pairing theory in Mathlib** [V: no pairing development under `AlgebraicGeometry/EllipticCurve`
-  at v4.34.0]. Bilinearity and non-degeneracy of a Miller-loop pairing have **no known proof
-  strategy** within current Mathlib (no divisors on curves, no Weil reciprocity). Until then,
-  [C] results that need them (predicate independence, KZG completeness) are conditional on an
-  explicit unproved hypothesis; tests provide evidence but cannot discharge it.
+- **Concrete pairing laws:** EthPairingMathlib §7 supplies the conditional
+  convention comparison and honest-opening equation. Concrete Miller-loop
+  bilinearity, generator-pair nondegeneracy and the model bridges remain open.
 - **No BN254 curve or extension-tower reference** (cryptography-specs is BLS12-381 only; CompPoly has only
   the BN254 scalar field) [V]. EthField supplies only the BN254 moduli and the prime-field Nat reference. BN254 Miller loop, twist, Frobenius constants are all to be written.
 - **`py_ecc` BLS12-381 sign convention** (R2) is inferred, not checked; it matters only for
@@ -1965,6 +1963,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 ### [`EthPairingMathlib`](modules/EthPairingMathlib.md)
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
+
+- **Concrete pairing handoff:** connect the admitted points and scalars to the
+  mathematical groups and the generator spans in §7. Prove agreement of the
+  executable list and fused two-pair checks with their model products.
 
 - **No pairing theory in Mathlib** (no Weil/Tate pairing, no divisors or Weil reciprocity on
   elliptic curves) [V: none found under `AlgebraicGeometry/EllipticCurve` at v4.34.0]. Proving

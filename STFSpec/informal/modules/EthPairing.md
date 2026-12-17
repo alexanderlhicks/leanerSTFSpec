@@ -45,9 +45,10 @@ sign of `x` is ignored, `py_ecc`'s value may be the inverse of the textbook opti
 
 Every point reaching these checks is in the order-`r` subgroups G1 and G2 (subgroup checks in
 `alt_bn128.py:227–230`, `bls12_381_pairing.py:57`, `:62`; `KeyValidate` for KZG, R6; fixed
-generators; the setup constant, R7). If `e` and `e'` are non-degenerate bilinear maps
-`G1 × G2 → μ_r` with `G1`, `G2` cyclic of prime order `r`, then `e' = e^c` for some `c` coprime to
-`r` [I: standard; to be proved in `EthPairingMathlib`], so `∏ e'(Pᵢ, Qᵢ) = 1 ↔ ∏ e(Pᵢ, Qᵢ) = 1`.
+generators; the setup constant, R7). EthPairingMathlib §7 proves that two
+bilinear models agree on the product-to-one test when the reached points have
+coordinates in the selected prime-order generator spans and each generator
+pair has a nonidentity value.
 An implementation may use another pairing convention once its product check is proved equal to
 this model on the admitted inputs (DECISIONS Q40). The proof can use the fixed-power relation or
 establish the bilinearity and nondegeneracy premises for the reference and replacement on the
@@ -334,11 +335,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   the public checks. Prove that the internal evaluator agrees with the mathematical convention
   on those domains. Raw invalid inputs and concrete replacement proofs remain open.
 
-- **No pairing theory in Mathlib** [V: no pairing development under `AlgebraicGeometry/EllipticCurve`
-  at v4.34.0]. Bilinearity and non-degeneracy of a Miller-loop pairing have **no known proof
-  strategy** within current Mathlib (no divisors on curves, no Weil reciprocity). Until then,
-  [C] results that need them (predicate independence, KZG completeness) are conditional on an
-  explicit unproved hypothesis; tests provide evidence but cannot discharge it.
+- **Concrete pairing laws:** EthPairingMathlib §7 supplies the conditional
+  convention comparison and honest-opening equation. Concrete Miller-loop
+  bilinearity, generator-pair nondegeneracy and the model bridges remain open.
 - **No BN254 curve or extension-tower reference** (cryptography-specs is BLS12-381 only; CompPoly has only
   the BN254 scalar field) [V]. EthField supplies only the BN254 moduli and the prime-field Nat reference. BN254 Miller loop, twist, Frobenius constants are all to be written.
 - **`py_ecc` BLS12-381 sign convention** (R2) is inferred, not checked; it matters only for
