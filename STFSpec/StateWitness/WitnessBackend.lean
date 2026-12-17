@@ -297,6 +297,9 @@ private theorem ProviderReadCache.empty_sound (ctx : ReadContext) :
 The caller supplies it. -/
 private abbrev RootProvider := BlockDiff → StateM ProviderReadCache (Except WitnessError Hash32)
 
+/-- Run `readAccount` on the address table and trie memo of the cache. Return the account read
+with both reached tables.
+EELS `src/ethereum/forks/amsterdam/witness_state.py:96–110` at the pin. -/
 private def readCachedAccount (ctx : ReadContext) (parent : Hash32) (address : Address) :
     StateM ProviderReadCache AccountRead := fun cache ↦
   let ((observed, addresses), tries) :=
@@ -351,26 +354,46 @@ private theorem cachedProvider_stateRoot (ctx : ReadContext) (parent : Hash32)
 prerequisite and Q146 owns the fresh replay acquisitions.
 EELS `src/ethereum/forks/amsterdam/witness_state.py:139–178` at the pin. -/
 
+/-- The first reached failure of W6 steps 1 and 2. -/
 private inductive PreparationFailure where
+  /-- The account read that selects the storage root of `address` failed. -/
   | prerequisite (address : Address) (error : WitnessError)
+  /-- The fresh decode of the selected storage root failed. -/
   | storageAcquisition (address : Address) (requestedRoot : Hash32) (error : WitnessError)
-  | storageWrite (address : Address) (requestedRoot : Hash32) (slot : Bytes32) (error : TrieError)
+  /-- The setter for `slot` failed with a raw `TrieError`. -/
+  | storageWrite (address : Address) (requestedRoot : Hash32) (slot : Bytes32)
+      (error : TrieError)
+  /-- The fresh decode of the parent state root failed. -/
   | parentAcquisition (requestedRoot : Hash32) (error : WitnessError)
 
+/-- One storage patch of W6 step 1 with its slot writes in replay order. -/
 private structure OrderedStoragePatch where
+  /-- The address whose storage the patch changes. -/
   address : Address
+  /-- Whether the block diff clears the storage of the address. -/
   cleared : Bool
+  /-- The slot writes in replay order. -/
   slots : List (Bytes32 × U256)
 
+/-- The entries of `patch` at the slots of `order` that `patch` contains, in the order of
+`order`. -/
 private def selectedStorageSlots (patch : Std.ExtTreeMap Bytes32 U256) (order : List Bytes32) :
     List (Bytes32 × U256) :=
   order.filterMap fun slot ↦ patch[slot]?.map (slot, ·)
 
+/-- The selected entries of `patch` with nonzero words first and zero words last. Each group
+keeps the order of `order`.
+EELS `src/ethereum/forks/amsterdam/incremental_mpt.py:445–463` at the pin. -/
 private def orderedSlots (patch : Std.ExtTreeMap Bytes32 U256) (order : List Bytes32) :
     List (Bytes32 × U256) :=
-  let (writes, deletes) := (selectedStorageSlots patch order).partition fun entry ↦ entry.2 != U256.zero
+  let (writes, deletes) :=
+    (selectedStorageSlots patch order).partition fun entry ↦ entry.2 != U256.zero
   writes ++ deletes
 
+/-- One `OrderedStoragePatch` for each address of `order` that has a storage patch in `diff`,
+in the order of `order`. Each patch records whether `diff` clears the address and orders its
+slots with `orderedSlots` on the recorded slot order of the address.
+EELS `src/ethereum/forks/amsterdam/witness_state.py:151–169` at the pin. -/
 private def materializeStoragePatches (diff : BlockDiff) (order : List Address) :
     List OrderedStoragePatch :=
   order.filterMap fun address ↦
@@ -378,6 +401,11 @@ private def materializeStoragePatches (diff : BlockDiff) (order : List Address) 
       ⟨address, decide (address ∈ diff.storageClears),
         orderedSlots patch (diff.storageSlotOrder[address]?.getD [])⟩
 
+/-- Select the storage root that W6 step 1 replays for `address`. A cleared address selects the
+empty trie root with no read. An uncleared address uses its recorded root. On a miss it first
+runs `readCachedAccount` and then takes the recorded root, with the empty trie root as the
+fallback. A failed account read returns its error with the reached tables.
+EELS `src/ethereum/forks/amsterdam/witness_state.py:152–161` at the pin. -/
 private def chooseStorageReplayRoot (ctx : ReadContext) (parent : Hash32)
     (address : Address) (cleared : Bool) : StateM ProviderReadCache (Except WitnessError Hash32) :=
   fun cache ↦
@@ -388,11 +416,19 @@ private def chooseStorageReplayRoot (ctx : ReadContext) (parent : Hash32)
         let (observed, reached) := (readCachedAccount ctx parent address).run cache
         (observed.map fun _ ↦ reached.addresses[address]?.getD ctx.consts.emptyTrieRoot, reached)
 
-/-- Use the fresh secured decoder and the Q146 requested-root projection. -/
+/-- Use the fresh secured decoder and the Q146 requested-root projection.
+EELS `src/ethereum/forks/amsterdam/witness_state.py:162–167` and
+`src/ethereum/forks/amsterdam/witness_state.py:171–178` at the pin. -/
 private def acquireReplayTrie (ctx : ReadContext) (requestedRoot : Hash32) :
     Except WitnessError IncrementalMPT :=
   (freshReadTrie ctx requestedRoot).mapError (trieReadError requestedRoot)
 
+/-- Apply the slot writes in list order to the storage trie, then commit its root. A zero word
+deletes its slot and a nonzero word sets its encoded value. The first failed setter returns
+the address, the requested root, the slot and the raw `TrieError`.
+EELS `src/ethereum/forks/amsterdam/witness_state.py:168–169`,
+`src/ethereum/forks/amsterdam/incremental_mpt.py:405–442` and
+`src/ethereum/forks/amsterdam/incremental_mpt.py:824–849` at the pin. -/
 private def replayStorageEdits (emptyRoot : Hash32) (address : Address) (requestedRoot : Hash32) :
     IncrementalMPT → List (Bytes32 × U256) → Except PreparationFailure Hash32
   | current, [] => .ok (mptRoot (m := Id) emptyRoot current)
@@ -402,18 +438,28 @@ private def replayStorageEdits (emptyRoot : Hash32) (address : Address) (request
     | .error problem => .error (.storageWrite address requestedRoot slot problem)
     | .ok next => replayStorageEdits emptyRoot address requestedRoot next later
 
-private def replayStoragePatch (ctx : ReadContext) (parent : Hash32) (patch : OrderedStoragePatch) :
+/-- Replay one storage patch. Select its storage root, acquire that trie freshly and apply the
+slot writes. Each failure names its phase and keeps the reached tables.
+EELS `src/ethereum/forks/amsterdam/witness_state.py:152–169` at the pin. -/
+private def replayStoragePatch (ctx : ReadContext) (parent : Hash32)
+    (patch : OrderedStoragePatch) :
     StateM ProviderReadCache (Except PreparationFailure Hash32) := fun cache ↦
   match (chooseStorageReplayRoot ctx parent patch.address patch.cleared).run cache with
   | (.error problem, reached) => (.error (.prerequisite patch.address problem), reached)
   | (.ok requested, reached) =>
     match acquireReplayTrie ctx requested with
     | .error problem => (.error (.storageAcquisition patch.address requested problem), reached)
-    | .ok trie => (replayStorageEdits ctx.consts.emptyTrieRoot patch.address requested trie patch.slots,
+    | .ok trie =>
+      (replayStorageEdits ctx.consts.emptyTrieRoot patch.address requested trie patch.slots,
         reached)
 
+/-- The storage roots that W6 step 1 computes, keyed by address.
+EELS `new_storage_roots` (`src/ethereum/forks/amsterdam/witness_state.py:149`) at the pin. -/
 private abbrev ComputedStorageRoots := Std.ExtTreeMap Address Hash32
 
+/-- Replay the storage patches in list order and record each computed root. The first failed
+patch stops the fold with its reached tables.
+EELS `src/ethereum/forks/amsterdam/witness_state.py:151–169` at the pin. -/
 private def replayOrderedStorage (ctx : ReadContext) (parent : Hash32) :
     List OrderedStoragePatch → ComputedStorageRoots →
       StateM ProviderReadCache (Except PreparationFailure ComputedStorageRoots)
@@ -421,8 +467,14 @@ private def replayOrderedStorage (ctx : ReadContext) (parent : Hash32) :
   | patch :: later, roots => fun cache ↦
     match (replayStoragePatch ctx parent patch).run cache with
     | (.error problem, reached) => (.error problem, reached)
-    | (.ok root, reached) => (replayOrderedStorage ctx parent later (roots.insert patch.address root)).run reached
+    | (.ok root, reached) =>
+      (replayOrderedStorage ctx parent later (roots.insert patch.address root)).run reached
 
+/-- W6 steps 1 and 2. Replay the storage patches of `diff` in its storage-address order from
+an empty root table. Then acquire the parent account trie freshly. Return the computed storage
+roots and that trie with the reached tables. The first failed patch returns its failure, and a
+failed parent decode returns `parentAcquisition`, each with the reached tables.
+EELS `src/ethereum/forks/amsterdam/witness_state.py:149–178` at the pin. -/
 private def replayBlockDiffPrefix (ctx : ReadContext) (parent : Hash32) (diff : BlockDiff) :
     StateM ProviderReadCache (Except PreparationFailure (ComputedStorageRoots × IncrementalMPT)) :=
   fun cache ↦
@@ -433,6 +485,8 @@ private def replayBlockDiffPrefix (ctx : ReadContext) (parent : Hash32) (diff : 
       let acquired := acquireReplayTrie ctx parent
       ((acquired.map (roots, ·)).mapError (.parentAcquisition parent), reached)
 
+/-- If `patch` has an entry at every slot of `order`, then the keys of the selected entries are
+exactly `order`. -/
 private theorem selectedStorageSlots_keys (patch : Std.ExtTreeMap Bytes32 U256)
     (order : List Bytes32) (present : ∀ slot ∈ order, patch[slot]?.isSome = true) :
     (selectedStorageSlots patch order).map Prod.fst = order := by
@@ -444,7 +498,8 @@ private theorem selectedStorageSlots_keys (patch : Std.ExtTreeMap Bytes32 U256)
     | none => simp [entry] at head
     | some word =>
       simp only [selectedStorageSlots, List.filterMap_cons, entry, Option.map_some, List.map_cons]
-      exact congrArg (slot :: ·) (ih fun key member ↦ present key (List.mem_cons_of_mem slot member))
+      exact congrArg (slot :: ·)
+        (ih fun key member ↦ present key (List.mem_cons_of_mem slot member))
 
 /-- The two passes retain the order induced by each filter. -/
 private theorem orderedSlots_eq (patch : Std.ExtTreeMap Bytes32 U256) (order : List Bytes32) :
@@ -453,6 +508,8 @@ private theorem orderedSlots_eq (patch : Std.ExtTreeMap Bytes32 U256) (order : L
       (selectedStorageSlots patch order).filter (fun entry ↦ entry.2 == U256.zero) := by
   simp [orderedSlots, List.partition_eq_filter_filter, Function.comp_def, bne]
 
+/-- If `diff` has a storage patch at every address of `order`, then the materialized patches
+have exactly the addresses of `order`. -/
 private theorem materializeStoragePatches_addresses (diff : BlockDiff) (order : List Address)
     (present : ∀ address ∈ order, diff.storageChanges[address]?.isSome = true) :
     (materializeStoragePatches diff order).map OrderedStoragePatch.address = order := by
@@ -463,56 +520,79 @@ private theorem materializeStoragePatches_addresses (diff : BlockDiff) (order : 
     cases entry : diff.storageChanges[address]? with
     | none => simp [entry] at head
     | some patch =>
-      simp only [materializeStoragePatches, List.filterMap_cons, entry, Option.map_some, List.map_cons]
+      simp only [materializeStoragePatches, List.filterMap_cons, entry, Option.map_some,
+        List.map_cons]
       exact congrArg (address :: ·)
         (ih fun key member ↦ present key (List.mem_cons_of_mem address member))
 
-private theorem materializeStoragePatches_blockDiff_addresses (model : MathState) (diff : BlockDiff)
-    (wellFormed : BlockDiff.WF model diff) :
+/-- For a well-formed block diff, the patches materialized on its storage-address order have
+exactly the addresses of that order. -/
+private theorem materializeStoragePatches_blockDiff_addresses (model : MathState)
+    (diff : BlockDiff) (wellFormed : BlockDiff.WF model diff) :
     (materializeStoragePatches diff diff.storageAddressOrder).map OrderedStoragePatch.address =
       diff.storageAddressOrder :=
   materializeStoragePatches_addresses diff diff.storageAddressOrder
-    (fun address listed ↦ ((BlockDiff.wf_iff model diff).mp wellFormed).2.2.1.2 address |>.mp listed)
+    (fun address listed ↦
+      ((BlockDiff.wf_iff model diff).mp wellFormed).2.2.1.2 address |>.mp listed)
 
+/-- For a well-formed block diff and an address with storage patch `patch`, the selected entries
+on the recorded slot order of the address have exactly the keys of that order. -/
 private theorem selectedStorageSlots_blockDiff_keys (model : MathState) (diff : BlockDiff)
-    (wellFormed : BlockDiff.WF model diff) (address : Address) (patch : Std.ExtTreeMap Bytes32 U256)
-    (present : diff.storageChanges[address]? = some patch) :
+    (wellFormed : BlockDiff.WF model diff) (address : Address)
+    (patch : Std.ExtTreeMap Bytes32 U256) (present : diff.storageChanges[address]? = some patch) :
     (selectedStorageSlots patch (diff.storageSlotOrder[address]?.getD [])).map Prod.fst =
       diff.storageSlotOrder[address]?.getD [] :=
   selectedStorageSlots_keys patch _
-    (fun slot listed ↦ (((BlockDiff.wf_iff model diff).mp wellFormed).2.2.2 address patch present).2 slot
-      |>.mp listed)
+    (fun slot listed ↦
+      (((BlockDiff.wf_iff model diff).mp wellFormed).2.2.2 address patch present).2 slot
+        |>.mp listed)
 
+/-- A cleared address selects the empty trie root and leaves the cache unchanged. -/
 private theorem chooseStorageReplayRoot_clear (ctx : ReadContext) (parent : Hash32)
     (address : Address) (cache : ProviderReadCache) :
-    (chooseStorageReplayRoot ctx parent address true).run cache = (.ok ctx.consts.emptyTrieRoot, cache) :=
+    (chooseStorageReplayRoot ctx parent address true).run cache =
+      (.ok ctx.consts.emptyTrieRoot, cache) :=
   rfl
 
+/-- An uncleared address with recorded root `root` selects `root` and leaves the cache
+unchanged. -/
 private theorem chooseStorageReplayRoot_hit (ctx : ReadContext) (parent : Hash32)
     (address : Address) (cache : ProviderReadCache) (root : Hash32)
     (found : cache.addresses[address]? = some root) :
     (chooseStorageReplayRoot ctx parent address false).run cache = (.ok root, cache) := by
   simp only [chooseStorageReplayRoot, StateT.run, Bool.false_eq_true, ite_false, found]
 
+/-- For an uncleared address with no recorded root, suppose that `readCachedAccount` returns
+`observed` with cache `reached`. Then the selection maps a successful read to the recorded root
+of `reached`, with the empty trie root as the fallback, and keeps a read error. It returns
+`reached`. -/
 private theorem chooseStorageReplayRoot_cold (ctx : ReadContext) (parent : Hash32)
     (address : Address) (cache reached : ProviderReadCache) (observed : AccountRead)
     (missing : cache.addresses[address]? = none)
     (read : (readCachedAccount ctx parent address).run cache = (observed, reached)) :
     (chooseStorageReplayRoot ctx parent address false).run cache =
-      (observed.map fun _ ↦ reached.addresses[address]?.getD ctx.consts.emptyTrieRoot, reached) := by
+      (observed.map fun _ ↦ reached.addresses[address]?.getD ctx.consts.emptyTrieRoot,
+        reached) := by
   simp only [StateT.run] at read
   simp only [chooseStorageReplayRoot, StateT.run, Bool.false_eq_true, ite_false, missing, read]
 
+/-- For an uncleared patch whose address has no recorded root, a failed account read returns
+`.prerequisite` with the address and the complete error, and the reached cache. -/
 private theorem replayStoragePatch_prerequisite_failure (ctx : ReadContext) (parent : Hash32)
     (address : Address) (slots : List (Bytes32 × U256)) (cache reached : ProviderReadCache)
     (problem : WitnessError) (missing : cache.addresses[address]? = none)
     (read : (readCachedAccount ctx parent address).run cache = (.error problem, reached)) :
     (replayStoragePatch ctx parent ⟨address, false, slots⟩).run cache =
       (.error (.prerequisite address problem), reached) := by
-  have selected := chooseStorageReplayRoot_cold ctx parent address cache reached (.error problem) missing read
+  have selected :=
+    chooseStorageReplayRoot_cold ctx parent address cache reached (.error problem) missing read
   simp only [StateT.run] at selected
   simp only [replayStoragePatch, StateT.run, selected, Except.map]
 
+/-- Suppose that the root selection returns `requested` with cache `reached`. Then the patch
+decodes `requested` freshly. A decode error returns `.storageAcquisition` with the error
+projected at `requested`. A decoded trie receives the slot writes. Both cases return
+`reached`. -/
 private theorem replayStoragePatch_after_selection (ctx : ReadContext) (parent : Hash32)
     (patch : OrderedStoragePatch) (cache reached : ProviderReadCache) (requested : Hash32)
     (selected : (chooseStorageReplayRoot ctx parent patch.address patch.cleared).run cache =
@@ -521,21 +601,32 @@ private theorem replayStoragePatch_after_selection (ctx : ReadContext) (parent :
       (match decodeWitnessToMpt (m := Id) ctx.consts.emptyTrieRoot ctx.nodes requested true with
        | .error problem => .error (.storageAcquisition patch.address requested
            (trieReadError requested problem))
-       | .ok trie => replayStorageEdits ctx.consts.emptyTrieRoot patch.address requested trie patch.slots,
+       | .ok trie =>
+         replayStorageEdits ctx.consts.emptyTrieRoot patch.address requested trie patch.slots,
        reached) := by
   simp only [StateT.run] at selected
   simp only [replayStoragePatch, StateT.run, selected, acquireReplayTrie, freshReadTrie]
   cases decodeWitnessToMpt (m := Id) ctx.consts.emptyTrieRoot ctx.nodes requested true <;> rfl
 
-private theorem replayStoragePatch_empty_slots_acquisition_failure (ctx : ReadContext) (parent : Hash32)
-    (address : Address) (cleared : Bool) (cache reached : ProviderReadCache) (requested : Hash32)
-    (selected : (chooseStorageReplayRoot ctx parent address cleared).run cache = (.ok requested, reached))
+/-- A patch with no slot writes still acquires its storage trie. Suppose that the root selection
+returns `requested` with cache `reached` and the fresh decode of `requested` fails. Then the
+patch returns `.storageAcquisition` with the error projected at `requested`, and `reached`. -/
+private theorem replayStoragePatch_empty_slots_acquisition_failure (ctx : ReadContext)
+    (parent : Hash32) (address : Address) (cleared : Bool) (cache reached : ProviderReadCache)
+    (requested : Hash32)
+    (selected : (chooseStorageReplayRoot ctx parent address cleared).run cache =
+      (.ok requested, reached))
     (problem : TrieError)
-    (failed : decodeWitnessToMpt (m := Id) ctx.consts.emptyTrieRoot ctx.nodes requested true = .error problem) :
+    (failed : decodeWitnessToMpt (m := Id) ctx.consts.emptyTrieRoot ctx.nodes requested true =
+      .error problem) :
     (replayStoragePatch ctx parent ⟨address, cleared, []⟩).run cache =
-      (.error (.storageAcquisition address requested (trieReadError requested problem)), reached) := by
-  rw [replayStoragePatch_after_selection ctx parent ⟨address, cleared, []⟩ cache reached requested selected, failed]
+      (.error (.storageAcquisition address requested (trieReadError requested problem)),
+        reached) := by
+  rw [replayStoragePatch_after_selection ctx parent ⟨address, cleared, []⟩ cache reached requested
+    selected, failed]
 
+/-- If the setter for the first slot write fails, the replay returns `.storageWrite` with the
+address, the requested root, the slot and the raw error for every list `later`. -/
 private theorem replayStorageEdits_first_failure (emptyRoot : Hash32) (address : Address)
     (requested : Hash32) (trie : IncrementalMPT) (slot : Bytes32) (word : U256)
     (later : List (Bytes32 × U256)) (problem : TrieError)
@@ -545,26 +636,36 @@ private theorem replayStorageEdits_first_failure (emptyRoot : Hash32) (address :
       .error (.storageWrite address requested slot problem) := by
   rw [replayStorageEdits, failed]
 
+/-- If the first patch fails with cache `reached`, the fold returns that failure and
+`reached`. -/
 private theorem replayOrderedStorage_first_failure (ctx : ReadContext) (parent : Hash32)
     (patch : OrderedStoragePatch) (later : List OrderedStoragePatch) (roots : ComputedStorageRoots)
     (cache reached : ProviderReadCache) (problem : PreparationFailure)
     (failed : (replayStoragePatch ctx parent patch).run cache = (.error problem, reached)) :
-    (replayOrderedStorage ctx parent (patch :: later) roots).run cache = (.error problem, reached) := by
+    (replayOrderedStorage ctx parent (patch :: later) roots).run cache =
+      (.error problem, reached) := by
   simp only [StateT.run] at failed
   simp only [replayOrderedStorage, StateT.run, failed]
 
+/-- If the storage fold fails with cache `reached`, the prefix returns that failure and
+`reached` without acquiring the parent trie. -/
 private theorem replayBlockDiffPrefix_first_failure (ctx : ReadContext) (parent : Hash32)
     (diff : BlockDiff) (cache reached : ProviderReadCache) (problem : PreparationFailure)
     (failed : (replayOrderedStorage ctx parent
-      (materializeStoragePatches diff diff.storageAddressOrder) ∅).run cache = (.error problem, reached)) :
+      (materializeStoragePatches diff diff.storageAddressOrder) ∅).run cache =
+        (.error problem, reached)) :
     (replayBlockDiffPrefix ctx parent diff).run cache = (.error problem, reached) := by
   simp only [StateT.run] at failed
   simp only [replayBlockDiffPrefix, StateT.run, failed]
 
+/-- Suppose that the storage fold returns `roots` with cache `reached`. Then the prefix decodes
+the parent root freshly. A decode error returns `.parentAcquisition` with the error projected
+at the parent root. A decoded trie returns with `roots`. Both cases return `reached`. -/
 private theorem replayBlockDiffPrefix_parent_acquisition (ctx : ReadContext) (parent : Hash32)
     (diff : BlockDiff) (cache reached : ProviderReadCache) (roots : ComputedStorageRoots)
     (completed : (replayOrderedStorage ctx parent
-      (materializeStoragePatches diff diff.storageAddressOrder) ∅).run cache = (.ok roots, reached)) :
+      (materializeStoragePatches diff diff.storageAddressOrder) ∅).run cache =
+        (.ok roots, reached)) :
     (replayBlockDiffPrefix ctx parent diff).run cache =
       (match decodeWitnessToMpt (m := Id) ctx.consts.emptyTrieRoot ctx.nodes parent true with
        | .error problem => .error (.parentAcquisition parent (trieReadError parent problem))
@@ -574,19 +675,28 @@ private theorem replayBlockDiffPrefix_parent_acquisition (ctx : ReadContext) (pa
   simp only [replayBlockDiffPrefix, StateT.run, completed, acquireReplayTrie, freshReadTrie]
   cases decodeWitnessToMpt (m := Id) ctx.consts.emptyTrieRoot ctx.nodes parent true <;> rfl
 
-
 /-! W6 steps 4 and 5 use the trie and read tables reached after step 3. -/
 
+/-- The first failed account setter of W6 step 4. -/
 private structure ExplicitReplayFailure where
+  /-- The address of the failed write. -/
   address : Address
+  /-- The raw setter error. -/
   error : TrieError
 
+/-- One explicit account change: the address and its new account, or `none` for a
+tombstone. -/
 private abbrev ExplicitAccountWrite := Address × Option Account
 
+/-- The account changes of `diff` at the addresses of `order` that `diff` changes, in the order
+of `order`. EELS `account_changes.items()` (`src/ethereum/forks/amsterdam/witness_state.py:199`)
+at the pin. -/
 private def orderedAccountWrites (diff : BlockDiff) (order : List Address) :
     List ExplicitAccountWrite :=
   order.filterMap fun address ↦ diff.accountChanges[address]?.map (address, ·)
 
+/-- If `diff` has an account change at every address of `order`, then the writes have exactly
+the addresses of `order`. -/
 private theorem orderedAccountWrites_order (diff : BlockDiff) (order : List Address)
     (present : ∀ address ∈ order, diff.accountChanges[address]?.isSome = true) :
     (orderedAccountWrites diff order).map Prod.fst = order := by
@@ -601,6 +711,8 @@ private theorem orderedAccountWrites_order (diff : BlockDiff) (order : List Addr
       exact congrArg (address :: ·)
         (ih fun key member ↦ present key (List.mem_cons_of_mem address member))
 
+/-- A write `(address, change)` is in the list exactly when `address` is in `order` and `diff`
+maps `address` to `change`. -/
 private theorem orderedAccountWrites_contains (diff : BlockDiff) (order : List Address)
     (address : Address) (change : Option Account) :
     (address, change) ∈ orderedAccountWrites diff order ↔
@@ -617,6 +729,8 @@ private theorem orderedAccountWrites_contains (diff : BlockDiff) (order : List A
   · intro ⟨listed, found⟩
     exact ⟨address, listed, by rw [found, Option.map_some]⟩
 
+/-- For a well-formed block diff, the writes on its account order have exactly the addresses of
+that order. They contain exactly the entries of `accountChanges`, including tombstones. -/
 private theorem orderedAccountWrites_admitted (model : MathState) (diff : BlockDiff)
     (wellFormed : BlockDiff.WF model diff) :
     (orderedAccountWrites diff diff.accountOrder).map Prod.fst = diff.accountOrder ∧
@@ -628,41 +742,60 @@ private theorem orderedAccountWrites_admitted (model : MathState) (diff : BlockD
   rw [orderedAccountWrites_contains]
   exact ⟨And.right, fun found ↦ ⟨(domain address).mpr (by rw [found]; rfl), found⟩⟩
 
+/-- The storage root of an explicit account write. Use the computed root if present, otherwise
+the empty trie root for a cleared address, otherwise the recorded root with the empty trie root
+as the fallback. This selection makes no account read.
+EELS `get_storage_root` (`src/ethereum/forks/amsterdam/witness_state.py:192–197`) at the pin. -/
 private def explicitStorageRoot (emptyRoot : Hash32) (diff : BlockDiff)
     (computed : ComputedStorageRoots) (recorded : AddressRoots) (address : Address) : Hash32 :=
   match computed[address]? with
   | some root => root
   | none => if address ∈ diff.storageClears then emptyRoot else recorded[address]?.getD emptyRoot
 
+/-- A computed root is the selected root. -/
 private theorem explicitStorageRoot_computed (emptyRoot : Hash32) (diff : BlockDiff)
     (computed : ComputedStorageRoots) (recorded : AddressRoots) (address : Address) (root : Hash32)
     (found : computed[address]? = some root) :
     explicitStorageRoot emptyRoot diff computed recorded address = root := by
   simp only [explicitStorageRoot, found]
 
+/-- With no computed root, a cleared address selects the empty trie root. -/
 private theorem explicitStorageRoot_clear (emptyRoot : Hash32) (diff : BlockDiff)
     (computed : ComputedStorageRoots) (recorded : AddressRoots) (address : Address)
     (missing : computed[address]? = none) (cleared : address ∈ diff.storageClears) :
     explicitStorageRoot emptyRoot diff computed recorded address = emptyRoot := by
   simp only [explicitStorageRoot, missing, ite_eq_left cleared]
 
+/-- With no computed root, an uncleared address selects its recorded root with the empty trie
+root as the fallback. -/
 private theorem explicitStorageRoot_recorded (emptyRoot : Hash32) (diff : BlockDiff)
     (computed : ComputedStorageRoots) (recorded : AddressRoots) (address : Address)
     (missing : computed[address]? = none) (uncleared : address ∉ diff.storageClears) :
-    explicitStorageRoot emptyRoot diff computed recorded address = recorded[address]?.getD emptyRoot := by
+    explicitStorageRoot emptyRoot diff computed recorded address =
+      recorded[address]?.getD emptyRoot := by
   simp only [explicitStorageRoot, missing, ite_eq_right uncleared]
 
+/-- The leaf value of an explicit account write. A present account encodes with the root of
+`explicitStorageRoot`, and a tombstone gives no value.
+EELS `src/ethereum/forks/amsterdam/witness_state.py:199–200` and
+`src/ethereum/forks/amsterdam/incremental_mpt.py:425–429` at the pin. -/
 private def explicitAccountValue (emptyRoot : Hash32) (diff : BlockDiff)
     (computed : ComputedStorageRoots) (recorded : AddressRoots) (entry : ExplicitAccountWrite) :
     Option ByteArray :=
   entry.2.map fun account ↦
-    STFSpec.StateCommit.encodeAccount account (explicitStorageRoot emptyRoot diff computed recorded entry.1)
+    STFSpec.StateCommit.encodeAccount account
+      (explicitStorageRoot emptyRoot diff computed recorded entry.1)
 
+/-- A tombstone gives no leaf value. -/
 private theorem explicitAccountValue_tombstone (emptyRoot : Hash32) (diff : BlockDiff)
     (computed : ComputedStorageRoots) (recorded : AddressRoots) (address : Address) :
     explicitAccountValue emptyRoot diff computed recorded (address, none) = none :=
   rfl
 
+/-- Set the leaf value of one explicit account write at its address. No value deletes the
+account. A setter error returns with the address.
+EELS `src/ethereum/forks/amsterdam/witness_state.py:200` and
+`src/ethereum/forks/amsterdam/incremental_mpt.py:405–442` at the pin. -/
 private def setExplicitAccount (emptyRoot : Hash32) (diff : BlockDiff)
     (computed : ComputedStorageRoots) (recorded : AddressRoots)
     (current : IncrementalMPT) (entry : ExplicitAccountWrite) :
@@ -679,34 +812,46 @@ private def replayExplicitAccounts (emptyRoot : Hash32) (diff : BlockDiff)
   (entries.foldlM (setExplicitAccount emptyRoot diff computed recorded) afterImplicit).map
     (mptRoot (m := Id) emptyRoot)
 
+/-- With no writes, the replay commits the supplied trie. -/
 private theorem replayExplicitAccounts_nil (emptyRoot : Hash32) (diff : BlockDiff)
     (computed : ComputedStorageRoots) (recorded : AddressRoots) (current : IncrementalMPT) :
     replayExplicitAccounts emptyRoot diff computed recorded current [] =
       .ok (mptRoot (m := Id) emptyRoot current) :=
   rfl
 
+/-- If every write succeeds and reaches trie `reached`, the replay commits `reached`. -/
 private theorem replayExplicitAccounts_finished (emptyRoot : Hash32) (diff : BlockDiff)
     (computed : ComputedStorageRoots) (recorded : AddressRoots) (current reached : IncrementalMPT)
     (entries : List ExplicitAccountWrite)
-    (completed : entries.foldlM (setExplicitAccount emptyRoot diff computed recorded) current = .ok reached) :
+    (completed :
+      entries.foldlM (setExplicitAccount emptyRoot diff computed recorded) current = .ok reached) :
     replayExplicitAccounts emptyRoot diff computed recorded current entries =
       .ok (mptRoot (m := Id) emptyRoot reached) := by
   rw [replayExplicitAccounts, completed]
   rfl
 
+/-- Suppose that the writes of `earlier` reach trie `reached` and the setter for `entry` fails on
+`reached`. Then the replay returns the address of `entry` with the raw error for every list
+`later`. -/
 private theorem replayExplicitAccounts_first_failure (emptyRoot : Hash32) (diff : BlockDiff)
     (computed : ComputedStorageRoots) (recorded : AddressRoots) (initial reached : IncrementalMPT)
-    (earlier later : List ExplicitAccountWrite) (entry : ExplicitAccountWrite) (problem : TrieError)
-    (prefixDone : earlier.foldlM (setExplicitAccount emptyRoot diff computed recorded) initial = .ok reached)
+    (earlier later : List ExplicitAccountWrite) (entry : ExplicitAccountWrite)
+    (problem : TrieError)
+    (prefixDone :
+      earlier.foldlM (setExplicitAccount emptyRoot diff computed recorded) initial = .ok reached)
     (failed : mptSet (m := Id) reached entry.1.toBytes.toByteArray
       (explicitAccountValue emptyRoot diff computed recorded entry) = .error problem) :
     replayExplicitAccounts emptyRoot diff computed recorded initial (earlier ++ entry :: later) =
       .error ⟨entry.1, problem⟩ := by
   simp only [replayExplicitAccounts, List.foldlM_append, prefixDone]
-  change ((entry :: later).foldlM (setExplicitAccount emptyRoot diff computed recorded) reached).map _ = _
+  change ((entry :: later).foldlM (setExplicitAccount emptyRoot diff computed recorded)
+    reached).map _ = _
   rw [List.foldlM_cons, setExplicitAccount, failed]
   rfl
 
+/-- W6 steps 4 and 5. Apply the account changes of `diff` in its account order with the address
+table of the cache, then commit the root. The cache is unchanged on success and failure.
+EELS `src/ethereum/forks/amsterdam/witness_state.py:192–202` at the pin. -/
 private def finalizeBlockDiff (consts : HashConsts) (diff : BlockDiff)
     (computed : ComputedStorageRoots) (afterImplicit : IncrementalMPT) :
     StateM ProviderReadCache (Except ExplicitReplayFailure Hash32) :=
@@ -714,28 +859,36 @@ private def finalizeBlockDiff (consts : HashConsts) (diff : BlockDiff)
     (replayExplicitAccounts consts.emptyTrieRoot diff computed cache.addresses afterImplicit
       (orderedAccountWrites diff diff.accountOrder), cache)
 
+/-- Finalization runs `replayExplicitAccounts` on the ordered account writes with the address
+table of the cache and returns the cache. -/
 private theorem finalizeBlockDiff_run (consts : HashConsts) (diff : BlockDiff)
-    (computed : ComputedStorageRoots) (afterImplicit : IncrementalMPT) (cache : ProviderReadCache) :
+    (computed : ComputedStorageRoots) (afterImplicit : IncrementalMPT)
+    (cache : ProviderReadCache) :
     (finalizeBlockDiff consts diff computed afterImplicit).run cache =
       (replayExplicitAccounts consts.emptyTrieRoot diff computed cache.addresses afterImplicit
         (orderedAccountWrites diff diff.accountOrder), cache) :=
   rfl
 
+/-- Finalization returns the input cache. -/
 private theorem finalizeBlockDiff_preserves_cache (consts : HashConsts) (diff : BlockDiff)
-    (computed : ComputedStorageRoots) (afterImplicit : IncrementalMPT) (cache : ProviderReadCache) :
+    (computed : ComputedStorageRoots) (afterImplicit : IncrementalMPT)
+    (cache : ProviderReadCache) :
     ((finalizeBlockDiff consts diff computed afterImplicit).run cache).2 = cache :=
   rfl
 
 /-! W6 step 3 and composition on a supplied eligible address order. -/
 
+/-- The first failed implicit account rewrite of W6 step 3. -/
 private inductive ImplicitReplayFailure where
+  /-- The original account read of `address` failed. -/
   | originalAccount (address : Address) (error : WitnessError)
+  /-- The setter for the rewritten account leaf failed with a raw `TrieError`. -/
   | accountWrite (address : Address) (error : TrieError)
 
 /-- Read the original account before rewriting its storage root.
-EELS `src/ethereum/forks/amsterdam/witness_state.py:179–190` at the pin. -/
-private def rewriteImplicitAccount (ctx : ReadContext) (parent : Hash32) (computed : ComputedStorageRoots)
-    (address : Address) (current : IncrementalMPT) :
+EELS `src/ethereum/forks/amsterdam/witness_state.py:183–190` at the pin. -/
+private def rewriteImplicitAccount (ctx : ReadContext) (parent : Hash32)
+    (computed : ComputedStorageRoots) (address : Address) (current : IncrementalMPT) :
     StateM ProviderReadCache (Except ImplicitReplayFailure IncrementalMPT) := fun cache ↦
   let (found, reached) := (readCachedAccount ctx parent address).run cache
   match found with
@@ -744,17 +897,25 @@ private def rewriteImplicitAccount (ctx : ReadContext) (parent : Hash32) (comput
   | .ok (some account) =>
     let storageRoot := (computed[address]?).getD ctx.consts.emptyTrieRoot
     let encoded := STFSpec.StateCommit.encodeAccount account storageRoot
-    ((mptSet (m := Id) current address.toBytes.toByteArray (some encoded)).mapError (.accountWrite address),
+    ((mptSet (m := Id) current address.toBytes.toByteArray (some encoded)).mapError
+        (.accountWrite address),
       reached)
 
-private def replaySuppliedImplicit (ctx : ReadContext) (parent : Hash32) (computed : ComputedStorageRoots) :
-    List Address → IncrementalMPT → StateM ProviderReadCache (Except ImplicitReplayFailure IncrementalMPT)
+/-- W6 step 3 on a supplied address order. Rewrite each address in list order, and pass the trie
+and the reached tables to the next address. The first failure stops the replay.
+EELS `src/ethereum/forks/amsterdam/witness_state.py:180–190` at the pin. -/
+private def replaySuppliedImplicit (ctx : ReadContext) (parent : Hash32)
+    (computed : ComputedStorageRoots) :
+    List Address → IncrementalMPT →
+      StateM ProviderReadCache (Except ImplicitReplayFailure IncrementalMPT)
   | [], current => pure (.ok current)
   | address :: later, current => fun cache ↦
     match (rewriteImplicitAccount ctx parent computed address current).run cache with
     | (.error problem, reached) => (.error problem, reached)
     | (.ok next, reached) => (replaySuppliedImplicit ctx parent computed later next).run reached
 
+/-- A failed original account read returns `.originalAccount` with the address and the
+complete error, and the reached cache. -/
 private theorem rewriteImplicitAccount_read_failure (ctx : ReadContext) (parent : Hash32)
     (computed : ComputedStorageRoots) (address : Address) (current : IncrementalMPT)
     (before reached : ProviderReadCache) (problem : WitnessError)
@@ -764,41 +925,54 @@ private theorem rewriteImplicitAccount_read_failure (ctx : ReadContext) (parent 
   simp only [StateT.run] at failed
   simp only [rewriteImplicitAccount, StateT.run, failed]
 
+/-- An absent original account keeps the trie and returns the reached cache. -/
 private theorem rewriteImplicitAccount_absent (ctx : ReadContext) (parent : Hash32)
     (computed : ComputedStorageRoots) (address : Address) (current : IncrementalMPT)
     (before reached : ProviderReadCache)
     (absent : (readCachedAccount ctx parent address).run before = (.ok none, reached)) :
-    (rewriteImplicitAccount ctx parent computed address current).run before = (.ok current, reached) := by
+    (rewriteImplicitAccount ctx parent computed address current).run before =
+      (.ok current, reached) := by
   simp only [StateT.run] at absent
   simp only [rewriteImplicitAccount, StateT.run, absent]
 
+/-- A present original account is rewritten with the computed root of its address, with the
+empty trie root as the fallback. A setter error returns `.accountWrite` with the address. Both
+cases return the reached cache. -/
 private theorem rewriteImplicitAccount_present (ctx : ReadContext) (parent : Hash32)
     (computed : ComputedStorageRoots) (address : Address) (current : IncrementalMPT)
     (before reached : ProviderReadCache) (account : Account)
     (found : (readCachedAccount ctx parent address).run before = (.ok (some account), reached)) :
     (rewriteImplicitAccount ctx parent computed address current).run before =
       ((mptSet (m := Id) current address.toBytes.toByteArray
-        (some (STFSpec.StateCommit.encodeAccount account ((computed[address]?).getD ctx.consts.emptyTrieRoot)))).mapError
+        (some (STFSpec.StateCommit.encodeAccount account
+          ((computed[address]?).getD ctx.consts.emptyTrieRoot)))).mapError
           (.accountWrite address), reached) := by
   simp only [StateT.run] at found
   simp only [rewriteImplicitAccount, StateT.run, found]
 
+/-- If the rewrite of the first address fails, the replay returns that failure and the reached
+cache. -/
 private theorem replaySuppliedImplicit_first_failure (ctx : ReadContext) (parent : Hash32)
-    (computed : ComputedStorageRoots) (address : Address) (later : List Address) (current : IncrementalMPT)
-    (before reached : ProviderReadCache) (problem : ImplicitReplayFailure)
-    (failed : (rewriteImplicitAccount ctx parent computed address current).run before = (.error problem, reached)) :
+    (computed : ComputedStorageRoots) (address : Address) (later : List Address)
+    (current : IncrementalMPT) (before reached : ProviderReadCache)
+    (problem : ImplicitReplayFailure)
+    (failed : (rewriteImplicitAccount ctx parent computed address current).run before =
+      (.error problem, reached)) :
     (replaySuppliedImplicit ctx parent computed (address :: later) current).run before =
       (.error problem, reached) := by
   simp only [StateT.run] at failed
   simp only [replaySuppliedImplicit, StateT.run, failed]
 
+/-- The replay of `earlier ++ later` replays `earlier`. A failure returns with its reached
+cache. A success continues with `later` on the reached trie and cache. -/
 private theorem replaySuppliedImplicit_append (ctx : ReadContext) (parent : Hash32)
     (computed : ComputedStorageRoots) (earlier later : List Address) (current : IncrementalMPT)
     (cache : ProviderReadCache) :
     (replaySuppliedImplicit ctx parent computed (earlier ++ later) current).run cache =
       match (replaySuppliedImplicit ctx parent computed earlier current).run cache with
       | (.error problem, reached) => (.error problem, reached)
-      | (.ok changed, reached) => (replaySuppliedImplicit ctx parent computed later changed).run reached := by
+      | (.ok changed, reached) =>
+        (replaySuppliedImplicit ctx parent computed later changed).run reached := by
   induction earlier generalizing current cache with
   | nil => rfl
   | cons address earlier ih =>
@@ -809,25 +983,37 @@ private theorem replaySuppliedImplicit_append (ctx : ReadContext) (parent : Hash
       | error _ => rfl
       | ok changed => exact ih changed reached
 
+/-- Suppose that the replay of `earlier` reaches trie `prepared` with cache `reached`, and the
+rewrite of `address` on `prepared` fails with cache `after`. Then the replay of
+`earlier ++ address :: later` returns that failure and `after`. -/
 private theorem replaySuppliedImplicit_first_reached_failure (ctx : ReadContext) (parent : Hash32)
     (computed : ComputedStorageRoots) (earlier later : List Address) (address : Address)
     (current prepared : IncrementalMPT) (entry reached after : ProviderReadCache)
     (problem : ImplicitReplayFailure)
-    (earlierDone : (replaySuppliedImplicit ctx parent computed earlier current).run entry = (.ok prepared, reached))
-    (failed : (rewriteImplicitAccount ctx parent computed address prepared).run reached = (.error problem, after)) :
+    (earlierDone : (replaySuppliedImplicit ctx parent computed earlier current).run entry =
+      (.ok prepared, reached))
+    (failed : (rewriteImplicitAccount ctx parent computed address prepared).run reached =
+      (.error problem, after)) :
     (replaySuppliedImplicit ctx parent computed (earlier ++ address :: later) current).run entry =
       (.error problem, after) := by
   rw [replaySuppliedImplicit_append, earlierDone]
-  exact replaySuppliedImplicit_first_failure ctx parent computed address later prepared reached after problem failed
+  exact replaySuppliedImplicit_first_failure ctx parent computed address later prepared reached
+    after problem failed
 
+/-- The first failure of `replaySuppliedRoot`, tagged by its phase. -/
 private inductive SuppliedRootReplayFailure where
+  /-- W6 steps 1 and 2 failed. -/
   | preparation (problem : PreparationFailure)
+  /-- W6 step 3 failed. -/
   | implicitAccount (problem : ImplicitReplayFailure)
+  /-- W6 step 4 failed. -/
   | explicitAccount (problem : ExplicitReplayFailure)
 
-/-- Replay the block diff with the caller's eligible order for the implicit rewrites. -/
+/-- Replay the block diff with the caller's eligible order for the implicit rewrites.
+EELS `src/ethereum/forks/amsterdam/witness_state.py:139–202` at the pin. -/
 private def replaySuppliedRoot (ctx : ReadContext) (parent : Hash32) (diff : BlockDiff)
-    (schedule : List Address) : StateM ProviderReadCache (Except SuppliedRootReplayFailure Hash32) := fun cache ↦
+    (schedule : List Address) :
+    StateM ProviderReadCache (Except SuppliedRootReplayFailure Hash32) := fun cache ↦
   match (replayBlockDiffPrefix ctx parent diff).run cache with
   | (.error problem, reached) => (.error (.preparation problem), reached)
   | (.ok (roots, accounts), reached) =>
@@ -837,30 +1023,42 @@ private def replaySuppliedRoot (ctx : ReadContext) (parent : Hash32) (diff : Blo
       let (final, retained) := (finalizeBlockDiff ctx.consts diff roots changed).run after
       (final.mapError .explicitAccount, retained)
 
+/-- A failed preparation returns `.preparation` with its failure and the reached cache. -/
 private theorem replaySuppliedRoot_preparation_failure (ctx : ReadContext) (parent : Hash32)
     (diff : BlockDiff) (schedule : List Address) (cache reached : ProviderReadCache)
     (problem : PreparationFailure)
     (failed : (replayBlockDiffPrefix ctx parent diff).run cache = (.error problem, reached)) :
-    (replaySuppliedRoot ctx parent diff schedule).run cache = (.error (.preparation problem), reached) := by
+    (replaySuppliedRoot ctx parent diff schedule).run cache =
+      (.error (.preparation problem), reached) := by
   simp only [StateT.run] at failed
   simp only [replaySuppliedRoot, StateT.run, failed]
 
+/-- If preparation succeeds and the implicit rewrites fail with cache `after`, the replay
+returns `.implicitAccount` with that failure and `after`. -/
 private theorem replaySuppliedRoot_implicit_failure (ctx : ReadContext) (parent : Hash32)
     (diff : BlockDiff) (schedule : List Address) (cache reached after : ProviderReadCache)
     (roots : ComputedStorageRoots) (accounts : IncrementalMPT) (problem : ImplicitReplayFailure)
-    (prefixDone : (replayBlockDiffPrefix ctx parent diff).run cache = (.ok (roots, accounts), reached))
-    (failed : (replaySuppliedImplicit ctx parent roots schedule accounts).run reached = (.error problem, after)) :
-    (replaySuppliedRoot ctx parent diff schedule).run cache = (.error (.implicitAccount problem), after) := by
+    (prefixDone : (replayBlockDiffPrefix ctx parent diff).run cache =
+      (.ok (roots, accounts), reached))
+    (failed : (replaySuppliedImplicit ctx parent roots schedule accounts).run reached =
+      (.error problem, after)) :
+    (replaySuppliedRoot ctx parent diff schedule).run cache =
+      (.error (.implicitAccount problem), after) := by
   simp only [StateT.run] at prefixDone failed
   simp only [replaySuppliedRoot, StateT.run, prefixDone, failed]
 
+/-- If preparation and the implicit rewrites succeed with cache `after`, the replay returns
+the finalization result with its failure tagged `.explicitAccount`, and `after`. -/
 private theorem replaySuppliedRoot_complete_suffix (ctx : ReadContext) (parent : Hash32)
     (diff : BlockDiff) (schedule : List Address) (cache reached after : ProviderReadCache)
     (roots : ComputedStorageRoots) (accounts changed : IncrementalMPT)
-    (prefixDone : (replayBlockDiffPrefix ctx parent diff).run cache = (.ok (roots, accounts), reached))
-    (implicitDone : (replaySuppliedImplicit ctx parent roots schedule accounts).run reached = (.ok changed, after)) :
+    (prefixDone : (replayBlockDiffPrefix ctx parent diff).run cache =
+      (.ok (roots, accounts), reached))
+    (implicitDone : (replaySuppliedImplicit ctx parent roots schedule accounts).run reached =
+      (.ok changed, after)) :
     (replaySuppliedRoot ctx parent diff schedule).run cache =
-      (((finalizeBlockDiff ctx.consts diff roots changed).run after).1.mapError .explicitAccount, after) := by
+      (((finalizeBlockDiff ctx.consts diff roots changed).run after).1.mapError .explicitAccount,
+        after) := by
   have kept := finalizeBlockDiff_preserves_cache ctx.consts diff roots changed after
   simp only [StateT.run] at prefixDone implicitDone kept
   simp only [replaySuppliedRoot, StateT.run, prefixDone, implicitDone]

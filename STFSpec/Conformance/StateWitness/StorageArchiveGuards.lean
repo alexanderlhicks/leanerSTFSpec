@@ -718,6 +718,12 @@ local macro "w6Backend% " declaration:ident : term =>
   pure (Lean.mkIdent ((Lean.Name.num `_private.STFSpec.StateWitness.WitnessBackend 0
     ++ `STFSpec.StateWitness.WitnessBackend) ++ declaration.getId.eraseMacroScopes))
 
+/-- Run `replayBlockDiffPrefix` on the complete archived input with one storage patch at the
+fixture address. The patch holds `slots` in list order, and `cleared` also clears the address.
+With `warm`, an account read fills both read tables first. Check that the computed storage root is
+`expected` and that the prepared trie commits to the parent root and holds the original account
+leaf. Check that both reached tables hold only the fixture entry with `warm` or without
+`cleared`, and are empty otherwise. -/
 private def checkPreparation (slots : List (Bytes32 × U256)) (expected : Hash32)
     (cleared warm : Bool) : Bool := ((do
   let fixture ← replayCompleteFixture
@@ -750,12 +756,15 @@ private def checkPreparation (slots : List (Bytes32 × U256)) (expected : Hash32
     let populated := warm || !cleared
     let cacheSize := if populated then 1 else 0
     return roots.size == 1 && roots[address]? == some expected && accounts.secured &&
-      rootOf accounts == fixture.parent && leaf == some (encodeAccount fixture.account fixture.oldStorage) &&
+      rootOf accounts == fixture.parent &&
+      leaf == some (encodeAccount fixture.account fixture.oldStorage) &&
       addressRoots.size == cacheSize && tries.size == cacheSize &&
       addressRoots[address]? == (if populated then some fixture.oldStorage else none) &&
       (tries[fixture.parent]?.map rootOf) == (if populated then some fixture.parent else none)
   ) : Option Bool).getD false
 
+/-- Check that `orderedSlots` puts the nonzero entries first and the zero entries last, each
+group in the supplied slot order. -/
 private def orderedPreparationSlots : Bool :=
   let slot1 : Bytes32 := FixedBytes.ofNat 1
   let slot2 : Bytes32 := FixedBytes.ofNat 2
@@ -782,8 +791,14 @@ private def orderedPreparationSlots : Bool :=
 
 #guard checkPreparation [] HashConsts.literals.emptyTrieRoot true true
 
-private def checkFinalization (expected : Hash32) (writeStorage cleared warm tombstone : Bool := false) :
-    Bool := ((do
+/-- Run `replayBlockDiffPrefix` and then `finalizeBlockDiff` on the complete archived input with
+one explicit account change at the fixture address. The change is the original account, or a
+tombstone with `tombstone`. `writeStorage` adds a one-slot storage patch, `cleared` clears the
+address and `warm` fills both read tables first with an account read. Check that the final root
+is `expected`. Check that both final tables hold only the fixture entry with `warm` and are
+empty otherwise. -/
+private def checkFinalization (expected : Hash32)
+    (writeStorage cleared warm tombstone : Bool := false) : Bool := ((do
   let fixture ← replayCompleteFixture
   let consts := HashConsts.query (m := Id)
   let address := Address.ofNat 0x4a6dfb3406a1888fc14f2f85f2bcfa4721ca8dfb
@@ -800,9 +815,11 @@ private def checkFinalization (expected : Hash32) (writeStorage cleared warm tom
     { accountChanges := (∅ : Std.ExtTreeMap Address _).insert address
         (if tombstone then none else some fixture.account)
       accountOrder := [address]
-      storageChanges := if writeStorage then (∅ : Std.ExtTreeMap Address _).insert address patch else ∅
+      storageChanges :=
+        if writeStorage then (∅ : Std.ExtTreeMap Address _).insert address patch else ∅
       storageAddressOrder := if writeStorage then [address] else []
-      storageSlotOrder := if writeStorage then (∅ : Std.ExtTreeMap Address _).insert address [slot] else ∅
+      storageSlotOrder :=
+        if writeStorage then (∅ : Std.ExtTreeMap Address _).insert address [slot] else ∅
       codeChanges := ∅
       storageClears := if cleared then (∅ : Std.ExtTreeSet Address).insert address else ∅ }
   let (.ok (computed, accounts), reached) :=
@@ -832,6 +849,10 @@ private def checkFinalization (expected : Hash32) (writeStorage cleared warm tom
 #guard checkFinalization (hash 0x1c622a4d1670dc02a132af7aedad38ec75b5ac0bc52b39e5384a5a3746d93c76)
   (cleared := true) (warm := true) (tombstone := true)
 
+/-- Run `replaySuppliedRoot` on the complete archived input with no account changes and the
+singleton schedule of the fixture address. With `writeStorage`, the block diff writes one slot
+at the address. Otherwise it clears the address. Check that the final root is `expected` and
+that both reached tables hold only the fixture entry. -/
 private def checkImplicitPresent (expected : Hash32) (writeStorage : Bool) : Bool := ((do
   let fixture ← replayCompleteFixture
   let consts := HashConsts.query (m := Id)
@@ -842,13 +863,16 @@ private def checkImplicitPresent (expected : Hash32) (writeStorage : Bool) : Boo
   let diff : BlockDiff :=
     { accountChanges := ∅
       accountOrder := []
-      storageChanges := if writeStorage then (∅ : Std.ExtTreeMap Address _).insert address patch else ∅
+      storageChanges :=
+        if writeStorage then (∅ : Std.ExtTreeMap Address _).insert address patch else ∅
       storageAddressOrder := if writeStorage then [address] else []
-      storageSlotOrder := if writeStorage then (∅ : Std.ExtTreeMap Address _).insert address [slot] else ∅
+      storageSlotOrder :=
+        if writeStorage then (∅ : Std.ExtTreeMap Address _).insert address [slot] else ∅
       codeChanges := ∅
       storageClears := if writeStorage then ∅ else (∅ : Std.ExtTreeSet Address).insert address }
-  let (.ok root, reached) := ((w6Backend% replaySuppliedRoot) ctx fixture.parent diff [address]).run
-    (w6Backend% ProviderReadCache.empty) | none
+  let (.ok root, reached) :=
+    ((w6Backend% replaySuppliedRoot) ctx fixture.parent diff [address]).run
+      (w6Backend% ProviderReadCache.empty) | none
   let addresses := (w6Backend% ProviderReadCache.addresses) reached
   let tries := (w6Backend% ProviderReadCache.tries) reached
   let rootOf (trie : IncrementalMPT) : Hash32 := Id.run (mptRoot consts.emptyTrieRoot trie)
@@ -857,6 +881,9 @@ private def checkImplicitPresent (expected : Hash32) (writeStorage : Bool) : Boo
     tries[fixture.parent]?.map rootOf == some fixture.parent
   ) : Option Bool).getD false
 
+/-- Run `replaySuppliedRoot` on the empty parent trie with a clear of an absent address and its
+singleton schedule. Check that the root is the empty trie root, that the address table records
+the empty trie root for the address and that the trie memo holds only the empty secured trie. -/
 private def checkImplicitAbsence : Bool := ((do
   let consts := HashConsts.query (m := Id)
   let parent := consts.emptyTrieRoot
@@ -876,12 +903,15 @@ private def checkImplicitAbsence : Bool := ((do
   let addresses := (w6Backend% ProviderReadCache.addresses) reached
   let tries := (w6Backend% ProviderReadCache.tries) reached
   return root == parent && addresses.size == 1 && addresses[address]? == some parent &&
-    tries.size == 1 && tries[parent]?.map (fun trie ↦ trie.secured && trie.root.isNone) == some true
+    tries.size == 1 &&
+    tries[parent]?.map (fun trie ↦ trie.secured && trie.root.isNone) == some true
   ) : Option Bool).getD false
 
-#guard checkImplicitPresent (hash 0xc52543eaebb7e469cb07c5d7fbd280f17d545f03dd2e9f3d3c430da244365db7) true
+#guard checkImplicitPresent
+  (hash 0xc52543eaebb7e469cb07c5d7fbd280f17d545f03dd2e9f3d3c430da244365db7) true
 
-#guard checkImplicitPresent (hash 0x657584d7b778d0e5cb101ad00d2e9fc3b2e65a899b6f1eee5005c55ff10478e8) false
+#guard checkImplicitPresent
+  (hash 0x657584d7b778d0e5cb101ad00d2e9fc3b2e65a899b6f1eee5005c55ff10478e8) false
 
 #guard checkImplicitAbsence
 
