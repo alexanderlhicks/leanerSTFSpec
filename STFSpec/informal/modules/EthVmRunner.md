@@ -431,7 +431,7 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 
 | Pinned EELS source | Lean declaration | Domain, effects and ordered failures |
 |---|---|---|
-| `src/ethereum/forks/amsterdam/vm/interpreter.py:438–445` | Private `ordinarySegmentWith`, `ordinarySegment` and `ordinarySegmentCounted` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Follow the actual fetched step in one immutable context. Each continuation passes the reached frame and world to the next iteration. The first frame exit or child suspension returns its exact indexed result and reached world. The supplied fuel counts each attempted fetch, including the final one. The counted specialization returns the residual after that fetch. Zero fuel produces the F14 internal diagnostic at the current depth before any fetch. A fetched VM fault propagates through the existing VM action. |
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:438–445` | Private `ordinarySegmentWith`, `ordinarySegment`, `ordinarySegmentCounted` and `ordinarySegmentCounted_completed_extension` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Follow the actual fetched step in one immutable context. Each continuation passes the reached frame and world to the next iteration. The first frame exit or child suspension returns its exact indexed result and reached world. The supplied fuel counts each attempted fetch, including the final one. The counted specialization returns the residual after that fetch. Zero fuel produces the F14 internal diagnostic at the current depth before any fetch. A fetched VM fault propagates through the existing VM action. |
 
 ## 4. Tests
 
@@ -451,7 +451,10 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   reference action. Laws at `Id` prove the zero-fuel result, the complete
   routing of a single fetch, and exclusion of a returned continuation.
   Increasing fuel preserves a completed result of the uncounted identity
-  specialization.
+  specialization. The counted law preserves a reached VM fault or the exact
+  indexed boundary and reached world. A boundary's residual increases by the
+  added fuel. The fetched CREATE control's reached `stop` result has the same
+  residual law.
   Out-of-tree controls check STOP at the final fuel unit, end of code, invalid
   opcode, out-of-gas and REVERT. In the reached STATICCALL suspension they
   check the held PC and stack, target and gas grant, ordered provider reads
@@ -1061,11 +1064,13 @@ counted specialization also returns the fuel left after the boundary fetch. At
 through `runVmChecked`. A VM fault keeps its exact payload inside the checked
 result. A successful frame exit or suspension keeps the exact reached world.
 Increasing fuel preserves a completed result of the uncounted identity
-specialization, including a typed VM fault. The segment stops at the first
-child request. The counted CREATE stop projection preserves the exact terminal
-frame, output and reached world of the reference loop. The composed caller
-still supplies settlement, child execution, resumption and the per-frame
-policy.
+specialization, including a typed VM fault. For a counted run whose checked
+result is `.ok`, increasing fuel preserves the complete fault or the exact
+indexed boundary and reached world. A boundary's residual increases by the
+added fuel. The segment stops at the first child request. The counted CREATE
+stop projection preserves the reference terminal frame, output and reached
+world, with exactly the added fuel in the residual. The composed caller still
+supplies settlement, child execution, resumption and the per-frame policy.
 
 **Structural** [T]: the mutual definition is accepted by `termination_by` with the measure of R-TERM-1 (G3). No `partial`, no global fuel, no helper without its own measure.
 
