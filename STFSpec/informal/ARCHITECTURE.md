@@ -1216,6 +1216,20 @@ The diagnostic options were source order, layout-first, or unordered. Every deco
 failure on the guest path is O1, so the tag is not observable there; unordered keeps
 the guard schedule an implementation choice.
 
+**R3 byte admission and request-root ownership (O2).** DECISIONS O2 owns
+the byte-facing selection. EthStateless §§5 and 7 own the exact signature
+and law. Both choices reuse the current byte admission and preserve its
+first typed error.
+
+| Option | Successful byte result | Root calculation |
+|---|---|---|
+| A. Input and admission proof | The existing decoded input with the existing request `Ssz.Rootable` proof. One projection recovers the raw decode. | The reached caller applies the existing root operation. |
+| B. Input and root | The existing decoded input and its request root. One graph law describes both branches. | The decoder computes the root before returning success. |
+
+The admitted-input result lets proof clients reuse the exact request
+domain. The raw-value R3 signature, O2 unreachability and source-host and
+resource obligations remain open.
+
 **Field byte-encoder options (Q89).** DECISIONS Q89 owns the selection; EthField §5/§7
 owns the encoder and its laws. (A) a total encoder that keeps every digit and returns
 more than `w` bytes for an oversized value; (B) `Option ByteArray`, `none` exactly when
