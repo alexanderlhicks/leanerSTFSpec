@@ -65,7 +65,7 @@ evm-asm's per-opcode theorems use `BitVec 256`, so the `structure U256` needs a 
 Several literature items were read at abstract level only; the full text of Allain, Clément, Moine & Scherer, *Snapshottable Stores* (ICFP 2024), was not accessible. The first-pass benchmark numbers remain provisional, and some must not be cited: the first-pass 256-bit word timings predate a limb-multiplier carry fix and fold a checksum into the timed loop, and the other first-pass figures are orders of magnitude only.
 
 ### X10. The witness post-state root depends on write order and on earlier lookups
-- **Order.** EELS applies account changes in first-write order, with inserts and deletes interleaved (`witness_state.py:199–200`). A delete that collapses a branch onto a missing sibling fails before an insert under that branch, and succeeds after it (run by the EthState/EthStateWitness authors). Storage tries apply non-zero writes, then zero writes, each in first-write order. `BlockDiff` carries the account, storage-address and slot orders (B1). Their clear/rollback/merge laws are outstanding, and so is the iteration order of storage clears (DECISIONS F7, open).
+- **Order.** EELS applies account changes in first-write order, with inserts and deletes interleaved (`witness_state.py:199–200`). A delete that collapses a branch onto a missing sibling fails before an insert under that branch, and succeeds after it (run by the EthState/EthStateWitness authors). Storage tries apply non-zero writes, then zero writes, each in first-write order. `BlockDiff` carries the account, storage-address and slot orders (B1). Their clear, rollback and merge laws are outstanding. Production order for W6 step 3 still needs the F7 proof (EthStateWitness W8).
 - **Earlier lookups.** For changed accounts, the storage root comes from a cache filled by earlier lookups, and is the empty root if the address was never looked up. This is safe only because every account write is preceded by a lookup: an invariant to prove (COMPOSITION §3, item 2).
 
 ### X11. Reference acceptance is not canonical
@@ -87,7 +87,7 @@ All 24 module documents and COMPOSITION contain conditional arguments. Implement
 ### X15. Open interface obligations from the interface prototype
 Implementation and proof obligations remain from the interface prototype (DECISIONS §3).
 - **F6:** the concrete read-memo policy is adopted. Its implementation and refinement remain open (EthStateWitness §10).
-- **F7:** the iteration order of storage clears in the witness root replay (EthState, EthStateWitness). It must agree on failures and observations, not only on roots.
+- **F7:** production order for W6 step 3 remains open. EthStateWitness W8 gives the approved standards for reached cross-schedule results and matching-schedule diagnostics and observations.
 - **O2:** the proof that request-root computation cannot fail on decoded values (EthStateless).
 
 **Owners:** as listed.
