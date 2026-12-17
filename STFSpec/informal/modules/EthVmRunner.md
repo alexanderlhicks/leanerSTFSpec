@@ -431,7 +431,7 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 
 | Pinned EELS source | Lean declaration | Domain, effects and ordered failures |
 |---|---|---|
-| `src/ethereum/forks/amsterdam/vm/interpreter.py:438–445` | Private `ordinarySegmentWith`, `ordinarySegment`, `ordinarySegmentCounted` and `ordinarySegmentCounted_completed_extension` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Follow the actual fetched step in one immutable context. Each continuation passes the reached frame and world to the next iteration. The first frame exit or child suspension returns its exact indexed result and reached world. The supplied fuel counts each attempted fetch, including the final one. The counted specialization returns the residual after that fetch. Zero fuel produces the F14 internal diagnostic at the current depth before any fetch. A fetched VM fault propagates through the existing VM action. |
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:438–445` | Private `ordinarySegmentWith`, `ordinarySegment` and `ordinarySegmentCounted` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Follow the actual fetched step in one immutable context. Each continuation passes the reached frame and world to the next iteration. The first frame exit or child suspension returns its exact indexed result and reached world. The supplied fuel counts each attempted fetch, including the final one. The counted specialization returns the residual after that fetch. Zero fuel produces the F14 internal diagnostic at the current depth before any fetch. A fetched VM fault propagates through the existing VM action. |
 
 ## 4. Tests
 
@@ -1069,8 +1069,9 @@ result is `.ok`, increasing fuel preserves the complete fault or the exact
 indexed boundary and reached world. A boundary's residual increases by the
 added fuel. The segment stops at the first child request. The counted CREATE
 stop projection preserves the reference terminal frame, output and reached
-world, with exactly the added fuel in the residual. The composed caller still
-supplies settlement, child execution, resumption and the per-frame policy.
+world. Increasing fuel keeps them and adds exactly the extra fuel to the
+residual. The composed caller still supplies settlement, child execution,
+resumption and the per-frame policy.
 
 **Structural** [T]: the mutual definition is accepted by `termination_by` with the measure of R-TERM-1 (G3). No `partial`, no global fuel, no helper without its own measure.
 

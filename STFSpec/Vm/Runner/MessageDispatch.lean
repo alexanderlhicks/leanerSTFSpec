@@ -152,9 +152,9 @@ private theorem ordinarySegment_completed_stable (ctx : FrameCtx) (fuel larger :
         | «continue» next => exact ih larger next reached (Nat.le_of_succ_le_succ enough) completed
         | stop _ _ | revert _ _ | halt _ _ | call _ _ _ _ | create _ _ _ _ => exact completed
 
-/-- At `Id`, adding fuel to a completed counted segment preserves the exact VM fault or
-the same indexed boundary and reached world. A boundary's residual increases by the
-added fuel. -/
+/-- On `Id`, if the checked run of `ordinarySegmentCounted` with `fuel` returns `result`
+without an internal failure, then the run with `fuel + extra` preserves the exact VM fault or
+the same indexed boundary and reached world. A boundary's residual increases by `extra`. -/
 private theorem ordinarySegmentCounted_completed_extension (ctx : FrameCtx) (fuel extra : Nat)
     (frame : Frame) (world : VmWorld Id)
     (result : Except VmFault ((StepResult ctx × Nat) × VmWorld Id))
@@ -1968,7 +1968,8 @@ increase to its recorded residual. -/
 private theorem countedFetchedStop_completed_extension (ctx : FrameCtx) (fuel extra : Nat)
     (frame : Frame) (world : VmWorld Id) (terminal : Frame) (output : Bytes) (reached : VmWorld Id)
     (left : Nat)
-    (completed : countedFetchedStop ctx fuel frame world = some ((terminal, output, reached), left)) :
+    (completed :
+      countedFetchedStop ctx fuel frame world = some ((terminal, output, reached), left)) :
     countedFetchedStop ctx (fuel + extra) frame world =
       some ((terminal, output, reached), left + extra) := by
   unfold countedFetchedStop at completed
