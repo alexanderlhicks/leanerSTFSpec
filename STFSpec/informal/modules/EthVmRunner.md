@@ -500,17 +500,17 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 
 - **Fetched CREATE deployment.** The same-file control uses the counted
   ordinary segment to fetch six instructions from the prepared child. They
-  are `PUSH1`, `PUSH0` and
-  `TSTORE`, then `PUSH1`, `PUSH0` and `RETURN`. The child's one-byte output
-  passes through settlement, code installation and parent resume. The control
-  checks the child memory and both complete meters, the result address and PC,
-  the held stack tail and memory, the empty return buffer, and the installed
-  account and code. The transient write appears in the reached child world and
-  in the final world, so settlement must start from the reached world. The
-  sender keeps nonce 5 and pays the endowment of 2. At fuel six and nine,
-  the control repeats the complete observation and checks residuals zero
-  and three. The private payload equality at fuel six includes the complete
-  reached and final worlds.
+  are `PUSH1`, `PUSH0` and `TSTORE`, then `PUSH1`, `PUSH0` and `RETURN`. The
+  child's one-byte output passes through settlement, code installation and
+  parent resume. The control checks the child memory and both complete
+  meters, the result address and PC, the held stack tail and memory, the
+  empty return buffer, and the installed account and code. The transient
+  write appears in the reached child world and in the final world, so
+  settlement must start from the reached world. The sender keeps nonce 5 and
+  pays the endowment of 2. At fuel six and nine, the control repeats the
+  complete observation and checks residuals zero and three. The private
+  payload equality at fuel six includes the complete reached and final
+  worlds.
 
 - **Private message selection.** `MessageDispatch.lean` checks a supplied
   table with an instrumented provider and arbitrary unused VM configuration.
@@ -1052,20 +1052,20 @@ pinned value and the separately coherent F20 topic. This adds no admission
 predicate on arbitrary raw RunnerEnv/FrameCtx, Step/Exec, independent gas laws or
 StateT actions.
 
-**Private ordinary segment (supplied).** One structural recursion follows
-the reached continuations. At a boundary, a pure completion function takes
-the residual fuel and the indexed result. The identity specialization
-preserves the complete reference action with `[Monad m]` and `[KeccakQuery m]`.
-The counted specialization also returns the fuel left after the boundary fetch.
-At `Id`, the zero and successor equations characterize the complete action
+**Private ordinary segment (supplied).** One structural recursion follows the
+reached continuations. At a boundary, a pure completion function takes the
+residual fuel and the indexed result. The identity specialization preserves
+the complete reference action with `[Monad m]` and `[KeccakQuery m]`. The
+counted specialization also returns the fuel left after the boundary fetch. At
+`Id`, the zero and successor equations characterize the complete action
 through `runVmChecked`. A VM fault keeps its exact payload inside the checked
 result. A successful frame exit or suspension keeps the exact reached world.
 Increasing fuel preserves a completed result of the uncounted identity
 specialization, including a typed VM fault. The segment stops at the first
-child request. The counted CREATE stop projection preserves
-the exact terminal frame, output and reached world of the reference loop.
-The composed caller still supplies settlement, child execution, resumption
-and the per-frame policy.
+child request. The counted CREATE stop projection preserves the exact terminal
+frame, output and reached world of the reference loop. The composed caller
+still supplies settlement, child execution, resumption and the per-frame
+policy.
 
 **Structural** [T]: the mutual definition is accepted by `termination_by` with the measure of R-TERM-1 (G3). No `partial`, no global fuel, no helper without its own measure.
 
