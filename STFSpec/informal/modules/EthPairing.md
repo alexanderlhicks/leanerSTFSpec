@@ -50,9 +50,9 @@ bilinear models agree on the product-to-one test when the reached points have
 coordinates in the selected prime-order generator spans and each generator
 pair has a nonidentity value.
 An implementation may use another pairing convention once its product check is proved equal to
-this model on the admitted inputs (DECISIONS Q40). The proof can use the fixed-power relation or
-establish the bilinearity and nondegeneracy premises for the reference and replacement on the
-same groups. Exact field values remain useful in local differential checks.
+this model on the admitted inputs (DECISIONS Q40). The proof can establish the bilinearity and
+generator nonidentity premises of EthPairingMathlib §7 for the reference and the replacement on
+the same groups. Exact field values remain useful in local differential checks.
 
 **R4. Infinity.** A pair with either point at infinity contributes `1` (R1, R2). The empty input
 is handled by the caller (ECPAIRING accepts it and returns 1; EIP-2537 rejects it before

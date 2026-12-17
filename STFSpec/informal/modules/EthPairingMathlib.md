@@ -18,9 +18,10 @@ belongs to `EthSecurity` (DECISIONS Q44), stated over the models defined here.
   `EthCurveMathlib`'s point model. State value laws on mathematical pairing and exponentiation
   models (DECISIONS Q40). The pairing owner must connect the actual internal executable to
   the model on the admitted inputs.
-- **Bilinearity and non-degeneracy** may enter first as an explicit hypothesis
-  `IsNondegBilinear e` on the mathematical pairing model. List the hypotheses and the required
-  bridge for conditional theorems (CONTRIBUTING §4).
+- **Bilinearity and generator nonidentity** enter as explicit hypotheses on the mathematical
+  pairing model: additive bilinearity in each source group and a nonidentity value at the
+  generator pair (§5). List the hypotheses and the required bridge for conditional theorems
+  (CONTRIBUTING §4).
 - No axioms; no `native_decide`.
 
 ## 3. EELS source map
@@ -54,16 +55,16 @@ bilinearity in each source group. Its field observation is the inclusion from
 `rootsOfUnity r F` through `Fˣ` into `F`.
 
 - `check_independent` equates the two observed list-product tests. It takes two
-  bilinear maps, a prime `r`, generators `g₁` and `g₂`, `r • g₁ = 0`, and a
-  nonidentity value at `(g₁, g₂)` for each map. Each pair in the list must have
-  natural scalar coordinates with respect to the same generators.
+  bilinear maps, a prime `r`, generators `g₁` and `g₂`, and a nonidentity value
+  at `(g₁, g₂)` for each map. Each pair in the list must have natural scalar
+  coordinates with respect to the same generators.
 - `honest_opening_product` gives an observed product of one for
   `(C − p(z) • g₁, −g₂)` and `(π, setupG₂ − z • g₂)`. The source groups carry
   `ZMod r` scalar actions with `r ≠ 0`. The theorem takes bilinearity, a single
   `τ` with `setupG₂ = τ • g₂`, and the prefix of G1 powers through
   `p.natDegree` with entry `i` equal to `τ ^ i • g₁`. Here `C` is the
-  coefficient sum for `p` and `π` is the coefficient sum for the monic quotient
-  by `X − z`.
+  coefficient sum for `p` and `π` is the coefficient sum for the quotient of `p`
+  by the monic `X − z`.
 
 The planned `finalExp_mul` law describes mathematical exponentiation. `pairingCheck_iff`
 relates each public list check to the product of model pairings on the admitted domain.
@@ -105,23 +106,24 @@ setup (G1 powers and `tauG2` share `τ`).
 **Claim.** The conditional laws give the same product-to-one result for two
 pairing models and give a product of one for the same-`τ` honest opening.
 
-**Premises.** For the product comparison, each reached pair has shared scalar
-coordinates, one source generator is killed by prime `r`, and both bilinear
-maps take nonidentity values on the generator pair. For the opening, both
-source groups carry the indicated residue scalar actions. The bilinear map
-and the G1 prefix and G2 setup satisfy the same-`τ` premises in §5.
+**Premises.** For the product comparison, each reached pair has shared
+scalar coordinates, `r` is prime, and both bilinear maps take nonidentity
+values on the generator pair. For the opening, both source groups carry the
+indicated residue scalar actions. The bilinear map and the G1 prefix and G2
+setup satisfy the same-`τ` premises in §5.
 
 **Argument.** Bilinearity gives the same sum of coordinate products as the
-exponent for both model products. Each generator-pair value has exact order
-`r`, so each product equals one precisely when `r` divides that exponent.
-The inclusion of the roots of unity into the field preserves multiplication,
-one and equality.
+exponent for both model products. Each generator-pair value is a nonidentity
+`r`-th root of unity and `r` is prime, so it has exact order `r`. Each
+product therefore equals one precisely when `r` divides that exponent. The
+inclusion of the roots of unity into the field preserves multiplication, one
+and equality.
 
-For KZG, write `q` for the monic quotient. Its degree bound lets both sums
-use the prefix for `p`. The sums evaluate at `τ`, and the quotient identity
-gives `p(τ) − p(z) = (τ − z) q(τ)`. Bilinearity moves the residue scalar
-between the two arguments. Negation of `g₂` supplies the inverse pairing
-factor and the product equals one.
+For KZG, write `q` for the quotient of `p` by the monic `X − z`. Its degree
+bound lets both sums use the prefix for `p`. The sums evaluate at `τ`, and
+the quotient identity gives `p(τ) − p(z) = (τ − z) q(τ)`. Bilinearity moves
+the residue scalar between the two arguments. Negation of `g₂` supplies the
+inverse pairing factor and the product equals one.
 
 **Open obligations.** The executable bridge must supply admitted point and
 scalar interpretations, generator spans, both generator-pair values, and
