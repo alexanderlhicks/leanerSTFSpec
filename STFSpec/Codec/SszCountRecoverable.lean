@@ -38,9 +38,9 @@ mutual
     | _, _ => False
 end
 
-/-- Local count-recovery premise for a future SSZ inverse (Q87).
-Leaves carry only tag compatibility; lists inspect immediate fixed width and actual
-children; containers retain exact positional arity. No forward or decoder law is asserted. -/
+/-- Local count-recovery premise for the Q88 raw decoder laws (Q87).
+Leaves check tag compatibility. Lists inspect immediate fixed width and actual
+children. Containers require exact positional arity. -/
 def Ssz.CountRecoverable (t : SszType) (v : SszValue) : Prop := countRecoverable t v
 
 private theorem countRecoverableValues_iff (elem : SszType) (xs : List SszValue) :
