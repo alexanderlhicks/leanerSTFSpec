@@ -832,6 +832,59 @@ private def checkFinalization (expected : Hash32) (writeStorage cleared warm tom
 #guard checkFinalization (hash 0x1c622a4d1670dc02a132af7aedad38ec75b5ac0bc52b39e5384a5a3746d93c76)
   (cleared := true) (warm := true) (tombstone := true)
 
+private def checkImplicitPresent (expected : Hash32) (writeStorage : Bool) : Bool := ((do
+  let fixture ← replayCompleteFixture
+  let consts := HashConsts.query (m := Id)
+  let address := Address.ofNat 0x4a6dfb3406a1888fc14f2f85f2bcfa4721ca8dfb
+  let ctx := (w6Backend% ReadContext.mk) consts fixture.nodeDb
+  let slot : Bytes32 := FixedBytes.ofNat 24
+  let patch := (∅ : Std.ExtTreeMap Bytes32 U256).insert slot (U256.ofNat 2)
+  let diff : BlockDiff :=
+    { accountChanges := ∅
+      accountOrder := []
+      storageChanges := if writeStorage then (∅ : Std.ExtTreeMap Address _).insert address patch else ∅
+      storageAddressOrder := if writeStorage then [address] else []
+      storageSlotOrder := if writeStorage then (∅ : Std.ExtTreeMap Address _).insert address [slot] else ∅
+      codeChanges := ∅
+      storageClears := if writeStorage then ∅ else (∅ : Std.ExtTreeSet Address).insert address }
+  let (.ok root, reached) := ((w6Backend% replaySuppliedRoot) ctx fixture.parent diff [address]).run
+    (w6Backend% ProviderReadCache.empty) | none
+  let addresses := (w6Backend% ProviderReadCache.addresses) reached
+  let tries := (w6Backend% ProviderReadCache.tries) reached
+  let rootOf (trie : IncrementalMPT) : Hash32 := Id.run (mptRoot consts.emptyTrieRoot trie)
+  return root == expected && addresses.size == 1 && tries.size == 1 &&
+    addresses[address]? == some fixture.oldStorage &&
+    tries[fixture.parent]?.map rootOf == some fixture.parent
+  ) : Option Bool).getD false
+
+private def checkImplicitAbsence : Bool := ((do
+  let consts := HashConsts.query (m := Id)
+  let parent := consts.emptyTrieRoot
+  let address := Address.ofNat 1
+  let nodes : NodeDB := ⟨∅⟩
+  let ctx := (w6Backend% ReadContext.mk) consts nodes
+  let diff : BlockDiff :=
+    { accountChanges := ∅
+      accountOrder := []
+      storageChanges := ∅
+      storageAddressOrder := []
+      storageSlotOrder := ∅
+      codeChanges := ∅
+      storageClears := (∅ : Std.ExtTreeSet Address).insert address }
+  let (.ok root, reached) := ((w6Backend% replaySuppliedRoot) ctx parent diff [address]).run
+    (w6Backend% ProviderReadCache.empty) | none
+  let addresses := (w6Backend% ProviderReadCache.addresses) reached
+  let tries := (w6Backend% ProviderReadCache.tries) reached
+  return root == parent && addresses.size == 1 && addresses[address]? == some parent &&
+    tries.size == 1 && tries[parent]?.map (fun trie ↦ trie.secured && trie.root.isNone) == some true
+  ) : Option Bool).getD false
+
+#guard checkImplicitPresent (hash 0xc52543eaebb7e469cb07c5d7fbd280f17d545f03dd2e9f3d3c430da244365db7) true
+
+#guard checkImplicitPresent (hash 0x657584d7b778d0e5cb101ad00d2e9fc3b2e65a899b6f1eee5005c55ff10478e8) false
+
+#guard checkImplicitAbsence
+
 private def replayMissingLeafFixture : Option ReplayFixture :=
   prepareReplay (HashConsts.query (m := Id))
     (fixture absentMissingWire 5461
