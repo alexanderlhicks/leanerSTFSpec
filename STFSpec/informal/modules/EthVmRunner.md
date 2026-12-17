@@ -431,7 +431,7 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 
 | Pinned EELS source | Lean declaration | Domain, effects and ordered failures |
 |---|---|---|
-| `src/ethereum/forks/amsterdam/vm/interpreter.py:438–445` | Private `ordinarySegment` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Follow the actual fetched step in one immutable context. Each continuation passes the reached frame and world to the next iteration. The first frame exit or child suspension returns its exact indexed result and reached world. The supplied fuel counts each attempted fetch, including the final one. Zero fuel produces the F14 internal diagnostic at the current depth before any fetch. A fetched VM fault propagates through the existing VM action. |
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:438–445` | Private `ordinarySegmentWith`, `ordinarySegment` and `ordinarySegmentCounted` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Follow the actual fetched step in one immutable context. Each continuation passes the reached frame and world to the next iteration. The first frame exit or child suspension returns its exact indexed result and reached world. The supplied fuel counts each attempted fetch, including the final one. The counted specialization returns the residual after that fetch. Zero fuel produces the F14 internal diagnostic at the current depth before any fetch. A fetched VM fault propagates through the existing VM action. |
 
 ## 4. Tests
 
@@ -446,9 +446,12 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   repository does not commit these controls, and `prepareTopDispatch` is
   private.
 
-- **Private ordinary segment.** Same-owner laws at `Id` prove the zero fuel
-  result, the complete routing of a single fetch, exclusion of a returned
-  continuation, and preservation of a completed result with more fuel.
+- **Private ordinary segment.** A same-owner law with `[Monad m]` and
+  `[KeccakQuery m]` equates the identity specialization to the complete
+  reference action. Laws at `Id` prove the zero-fuel result, the complete
+  routing of a single fetch, and exclusion of a returned continuation.
+  Increasing fuel preserves a completed result of the uncounted identity
+  specialization.
   Out-of-tree controls check STOP at the final fuel unit, end of code, invalid
   opcode, out-of-gas and REVERT. In the reached STATICCALL suspension they
   check the held PC and stack, target and gas grant, ordered provider reads
@@ -495,15 +498,19 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   writes and retention of the created mark. The installation fault returns the
   exact witness error with one query and the reached account read.
 
-- **Fetched CREATE deployment.** One same-file control fetches six
-  instructions from the prepared child. They are `PUSH1`, `PUSH0` and
+- **Fetched CREATE deployment.** The same-file control uses the counted
+  ordinary segment to fetch six instructions from the prepared child. They
+  are `PUSH1`, `PUSH0` and
   `TSTORE`, then `PUSH1`, `PUSH0` and `RETURN`. The child's one-byte output
   passes through settlement, code installation and parent resume. The control
   checks the child memory and both complete meters, the result address and PC,
   the held stack tail and memory, the empty return buffer, and the installed
   account and code. The transient write appears in the reached child world and
   in the final world, so settlement must start from the reached world. The
-  sender keeps nonce 5 and pays the endowment of 2.
+  sender keeps nonce 5 and pays the endowment of 2. At fuel six and nine,
+  the control repeats the complete observation and checks residuals zero
+  and three. The private payload equality at fuel six includes the complete
+  reached and final worlds.
 
 - **Private message selection.** `MessageDispatch.lean` checks a supplied
   table with an instrumented provider and arbitrary unused VM configuration.
@@ -1045,14 +1052,20 @@ pinned value and the separately coherent F20 topic. This adds no admission
 predicate on arbitrary raw RunnerEnv/FrameCtx, Step/Exec, independent gas laws or
 StateT actions.
 
-**Private ordinary segment (supplied).** Structural recursion decreases the
-explicit Nat fuel only on a reached continuation. At `Id`, the zero and
-successor equations characterize the complete action through `runVmChecked`.
-A VM fault keeps its exact payload inside the checked result. A successful
-frame exit or suspension keeps the exact reached world. Increasing fuel
-preserves a completed result, including a typed VM fault. The segment stops
-at the first child request. The caller still supplies settlement, child
-execution, resumption and the per-frame policy.
+**Private ordinary segment (supplied).** One structural recursion follows
+the reached continuations. At a boundary, a pure completion function takes
+the residual fuel and the indexed result. The identity specialization
+preserves the complete reference action with `[Monad m]` and `[KeccakQuery m]`.
+The counted specialization also returns the fuel left after the boundary fetch.
+At `Id`, the zero and successor equations characterize the complete action
+through `runVmChecked`. A VM fault keeps its exact payload inside the checked
+result. A successful frame exit or suspension keeps the exact reached world.
+Increasing fuel preserves a completed result of the uncounted identity
+specialization, including a typed VM fault. The segment stops at the first
+child request. The counted CREATE stop projection preserves
+the exact terminal frame, output and reached world of the reference loop.
+The composed caller still supplies settlement, child execution, resumption
+and the per-frame policy.
 
 **Structural** [T]: the mutual definition is accepted by `termination_by` with the measure of R-TERM-1 (G3). No `partial`, no global fuel, no helper without its own measure.
 
