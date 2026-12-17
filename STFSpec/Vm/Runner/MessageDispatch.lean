@@ -38,16 +38,75 @@ open STFSpec.Base STFSpec.Hash STFSpec.State STFSpec.Vm.Core STFSpec.Vm.Runner
 open STFSpec.Vm.Instructions
   (ChildOutcome CreateRequest StepResult childCtxOfCreate childFrame resumeAfterCreate step)
 
+/-- Follow fetched continuations until the first frame exit or child suspension, then apply
+`finish` to the remaining fuel and the boundary result. Each fetched action consumes one unit of
+fuel, including the boundary action. Zero fuel returns `fuelExhausted` at the depth of `ctx`. -/
+private def ordinarySegmentWith {m : Type → Type} [Monad m] [KeccakQuery m] {α : Type}
+    (ctx : FrameCtx) (finish : Nat → StepResult ctx → α) :
+    Nat → Frame → VmM m (Except InternalError α)
+  | 0, _ => pure (.error (.fuelExhausted ctx.depth))
+  | fuel + 1, frame => do
+    match ← step ctx frame with
+    | .continue next => ordinarySegmentWith ctx finish fuel next
+    | boundary => pure (.ok (finish fuel boundary))
+
 /-- Follow fetched continuations until the first frame exit or child suspension.
 Each fetched action consumes one unit of fuel, including the boundary action.
 EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:438–445`. -/
 private def ordinarySegment {m : Type → Type} [Monad m] [KeccakQuery m]
+    (ctx : FrameCtx) (fuel : Nat) (frame : Frame) :
+    VmM m (Except InternalError (StepResult ctx)) :=
+  ordinarySegmentWith ctx (fun _ boundary ↦ boundary) fuel frame
+
+/-- Unshared segment action used by the compatibility proof. -/
+private def ordinarySegmentReference {m : Type → Type} [Monad m] [KeccakQuery m]
     (ctx : FrameCtx) : Nat → Frame → VmM m (Except InternalError (StepResult ctx))
   | 0, _ => pure (.error (.fuelExhausted ctx.depth))
   | fuel + 1, frame => do
     match ← step ctx frame with
-    | .continue next => ordinarySegment ctx fuel next
+    | .continue next => ordinarySegmentReference ctx fuel next
     | boundary => pure (.ok boundary)
+
+/-- For every monad with `KeccakQuery`, `ordinarySegment` equals the unshared reference
+action at every fuel and frame. -/
+private theorem ordinarySegment_eq_reference {m : Type → Type} [Monad m] [KeccakQuery m]
+    (ctx : FrameCtx) (fuel : Nat) (frame : Frame) :
+    ordinarySegment (m := m) ctx fuel frame = ordinarySegmentReference ctx fuel frame := by
+  unfold ordinarySegment
+  induction fuel generalizing frame with
+  | zero => rfl
+  | succ fuel ih =>
+    rw [ordinarySegmentWith, ordinarySegmentReference]
+    apply congrArg (fun complete ↦ step ctx frame >>= complete)
+    funext result
+    cases result
+    · exact ih _
+    all_goals rfl
+
+/-- `ordinarySegment` that also returns the fuel left after the boundary action. -/
+private def ordinarySegmentCounted {m : Type → Type} [Monad m] [KeccakQuery m]
+    (ctx : FrameCtx) (fuel : Nat) (frame : Frame) :
+    VmM m (Except InternalError (StepResult ctx × Nat)) :=
+  ordinarySegmentWith ctx (fun left result ↦ (result, left)) fuel frame
+
+/-- On `Id`, the checked run of `ordinarySegmentWith` with fuel `fuel + 1` runs `step` once.
+A VM fault of the step returns that fault. A continuation runs the segment on the next frame
+with `fuel` in the reached world. Any other step result returns `finish fuel` applied to that
+result, with the reached world. -/
+private theorem ordinarySegmentWith_succ {α : Type} (ctx : FrameCtx)
+    (finish : Nat → StepResult ctx → α) (fuel : Nat) (frame : Frame) (world : VmWorld Id) :
+    runVmChecked (ordinarySegmentWith ctx finish (fuel + 1) frame) world =
+      match ((step ctx frame).run world).run with
+      | .error fault => .ok (.error fault)
+      | .ok (.continue next, reached) =>
+        runVmChecked (ordinarySegmentWith ctx finish fuel next) reached
+      | .ok (boundary, reached) => .ok (.ok (finish fuel boundary, reached)) := by
+  rw [runVmChecked_eq, ordinarySegmentWith, StateT.run_bind, ExceptT.run_bind]
+  cases observed : ((step ctx frame).run world).run with
+  | error _ => rfl
+  | ok pair =>
+    obtain ⟨result, reached⟩ := pair
+    cases result <;> rfl
 
 /-- On `Id`, the checked run of `ordinarySegment` with zero fuel returns the internal
 failure `fuelExhausted` at the depth of `ctx`. -/
@@ -64,13 +123,8 @@ private theorem ordinarySegment_succ (ctx : FrameCtx) (fuel : Nat)
       match ((step ctx frame).run world).run with
       | .error fault => .ok (.error fault)
       | .ok (.continue next, reached) => runVmChecked (ordinarySegment ctx fuel next) reached
-      | .ok (boundary, reached) => .ok (.ok (boundary, reached)) := by
-  rw [runVmChecked_eq, ordinarySegment, StateT.run_bind, ExceptT.run_bind]
-  cases observed : ((step ctx frame).run world).run with
-  | error _ => rfl
-  | ok pair =>
-    obtain ⟨result, reached⟩ := pair
-    cases result <;> rfl
+      | .ok (boundary, reached) => .ok (.ok (boundary, reached)) :=
+  ordinarySegmentWith_succ ctx (fun _ boundary ↦ boundary) fuel frame world
 
 /-- On `Id`, if the checked run of `ordinarySegment` with `fuel` returns `result` without an
 internal failure, then the checked run with any `larger` fuel, where `fuel ≤ larger`,
@@ -1815,16 +1869,21 @@ private def fetchedWorld : VmWorld Id :=
     rev.accountOrder := (tx.rev.accountOrder.record sender).record target
     obs.accountReads := (tx.obs.accountReads.insert sender).insert target }⟩
 
-private def runFetchedChild (child : FrameCtx) :
+/-- Original fetched stop loop and CREATE control used by the payload proof. -/
+private def runFetchedChildReference (child : FrameCtx) :
     Nat → Frame → VmWorld Id → Option (Frame × Bytes × VmWorld Id)
   | 0, _, _ => none
   | fuel + 1, frame, world =>
     match (runCreationAction (m := Id) (step child frame) world).toOption with
-    | some (.continue next, after) => runFetchedChild child fuel next after
+    | some (.continue next, after) => runFetchedChildReference child fuel next after
     | some (.stop terminal bytes, after) => some (terminal, bytes, after)
     | _ => none
 
-private def driveFetchedCreation :
+/-- The fetched CREATE control through the reference stop loop with fuel six. Prepare the
+child, run it to its stop, settle the child and finish the creation in the parent. The result
+is `none` when a phase fails, the child does not stop, or its committed state-gas spill is
+nonzero. -/
+private def driveFetchedCreationReference :
     Option (FrameResult × VmWorld Id × Frame × VmWorld Id) := do
   let cfg := { ctlCfg with
     costs.opcodePush := 3, costs.opcodePush0 := 2,
@@ -1834,7 +1893,7 @@ private def driveFetchedCreation :
   let child := childCtxOfCreate ctx fetchedRequest (by decide)
   let (prepared, opened) ← (runCreationAction (m := Id)
     (prepareCreationChild ctx fetchedHeld fetchedRequest (by decide)) fetchedWorld).toOption
-  let (terminal, bytes, reached) ← runFetchedChild child 6 prepared.message.frame opened
+  let (terminal, bytes, reached) ← runFetchedChildReference child 6 prepared.message.frame opened
   let output : FrameResult := ⟨terminal, bytes, none⟩
   if spill : terminal.gasMeter.stateGasCommittedSpill = 0 then
     let (settled, world) ← (runCreationAction (m := Id)
@@ -1846,7 +1905,101 @@ private def driveFetchedCreation :
   else
     none
 
-#guard match driveFetchedCreation with
+/-- Run the counted ordinary segment and keep only a `stop` boundary. Return its terminal frame,
+output and reached world with the fuel left after the boundary action. -/
+private def countedFetchedStop (ctx : FrameCtx) (fuel : Nat) (frame : Frame)
+    (world : VmWorld Id) : Option ((Frame × Bytes × VmWorld Id) × Nat) :=
+  match runVmChecked (ordinarySegmentCounted ctx fuel frame) world with
+  | .ok (.ok ((.stop terminal output, left), reached)) => some ((terminal, output, reached), left)
+  | _ => none
+
+/-- Dropping the residual fuel from `countedFetchedStop` gives the reference stop loop at every
+fuel, frame and world. -/
+private theorem countedFetchedStop_erases (ctx : FrameCtx) (fuel : Nat) (frame : Frame)
+    (world : VmWorld Id) :
+    (countedFetchedStop ctx fuel frame world).map Prod.fst =
+      runFetchedChildReference ctx fuel frame world := by
+  induction fuel generalizing frame world with
+  | zero => rfl
+  | succ fuel ih =>
+    rw [countedFetchedStop, ordinarySegmentCounted, ordinarySegmentWith_succ,
+      runFetchedChildReference]
+    unfold runCreationAction
+    cases fetched : ((step ctx frame).run world).run with
+    | error _ => rfl
+    | ok pair =>
+      obtain ⟨result, reached⟩ := pair
+      cases result with
+      | «continue» next => exact ih next reached
+      | stop _ _ | revert _ _ | halt _ _ | call _ _ _ _ | create _ _ _ _ => rfl
+
+/-- The fetched CREATE control through the counted segment with the given fuel. It returns the
+complete observation and the fuel left after the child's stop. The result is `none` when a
+phase fails, the child does not stop, or its committed state-gas spill is nonzero. -/
+private def driveCountedCreation (fuel : Nat) :
+    Option ((FrameResult × VmWorld Id × Frame × VmWorld Id) × Nat) := do
+  let cfg := { ctlCfg with
+    costs.opcodePush := 3, costs.opcodePush0 := 2,
+    costs.memoryPerWord := 3, costs.opcodeTstore := 100 }
+  let ctx := { testContext cfg none false with
+    systemAddress := Address.ofNat 0xfffffffffffffffffffffffffffffffffffffffe }
+  let child := childCtxOfCreate ctx fetchedRequest (by decide)
+  let (prepared, opened) ← (runCreationAction (m := Id)
+    (prepareCreationChild ctx fetchedHeld fetchedRequest (by decide)) fetchedWorld).toOption
+  let ((terminal, bytes, reached), left) ←
+    countedFetchedStop child fuel prepared.message.frame opened
+  let output : FrameResult := ⟨terminal, bytes, none⟩
+  if spill : terminal.gasMeter.stateGasCommittedSpill = 0 then
+    let (settled, world) ← (runCreationAction (m := Id)
+      (settleNonTop prepared.message.snapshot output spill) reached).toOption
+    let (done, final) ← (runCreationAction (m := Id)
+      (finishPreparedCreation cfg fetchedHeld fetchedRequest (by decide) prepared
+        (settled.val.toChildOutcome settled.property)) world).toOption
+    return ((output, reached, done.val, final), left)
+  else
+    none
+
+/-- The fetched CREATE control at fuel six without its residual fuel. -/
+private def driveFetchedCreation :
+    Option (FrameResult × VmWorld Id × Frame × VmWorld Id) :=
+  (driveCountedCreation 6).map Prod.fst
+
+/-- The counted fetched CREATE control at fuel six equals the reference control, including
+the reached and final worlds. -/
+private theorem driveFetchedCreation_eq_reference :
+    driveFetchedCreation = driveFetchedCreationReference := by
+  unfold driveFetchedCreation driveCountedCreation driveFetchedCreationReference
+  dsimp only
+  change (Prod.fst <$> (_ : Option ((FrameResult × VmWorld Id × Frame × VmWorld Id) × Nat))) = _
+  rw [map_bind]
+  apply congrArg (fun continuation ↦ Option.bind _ continuation)
+  funext preparedWorld
+  obtain ⟨prepared, opened⟩ := preparedWorld
+  let cfg := { ctlCfg with
+    costs.opcodePush := 3, costs.opcodePush0 := 2,
+    costs.memoryPerWord := 3, costs.opcodeTstore := 100 }
+  let ctx := { testContext cfg none false with
+    systemAddress := Address.ofNat 0xfffffffffffffffffffffffffffffffffffffffe }
+  let child := childCtxOfCreate ctx fetchedRequest (by decide)
+  have erase := countedFetchedStop_erases child 6 prepared.message.frame opened
+  change _ = (runFetchedChildReference child 6 prepared.message.frame opened >>= _)
+  rw [← erase]
+  have some_bind {α β : Type} (value : α) (next : α → Option β) :
+      (some value >>= next) = next value := rfl
+  cases countedFetchedStop child 6 prepared.message.frame opened with
+  | none => rfl
+  | some stop =>
+    obtain ⟨⟨terminal, output, reached⟩, left⟩ := stop
+    simp only [Option.map_some, some_bind]
+    by_cases zero : terminal.gasMeter.stateGasCommittedSpill = 0
+    · simp only [dite_eq_left zero, map_bind, map_pure]
+    · simp only [dite_eq_right zero]
+      rfl
+
+/-- Check the child stop, the resumed parent and the final world of the fetched CREATE control. -/
+private def checkFetchedCreation
+    (result : Option (FrameResult × VmWorld Id × Frame × VmWorld Id)) : Bool :=
+  match result with
   | some (terminal, reached, parent, final) =>
     let target := fetchedRequest.contractAddress
     let slot : Bytes32 := FixedBytes.ofNat 0
@@ -1866,6 +2019,14 @@ private def driveFetchedCreation :
         account.nonce == 1 && account.balance == U256.ofNat 3 && account.codeHash == digest) &&
       (final.tx.rev.accountWrites[fetchedRequest.caller]?).join.any (fun account ↦
         account.nonce == 5 && account.balance == U256.ofNat 18)
+  | none => false
+
+#guard checkFetchedCreation driveFetchedCreation
+
+#guard (driveCountedCreation 6).map Prod.snd == some 0
+
+#guard match driveCountedCreation 9 with
+  | some (result, left) => left == 3 && checkFetchedCreation (some result)
   | none => false
 
 end FetchedCreationControl
