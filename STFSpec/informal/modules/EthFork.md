@@ -1,6 +1,6 @@
 # `EthFork`: the Amsterdam composition
 
-*Status: informal specification, draft; Amsterdam block, transaction, system-address, VM parameter, input wire-limit and schema identifier values supplied; `config`, the precompile table and block execution unimplemented. Date: 2026-12-15. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft; Amsterdam block, transaction, system-address, VM parameter, input wire-limit, schema identifier and request tag values supplied; `config`, the precompile table and block execution unimplemented. Date: 2026-12-16. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F8, F9, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D13, D17, D21 · questions: B8 (Q1/Q26/Q43), B11, Q5, Q8, Q83, Q135.*
 
 Line references are to `src/ethereum/forks/amsterdam/`. **[V]** means read (or evaluated) at the pin; **[I]** means an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -67,6 +67,9 @@ It exports one configured entry point, `Amsterdam.executeBlock`, for `EthStatele
   
   Only Amsterdam modules exist (D3). The bpo5 `PrevHeader` type in `EthBlock` is the only previous-fork artefact.
 - **R-F7 (composition).** `Amsterdam.executeBlock consts := EthBlock.executeBlock Amsterdam.config consts`. `EthStateless` must call only this, never `EthBlock.executeBlock` with another config.
+  The selected configuration supplies the deposit event topic and request
+  tags (§§3 and 5, F8). The Stateless request group encoder reads the same
+  Fork tag record.
 - **R-F8 (fork metadata).**
   - `forkCriteria = Unscheduled(order_index = 3)` (`__init__.py:43`) is recorded as data only. The guest never consults it: the reference excludes fork-activation checks (CONTRACT §5, `stateless.py` comment), and so does the spec.
   - `applyFork` (`fork.py:165`) is the identity on `BlockChain σ`. It is used by `EthConformance` only if a transition fixture is ever driven through the full-state path.
@@ -95,7 +98,17 @@ It exports one configured entry point, `Amsterdam.executeBlock`, for `EthStatele
 | `forks/amsterdam/transactions.py::ACCESS_LIST_STORAGE_KEY_FLOOR_TOKENS` | 77 | `STFSpec.Fork.Amsterdam.txParams.accessListStorageKeyFloorTokens` | 128 (EIP-7981) |
 | `forks/amsterdam/requests.py::DEPOSIT_CONTRACT_ADDRESS` | 49 | `STFSpec.Fork.Amsterdam.systemAddrs.depositContract` | mainnet `0x00000000219a…05fa` |
 | `forks/amsterdam/requests.py::DEPOSIT_EVENT_SIGNATURE_HASH` | 60–62 | `STFSpec.Fork.Amsterdam.depositEventSignatureHash` in `STFSpec/Fork/Amsterdam.lean` | The private equality checks all 32 bytes in source order. EthBlock R-RQ owns the filter and caller. |
+| `forks/amsterdam/requests.py::DEPOSIT_REQUEST_TYPE` | 71 | private `DEPOSIT_REQUEST_TYPE` backing `Amsterdam.requestTags.deposit` | `0x00` |
+| `forks/amsterdam/requests.py::WITHDRAWAL_REQUEST_TYPE` | 78 | private `WITHDRAWAL_REQUEST_TYPE` backing `Amsterdam.requestTags.withdrawal` | `0x01` |
+| `forks/amsterdam/requests.py::CONSOLIDATION_REQUEST_TYPE` | 86 | private `CONSOLIDATION_REQUEST_TYPE` backing `Amsterdam.requestTags.consolidation` | `0x02` |
+| `forks/amsterdam/requests.py::BUILDER_DEPOSIT_REQUEST_TYPE` | 93 | private `BUILDER_DEPOSIT_REQUEST_TYPE` backing `Amsterdam.requestTags.builderDeposit` | `0x03` |
+| `forks/amsterdam/requests.py::BUILDER_EXIT_REQUEST_TYPE` | 100 | private `BUILDER_EXIT_REQUEST_TYPE` backing `Amsterdam.requestTags.builderExit` | `0x04` |
 | `forks/amsterdam/__init__.py::FORK_CRITERIA` | 43 | `forkCriteria` | `Unscheduled(order_index=3)`; unused by the guest (O-exclusion) |
+
+`STFSpec/Fork/Amsterdam/RequestTags.lean` supplies the five private
+`UInt8` constants and the public record `Amsterdam.requestTags`. The
+Stateless group encoder uses that record. Configuration assembly and the
+Block request caller remain open.
 
 ### Supplied Amsterdam input schema identifiers
 
@@ -284,6 +297,14 @@ is not a benchmark, configuration assembly or behaviour/readiness result.
   - R-F2 has private public-facade exact type/complete record controls, all 160 actual address bytes and each independent budget (§3); the out-of-tree interpreted full-table comparison retains field order. Consumer controls remain separate.
   - R-F4 currently supplied VM values have the complete independent literal, interpreted guard, public-import and native-reader controls listed in §3. R-F3 has all three actual projection guards and the private complete-record control in §3. R-F1 has all three actual public projection/triple controls and the two owner-private operand guards in §3; inspect the actual subtraction expression separately. The separate state amount observations remain to be implemented and checked.
   - R-F2 byte contents are supplied above. Both config.system/config.runnerEnv projections (F8) remain future checks. Actual context/child/producer controls remain future work at Runner/Instructions; the local pure helper controls are supplied by EthVmCore §3.
+  - Out-of-tree request configuration controls (F8) check the complete
+    deposit topic, all five tag projections and the privacy of the constants
+    through the Fork facade. Both pinned interpreter modes agree on the source
+    bytes. A local assembly supplies those values alongside a caller-supplied
+    table. The repository does not commit these controls. The committed
+    `BlockConfigChecks.lean` controls cover the constructor, projections,
+    updates and reconstruction of the two new fields. The actual selected
+    configuration and its projection laws remain open.
   - `precompiles.addresses` equals the 18-element set.
   - `maxRlpBlockSize = 8 388 608` (supplied: `AmsterdamBlockParamsGuards.lean`).
   - Each discharge lemma of §7 as a `decide`-free `#guard` on the concrete numbers.
@@ -325,6 +346,7 @@ def blockParams : Block.BlockParams :=
     maxRlpBlockSize := MAX_BLOCK_SIZE - SAFETY_MARGIN }  -- R-F1 supplied
 def systemAddrs : Block.SystemAddrs              -- complete R-F2 supplied; values in §2
 def depositEventSignatureHash : Base.Hash32     -- complete source bytes in §3
+def requestTags : Block.RequestTags             -- supplied selected record
 def txParams : Block.TxParams :=
   { blobCountLimit := 6, accessListAddressFloorTokens := 80,
     accessListStorageKeyFloorTokens := 128 }       -- R-F3 supplied
@@ -339,7 +361,8 @@ theorem vmLimits_depth : vmConfig.limits.stackDepthLimit = Vm.Core.STACK_DEPTH_L
 def precompiles {m} [Monad m] [KeccakQuery m] : Vm.Core.PrecompileTable m := STFSpec.Precompiles.table vmConfig  -- R-F5; EthVmCore's record (lookup, addresses, lookup_iff, meter_law)
 def config {m} [Monad m] [KeccakQuery m] : Block.BlockConfig m :=
   { gas := gasCosts, stateGas := stateGasCosts, block := blockParams,
-    tx := txParams, system := systemAddrs, precompiles := precompiles, limits := vmConfig.limits }
+    tx := txParams, system := systemAddrs, depositEventSignatureHash := depositEventSignatureHash,
+    precompiles := precompiles, limits := vmConfig.limits, requestTags := requestTags }
 def executeBlock {m} [Monad m] [KeccakQuery m] (consts : HashConsts) :=
   Block.executeBlock (m := m) config consts  -- R-F7, the only entry for EthStateless
 def stateTransition := Block.stateTransition config   -- full-state path, at m := Id
@@ -388,6 +411,14 @@ the raw projection. The future Fork assembly establishes
 `config.system.systemAddress = systemAddrs.systemAddress` and
 `config.runnerEnv.systemAddress = systemAddrs.systemAddress`. The concrete
 address consists of nineteen `ff` bytes followed by `fe` (R-F2). Combined with the Runner creation and Instructions child equations, intended Amsterdam contexts supply the exact address to both producers. Their source refinement separately uses the correct F20 topic. The raw records and local helper laws remain arbitrary; this construction/source agreement adds no global raw admission predicate, runtime check, gas/fuel premise or extra HashConsts field.
+
+**Selected request configuration (F8, pending).** The private construction
+law gives `config.depositEventSignatureHash = depositEventSignatureHash`
+and `config.requestTags = requestTags`. The value laws compare the full topic
+and each tag with its exact pinned bytes (§3). The Block and Stateless
+request producers use the same selected identifiers. These are properties of
+the intended Amsterdam construction and admit arbitrary raw Block records
+at their local interfaces.
 
 `Block.BlockConfig.WellFormed cfg` collects the hypotheses generic block proofs take. `Amsterdam.config_wf` discharges each by computation on the constants. [C]
 
@@ -445,6 +476,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Input wire limits.** The five Fork-owned values and private complete facade controls are supplied (§3). The selected R2 decoder reads these members. Its canonicality proof uses the actual schemas owned by EthStateless and the Withdrawal member schema owned by EthBlock. Header validation and guest routing remain EthStateless obligations.
 - **Block parameters:** complete R-F1 data, the actual private subtraction operands and all five quantity controls are supplied (§3); raw construction remains unrestricted in EthBlock. Size/base-fee consumers, division safety, full BlockConfig/WF/coherence and index adequacy remain open.
 - **System address assembly (F8):** the concrete R-F2 value and complete private twenty-byte/budget controls are supplied (§3). Selected config assembly, use of the supplied raw projection at actual runner entries, context and child transport, and both producer refinements remain open. Require all twenty literal bytes, complete output logs and independently varied synthetic address/topic controls at consumer owners; the raw SystemAddrs provider and unchanged implemented VmConfig values do not discharge these obligations.
+- **F8 request configuration assembly.** Supply the selected topic, private tag
+  constants and public tag record (§3). Prove the exact selected config
+  projections (§7). EthBlock and EthStateless own actual consumer wiring.
 - **Transaction parameters:** complete R-F3 data and private full-field controls are supplied (§3); raw construction remains unrestricted in EthBlock. Admission/intrinsic costing, full BlockConfig/WF and blob-budget specialization remain open.
 - **Fork activation is excluded** (CONTRACT §5). `forkCriteria` is unscheduled at the pin, and the guest never checks the payload timestamp against any activation. This is a deliberate exclusion that follows the reference, and the L1 consumer must supply activation/chain anchoring outside this guest.
 - **EIP-7997 (deterministic factory)** is listed in `__init__.py:15` but has no code in the Amsterdam package [V, by grep]. There is no `apply_fork` irregularity and no predeploy insertion. The fixture area `eip7997_deterministic_factory_contract` (21) presumably relies on pre-state allocation [I, not checked].

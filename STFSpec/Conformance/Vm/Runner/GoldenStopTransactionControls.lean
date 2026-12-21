@@ -91,7 +91,8 @@ private def runner : RunnerEnv Trace :=
 private def config : BlockConfig Trace :=
   ⟨STFSpec.Fork.Amsterdam.gasCosts, STFSpec.Fork.Amsterdam.stateGasCosts,
     STFSpec.Fork.Amsterdam.blockParams, STFSpec.Fork.Amsterdam.txParams,
-    STFSpec.Fork.Amsterdam.systemAddrs, precompiles, STFSpec.Fork.Amsterdam.vmLimits⟩
+    STFSpec.Fork.Amsterdam.systemAddrs, hash 7, precompiles, STFSpec.Fork.Amsterdam.vmLimits,
+    ⟨255, 254, 253, 252, 251⟩⟩
 
 private def blockEnv : BlockEnvironment where
   chainId := U64.ofNat 1

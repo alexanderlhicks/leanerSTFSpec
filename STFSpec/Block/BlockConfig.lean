@@ -19,6 +19,19 @@ namespace STFSpec.Block
 
 open STFSpec.Vm.Core STFSpec.Vm.Runner
 
+/-- Caller-supplied wire tags for the five execution request groups. -/
+structure RequestTags where
+  /-- Tag of the deposit request group. -/
+  deposit : UInt8
+  /-- Tag of the withdrawal request group. -/
+  withdrawal : UInt8
+  /-- Tag of the consolidation request group. -/
+  consolidation : UInt8
+  /-- Tag of the builder deposit request group. -/
+  builderDeposit : UInt8
+  /-- Tag of the builder exit request group. -/
+  builderExit : UInt8
+
 /-- Caller-supplied block policy, costs and certified precompile table. -/
 structure BlockConfig (m : Type → Type) [Monad m] where
   /-- Complete execution gas schedule. -/
@@ -31,10 +44,14 @@ structure BlockConfig (m : Type → Type) [Monad m] where
   tx : TxParams
   /-- Supplied system addresses and budgets. -/
   system : SystemAddrs
+  /-- First topic of a deposit event under the supplied configuration. -/
+  depositEventSignatureHash : Base.Hash32
   /-- Original table with its lookup-domain and meter certificates. -/
   precompiles : PrecompileTable m
   /-- Complete VM limits. -/
   limits : VmLimits
+  /-- Supplied tag for each execution request group. -/
+  requestTags : RequestTags
 
 /-- Construct the F8/Q83 runner environment from the supplied fields. -/
 def BlockConfig.runnerEnv {m : Type → Type} [Monad m] (cfg : BlockConfig m) : RunnerEnv m where

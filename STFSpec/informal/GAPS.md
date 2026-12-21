@@ -1670,6 +1670,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   adapter (EthVmRunner R-LOOP-3 and §7) into the checked caller and
   settlement remain open.
 
+- **F8 request configuration migration.** The two raw BlockConfig fields and
+  RequestTags record are supplied with constructor, projection, copy and
+  runner-configuration controls (§§3–5 and 7). EthFork supplies the selected
+  values. Connect them to the ordered R-RQ action with its reached failure and append law
+  (§§2.10 and 7).
+
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **Block parameters:** the raw three-field `BlockParams` is supplied (§3), with all five R-F1 source quantities owned by EthFork. Actual block-size and header consumers, selected Fork configuration, coherence and index adequacy remain open.
@@ -1756,6 +1762,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Input wire limits.** The five Fork-owned values and private complete facade controls are supplied (§3). The selected R2 decoder reads these members. Its canonicality proof uses the actual schemas owned by EthStateless and the Withdrawal member schema owned by EthBlock. Header validation and guest routing remain EthStateless obligations.
 - **Block parameters:** complete R-F1 data, the actual private subtraction operands and all five quantity controls are supplied (§3); raw construction remains unrestricted in EthBlock. Size/base-fee consumers, division safety, full BlockConfig/WF/coherence and index adequacy remain open.
 - **System address assembly (F8):** the concrete R-F2 value and complete private twenty-byte/budget controls are supplied (§3). Selected config assembly, use of the supplied raw projection at actual runner entries, context and child transport, and both producer refinements remain open. Require all twenty literal bytes, complete output logs and independently varied synthetic address/topic controls at consumer owners; the raw SystemAddrs provider and unchanged implemented VmConfig values do not discharge these obligations.
+- **F8 request configuration assembly.** Supply the selected topic, private tag
+  constants and public tag record (§3). Prove the exact selected config
+  projections (§7). EthBlock and EthStateless own actual consumer wiring.
 - **Transaction parameters:** complete R-F3 data and private full-field controls are supplied (§3); raw construction remains unrestricted in EthBlock. Admission/intrinsic costing, full BlockConfig/WF and blob-budget specialization remain open.
 - **Fork activation is excluded** (CONTRACT §5). `forkCriteria` is unscheduled at the pin, and the guest never checks the payload timestamp against any activation. This is a deliberate exclusion that follows the reference, and the L1 consumer must supply activation/chain anchoring outside this guest.
 - **EIP-7997 (deterministic factory)** is listed in `__init__.py:15` but has no code in the Amsterdam package [V, by grep]. There is no `apply_fork` irregularity and no predeploy insertion. The fixture area `eip7997_deterministic_factory_contract` (21) presumably relies on pre-state allocation [I, not checked].
@@ -1835,8 +1844,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Execution request group encoding.** Sections 3–5 and 7 supply the public
   group encoder, its private complete byte model, and full-group controls.
-  The inverse parser, payload header and guest integration, and measured cost
-  remain open.
+  The shared Fork tag record supplies the F8 transport. The inverse parser,
+  payload header and guest integration, and measured cost remain open.
 
 - **Implemented raw payload/request carriers.** The exact nineteen-field
   ExecutionPayload and four-field NewPayloadRequest over actual provider types,

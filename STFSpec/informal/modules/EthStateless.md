@@ -1,7 +1,7 @@
 # `EthStateless`: the stateless guest (bytes → bytes), payload validation and header chain
 
 *Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer, zero sentinel, selected input decoder with its canonicality proof, execution request group encoder, R4 header-chain validator, private R5 witness context, R7 direct block-hash check, ordered versioned-hash guard and checked adapter with its member law, private R7 payload preparation and checked handoff, nominal payload error carrier and guest outcome projection supplied. Guest execution remains open. Date: 2026-12-16. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F4, F6, F13, F14, F18, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D13, D14, D18, D19 · questions: B12 (Q4), Q5, Q6/Q20, Q80, Q81, Q87, Q88, Q141, Q142, Q143, O2, O13.*
+*Navigation: interface findings F1, F2, F4, F6, F8, F13, F14, F18, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D13, D14, D18, D19 · questions: B12 (Q4), Q5, Q6/Q20, Q80, Q81, Q87, Q88, Q141, Q142, Q143, O2, O13.*
 
 Source references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** marks a claim checked by reading the pinned source or by running the pinned EELS or the pinned fixtures (environment and reproduction: [REVIEW §2](../REVIEW.md)); **[I]** marks an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -163,7 +163,7 @@ The payload's BAL bytes are only hashed at this level; `execute_block` compares 
 | `forks/amsterdam/execution_engine/requests.py::BuilderDepositRequest` | 77 | `BuilderDepositRequest` (`STFSpec/Stateless/RequestItems.lean`) | supplied raw carrier; exact constructor/projection domain and private clients below |
 | `forks/amsterdam/execution_engine/requests.py::BuilderExitRequest` | 89 | `BuilderExitRequest` (`STFSpec/Stateless/RequestItems.lean`) | supplied raw carrier; exact constructor/projection domain and private clients below |
 | `forks/amsterdam/execution_engine/requests.py::ExecutionRequests` | 99 | `ExecutionRequests` (`STFSpec/Stateless/ExecutionRequests.lean`) | supplied unrestricted five-array carrier; actual Q81 dictionary and certificates below |
-| `forks/amsterdam/execution_engine/requests.py::encode_execution_requests` | 148–170 | `encodeExecutionRequests` (supplied) | One tag followed by the complete fixed SSZ items in each nonempty group, in ascending tag order. |
+| `forks/amsterdam/execution_engine/requests.py::encode_execution_requests` | 148–170 | `encodeExecutionRequests` (supplied) | One tag followed by the complete fixed SSZ items in each nonempty group, in ascending tag order. Using the shared Fork values (F8) remains open. |
 
 **Supplied nominal payload errors.** `STFSpec/Stateless/PayloadError.lean`
 defines the four §5 constructors and exports them through `STFSpec.Stateless`.
@@ -310,7 +310,10 @@ tag and concatenates the complete fixed item encodings in array order, including
 duplicates. The five item layouts have widths 192, 76, 116, 184 and 68 bytes,
 respectively, from their existing fields. The group format adds one tag byte.
 Private equations compare the packed fold and complete group list with ordered
-byte concatenation. The inverse parser and payload integration remain open.
+byte concatenation. The encoder and its private whole-list model use all
+five projections of `STFSpec.Fork.Amsterdam.requestTags` (F8). The public
+`encodeExecutionRequests` signature and complete item encodings are preserved.
+The inverse parser and payload integration remain open.
 
 **Supplied raw payload and request.** `STFSpec/Stateless/Payload.lean`, exported
 by `STFSpec.Stateless`, supplies exactly the two nominal structures in §5.
@@ -1091,7 +1094,11 @@ check sixteen selected pinned fixture records and five constructed cases in
 both Python modes. These compare complete group bytes across all five tags,
 including withdrawal and consolidation groups. The fixture comparisons also
 check the resulting requests hash. The repository does not commit these
-comparisons.
+comparisons. After the F8 migration, the committed group guards exercise the
+encoder, which reads each tag from the shared Fork record, against literal
+tags 0 to 4. An out-of-tree rerun repeats the commitment comparisons. The
+repository does not commit this rerun. The actual selected Block
+configuration remains a separate assembly obligation.
 
 **Payload withdrawals root controls.** `PayloadWithdrawalsRootControls.lean`
 builds an unsecured trie from captured Amsterdam withdrawal lists in
@@ -1954,7 +1961,10 @@ an outcome as input, makes no queries and selects no validation phase.
   array, with tags `0x00` through `0x04` in ascending order and bodies formed by
   concatenating the fixed item bytes in their original order
   (`execution_engine/requests.py:148–170`). The private fold and group model laws
-  give the complete byte sequence. The inverse
+  give the complete byte sequence from the selected Fork projections.
+  The private `encodeExecutionRequests_selectedTags` equation identifies
+  the whole output with the original literal action for every request.
+  The inverse
   `decodeExecutionRequests ∘ encodeExecutionRequests = .ok` (`EthConformance`)
   remains open.
 - [C] **L-payload-header (Q142).** The two private checked action equations
@@ -2188,8 +2198,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Execution request group encoding.** Sections 3–5 and 7 supply the public
   group encoder, its private complete byte model, and full-group controls.
-  The inverse parser, payload header and guest integration, and measured cost
-  remain open.
+  The shared Fork tag record supplies the F8 transport. The inverse parser,
+  payload header and guest integration, and measured cost remain open.
 
 - **Implemented raw payload/request carriers.** The exact nineteen-field
   ExecutionPayload and four-field NewPayloadRequest over actual provider types,
