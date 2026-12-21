@@ -1832,6 +1832,19 @@ The approved handoff preserves the order of the empty-wire and block-hash checks
 the first indexed decoder error and the distinct sequence mismatch. Constructing
 the block still runs the header action before converting its transaction wires.
 
+**Deposit receipt scan options (Q144).** DECISIONS Q144 owns the
+selection. EthBlock R-RQ and §§5 and 7 own the certificate and the scan.
+
+| Option | Scan input | Proof obligation |
+|---|---|---|
+| A. Certify the produced receipt bytes | Scan the dense receipts in order with an erased certificate on the actual sequence. | Show the complete stored bytes come from the ordered producer and meet Q47 on each assembled receipt. |
+| B. Check raw receipt bytes | Scan any dense array and add an indexed receipt decoder error. | Choose a raw format and outcome with explicit source correspondence. Normal and optimized EELS differ on malformed bytes. |
+| C. Scan the log rope | Read the chronological log rope from BlockOutput. | Prove equality with the complete receipt logs in reached contexts and validate the representation cost under D25. |
+
+A uses the existing deposit extraction errors. A later receipt is decoded
+only after the current receipt's log scan succeeds. The existing source
+correspondence and R-PT producer obligations remain in EthBlock.
+
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).
