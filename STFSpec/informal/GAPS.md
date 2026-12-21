@@ -71,7 +71,7 @@ evm-asm's per-opcode theorems use `BitVec 256`, so the `structure U256` needs a 
 Several literature items were read at abstract level only; the full text of Allain, Clément, Moine & Scherer, *Snapshottable Stores* (ICFP 2024), was not accessible. The first-pass benchmark numbers remain provisional, and some must not be cited: the first-pass 256-bit word timings predate a limb-multiplier carry fix and fold a checksum into the timed loop, and the other first-pass figures are orders of magnitude only.
 
 ### X10. The witness post-state root depends on write order and on earlier lookups
-- **Order.** EELS applies account changes in first-write order, with inserts and deletes interleaved (`witness_state.py:199–200`). A delete that collapses a branch onto a missing sibling fails before an insert under that branch, and succeeds after it (run by the EthState/EthStateWitness authors). Storage tries apply non-zero writes, then zero writes, each in first-write order. `BlockDiff` carries the account, storage-address and slot orders (B1). Their clear/rollback/merge laws are outstanding, and so is the iteration order of storage clears (DECISIONS F7, open).
+- **Order.** EELS applies account changes in first-write order, with inserts and deletes interleaved (`witness_state.py:199–200`). A delete that collapses a branch onto a missing sibling fails before an insert under that branch, and succeeds after it (run by the EthState/EthStateWitness authors). Storage tries apply non-zero writes, then zero writes, each in first-write order. `BlockDiff` carries the account, storage-address and slot orders (B1). Their clear, rollback and merge laws are outstanding. Production order for W6 step 3 still needs the F7 proof (EthStateWitness W8).
 - **Earlier lookups.** For changed accounts, the storage root comes from a cache filled by earlier lookups, and is the empty root if the address was never looked up. This is safe only because every account write is preceded by a lookup: an invariant to prove (COMPOSITION §3, item 2).
 
 ### X11. Reference acceptance is not canonical
@@ -93,7 +93,7 @@ All 24 module documents and COMPOSITION contain conditional arguments. Implement
 ### X15. Open interface obligations from the interface prototype
 Implementation and proof obligations remain from the interface prototype (DECISIONS §3).
 - **F6:** the concrete read-memo policy is adopted. Its implementation and refinement remain open (EthStateWitness §10).
-- **F7:** the iteration order of storage clears in the witness root replay (EthState, EthStateWitness). It must agree on failures and observations, not only on roots.
+- **F7:** production order for W6 step 3 remains open. EthStateWitness W8 gives the approved standards for reached cross-schedule results and matching-schedule diagnostics and observations.
 - **O2:** the proof that request-root computation cannot fail on decoded values (EthStateless).
 
 **Owners:** as listed.
@@ -360,9 +360,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   class and reflection admission, correct recursive view construction,
   faithful backing and cache, and the reached stream, child metadata and
   `uint32(scope)` premises (§3). Differential roundtrips for every Amsterdam
-  schema and Q88 boundary remain open. Typed decoding, decoded-request
-  Rootable support, O1/O2/O12/O13, EEST, guest, security, resource and C1–C4
-  gates remain open.
+  schema and Q88 boundary remain open. EthStateless `decodeAdmittedInput`
+  supplies decoded-request Rootable support. Generic typed decoding,
+  O1/O2/O12/O13, EEST, guest, security, resource and C1–C4 gates remain open.
 
 - **Generic schema forward seam (Q81) supplied; certification remains external.**
   The five metadata fields, two direct forward wrappers and complete ordinary
@@ -464,16 +464,19 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   equation and private groups 0–9 in the P family/facade C0–C9 are supplied. Source-only controls are
   UNRUN. Source names/class admission, sparse zero-node contents/root meaning,
   reflection/root widths/hash/global/alias/backing/cache/host premises and whole
-  construction/failure/resource order remain local. Actual decoder/adapter-to-Rootable
-  support, enclosing roots/guest binding, O2/O12/O13, EEST, security, cost and
-  readiness gates remain open. Width alone does not prove source admission;
-  packing supplies no raw-mask injectivity or changed guest accepted domain.
+  construction/failure/resource order remain local. EthStateless
+  `decodeAdmittedInput` supplies the request Rootable proof. Other actual
+  decoder/adapter-to-Rootable support, enclosing roots/guest binding,
+  O2/O12/O13, EEST, security, cost and readiness gates remain open. Width
+  alone does not prove source admission. Packing supplies no raw-mask
+  injectivity or changed guest accepted domain.
 - **Length mix-in limits (Q76).** The two public declarations, complete
   successful-value equation, private lengthP0–lengthP9 and facade C0–C9 are supplied.
   Source-only cases remain UNRUN. Actual standard source class/root/backing/
   endian/hash/global/alias/cache/host premises and whole caller construction/
-  failure/resource order remain separate. Actual decoder/adapter support for Q78
-  and every nested count bound remain open, along with
+  failure/resource order remain separate. EthStateless `decodeAdmittedInput`
+  supplies the request Rootable proof. Other actual decoder/adapter support for
+  Q78 and every nested count bound remain open, along with
   enclosing roots/layout/binding, guest/O2/O12/O13, security, EEST, G/S/W/R/C1–C4
   and readiness gates. No accepted-domain narrowing or new error mapping is adopted.
 - **Progressive helper limits (Q75).** The two public declarations, all-domain
@@ -482,14 +485,18 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   global/alias/cache/per-path zero-table and successful-host premises stay local;
   bulk construction does not prove append/navigation correspondence. Q76 supplies
   the local length mix-in, Q77 the local activity mix-in, and Q78 local Rootable
-  support. Actual schemas/decoder/adapter support, enclosing roots, outcomes,
-  resources/C1–C4, security, EEST, guest and readiness gates remain open.
+  support. EthStateless `decodeAdmittedInput` supplies the request Rootable
+  proof. Other actual schema and decoder/adapter support, enclosing roots,
+  outcomes, resources/C1–C4, security, EEST, guest and readiness gates remain
+  open.
 - **Merkleization limits (Q74).** Physical helper and its full ordinary law,
   private merkleP0–merkleP9 and separate public-only C0–C9 are supplied. Original source-runtime
-  controls remain UNRUN. Q78 supplies local Rootable and its complete law;
-  actual declared-count/class/backing admission, decoder/adapter-to-root-support
-  proofs, typed-root/schema refinement and binding remain open; Q79 supplies
-  the local raw root operation and its complete result law.
+  controls remain UNRUN. Q78 supplies local Rootable and its complete law.
+  EthStateless `decodeAdmittedInput` supplies the request Rootable proof.
+  Actual declared-count/class/backing admission, other
+  decoder/adapter-to-root-support proofs, typed-root/schema refinement and
+  binding remain open. Q79 supplies the local raw root operation and its
+  complete result law.
   The local length/activity mix-ins are supplied separately by Q76/Q77. The guest
   still accepts arbitrary bytes under CONTRACT; execution-invalid supported
   payloads root before inner validation. No O2/O12/O13, error/handler, resource, security or readiness gate closes.
@@ -623,7 +630,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Account-change order** (R6) is preserved by ARCHITECTURE §5.3 and B1; its refinement proof and a committed account-trie regression input remain outstanding. The order-dependence claim is from reading `incremental_mpt.py:746–790` and `witness_state.py:199–200`; no fixture exercises an account-trie collapse whose success depends on order (`eip8025_optional_proofs/test_witness_state_replay_order.py` covers the storage trie's insert-before-delete order only). A regression input must be built.
 - **State errors under O13** (R29): `balanceOverflow` is argued reachable in the ledger from the pinned `U256` semantics [verified by execution] but has no fixture; honest-chain unreachability is an argument, not a proof. `balanceUnderflow` and `storageOnMissingAccount` are unresolved failure-ledger entries. `StateError` cannot be frozen (B14) until they close.
-- **Clear order** (F7, open; §7.5): no clear order in `BlockDiff`, and no proof that the witness step-3 iteration is unobservable.
+- **Witness step-3 order** (F7, §7.5). Prove the reached comparison in EthStateWitness W8 before selecting a production order.
 - **Generic-`m` contract:** `ModelsLookups` and the §7 laws are stated at `PreState Id`; their coupling for a generic oracle monad is open (D5).
 - **Supplied-record lookup support (Q57):** the R8/§5 definition and ordinary private
   positive/negative guards are supplied (§3/§4). The contextual account law at the
@@ -867,27 +874,37 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Backend construction and provider code access** (W1, W5). The local
   code build and successful-read authentication laws are supplied in §7.
   Compose the authenticated databases, parent state root and caller's
-  constants into a backend. Connect the supplied W5 read to the actual
-  provider using its stored constants and table. Agreement, provider
+  constants into a backend and bind the private provider at R5. The private
+  code field uses the supplied constants and code table. Agreement, provider
   availability and guest error classification remain open.
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
-- **Order equivalences** (W8 step 3, which is F7, open; insert/delete groups) are unproved. A minimal example establishes step-4 order dependence [executed at `e1a316a0`]. No fixture in `tests-zkevm@v21.0.0` tests it on the account trie.
+- **Witness step-3 order (F7, W8).** Prove the reached cross-schedule result for the ascending candidate and the matching-schedule typed result and observation comparison. Prove the setter error projection to O4 (W9). Production order, step-1 independence and generic oracle coupling remain open. A minimal example establishes step-4 order dependence [executed at `e1a316a0`]. No fixture in `tests-zkevm@v21.0.0` tests it on the account trie.
 - **Generic action lifetime (Q55).** Prove sequencing at reached W2 decoder calls, successful-result ownership and lifetime, first-failure behavior and
   the adapter. Stable Id results do not prove generic stateful or failing-query
   equivalence.
 - **History condition** (W7) depends on an `EthState` invariant whose formal statement for a pure provider is not settled.
-- **Read-memo integration and refinement (F6).** The private W2 acquisition
-  and raw secured path read are supplied under the fixed-context invariant.
-  Connect W3, W4 and the W5 code read to the runtime provider. Prove the
+- **Read-memo integration and refinement (F6).** The private provider binds
+  W3–W5 and takes a supplied root action. Connect it to the reached runtime
+  execution with the selected W6 action. Prove the
   complete ordered comparison with the mathematical `PreState Id`, including
   the address cache, leaf adapters and rollback scope. Keep W6 replay
   acquisitions fresh. Outer runtime construction and projection, relative
   costs, replacement checks, backend availability and W1/S2 remain open.
-- **Leaf-failure fidelity.** CONTRACT O4(e) records the SC5/SC6 failures. Implement the error adapters and the order in W3–W4. X1 tracks the individual failure sites.
+- **Witness read error projection (W3–W4, Q145).** The private readers supply
+  the projection and ordering in §7, including the complete SC5/SC6 results.
+  X1 tracks the individual O4 failure sites in the guest.
 - **Exponential decode on DAG witnesses** (`EthCommit` C17) remains a host-resource question (DISC-004, DISC-001, O12 unresolved). The single-node RLP-nesting probes exceed guest SSZ admission and establish no admitted-guest divergence (DISC-001). Deep chains of trie nodes no longer give the recorded recursion-output divergence once every decode here is secured (Q90, below; EthCommit C17); executable memory costs remain separate. Q55's total mathematical baseline and any unselected B15 memo remain unreconciled with the remaining host-resource behavior.
-- **Witness root replay (W6, Q139).** Implement the planned root-only helper and bind the existing provider field directly to its partial application (§§5 and 7). Establish the backend argument and factory receiver. The error adapter, F6 memo realization, F7 order and Q55 observations remain separate.
-- **Backend decoding after the re-pin (GAPS-CROSSCUTTING X16).** W2 uses `decodeWitnessToMpt` with secured validation. The TrieError-to-WitnessError adapter must map `.malformed .securedPathLength` to O4(b). Storage reads must use the strict SC6 decoder. W6 still owns its fresh secured replay acquisitions.
+- **Witness root replay (W6, Q139).** The private concrete composition
+  takes an eligible order as input. Implement the root-only helper and
+  bind the existing provider field directly to its partial application
+  (§§5 and 7). Establish the backend argument and factory receiver. The
+  setter error adapter, F6 integration, F7 order and Q55 observations
+  remain open.
+- **Guest projection of fresh replay acquisition errors (Q146).** The
+  concrete preparation supplies the §7 projection and first-failure order.
+  The guest adapter still owes the W9 projection to O4(b) for a reached
+  `.malformed .securedPathLength`. Q55 owns the generic query channel.
 - **No fixtures** for malformed nodes, cycles, non-canonical encodings, malformed account or storage leaves, or balance overflow from witness data.
 
 ### [`EthVmCore`](modules/EthVmCore.md)
@@ -1571,8 +1588,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   placement and source agreement remain open.
 
 - **Raw block.** The four-field R-BLK carrier and private facade clients are
-  supplied (§§3–5 and 7). Block codecs, header and ommer validation, body
-  processing, Q53 root inputs and guest integration remain open.
+  supplied (§§3–5 and 7). The private `prepareBlockEntry` validates the
+  header and rejects ommers. Block codecs, body processing, Q53 root inputs
+  and guest integration remain open.
 
 - **Block chain history.** The raw carrier and recent hash action are
   supplied (§§3–7). Full-state transition wiring, history maintenance
@@ -1637,10 +1655,13 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   wire/size/domain clients and 133 interpreted mathematical controls are supplied
   there. The existing header lane supplies bounded native and interpreted
   forward-wire comparisons for six source-admitted typed inputs (§4). The
-  history observer supplies the latest-history-header hash. Typed header
-  decoding, ordered previous-fork fallback, header validation, parent
-  authentication and the block and guest callers remain open. General source
-  and host correspondence, execution, resource and readiness also remain open.
+  history observer supplies the latest-history-header hash. The two Q141 named
+  typed readers and exact raw graph laws are supplied (§§3, 5 and 7). Their
+  focused controls are out of tree (§4). EthStateless R4 supplies ordered
+  previous-fork fallback. The private R-VH `validateHeader` supplies header
+  validation and parent-hash authentication inside private `prepareBlockEntry`.
+  The public block and guest callers remain open. General source and host
+  correspondence, execution, resource and readiness also remain open.
 
 - **Implemented bounded scope:** `countTokensInData`, `extractDepositData`, `computeRequestsHash` and `logsBloom`, with their complete all-finite result/action laws, extraction success-size law and lawful Bloom empty/sequential-append laws, are supplied (§3/§5/§7). Their 266-case, 142-case, 298-case and 20-case complete native/source observations supply finite coupling only. Bloom observations retain all 85 ordered query occurrences of its 20-case catalogue; the operation requires no oracle law or `LawfulMonad`, while the action laws use lawful sequencing. Its independent single-log test attribution repair is owned by §4. Actual receipt/block integration, generic oracle coupling, compiled ownership and all C1–C4 claims remain open. The request commitment retains each inner and outer Q46 bound for source/FIPS agreement, host/API/native premises, separate streaming/materialized-storage limits and no cryptographic binding claim. Original fixture literal provenance adds no fixture/EVM execution claim. Source/runtime authentication, intermediate allocation and host-resource guarantees, BlockError/request collection integration, composed intrinsic gas/floor and the remaining block pipeline remain open. No readiness or resource gate closes.
 
@@ -1657,6 +1678,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   producer proofs, composed call routing, wiring the local Q138 precompile
   adapter (EthVmRunner R-LOOP-3 and §7) into the checked caller and
   settlement remain open.
+
+- **F8 request configuration migration.** The two raw BlockConfig fields and
+  RequestTags record are supplied with constructor, projection, copy and
+  runner-configuration controls (§§3–5 and 7). EthFork supplies the selected
+  values. Connect them to the ordered R-RQ action with its reached failure and append law
+  (§§2.10 and 7).
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
@@ -1688,6 +1715,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Negative refund counter.** `U256(gas_meter.refund_counter)` (`vm/interpreter.py`, G4) raises if the counter is negative: the cast at `:279` is proved unreachable; the one at `:312` is unresolved. `negativeRefund` is reserved for it.
 - **EEST exception labels.** Mapping `blockchain_tests` `expectException` strings to constructors (for example the legacy `gasPrice < baseFee`, which EELS raises as `InvalidBlock`, and `txDecode`) is warning-only; validity is decisive (DECISIONS Q9).
 - **`TransactionTypeContractCreationError`** is believed unreachable after RLP decoding [I]. It needs an EthCodec lemma (`Address` cannot decode from the empty string).
+- **Deposit receipt scan (Q144).** The produced-value predicate and the
+  private ordered array scan with its complete result law are supplied
+  (§§5 and 7). Build the configured parser wrapper and prove and transport
+  the assembled certificate from R-AB and R-PT. Connect the parser result
+  to the request stage before the four checked system calls.
 - **Body prefix** (R-AB steps 1–3) supplies the two ordered system calls
   and the scan starting at zero, with the system and transaction actions
   supplied by the caller (§§3–4 and 7). The private unchecked system
@@ -1736,9 +1768,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **Input schema identifiers.** The five Fork-owned constants and private complete facade controls are supplied (§3). EthStateless §§3 and 7 supplies the nominal transport and aliases. The selected R2 decoder checks the selected identifier. Guest and resource obligations remain open.
-- **Input wire limits.** The five Fork-owned values and private complete facade controls are supplied (§3). The selected R2 decoder reads these members. Its canonicality proof uses the actual schemas owned by EthStateless and the Withdrawal member schema owned by EthBlock. Header validation and guest routing remain EthStateless obligations.
+- **Input wire limits.** The five Fork-owned values and private complete facade controls are supplied (§3). The selected R2 decoder reads these members. Its canonicality proof uses the actual schemas owned by EthStateless and the Withdrawal member schema owned by EthBlock. EthStateless R4 supplies witness header validation. Guest routing remains an EthStateless obligation.
 - **Block parameters:** complete R-F1 data, the actual private subtraction operands and all five quantity controls are supplied (§3); raw construction remains unrestricted in EthBlock. Size/base-fee consumers, division safety, full BlockConfig/WF/coherence and index adequacy remain open.
 - **System address assembly (F8):** the concrete R-F2 value and complete private twenty-byte/budget controls are supplied (§3). Selected config assembly, use of the supplied raw projection at actual runner entries, context and child transport, and both producer refinements remain open. Require all twenty literal bytes, complete output logs and independently varied synthetic address/topic controls at consumer owners; the raw SystemAddrs provider and unchanged implemented VmConfig values do not discharge these obligations.
+- **F8 request configuration assembly.** The selected topic, private tag
+  constants and public tag record are supplied (§3). Prove the exact selected
+  config projections (§7). EthBlock and EthStateless own actual consumer wiring.
 - **Transaction parameters:** complete R-F3 data and private full-field controls are supplied (§3); raw construction remains unrestricted in EthBlock. Admission/intrinsic costing, full BlockConfig/WF and blob-budget specialization remain open.
 - **Fork activation is excluded** (CONTRACT §5). `forkCriteria` is unscheduled at the pin, and the guest never checks the payload timestamp against any activation. This is a deliberate exclusion that follows the reference, and the L1 consumer must supply activation/chain anchoring outside this guest.
 - **EIP-7997 (deterministic factory)** is listed in `__init__.py:15` but has no code in the Amsterdam package [V, by grep]. There is no `apply_fork` irregularity and no predeploy insertion. The fixture area `eip7997_deterministic_factory_contract` (21) presumably relies on pre-state allocation [I, not checked].
@@ -1752,23 +1787,31 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 ### [`EthStateless`](modules/EthStateless.md)
 
 - **Guest outcome projection.** `HeaderError`, `StatelessError`, `GuestOutcome`
-  and the result projection are supplied (§§3–5 and 7). The header decoder and
-  chain validation, error routing, classifier and checked guest composition
-  remain open. Successful R2 admission now proves the header count and byte
-  bounds used at the R4 boundary (§7). R3 and the O2 and O11 obligations remain
+  and the result projection are supplied (§§3–5 and 7). EthBlock supplies the
+  Q141 named readers and their raw graph laws. The R4 adapter, public
+  validator, private phase equations and complete `Id` success law are
+  supplied (§§3–4 and 7). Guest error routing, the classifier and
+  checked guest composition remain open.
+  Successful R2 admission proves the header count and byte bounds used at
+  the R4 boundary (§7). R3 and the O2 and O11 obligations remain
   separate.
 
-- **R5 witness preparation.** The private database stage and post-header
-  F20 action are supplied (§§3–4 and 7). The guest still needs to call
-  R4, pass its actual result, initialize the witness backend and call
-  payload execution. The F6 memo and witness error routing remain open.
+- **R5 witness preparation.** The private action binds actual R4, selects the
+  parent and builds the context and witness databases with the acquired F20
+  constants (§§3–4 and 7). Connect it after R3 in the guest and pass the
+  context to payload execution. The witness backend, W3/W4 diagnostics
+  through the guest and payload execution remain open.
 
 - **R7 payload errors and versioned hashes.** The nominal `PayloadError` carrier
   and the Boolean with its private whole-sequence law are supplied (§§3–5 and 7).
-  The private versioned-hash adapter supplies the selected diagnostic (§7).
+  The named versioned-hash adapter supplies the selected diagnostic (§7).
   The private implied header, indexed conversion and block assembly are supplied
-  under §§3–4 and 7. The raw block-hash policy, adapter use in R7, enclosing
-  validation order, outcome routing and payload execution remain open.
+  under §§3–4 and 7. The public Q142 block-hash check and its two private
+  action equations are supplied. Q143 supplies the checked alias and its one
+  public member law. The private preparation supplies the ordered checks and
+  block construction through R7 step 4. The private checked handoff supplies
+  the callback boundary and result routing (§7). Connect the public payload
+  entry to the actual block driver. Guest outcome routing remains open.
   Optimized-source agreement at the reserved envelope tag and the O12 host
   obligations remain separate (DISC-001/006).
 
@@ -1783,10 +1826,13 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Implemented raw execution witness.** The exact three-field carrier and private
   complete facade clients/finite controls are supplied in §3–§7. The actual witness SSZ dictionary and exactly its three Q81 certificates are supplied
   in §3/§5/§7, with complete private controls in §4. The selected decoder
-  consumes the wire limits. RLP/header validation, database construction,
-  hashing and guest composition remain unimplemented. The five size-limit aliases
-  are supplied under F8 (§3/§5), without implementing those consumers. Input hint retirement follows CONTRACT §2/O5 and P1, as recorded below. This carrier
-  closes no input, guest, resource or readiness gate.
+  consumes the wire limits. R4 `validateHeaders` supplies witness header
+  decoding, chain validation and hashing. The private R5 `prepareWitness`
+  builds both databases. Guest composition remains unimplemented. The five
+  size-limit aliases are supplied under F8 (§3/§5), without implementing
+  those consumers. Input hint retirement follows CONTRACT §2/O5 and P1, as
+  recorded below. This carrier closes no input, guest, resource or readiness
+  gate.
 
 - **Implemented raw request items.** The five nominal carriers and all 17 complete
   independent fields are supplied under §3/§5/§7, with private arbitrary facade
@@ -1810,7 +1856,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Execution request group encoding.** Sections 3–5 and 7 supply the public
   group encoder, its private complete byte model, and full-group controls.
-  The inverse parser, payload header and guest integration, and measured cost
+  The shared Fork tag record supplies the F8 transport. `payloadHeader` hashes
+  the encoded groups. The inverse parser, guest integration and measured cost
   remain open.
 
 - **Implemented raw payload/request carriers.** The exact nineteen-field
@@ -1821,8 +1868,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   The actual NewPayloadRequest dictionary and its three Q81 certificates are supplied
   in §3/§5/§7, with private complete clients/count/layout and 96-case whole-wire
   controls in §4. The private root-support clients cover embedded requests.
-  General Q80 source refinement, standalone typed decoding through Q88, transport
-  from successful decoding to root support, request-root computation, O2, block/header adapters
+  `decodeAdmittedInput` supplies request root support. General Q80 source
+  refinement, standalone typed decoding through Q88, request-root computation
+  and its caller, O2, block/header adapters
   and validation, request-group parser and caller wiring, F20/D5, guest/errors/fuel/S2/security and
   resources/costs remain separate. Static source-field correspondence supplies no source runtime,
   backing/coercion/cache/host or guest agreement; O12 remains with its owner.
@@ -1845,13 +1893,13 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   proof composes the actual payload and aggregate inverses with the witness,
   request and input layouts. The private witness row-width and count bounds
   follow from successful decoding (§7). Integration of the generic raw decoder
-  with the selected input decoder, source serialization agreement and transport
-  from successful decoding to request-root support, request-root computation
-  and O2, caller/guest execution, errors/fuel/F20/D5/backend/S2,
-  source-host agreement and resource/security/cost/readiness obligations remain open.
+  with the selected input decoder, source serialization agreement, reached
+  request-root caller, raw-value R3 interface and O2, guest execution,
+  errors/fuel/F20/D5/backend/S2, source-host agreement and
+  resource/security/cost/readiness obligations remain open.
   Other owners' X16 execution/hint migration remains separate, as recorded below.
 
-- **Output composition.** The output codec laws are supplied in §7 and EthConformance §7. Decoder-to-Rootable bridges, request-root computation, guest classification and execution, F20 composition and the O-row, fuel, backend and resource gates remain open.
+- **Output composition.** The output codec laws are supplied in §7 and EthConformance §7. The reached R3 caller, guest classification and execution, F20 composition and the O-row, fuel, backend and resource gates remain open.
 
 - **Checked control handoff:** Runner §3/§5/§7 supplies minimal source-free internal-error and checked carriers. Actual classification/propagation and O11 checked/public guest projection remain unimplemented. The F11 producer proof, G2–G7 and internal-error freedom remain open.
 
@@ -1861,7 +1909,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Previous-fork fallback is shape-based.** `_decode_header` tries the BPO5 header shape only. The BPO2 and BPO5 `Header` classes have the same 21 fields (checked by parsing both at e1a316a0 [V]), and the shape has been unchanged since `requests_hash` was added, so any post-Prague header decodes through the fallback [I: Prague/Osaka not parsed]; an older shape (fewer fields) is O3. Whether the fallback should be restricted to the *parent* position, or to headers before activation, is unspecified upstream; the spec accepts it anywhere, as EELS does.
 - **`DecodingError` versus other exceptions in `_decode_header`.** The fallback fires only on `rlp.DecodingError`. If `ethereum-rlp` 0.1.6 raises another exception type for some malformed Amsterdam header (for example from a field constructor), EELS skips the fallback; the output is the same (inner failure), but the constructor differs. Unchecked.
 - **Missing BLOCKHASH ancestor** is a Python negative-index `IndexError` (`vm/instructions/block.py:58`), fixture-witnessed. It is O13 with the named constructor `VmFault.ancestorHashUnavailable` (`EthVmCore`/`EthVmInstructions`), not O4 or O6 (R5). Note that an ancestor deeper than the witness but within 256 blocks fails the block, while one beyond 256 returns zero without touching the witness.
-- **O2** has no fixture and no reachable spec path; L-root is unproved (open, DECISIONS §3 O2). If a future SSZ type made `hash_tree_root` partial (e.g. a resource limit), the constructor would be needed.
+- **O2.** The admitted-input proof supplies the local Lean root domain.
+  L-root still needs the two source failure sites, including the host
+  interpretation (DECISIONS §3 O2). The raw-value R3 interface, resource
+  premises and whole-guest correspondence remain open.
 - **O12 candidates (DISC-001, unresolved).** DISC-001 owns the historical host measurements and their input/environment qualifications; DISC-006 owns the payload-transaction exception-catching phase. Secured deep trie-node chains remain subject to Q90/EthCommit C13/C17. Raw within-node RLP nesting is not bounded by that path check, but the recorded 33,330/33,331-depth nodes exceed the normal guest's per-node ByteList[1024] admission limit. They cannot demonstrate a guest divergence through that entrypoint. Witness headers are also byte-limited at SSZ admission; raw header probes likewise require that boundary to be checked before assigning a guest phase. Other admitted cross-node/DAG or host-resource cases remain separate investigations. A guest-level discrepancy requires an input admitted by the actual schema and observation of the complete guest path.
 - **Input size envelope.** Transactions, the BAL bytes and the progressive lists are unbounded in SSZ; the largest fixture input is 8.4 MB. There is no stated maximum input, memory or cycle envelope; `EthBase`'s `Envelope` record does not yet cover the guest.
 - **SSZ progressive types.** The pinned reference uses `eth-remerkleable`
@@ -1879,11 +1930,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   outer pure-state run and the existing result projection. Provider wiring,
   cache representation and refinement, root replay and whole-guest agreement
   remain open (EthStateWitness §10).
-- **F20 implementation/refinement.** The private post-header action supplies
-  acquisition and preservation through witness preparation. Connect the
-  actual guest caller, provider and context consumers under L-constants.
-  DECISIONS §6 records the design. Production refinement and generic
-  oracle coupling remain open.
+- **F20 implementation/refinement.** The private R4 to witness action
+  supplies acquisition and preservation through witness preparation.
+  Connect the actual guest caller, provider and context consumers under
+  L-constants. DECISIONS §6 records the design. Production refinement and
+  generic oracle coupling remain open.
 - **Consumer seams.** The exact `Faithful` statement evm-asm and pancaketh want (bytes-level equality versus `classify`-level) is not agreed with them; toolchain skew (they are on v4.33.x) is not addressed here.
 - **Upstream churn.** `ExecutionPayloadHeader`/`NewPayloadRequestHeader` are TODO scaffolding (`stateless.py:76–98`) and EIP-7709 may empty `headers`; either change alters this module's wire types.
 - **Re-pin to `tests-zkevm@v21.0.6` (GAPS-CROSSCUTTING X16).** This module's raw input and hint-only guidance follow CONTRACT §2/O5 and P1 (§3–§7); no caller, guest or sender recovery is implemented. EthBlock, EthVmCore, EthSecurity and EthConformance retain their separately owned execution/hint migration, together with COMPOSITION's historical hint-adapter paragraphs. Public cryptographic key types elsewhere are outside this input slice. **Request encoding:** `execution_engine/requests.py` uses `REQUEST_ITEM_TYPES` and `SszContainer.encode_bytes` (PR #3658); the §3 `_encode_*` rows are absent. The fixed-size containers retain the field order of the old encoders, so bytes are unchanged [by reading at `59c1473d`; not run]. **Renames:** `PreviousForkHeader` is `PreviousHeader`, and `validate_headers` names `MAX_WITNESS_HEADERS` (still 256) (PR #3655). **Corpus facts:** the §4 facts and zero-sentinel list retain their stated pins; recomputing the v21.0.0 figures is EthConformance's re-pin item.

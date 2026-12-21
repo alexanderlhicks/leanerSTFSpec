@@ -28,8 +28,10 @@ private def amsterdam : BlockConfig Id where
   block := STFSpec.Fork.Amsterdam.blockParams
   tx := STFSpec.Fork.Amsterdam.txParams
   system := STFSpec.Fork.Amsterdam.systemAddrs
+  depositEventSignatureHash := Hash32.ofBytes32 (FixedBytes.ofNat 3)
   precompiles := emptyTable
   limits := STFSpec.Fork.Amsterdam.vmLimits
+  requestTags := ⟨11, 22, 33, 44, 55⟩
 
 private def repriced : BlockConfig Id :=
   { amsterdam with

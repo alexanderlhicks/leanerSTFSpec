@@ -6,11 +6,11 @@ The nominal header and block error carriers, Block error adapters and F14 alias 
 Withdrawal has a certified SSZ dictionary, forward RLP model and named trie byte dictionary.
 Block access list records have forward RLP models and a typed hash. The BAL builder initializer, index update, raw table mutations, standalone updater and materialization are supplied.
 The raw block output, accumulator, raw block chain, recent hash helper and raw chain context are supplied. The transaction access entry, five decoded transaction records and two transaction sums are supplied.
-The raw block configuration, runner environment projection and raw intrinsic gas cost carrier are supplied.
+The raw block configuration with the F8 deposit event topic and request tags, runner environment projection and raw intrinsic gas cost carrier are supplied. The Q141 typed header readers and the Q144 produced-receipt certificate and private scanner are supplied.
 Calldata token count, deposit extraction, requests hash, logs bloom, both execution gas-fee calculations and the standalone header gas-limit and base-fee helpers are supplied.
 Standalone intrinsic pricing, static admission, receipt production and envelope codecs, the nonce check, access-list classification, and transaction envelope codecs and hashes are supplied. Private checked entry and commitment composition is supplied around a caller-supplied body. Complete block execution remains open.
-Date: 2026-12-15. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q106, Q110, Q111, Q112, Q113, Q114, Q118, Q119, Q121, Q125, Q134.*
+Date: 2026-12-21. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q106, Q110, Q111, Q112, Q113, Q114, Q118, Q119, Q121, Q125, Q134, Q141, Q144.*
 
 Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** means read in the pinned source; **[I]** means an inference that has not been checked by running code. EELS `Uint` is `Nat`; `U64`, `U256`, `U32` are the `EthBase` fixed-width types. In `ethereum-types` 0.4.1, fixed-width constructors, `+` and `*` **raise `OverflowError`** when out of range, and every unsigned `-` raises when the result would be negative (`ethereum_types/numeric.py:44–47, 103–128`) [V]. Nothing wraps unless it calls `wrapping_*`. Where such a raise is reachable, this spec names it as an explicit constructor (§2.12). EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -25,6 +25,13 @@ Each requirement has an identifier (R-…) so that tests and proofs can cite it.
 ### 2.1 Types and codecs
 
 - **R-HDR.** `Header` must have the 23 Amsterdam fields, in RLP order (`blocks.py:72–270`): `parentHash`, `ommersHash`, `coinbase`, `stateRoot`, `transactionsRoot`, `receiptRoot`, `bloom : Bloom`, `difficulty : Nat`, `number : Nat`, `gasLimit : Nat`, `gasUsed : Nat`, `timestamp : U256`, `extraData : Bytes`, `prevRandao : Bytes32`, `nonce : Bytes8`, `baseFeePerGas : Nat`, `withdrawalsRoot`, `blobGasUsed : U64`, `excessBlobGas : U64`, `parentBeaconBlockRoot`, `requestsHash : Hash32`, `blockAccessListHash : Hash32` (EIP-7928), `slotNumber : U64` (EIP-7843). `PrevHeader` (bpo5, `forks/bpo5/blocks.py:71`) is the first 21 of these fields [V, by `diff`]. `ParentHeader := amsterdam Header | bpo5 PrevHeader` carries the parent everywhere EELS types `Header | PreviousHeader` (`fork.py:149, 425`). Its `rlp` must re-encode the variant it came from, because `validateHeader` hashes it (`fork.py:476`).
+- **R-HDR typed readers (Q141).** Check the outer list shape and complete arity
+  with `Rlp.toFields` before reading fields in the R-HDR order. Read the 21 common
+  fields in one private helper. Amsterdam checks arity 23 before reading that
+  prefix, then reads the BAL hash and slot number. Preserve the existing typed
+  Codec shape, arity and first-field diagnostics. The readers retain arbitrary
+  `extraData` and the complete raw field values. Ordinary header validation is
+  R-VH. EthStateless R4 owns variant selection and the witness-chain effects.
 - **R-BLK.** `Block = {header, transactions : Array BlockTx, ommers : Array Header, withdrawals : Array Withdrawal}` (`blocks.py:276`). `BlockTx := legacy LegacyTransaction | typed ByteArray` gives one entry of `Tuple[Bytes | LegacyTransaction, …]` (`blocks.py:308`). `Withdrawal = {index : U64, validatorIndex : U64, address, amount : U64}` (Gwei) (`blocks.py:38`).
 - **R-TX.** The five transaction structures have exactly the EELS fields in source order (`transactions.py:89–490`). Q104 fixes the decoded payload and sequence types in §5. Legacy stores `v : U256` and each typed record stores `yParity : U256`. Blob and SetCode require an `Address` recipient. The other three use `Option Address` for `Bytes0 | Address`. SetCode uses `nonce : U64` and the other four use `nonce : U256`. SetCode stores `Array Authorization` with the `EthBase` field types, including its own `yParity : U8` (`fork_types.py:87`, G1).
 - **R-TX-ENC.** `encodeTransaction` (`transactions.py:535`): legacy is returned as the structure (RLP-encoded where bytes are needed); type *k* ∈ {1,2,3,4} is `[k] ++ rlp tx`.
@@ -242,10 +249,27 @@ tuple (`vm/__init__.py:98–114`).
 
 ### 2.10 Withdrawals, requests, bloom, tries
 
+The ascending wire tag order and literal tag bytes in R-RQ describe the
+selected Amsterdam source behavior.
+
 - **R-WD** (`:1096–1115`). One `TxState` covers all withdrawals. For each `i`, `trieSet wdTrie (rlp i) (rlp wd)` and `createEther wd.address (amount · 10⁹)`. Then incorporate once, at BAL index `n + 1`.
 - **R-RQ** (EIP-7685, `:855–921`; `requests.py`). The requests are built in ascending type order:
-  1. deposits: scan the receipts **in the recorded receipt_keys order (transaction order, not sorted RLP keys)**, decoding each, for logs whose `address = cfg.system.depositContract` and whose `topics[0] = DEPOSIT_EVENT_SIGNATURE_HASH`. Each such log gives `extractDepositData data`, and the results are concatenated. They are appended as `0x00 ++ concat` only if non-empty;
+  1. deposits: scan the receipts **in the recorded receipt_keys order (transaction order, not sorted RLP keys)**, decoding each (Q144), for logs whose `address = cfg.system.depositContract` and whose `topics[0] = DEPOSIT_EVENT_SIGNATURE_HASH`. Each such log gives `extractDepositData data`, and the results are concatenated. They are appended as `0x00 ++ concat` only if non-empty;
   2. four checked system calls with empty calldata: withdrawal requests `0x01` (EIP-7002), consolidations `0x02` (EIP-7251), builder deposits `0x03` and builder exits `0x04` (**EIP-8282, present at the pin**). Each appends `type ++ returnData` if the return data is non-empty.
+
+  The raw F8 action preserves semantic group order for every supplied
+  tag record. The deposit scan reads `cfg.system.depositContract` and
+  `cfg.depositEventSignatureHash` for its address and first-topic tests.
+  Append a nonempty deposit result with `cfg.requestTags.deposit`. Run the
+  four checked calls with empty calldata in withdrawal, consolidation,
+  builder-deposit and builder-exit order. Use `cfg.requestTags.withdrawal`,
+  `cfg.requestTags.consolidation`, `cfg.requestTags.builderDeposit` and
+  `cfg.requestTags.builderExit` respectively. After each successful call,
+  append one tag byte and its complete nonempty return body before the
+  next call. Preserve preexisting entries and any earlier appends. An
+  empty result still reaches later calls. A deposit or checked-call
+  failure stops the sequence at that point. EELS `requests.py:274–304`
+  and `fork.py:870–920`.
 
   `extractDepositData` (`requests.py:170`) raises `deposit .length` unless `len = 576`. Then it checks the five head offsets against `160, 256, 320, 384, 512` and the five length words against `48, 32, 8, 96, 8`, in that order, each with its own `deposit` constructor. It returns `pubkey ++ wc ++ amount ++ sig ++ index` (192 bytes). `computeRequestsHash rs = sha256 (concat (map sha256 rs))` (`:307–328`), using every complete 32-byte inner digest in supplied list order. The standalone hash does not filter, sort, deduplicate or validate request prefixes; those production rules belong to the caller. Empty requests are retained. The existing pure `EthHash.sha256` provider applies; D5 adds no SHA query effect. All finite inputs use Q46's total extension; source/FIPS agreement separately requires every inner `8 * request.size < 2^64` and outer `8 * (32 * rs.length) < 2^64`, plus host/API premises, with no new runtime guard.
 - **R-BLOOM** (`bloom.py:29–87`). For each log, add its address and then each topic. For each entry `h = keccak e` and each `j ∈ {0, 2, 4}`: `b = be16(h[j..j+2]) & 0x7FF`, then set bit `7 − (i mod 8)` of byte `i / 8`, where `i = 0x7FF − b`.
@@ -389,12 +413,8 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/transactions.py::has_access_list` | 1118–1129 | `hasAccessList` | Supplied. Classify the raw decoded variant by whether its format carries an access-list field. The source union is at `:505–510`. |
 | `forks/amsterdam/bloom.py::add_to_bloom` | 29 | private `addToBloom` in `LogsBloom.lean` | packed 256-byte builder; full ordinary refinement below |
 | `forks/amsterdam/bloom.py::logs_bloom` | 62 | `logsBloom` | complete generic action, empty and sequential-append laws supplied below |
-| `DEPOSIT_EVENT_SIGNATURE_HASH` ([EthFork §3](EthFork.md#3-eels-source-map)) | 60–62 | `Fork.Amsterdam.depositEventSignatureHash` | EthFork supplies the value and complete byte proof. The R-RQ caller remains open. |
-| `forks/amsterdam/requests.py::DEPOSIT_REQUEST_TYPE` | 71 | `RequestType.deposit` | 0x00 |
-| `forks/amsterdam/requests.py::WITHDRAWAL_REQUEST_TYPE` | 78 | `RequestType.withdrawal` | 0x01 |
-| `forks/amsterdam/requests.py::CONSOLIDATION_REQUEST_TYPE` | 86 | `RequestType.consolidation` | 0x02 |
-| `forks/amsterdam/requests.py::BUILDER_DEPOSIT_REQUEST_TYPE` | 93 | `RequestType.builderDeposit` | 0x03, EIP-8282 |
-| `forks/amsterdam/requests.py::BUILDER_EXIT_REQUEST_TYPE` | 100 | `RequestType.builderExit` | 0x04, EIP-8282 |
+| `DEPOSIT_EVENT_SIGNATURE_HASH` ([EthFork §3](EthFork.md#3-eels-source-map)) | 60–62 | `cfg.depositEventSignatureHash` | F8 selects the field. EthFork supplies the value and complete byte proof. The R-RQ caller remains open. |
+| Execution request identifiers ([EthFork §3](EthFork.md#3-eels-source-map)) | 71, 78, 86, 93, 100 | `cfg.requestTags` | F8 selects the raw record and field. R-RQ owns omission and the ordered append action. |
 | `forks/amsterdam/requests.py::DEPOSIT_EVENT_LENGTH` | 108 | literal `576` in `extractDepositData`; no public declaration | 576 |
 | `forks/amsterdam/requests.py::PUBKEY_OFFSET` | 114 | literal `160` in `extractDepositData`; no public declaration | 160 |
 | `forks/amsterdam/requests.py::WITHDRAWAL_CREDENTIALS_OFFSET` | 120 | literal `256` in `extractDepositData`; no public declaration | 256 |
@@ -407,7 +427,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/requests.py::SIGNATURE_SIZE` | 158 | literal `96` in `extractDepositData`; no public declaration | 96 |
 | `forks/amsterdam/requests.py::INDEX_SIZE` | 163 | literal `8` in `extractDepositData`; no public declaration | 8 |
 | `forks/amsterdam/requests.py::extract_deposit_data` | 170–271 | `extractDepositData : ByteArray → Except DepositError ByteArray` | Supplied on every finite input; eleven ordered checks, R-RQ; complete result/size laws below |
-| `forks/amsterdam/requests.py::parse_deposit_requests` | 274–304 | `parseDepositRequests` | Not yet implemented. The §5 signature reads receipts. A private control in §4 mirrors the source log filter on captured receipt logs. |
+| `forks/amsterdam/requests.py::parse_deposit_requests` | 274–304 | `ProducedReceiptValues` and private `parseDepositArray` in `STFSpec/Block/ReceiptEnvelope.lean` | The Q144 predicate relates the complete ordered wires to produced receipts. The private scanner decodes each wire and processes its logs before advancing. The configured wrapper and producer proof remain open. See §§4, 5 and 7. |
 | `forks/amsterdam/requests.py::compute_requests_hash` | 307–328 | `computeRequestsHash : List ByteArray → Hash32` | Supplied ordered complete SHA-256-of-digests result law; no request validation; Q46/host limits below |
 | `forks/amsterdam/block_access_lists.py::StorageChange` | 34 | `StorageChange` | raw carrier supplied below |
 | `forks/amsterdam/block_access_lists.py::BalanceChange` | 61 | `BalanceChange` | raw carrier supplied below |
@@ -795,8 +815,10 @@ conversion, interpreter/native-library behavior, import-time constant hashing,
 allocation and other host resources remain premises. The retained source
 observations are out-of-tree evidence, not a public source replay driver.
 The forward RLP models below supply the latest-header query input for
-`getLast256BlockHashes`. Header decoding, validation, parent authentication
-and execution remain open.
+`getLast256BlockHashes`. The Q141 typed readers supply header decoding (§§3,
+5 and 7). The private R-VH `validateHeader` supplies validation and parent-hash
+authentication inside private `prepareBlockEntry`. The public block caller and
+complete block execution remain open.
 
 ### Supplied nominal header errors
 
@@ -808,8 +830,9 @@ rejection inside the base-fee helper.
 EELS `src/ethereum/forks/amsterdam/fork.py:387–389,445–478`.
 The private conformance client checks exhaustive case analysis and
 constructor order (§4). The block error carrier below retains each
-`HeaderError` payload. Actual validation and outcome routing remain
-open (§10).
+`HeaderError` payload. The private `validateHeader` supplies
+validation, and private `prepareBlockEntry` calls it. Outcome
+routing and the public block caller remain open (§10).
 
 ### Supplied nominal block errors
 
@@ -884,9 +907,27 @@ self-consistency. The existing header lane compares complete native and
 interpreted forward RLP for six source-admitted inputs through the direct
 and matching parent dictionaries (§4). General source reflection,
 conversion and host allocation remain premises. The history observer uses
-the direct Amsterdam encoding for its latest header. Header typed decoding,
-ordered fallback, validation, parent authentication and actual guest and
-cost obligations remain open.
+the direct Amsterdam encoding for its latest header. The typed readers are
+supplied here (Q141), and EthStateless R4 supplies the ordered fallback.
+The private R-VH `validateHeader` supplies validation and parent-hash
+authentication inside private `prepareBlockEntry`. The public block and guest
+callers remain open. Cost obligations also remain open.
+
+### Supplied typed header RLP readers (Q141)
+
+The Block facade exports the two named dictionaries and their exact raw
+graph laws from `STFSpec/Block/HeaderRlpDecode.lean` (§§5 and 7). The readers
+use the forward header models and the EthCodec typed operations. A caller can
+choose a dictionary with local `letI` for `Rlp.decodeTo`. Facade import leaves
+instance search for both carriers unset.
+
+| EELS operation | Lean declaration | Domain, result and checks | Evidence |
+|---|---|---|---|
+| Amsterdam `blocks.py:72–270`, `forks/bpo5/blocks.py:71–247` and typed `ethereum_rlp/rlp.py:162–171,217–229` (0.1.6) | `Header.rlpDecode` and `PrevHeader.rlpDecode` | Check the complete arity with `Rlp.toFields`, then read typed fields in order. Both readers share the 21-field prefix. Amsterdam then reads the BAL hash and slot number. Preserve the existing raw Codec diagnostics and all admitted values. | The two complete raw graph laws (§7) cover both variants. Out-of-tree facade and source comparisons are recorded in §4. |
+
+EELS `src/ethereum/forks/amsterdam/stateless.py:219–227` uses both source
+schemas for fallback. EthStateless R4 supplies the ordered Lean fallback
+and owns the chain effects. Q47 governs the assembled encoded-wire inverse.
 
 ### Implemented header gas-limit check
 
@@ -1068,11 +1109,18 @@ Frame (EthVmCore §§3 and 7).
 
 | Source context | Lean declarations | Domain and result | Checks |
 |---|---|---|---|
-| EELS `src/ethereum/forks/amsterdam/fork.py:103–129`, `src/ethereum/forks/amsterdam/requests.py:49–51` and `src/ethereum/forks/amsterdam/vm/gas.py:39–254` provide parameter provenance. F8 and Q83 specify the project assembly. | `BlockConfig m` and `BlockConfig.runnerEnv` in `STFSpec/Block/BlockConfig.lean`, exported by the Block facade. | Retain all seven supplied fields under the table's `Monad m` premise. Construct `VmConfig` from the complete gas, state gas and limits fields. Forward the original certified table and the selected system address directly. | Private complete constructor and runner projection equations, table certificates and finite controls (§§4 and 7). |
+| EELS `src/ethereum/forks/amsterdam/fork.py:103–129`, `src/ethereum/forks/amsterdam/requests.py:49–51` and `src/ethereum/forks/amsterdam/vm/gas.py:39–254` provide parameter provenance. F8 and Q83 specify the project assembly. | `BlockConfig m` and `BlockConfig.runnerEnv` in `STFSpec/Block/BlockConfig.lean`, exported by the Block facade. | Retain all nine supplied fields, including the deposit event topic and request tags, under the table's `Monad m` premise. Construct `VmConfig` from the complete gas, state gas and limits fields. Forward the original certified table and the selected system address directly. | Private complete constructor and runner projection equations, table certificates and finite controls (§§4 and 7). |
 
 The transport uses the existing `RunnerEnv m` constructor. EthFork supplies
 concrete prices and addresses. The selected Fork configuration and table
 construction, validity premises and actual runner callers remain open.
+
+The supplied nine-field configuration and five-field `RequestTags` record
+in `STFSpec/Block/BlockConfig.lean` retain the approved F8 fields in §5 order.
+The topic and tag record are stored independently of the original fields.
+`BlockConfig.runnerEnv` reads the supplied table, VM inputs and system
+address. EthFork supplies the selected topic and tag values. The configured
+Block entry and R-RQ caller remain open.
 
 ### Implemented fixed deposit extraction
 
@@ -1377,6 +1425,16 @@ separate obligations.
   raw block and transaction parameters and other system values. A finite
   control forwards a synthetic caller address, zero and large policy
   inputs, and a certified entry that returns the complete meter and bytes.
+
+- **Request configuration (F8).** The Block facade and
+  `BlockConfigChecks.lean` check full constructor and projection order,
+  independent updates and reconstruction of both records. Controls vary
+  the full topic and each tag independently of the address and runner
+  policy, including repeated, zero and nonmonotone raw tags. The migrated
+  pricing, static admission and signed STOP controls keep their existing
+  observations. The R-RQ caller still needs complete appended-byte and
+  reached-failure controls for sparse groups, preexisting entries and opaque
+  bodies, along with independent topic and address selection cases.
 
 - **Header gas limit (Q103).** `GasLimitControls.lean` calls the Block facade and
   compares 19 whole Bool results. It uses the actual Amsterdam gas schedule for
@@ -1775,6 +1833,17 @@ separate obligations.
   types, including Boolean/float rejection under ordinary and optimized Python.
   These are raw typed-carrier controls; no fixture or header-admission result follows.
 
+- **Typed header RLP readers (Q141).** Out-of-tree focused Block facade
+  clients use the actual dictionaries and both complete raw graph laws. Two
+  complete accepted pinned wires retain all fields, including 321 bytes of
+  `extraData`. Out-of-tree source controls run 145 interpreted checks over all
+  44 field positions, outer shape, arity before the first field, two wrong
+  fields, canonical integer zero, leading-zero and width failure order.
+  Rejected fields compare exact Lean diagnostics and the corresponding first
+  source rejection in both Python assertion modes. These are bounded reader
+  controls. The repository does not commit these clients or controls.
+  EthStateless §4 owns witness-chain order tests.
+
 - **Header forward RLP.** The private public-facade clients and complete 133
   interpreted controls are recorded in §3. Five independent Nats cover
   0/1/127/128/255/256, boundaries around 2^64 and 2^256, and 4,097-bit values.
@@ -1902,6 +1971,15 @@ These are future consumer checks; the guidance clarification claims no new confo
   - `HashConsts.query` at `Id`: `emptyOmmerHash = 1dcc4de8…9347`.
   - `computeRequestsHash`: complete ordered request/digest native rows, empty-list versus one-empty, duplicates, order reversals, arbitrary prefixes, split boundaries, inner lengths at the 55/56 and 64 SHA-256 padding boundaries and count 256; private facade-law clients and strict normal/optimized parser controls as in §3. Source coupling compares both original-source modes, separately from authenticated packet/host provenance.
   - `extractDepositData`: supplied complete 142-case catalog and interpreted controls in §3, including the pinned default 576-byte test/fixture literal payload and all eleven corruptions; actual whole-fixture execution remains open.
+  - **Produced receipt values (Q144).** Out-of-tree Block facade clients
+    derive the empty certificate, extend it through the receipt producer
+    under assembled Q47 and recover the exact wire and receipt bound at an
+    ordinal. Four out-of-tree scanner controls compare legacy and typed
+    receipts in both orders, incompatible addresses and topics, the first
+    reached deposit length failure and empty input. Both pinned Python
+    modes agree on the complete case bytes. The repository does not commit
+    these clients or controls. The actual R-PT certificate producer and
+    configured parser wrapper remain open.
   - **Archived deposit request commitment (R-RQ).**
     `DepositCommitmentControls.lean` starts with two logs from the captured
     legacy receipt of block 0 in `extra_logs.json` (`_info.hash` begins
@@ -1972,14 +2050,23 @@ structure SystemAddrs where
   systemAddress beaconRoots historyStorage withdrawalRequests consolidationRequests
     builderDeposits builderExits depositContract : Address
   txGas maxSstoresPerCall : Nat
+-- Supplied request configuration (F8).
+structure RequestTags where
+  deposit : UInt8
+  withdrawal : UInt8
+  consolidation : UInt8
+  builderDeposit : UInt8
+  builderExit : UInt8
 structure BlockConfig (m : Type → Type) [Monad m] where
   gas : Vm.Core.GasCosts
   stateGas : Vm.Core.StateGasCosts
   block : BlockParams
   tx : TxParams
   system : SystemAddrs
+  depositEventSignatureHash : Base.Hash32
   precompiles : Vm.Core.PrecompileTable m
   limits : Vm.Core.VmLimits
+  requestTags : RequestTags
 
 def BlockConfig.runnerEnv {m : Type → Type} [Monad m] (cfg : BlockConfig m) : RunnerEnv m :=
   { precompiles := cfg.precompiles
@@ -2084,6 +2171,15 @@ def ParentHeader.parentHash : ParentHeader → Hash32
 instance Header.instRlpEncode : Codec.RlpEncode Header
 instance PrevHeader.instRlpEncode : Codec.RlpEncode PrevHeader
 instance ParentHeader.instRlpEncode : Codec.RlpEncode ParentHeader
+-- Supplied Q141 exports. A caller selects either dictionary locally.
+@[instance_reducible] def Header.rlpDecode : RlpDecode Header
+@[instance_reducible] def PrevHeader.rlpDecode : RlpDecode PrevHeader
+
+theorem Header.rlpDecode_ofRlp_eq_ok_iff (item : RlpItem) (value : Header) :
+    Header.rlpDecode.ofRlp item = .ok value ↔ item = RlpEncode.toRlp value
+
+theorem PrevHeader.rlpDecode_ofRlp_eq_ok_iff (item : RlpItem) (value : PrevHeader) :
+    PrevHeader.rlpDecode.ofRlp item = .ok value ↔ item = RlpEncode.toRlp value
 -- supplied raw transaction access entry in source field order
 structure Access where
   account : Address
@@ -2332,7 +2428,14 @@ def validateHeader (cfg) (consts : HashConsts) : ParentHeader → Header → Blo
 -- bloom, requests
 def logsBloom {m : Type → Type} [Monad m] [KeccakQuery m] : Array Vm.Core.Log → m Bloom
 def extractDepositData : ByteArray → Except DepositError ByteArray
-def parseDepositRequests (cfg) : BlockOutput → Except BlockError ByteArray
+-- Supplied Q144 local certificate (§7).
+def ProducedReceiptValues : Array ByteArray → Prop
+private def parseDepositArray (depositContract : Address) (eventTopic : Hash32)
+    (wires : Array ByteArray) (produced : ProducedReceiptValues wires) :
+    Except DepositError ByteArray
+-- Planned configured wrapper.
+def parseDepositRequests (cfg) (out : BlockOutput)
+    (produced : ProducedReceiptValues out.receiptValues) : Except BlockError ByteArray
 def computeRequestsHash : List ByteArray → Hash32
 -- BAL (§6)
 structure StorageChange where
@@ -2508,6 +2611,7 @@ filtering, BlockOutput/header/BlockError and guest integration remain separate.
 |---|---|---|---|---|---|
 | `BlockParams` | three unrestricted `Nat` fields in §5 order | itself | none beyond field types | read-only, shared freely | O(1) projection/update |
 | `SystemAddrs` | eight `Address` fields and two unrestricted `Nat` fields in §5 order | itself | none beyond field types | read-only, shared freely | O(1) projection/update |
+| `RequestTags` | five independent octets in §5 order | itself | none beyond field types | read-only, shared freely | O(1) projection/update |
 | `Withdrawal` | four required independent fields in §5 order | itself | none beyond provider types | read-only, shared freely | O(1) projection/update |
 | Header, transactions, receipts | structures of `EthBase` types | themselves | none beyond field types | read-only, shared freely | codec linear in size |
 | `ChainContext` | three raw fields in §5 order | itself | independent field values | immutable record | constant field storage and projection |
@@ -2586,6 +2690,26 @@ equation needs only `Monad`. Installing the index and attaching the encoded
 array to the output remain caller steps. EELS `fork.py:113,1096–1115` and
 `state_tracker.py:804–858`.
 
+**Produced receipt values (Q144).** `ProducedReceiptValues` supplies the
+local proposition for the complete dense receipt array. The wire list
+equals an ordered list of transaction and receipt pairs mapped
+through `encodeReceipt` and `EncodedReceipt.trieValue.encode` on
+present receipts. It separately requires assembled Q47 for every
+receipt in that list, including legacy. R-AB initialization must
+supply the empty certificate. The R-PT caller must prove assembled Q47 for
+each reached receipt and preserve the certificate when appending it.
+The private `parseDepositArray` takes the supplied deposit address,
+first-topic hash and certified array. It decodes the wire at each reached
+ordinal and processes that receipt's logs in order before advancing. Each
+matching log contributes all bytes from `extractDepositData`. The first
+reached extraction error ends the scan through `DepositError`. Empty input
+returns empty bytes. The private `parseDepositArray_produced` law equates
+the entire result to the chronological fold over the certificate's
+transaction and receipt witness, including the first reached failure.
+The configured wrapper, actual producer proof and source relation from
+recorded ordinal keys to trie values remain open. EELS `blocks.py:394–436`,
+`fork.py:1072–1084`, `requests.py:274–304`.
+
 **Lazy transaction scan (R-AB step 3).** The private
 `foldBlockTransactions` in `STFSpec/Block/ApplyBody.lean` starts at a supplied
 index. It uses the actual decoder and calls the supplied transaction action
@@ -2598,6 +2722,20 @@ processor retain their payloads and each ends the scan. The remaining array
 length decreases on every recursive step. The body prefix starts the scan
 at zero after the system prelude. The actual R-PT action remains caller
 work. EELS `fork.py:827–828`.
+
+**Request configuration and production (F8, R-RQ).** The private record
+laws retain every supplied field and recover the original record from its
+projections. Changing the topic and tag fields preserves the runner
+environment and intrinsic pricing. The request stage uses the configured
+address and topic when selecting logs. Its private action law preserves the
+full reached result through both checked layers. On success it starts from the
+supplied request list and appends complete groups in semantic order with the
+configured octets. Arbitrary topic and tag values, including repeated or
+descending tags, impose no raw validity premise. Every finite return body is
+in the append domain. Agreement with the pinned stage uses the selected Fork
+values and the reached source actions. Host-side schema and item decoding
+conditions belong to EthConformance R10. The proof and caller work remain
+open. EELS `fork.py:870–920`, `requests.py:274–304`.
 
 **Header validation (R-VH).** The private `validateHeader` uses the caller's
 F20 constants and supplied GasCosts and BlockParams. EthFork supplies the
@@ -2970,12 +3108,24 @@ order. Construction and independent record updates preserve every other field;
 reconstruction returns the original record. Each common parent getter projects
 the corresponding field from its supplied variant. These are direct structure and
 match reductions, checked by the private complete facade clients in §3. The
-history action above consumes the latest Amsterdam header. General header
-validation and parent authentication remain open.
+history action above consumes the latest Amsterdam header. The private R-VH
+`validateHeader` supplies header validation and parent-hash authentication
+inside private `prepareBlockEntry`. The public block and guest callers remain
+open.
 The three forward RLP instances in §3 expose their complete ordered models.
 Their private clients compose public Codec wire/size laws and retain complete
 assembled Encodable for the raw inverse. The unconditional forward model
 admits every raw value and imposes no validation premise.
+
+The two Q141 graph laws state exact raw item equality in both directions.
+On success each scalar inverse reconstructs its original field item and the
+reader reconstructs the complete ordered list. In the reverse direction, the
+reader admits every field of the corresponding forward model. Amsterdam reuses
+the previous-fork field argument and checks the two suffix fields. These raw
+laws have no wire-size or R-VH premise. Derive wire round trips for complete
+assembled `Rlp.Encodable` items under Q47. For a wire the typed decoder accepts,
+combine its raw item law with canonical raw decoding to recover the exact
+input bytes. Source and host correspondence retain their separate premises.
 
 The supplied raw `BlockParams`, `TxParams` and `SystemAddrs` have ordinary structure
 reduction and reconstruction; §3 records private arbitrary-input projection/update clients for
@@ -3460,6 +3610,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 ## 9. Open decisions
 
 - **D3** (accepted): Amsterdam only. `PrevHeader` is the one bpo5 artefact, and exists because parents may be pre-fork.
+- Q141 selects the two named typed header dictionaries and raw graph laws in
+  §§3, 5 and 7. EthStateless R4 owns the witness-header caller.
 - **D8**: `WitnessError` is carried as `BlockError.witness`, kept separate from invalidity inside the spec, although the output collapses them.
 - **D5** (provisional, broad): every keccak goes through `KeccakQuery`; signatures are monad-parametric; the keccak-derived constants (`emptyOmmerHash` here) are `HashConsts`.
 - **D14** (accepted): the constructors in §5 refine O4–O7; the reachable deterministic Python runtime faults are CONTRACT O13 members with named constructors (§2.12). Error types are frozen once this module's entries in the failure ledger (maintained outside this repository) close (DECISIONS B14); several implicit sites are still unresolved.
@@ -3554,8 +3706,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   placement and source agreement remain open.
 
 - **Raw block.** The four-field R-BLK carrier and private facade clients are
-  supplied (§§3–5 and 7). Block codecs, header and ommer validation, body
-  processing, Q53 root inputs and guest integration remain open.
+  supplied (§§3–5 and 7). The private `prepareBlockEntry` validates the
+  header and rejects ommers. Block codecs, body processing, Q53 root inputs
+  and guest integration remain open.
 
 - **Block chain history.** The raw carrier and recent hash action are
   supplied (§§3–7). Full-state transition wiring, history maintenance
@@ -3620,10 +3773,13 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   wire/size/domain clients and 133 interpreted mathematical controls are supplied
   there. The existing header lane supplies bounded native and interpreted
   forward-wire comparisons for six source-admitted typed inputs (§4). The
-  history observer supplies the latest-history-header hash. Typed header
-  decoding, ordered previous-fork fallback, header validation, parent
-  authentication and the block and guest callers remain open. General source
-  and host correspondence, execution, resource and readiness also remain open.
+  history observer supplies the latest-history-header hash. The two Q141 named
+  typed readers and exact raw graph laws are supplied (§§3, 5 and 7). Their
+  focused controls are out of tree (§4). EthStateless R4 supplies ordered
+  previous-fork fallback. The private R-VH `validateHeader` supplies header
+  validation and parent-hash authentication inside private `prepareBlockEntry`.
+  The public block and guest callers remain open. General source and host
+  correspondence, execution, resource and readiness also remain open.
 
 - **Implemented bounded scope:** `countTokensInData`, `extractDepositData`, `computeRequestsHash` and `logsBloom`, with their complete all-finite result/action laws, extraction success-size law and lawful Bloom empty/sequential-append laws, are supplied (§3/§5/§7). Their 266-case, 142-case, 298-case and 20-case complete native/source observations supply finite coupling only. Bloom observations retain all 85 ordered query occurrences of its 20-case catalogue; the operation requires no oracle law or `LawfulMonad`, while the action laws use lawful sequencing. Its independent single-log test attribution repair is owned by §4. Actual receipt/block integration, generic oracle coupling, compiled ownership and all C1–C4 claims remain open. The request commitment retains each inner and outer Q46 bound for source/FIPS agreement, host/API/native premises, separate streaming/materialized-storage limits and no cryptographic binding claim. Original fixture literal provenance adds no fixture/EVM execution claim. Source/runtime authentication, intermediate allocation and host-resource guarantees, BlockError/request collection integration, composed intrinsic gas/floor and the remaining block pipeline remain open. No readiness or resource gate closes.
 
@@ -3640,6 +3796,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   producer proofs, composed call routing, wiring the local Q138 precompile
   adapter (EthVmRunner R-LOOP-3 and §7) into the checked caller and
   settlement remain open.
+
+- **F8 request configuration migration.** The two raw BlockConfig fields and
+  RequestTags record are supplied with constructor, projection, copy and
+  runner-configuration controls (§§3–5 and 7). EthFork supplies the selected
+  values. Connect them to the ordered R-RQ action with its reached failure and append law
+  (§§2.10 and 7).
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
@@ -3671,6 +3833,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Negative refund counter.** `U256(gas_meter.refund_counter)` (`vm/interpreter.py`, G4) raises if the counter is negative: the cast at `:279` is proved unreachable; the one at `:312` is unresolved. `negativeRefund` is reserved for it.
 - **EEST exception labels.** Mapping `blockchain_tests` `expectException` strings to constructors (for example the legacy `gasPrice < baseFee`, which EELS raises as `InvalidBlock`, and `txDecode`) is warning-only; validity is decisive (DECISIONS Q9).
 - **`TransactionTypeContractCreationError`** is believed unreachable after RLP decoding [I]. It needs an EthCodec lemma (`Address` cannot decode from the empty string).
+- **Deposit receipt scan (Q144).** The produced-value predicate and the
+  private ordered array scan with its complete result law are supplied
+  (§§5 and 7). Build the configured parser wrapper and prove and transport
+  the assembled certificate from R-AB and R-PT. Connect the parser result
+  to the request stage before the four checked system calls.
 - **Body prefix** (R-AB steps 1–3) supplies the two ordered system calls
   and the scan starting at zero, with the system and transaction actions
   supplied by the caller (§§3–4 and 7). The private unchecked system
