@@ -1637,11 +1637,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   wire/size/domain clients and 133 interpreted mathematical controls are supplied
   there. The existing header lane supplies bounded native and interpreted
   forward-wire comparisons for six source-admitted typed inputs (§4). The
-  history observer supplies the latest-history-header hash. Q141 specifies the
-  named typed readers and exact raw graph laws (§§3, 5 and 7). Their
-  implementation, ordered previous-fork fallback, header validation, parent
-  authentication and the block and guest callers remain open. General source
-  and host correspondence, execution, resource and readiness also remain open.
+  history observer supplies the latest-history-header hash. The two Q141 named
+  typed readers and exact raw graph laws are supplied (§§3, 5 and 7). Their
+  focused controls are out of tree (§4). EthStateless R4 supplies ordered
+  previous-fork fallback. Header validation, parent authentication and the
+  block and guest callers remain open. General source and host
+  correspondence, execution, resource and readiness also remain open.
 
 - **Implemented bounded scope:** `countTokensInData`, `extractDepositData`, `computeRequestsHash` and `logsBloom`, with their complete all-finite result/action laws, extraction success-size law and lawful Bloom empty/sequential-append laws, are supplied (§3/§5/§7). Their 266-case, 142-case, 298-case and 20-case complete native/source observations supply finite coupling only. Bloom observations retain all 85 ordered query occurrences of its 20-case catalogue; the operation requires no oracle law or `LawfulMonad`, while the action laws use lawful sequencing. Its independent single-log test attribution repair is owned by §4. Actual receipt/block integration, generic oracle coupling, compiled ownership and all C1–C4 claims remain open. The request commitment retains each inner and outer Q46 bound for source/FIPS agreement, host/API/native premises, separate streaming/materialized-storage limits and no cryptographic binding claim. Original fixture literal provenance adds no fixture/EVM execution claim. Source/runtime authentication, intermediate allocation and host-resource guarantees, BlockError/request collection integration, composed intrinsic gas/floor and the remaining block pipeline remain open. No readiness or resource gate closes.
 
@@ -1753,17 +1754,20 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 ### [`EthStateless`](modules/EthStateless.md)
 
 - **Guest outcome projection.** `HeaderError`, `StatelessError`, `GuestOutcome`
-  and the result projection are supplied (§§3–5 and 7). The Q141 reader
-  implementation and the R4 decoder and chain validation remain open, along
-  with error routing, the classifier and checked guest composition.
+  and the result projection are supplied (§§3–5 and 7). EthBlock supplies the
+  Q141 named readers and their raw graph laws. The R4 adapter, public
+  validator, private phase equations and complete `Id` success law are
+  supplied (§§3–4 and 7). Guest error routing, the classifier and
+  checked guest composition remain open.
   Successful R2 admission proves the header count and byte bounds used at
   the R4 boundary (§7). R3 and the O2 and O11 obligations remain
   separate.
 
-- **R5 witness preparation.** The private database stage and post-header
-  F20 action are supplied (§§3–4 and 7). The guest still needs to call
-  R4, pass its actual result, initialize the witness backend and call
-  payload execution. The F6 memo and witness error routing remain open.
+- **R5 witness preparation.** The private action binds actual R4, selects the
+  parent and builds the context and witness databases with the acquired F20
+  constants (§§3–4 and 7). Connect it after R3 in the guest and pass the
+  context to payload execution. The witness backend, W3/W4 diagnostics
+  through the guest and payload execution remain open.
 
 - **R7 payload errors and versioned hashes.** The nominal `PayloadError` carrier
   and the Boolean with its private whole-sequence law are supplied (§§3–5 and 7).
@@ -1885,11 +1889,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   outer pure-state run and the existing result projection. Provider wiring,
   cache representation and refinement, root replay and whole-guest agreement
   remain open (EthStateWitness §10).
-- **F20 implementation/refinement.** The private post-header action supplies
-  acquisition and preservation through witness preparation. Connect the
-  actual guest caller, provider and context consumers under L-constants.
-  DECISIONS §6 records the design. Production refinement and generic
-  oracle coupling remain open.
+- **F20 implementation/refinement.** The private R4 to witness action
+  supplies acquisition and preservation through witness preparation.
+  Connect the actual guest caller, provider and context consumers under
+  L-constants. DECISIONS §6 records the design. Production refinement and
+  generic oracle coupling remain open.
 - **Consumer seams.** The exact `Faithful` statement evm-asm and pancaketh want (bytes-level equality versus `classify`-level) is not agreed with them; toolchain skew (they are on v4.33.x) is not addressed here.
 - **Upstream churn.** `ExecutionPayloadHeader`/`NewPayloadRequestHeader` are TODO scaffolding (`stateless.py:76–98`) and EIP-7709 may empty `headers`; either change alters this module's wire types.
 - **Re-pin to `tests-zkevm@v21.0.6` (GAPS-CROSSCUTTING X16).** This module's raw input and hint-only guidance follow CONTRACT §2/O5 and P1 (§3–§7); no caller, guest or sender recovery is implemented. EthBlock, EthVmCore, EthSecurity and EthConformance retain their separately owned execution/hint migration, together with COMPOSITION's historical hint-adapter paragraphs. Public cryptographic key types elsewhere are outside this input slice. **Request encoding:** `execution_engine/requests.py` uses `REQUEST_ITEM_TYPES` and `SszContainer.encode_bytes` (PR #3658); the §3 `_encode_*` rows are absent. The fixed-size containers retain the field order of the old encoders, so bytes are unchanged [by reading at `59c1473d`; not run]. **Renames:** `PreviousForkHeader` is `PreviousHeader`, and `validate_headers` names `MAX_WITNESS_HEADERS` (still 256) (PR #3655). **Corpus facts:** the §4 facts and zero-sentinel list retain their stated pins; recomputing the v21.0.0 figures is EthConformance's re-pin item.
