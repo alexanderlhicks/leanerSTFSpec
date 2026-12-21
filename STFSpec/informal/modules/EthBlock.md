@@ -10,7 +10,7 @@ The raw block configuration, runner environment projection and raw intrinsic gas
 Calldata token count, deposit extraction, requests hash, logs bloom, both execution gas-fee calculations and the standalone header gas-limit and base-fee helpers are supplied.
 Standalone intrinsic pricing, static admission, receipt production and envelope codecs, the nonce check, access-list classification, and transaction envelope codecs and hashes are supplied. Private checked entry and commitment composition is supplied around a caller-supplied body. Complete block execution remains open.
 Date: 2026-12-15. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q106, Q110, Q111, Q112, Q113, Q114, Q118, Q119, Q121, Q125, Q134.*
+*Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q106, Q110, Q111, Q112, Q113, Q114, Q118, Q119, Q121, Q125, Q134, Q141.*
 
 Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** means read in the pinned source; **[I]** means an inference that has not been checked by running code. EELS `Uint` is `Nat`; `U64`, `U256`, `U32` are the `EthBase` fixed-width types. In `ethereum-types` 0.4.1, fixed-width constructors, `+` and `*` **raise `OverflowError`** when out of range, and every unsigned `-` raises when the result would be negative (`ethereum_types/numeric.py:44–47, 103–128`) [V]. Nothing wraps unless it calls `wrapping_*`. Where such a raise is reachable, this spec names it as an explicit constructor (§2.12). EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -25,6 +25,13 @@ Each requirement has an identifier (R-…) so that tests and proofs can cite it.
 ### 2.1 Types and codecs
 
 - **R-HDR.** `Header` must have the 23 Amsterdam fields, in RLP order (`blocks.py:72–270`): `parentHash`, `ommersHash`, `coinbase`, `stateRoot`, `transactionsRoot`, `receiptRoot`, `bloom : Bloom`, `difficulty : Nat`, `number : Nat`, `gasLimit : Nat`, `gasUsed : Nat`, `timestamp : U256`, `extraData : Bytes`, `prevRandao : Bytes32`, `nonce : Bytes8`, `baseFeePerGas : Nat`, `withdrawalsRoot`, `blobGasUsed : U64`, `excessBlobGas : U64`, `parentBeaconBlockRoot`, `requestsHash : Hash32`, `blockAccessListHash : Hash32` (EIP-7928), `slotNumber : U64` (EIP-7843). `PrevHeader` (bpo5, `forks/bpo5/blocks.py:71`) is the first 21 of these fields [V, by `diff`]. `ParentHeader := amsterdam Header | bpo5 PrevHeader` carries the parent everywhere EELS types `Header | PreviousHeader` (`fork.py:149, 425`). Its `rlp` must re-encode the variant it came from, because `validateHeader` hashes it (`fork.py:476`).
+- **R-HDR typed readers (Q141).** Check the outer list shape and complete arity
+  with `Rlp.toFields` before reading fields in the R-HDR order. Read the 21 common
+  fields in one private helper. Amsterdam checks arity 23 before reading that
+  prefix, then reads the BAL hash and slot number. Preserve the existing typed
+  Codec shape, arity and first-field diagnostics. The readers retain arbitrary
+  `extraData` and the complete raw field values. Ordinary header validation is
+  R-VH. EthStateless R4 owns variant selection and the witness-chain effects.
 - **R-BLK.** `Block = {header, transactions : Array BlockTx, ommers : Array Header, withdrawals : Array Withdrawal}` (`blocks.py:276`). `BlockTx := legacy LegacyTransaction | typed ByteArray` gives one entry of `Tuple[Bytes | LegacyTransaction, …]` (`blocks.py:308`). `Withdrawal = {index : U64, validatorIndex : U64, address, amount : U64}` (Gwei) (`blocks.py:38`).
 - **R-TX.** The five transaction structures have exactly the EELS fields in source order (`transactions.py:89–490`). Q104 fixes the decoded payload and sequence types in §5. Legacy stores `v : U256` and each typed record stores `yParity : U256`. Blob and SetCode require an `Address` recipient. The other three use `Option Address` for `Bytes0 | Address`. SetCode uses `nonce : U64` and the other four use `nonce : U256`. SetCode stores `Array Authorization` with the `EthBase` field types, including its own `yParity : U8` (`fork_types.py:87`, G1).
 - **R-TX-ENC.** `encodeTransaction` (`transactions.py:535`): legacy is returned as the structure (RLP-encoded where bytes are needed); type *k* ∈ {1,2,3,4} is `[k] ++ rlp tx`.
@@ -887,6 +894,21 @@ conversion and host allocation remain premises. The history observer uses
 the direct Amsterdam encoding for its latest header. Header typed decoding,
 ordered fallback, validation, parent authentication and actual guest and
 cost obligations remain open.
+
+### Planned typed header RLP readers (Q141)
+
+Implement the two named dictionaries and raw graph laws in
+`STFSpec/Block/HeaderRlpDecode.lean`. Export the §5 declarations through the
+Block facade. Use the forward header models and the released EthCodec typed
+RLP operations. A caller can install the chosen
+dictionary with a local `letI` for `Rlp.decodeTo`. Importing the facade leaves
+instance search for both readers unset. The exact raw graph laws apply to every
+raw RLP item and every value of the relevant carrier. Q47 still governs the
+assembled field list and its outer bound for the derived encoded-wire inverse.
+EELS `src/ethereum/forks/amsterdam/blocks.py:72–270`,
+`src/ethereum/forks/bpo5/blocks.py:71–247`, and
+`src/ethereum/forks/amsterdam/stateless.py:219–227`. The typed wire operation
+follows locked `ethereum_rlp/rlp.py:162–171` (0.1.6).
 
 ### Implemented header gas-limit check
 
@@ -1775,6 +1797,16 @@ separate obligations.
   types, including Boolean/float rejection under ordinary and optimized Python.
   These are raw typed-carrier controls; no fixture or header-admission result follows.
 
+- **Typed header RLP readers (Q141).** Out-of-tree prototypes check both
+  complete raw graph laws and reconstruction of accepted canonical wire bytes.
+  Out-of-tree source controls against pinned EELS in both interpreter modes
+  cover all 44 field positions, outer shape and arity, leading-zero integers,
+  fixed-width errors and the first reached field error. The repository does
+  not commit these prototypes or controls. The tracked readers and laws still
+  need complete facade, source and exact-wire controls, including arbitrary
+  `extraData` and two invalid fields in one otherwise well-shaped item.
+  EthStateless §4 owns witness-chain order tests.
+
 - **Header forward RLP.** The private public-facade clients and complete 133
   interpreted controls are recorded in §3. Five independent Nats cover
   0/1/127/128/255/256, boundaries around 2^64 and 2^256, and 4,097-bit values.
@@ -2084,6 +2116,15 @@ def ParentHeader.parentHash : ParentHeader → Hash32
 instance Header.instRlpEncode : Codec.RlpEncode Header
 instance PrevHeader.instRlpEncode : Codec.RlpEncode PrevHeader
 instance ParentHeader.instRlpEncode : Codec.RlpEncode ParentHeader
+-- Planned Q141 exports. A caller selects either dictionary locally.
+@[instance_reducible] def Header.rlpDecode : RlpDecode Header
+@[instance_reducible] def PrevHeader.rlpDecode : RlpDecode PrevHeader
+
+theorem Header.rlpDecode_ofRlp_eq_ok_iff (item : RlpItem) (value : Header) :
+    Header.rlpDecode.ofRlp item = .ok value ↔ item = RlpEncode.toRlp value
+
+theorem PrevHeader.rlpDecode_ofRlp_eq_ok_iff (item : RlpItem) (value : PrevHeader) :
+    PrevHeader.rlpDecode.ofRlp item = .ok value ↔ item = RlpEncode.toRlp value
 -- supplied raw transaction access entry in source field order
 structure Access where
   account : Address
@@ -2977,6 +3018,16 @@ Their private clients compose public Codec wire/size laws and retain complete
 assembled Encodable for the raw inverse. The unconditional forward model
 admits every raw value and imposes no validation premise.
 
+The planned Q141 graph laws state exact raw item equality in both directions.
+On success each scalar inverse reconstructs its original field item and the
+reader reconstructs the complete ordered list. In the reverse direction, the
+reader admits every field of the corresponding forward model. Amsterdam reuses
+the previous-fork field argument and checks the two suffix fields. These raw
+laws have no wire-size or R-VH premise. Derive wire round trips for complete
+assembled `Rlp.Encodable` items under Q47. For a wire the typed decoder accepts,
+combine its raw item law with canonical raw decoding to recover the exact
+input bytes. Source and host correspondence retain their separate premises.
+
 The supplied raw `BlockParams`, `TxParams` and `SystemAddrs` have ordinary structure
 reduction and reconstruction; §3 records private arbitrary-input projection/update clients for
 every field. No additional public law package or global configuration predicate is supplied.
@@ -3460,6 +3511,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 ## 9. Open decisions
 
 - **D3** (accepted): Amsterdam only. `PrevHeader` is the one bpo5 artefact, and exists because parents may be pre-fork.
+- Q141 selects the two named typed header dictionaries and raw graph laws in
+  §§3, 5 and 7. EthStateless R4 owns the witness-header caller.
 - **D8**: `WitnessError` is carried as `BlockError.witness`, kept separate from invalidity inside the spec, although the output collapses them.
 - **D5** (provisional, broad): every keccak goes through `KeccakQuery`; signatures are monad-parametric; the keccak-derived constants (`emptyOmmerHash` here) are `HashConsts`.
 - **D14** (accepted): the constructors in §5 refine O4–O7; the reachable deterministic Python runtime faults are CONTRACT O13 members with named constructors (§2.12). Error types are frozen once this module's entries in the failure ledger (maintained outside this repository) close (DECISIONS B14); several implicit sites are still unresolved.
@@ -3620,8 +3673,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   wire/size/domain clients and 133 interpreted mathematical controls are supplied
   there. The existing header lane supplies bounded native and interpreted
   forward-wire comparisons for six source-admitted typed inputs (§4). The
-  history observer supplies the latest-history-header hash. Typed header
-  decoding, ordered previous-fork fallback, header validation, parent
+  history observer supplies the latest-history-header hash. Q141 specifies the
+  named typed readers and exact raw graph laws (§§3, 5 and 7). Their
+  implementation, ordered previous-fork fallback, header validation, parent
   authentication and the block and guest callers remain open. General source
   and host correspondence, execution, resource and readiness also remain open.
 

@@ -1637,8 +1637,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   wire/size/domain clients and 133 interpreted mathematical controls are supplied
   there. The existing header lane supplies bounded native and interpreted
   forward-wire comparisons for six source-admitted typed inputs (§4). The
-  history observer supplies the latest-history-header hash. Typed header
-  decoding, ordered previous-fork fallback, header validation, parent
+  history observer supplies the latest-history-header hash. Q141 specifies the
+  named typed readers and exact raw graph laws (§§3, 5 and 7). Their
+  implementation, ordered previous-fork fallback, header validation, parent
   authentication and the block and guest callers remain open. General source
   and host correspondence, execution, resource and readiness also remain open.
 
@@ -1752,10 +1753,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 ### [`EthStateless`](modules/EthStateless.md)
 
 - **Guest outcome projection.** `HeaderError`, `StatelessError`, `GuestOutcome`
-  and the result projection are supplied (§§3–5 and 7). The header decoder and
-  chain validation, error routing, classifier and checked guest composition
-  remain open. Successful R2 admission now proves the header count and byte
-  bounds used at the R4 boundary (§7). R3 and the O2 and O11 obligations remain
+  and the result projection are supplied (§§3–5 and 7). The Q141 reader
+  implementation and the R4 decoder and chain validation remain open, along
+  with error routing, the classifier and checked guest composition.
+  Successful R2 admission proves the header count and byte bounds used at
+  the R4 boundary (§7). R3 and the O2 and O11 obligations remain
   separate.
 
 - **R5 witness preparation.** The private database stage and post-header
@@ -1765,10 +1767,14 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **R7 payload errors and versioned hashes.** The nominal `PayloadError` carrier
   and the Boolean with its private whole-sequence law are supplied (§§3–5 and 7).
-  The private versioned-hash adapter supplies the selected diagnostic (§7).
+  The named versioned-hash adapter supplies the selected diagnostic (§7).
   The private implied header, indexed conversion and block assembly are supplied
-  under §§3–4 and 7. The raw block-hash policy, adapter use in R7, enclosing
-  validation order, outcome routing and payload execution remain open.
+  under §§3–4 and 7. The public Q142 block-hash check and its two private
+  action equations are supplied. Q143 supplies the checked alias and its one
+  public member law. The private preparation supplies the ordered checks and
+  block construction through R7 step 4. The private checked handoff supplies
+  the callback boundary and result routing (§7). Connect the public payload
+  entry to the actual block driver. Guest outcome routing remains open.
   Optimized-source agreement at the reserved envelope tag and the O12 host
   obligations remain separate (DISC-001/006).
 

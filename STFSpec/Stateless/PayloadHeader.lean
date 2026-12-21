@@ -3,14 +3,19 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 -/
 
 import STFSpec.Block.Block
+import STFSpec.Block.ChainContext
 import STFSpec.Block.Header
+import STFSpec.Block.HeaderRlp
 import STFSpec.Block.RequestsHash
 import STFSpec.Block.TransactionEnvelope
 import STFSpec.Block.WithdrawalRlp
 import STFSpec.Commit.Root
+import STFSpec.State.PreState
 import STFSpec.Stateless.ExecutionRequestsWire
+import STFSpec.Stateless.GuestOutcome
 import STFSpec.Stateless.Payload
 import STFSpec.Stateless.PayloadError
+import STFSpec.Stateless.VersionedHashes
 
 set_option autoImplicit false
 set_option relaxedAutoImplicit false
@@ -18,9 +23,10 @@ set_option relaxedAutoImplicit false
 /-!
 # Implied execution payload header and block
 
-Library `EthStateless`. Build the ordered R7 commitments before projecting the
-complete Amsterdam header and converting the ordered block transactions. EELS
-`src/ethereum/forks/amsterdam/execution_engine/validation_helpers.py:23–122`.
+Library `EthStateless`. Build the ordered R7 commitments and project the
+Amsterdam header. Check its advertised hash or convert the block transactions.
+EELS `src/ethereum/forks/amsterdam/execution_engine/validation_helpers.py:23–122`
+and `src/ethereum/forks/amsterdam/execution_engine/new_payload.py:23–42`.
 Spec guidance: `STFSpec/informal/modules/EthStateless.md` R7 and §§3–4, 7.
 -/
 
@@ -182,6 +188,48 @@ private theorem payloadHeaderFields_retained (payload : ExecutionPayload)
   have timestamp : (U256.ofNat payload.timestamp.toNat).toNat = payload.timestamp.toNat :=
     U256.toNat_ofNat_of_lt (Nat.lt_trans payload.timestamp.toNat_lt (by decide))
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, timestamp, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- Compare the advertised block hash with the hash of the implied header.
+An empty transaction wire returns false before any query. An empty
+transaction array proceeds to the comparison. EELS
+`src/ethereum/forks/amsterdam/execution_engine/new_payload.py:23–42` at the pin. -/
+def isValidBlockHash {m : Type → Type} [Monad m] [KeccakQuery m]
+    (payload : ExecutionPayload) (parentBeaconBlockRoot : Hash32)
+    (requests : ExecutionRequests) : m Bool :=
+  if payload.transactions.any (fun transaction ↦ transaction.size == 0) then
+    pure false
+  else do
+    let header ← payloadHeader consts payload parentBeaconBlockRoot requests
+    let digest ← KeccakQuery.keccak (Rlp.encodeOf header)
+    pure (digest == payload.blockHash)
+
+/-- If some transaction wire is empty, `isValidBlockHash` returns `false` without queries. -/
+private theorem isValidBlockHash_of_emptyTransaction {m : Type → Type} [Monad m] [KeccakQuery m]
+    (payload : ExecutionPayload) (parentBeaconBlockRoot : Hash32)
+    (requests : ExecutionRequests)
+    (empty : ∃ transaction ∈ payload.transactions, transaction.size = 0) :
+    isValidBlockHash (m := m) consts payload parentBeaconBlockRoot requests = pure false := by
+  obtain ⟨transaction, member, zero⟩ := empty
+  have found : payload.transactions.any (fun transaction ↦ transaction.size == 0) = true :=
+    Array.any_eq_true'.2 ⟨transaction, member, beq_iff_eq.mpr zero⟩
+  rw [isValidBlockHash, found]
+  rfl
+
+/-- If every transaction wire is nonempty, `isValidBlockHash` builds the implied header,
+hashes its RLP encoding once and compares the digest with `payload.blockHash`. -/
+private theorem isValidBlockHash_of_nonemptyTransactions {m : Type → Type} [Monad m]
+    [KeccakQuery m] (payload : ExecutionPayload) (parentBeaconBlockRoot : Hash32)
+    (requests : ExecutionRequests)
+    (nonempty : ∀ transaction ∈ payload.transactions, transaction.size ≠ 0) :
+    isValidBlockHash (m := m) consts payload parentBeaconBlockRoot requests = (do
+      let header ← payloadHeader consts payload parentBeaconBlockRoot requests
+      let digest ← KeccakQuery.keccak (Rlp.encodeOf header)
+      pure (digest == payload.blockHash)) := by
+  have absent : payload.transactions.any (fun transaction ↦ transaction.size == 0) = false :=
+    Array.any_eq_false'.2 fun transaction member zero ↦
+      nonempty transaction member (beq_iff_eq.mp zero)
+  rw [isValidBlockHash, absent]
+  rfl
 
 end
 
@@ -379,5 +427,130 @@ private theorem payloadBlock_error {m : Type → Type} [Monad m] [KeccakQuery m]
       let _ ← payloadHeader consts payload parentBeaconBlockRoot requests
       pure (.error problem)) := by
   simp only [payloadBlock_eq, rejected, Except.map]
+
+/-- Check a new payload request in EELS order and build its block. The first empty
+transaction wire returns `emptyTransaction` with its index before any query. Otherwise a
+false block hash check returns `invalidBlockHash`, and a versioned-hash error returns as
+is. Only a request that passes both checks reaches `payloadBlock`. EELS
+`src/ethereum/forks/amsterdam/execution_engine/new_payload.py:100–121` at the pin. -/
+private def preparePayloadBlock {m : Type → Type} [Monad m] [KeccakQuery m]
+    (consts : HashConsts) (req : NewPayloadRequest) : m (Except PayloadError Block) :=
+  let payload := req.executionPayload
+  match payload.transactions.findIdx? (fun wire ↦ wire.size == 0) with
+  | some index => pure (.error (.emptyTransaction index))
+  | none => do
+    let validHash ←
+      isValidBlockHash consts payload req.parentBeaconBlockRoot req.executionRequests
+    if validHash then
+      match checkVersionedHashes req with
+      | .error problem => pure (.error problem)
+      | .ok () => payloadBlock consts payload req.parentBeaconBlockRoot req.executionRequests
+    else pure (.error .invalidBlockHash)
+
+/-- If the first empty transaction wire of the payload is at `index`, `preparePayloadBlock`
+returns `emptyTransaction index` without a query. EELS
+`src/ethereum/forks/amsterdam/execution_engine/new_payload.py:104–105` at the pin. -/
+private theorem preparePayloadBlock_firstEmpty {m : Type → Type} [Monad m] [KeccakQuery m]
+    (consts : HashConsts) (req : NewPayloadRequest) (index : Nat)
+    (found : req.executionPayload.transactions.findIdx? (fun wire ↦ wire.size == 0) =
+      some index) :
+    preparePayloadBlock (m := m) consts req =
+      pure (.error (.emptyTransaction index)) := by
+  simp only [preparePayloadBlock, found]
+
+/-- If the payload has no empty transaction wire, `preparePayloadBlock` runs the block hash
+check, then the versioned-hash check, then `payloadBlock`. EELS
+`src/ethereum/forks/amsterdam/execution_engine/new_payload.py:107–121` at the pin. -/
+private theorem preparePayloadBlock_afterEmptyCheck {m : Type → Type} [Monad m] [KeccakQuery m]
+    (consts : HashConsts) (req : NewPayloadRequest)
+    (noEmpty : req.executionPayload.transactions.findIdx? (fun wire ↦ wire.size == 0) = none) :
+    preparePayloadBlock (m := m) consts req = (do
+      let payload := req.executionPayload
+      let validHash ←
+        isValidBlockHash consts payload req.parentBeaconBlockRoot req.executionRequests
+      if validHash then
+        match checkVersionedHashes req with
+        | .error problem => pure (.error problem)
+        | .ok () => payloadBlock consts payload req.parentBeaconBlockRoot req.executionRequests
+      else pure (.error .invalidBlockHash)) := by
+  simp only [preparePayloadBlock, noEmpty]
+
+/-- If `checkVersionedHashes req` returns `.ok ()`, every transaction wire of the payload
+converts, so `convertIndexed 0` returns a transaction list. -/
+private theorem acceptedRequestConverts (req : NewPayloadRequest)
+    (accepted : checkVersionedHashes req = .ok ()) :
+    ∃ txs, convertIndexed 0 req.executionPayload.transactions.toList = .ok txs := by
+  cases converted : convertIndexed 0 req.executionPayload.transactions.toList with
+  | ok txs => exact ⟨txs, rfl⟩
+  | error problem =>
+    obtain ⟨earlier, failed, later, tag, decodeProblem, wires, _, _, _, _, rejected⟩ :=
+      convertIndexed_first_error 0 req.executionPayload.transactions.toList problem converted
+    have member : failed ∈ req.executionPayload.transactions.toList := by
+      rw [wires]
+      exact List.mem_append.mpr (.inr List.mem_cons_self)
+    obtain ⟨tx, found⟩ := checkVersionedHashes_ok_member req accepted failed member
+    rw [found] at rejected
+    cases rejected
+
+/-- If `checkVersionedHashes req` returns `.ok ()`, `payloadBlock` cannot fail in conversion.
+It computes the payload header and returns the block with that header, some transaction
+list, no ommers and the payload withdrawals. -/
+private theorem acceptedPayloadBlockReturnsBlock {m : Type → Type} [Monad m] [KeccakQuery m]
+    (consts : HashConsts) (req : NewPayloadRequest)
+    (accepted : checkVersionedHashes req = .ok ()) :
+    ∃ converted : List BlockTx, payloadBlock (m := m) consts req.executionPayload
+        req.parentBeaconBlockRoot req.executionRequests = (do
+      let header ← payloadHeader consts req.executionPayload
+        req.parentBeaconBlockRoot req.executionRequests
+      pure (.ok ⟨header, converted.toArray, #[], req.executionPayload.withdrawals⟩)) := by
+  obtain ⟨converted, conversions⟩ := acceptedRequestConverts req accepted
+  exact ⟨converted, payloadBlock_ok consts req.executionPayload _ _ converted conversions⟩
+
+open STFSpec.State (BlockDiff PreState)
+open STFSpec.Vm.Runner (CheckedResult)
+
+/-- A checked block action over the hash constants, block, pre-state and chain context. -/
+private abbrev ExecutePreparedBlock (m : Type → Type) :=
+  HashConsts → Block → PreState m → ChainContext →
+    m (CheckedResult BlockError BlockDiff)
+
+/-- Prepare the payload, then run the supplied checked block action on success.
+Preserve the prepared block in the successful result. EELS
+`src/ethereum/forks/amsterdam/execution_engine/new_payload.py:100–127` at the pin. -/
+private def executePreparedPayload {m : Type → Type} [Monad m] [KeccakQuery m]
+    (consts : HashConsts) (req : NewPayloadRequest) (pre : PreState m) (ctx : ChainContext)
+    (execute : ExecutePreparedBlock m) :
+    m (CheckedResult StatelessError (BlockDiff × Block)) := do
+  match ← preparePayloadBlock consts req with
+  | .error problem => pure (.ok (.error (.payload problem)))
+  | .ok block =>
+    match ← execute consts block pre ctx with
+    | .error problem => pure (.error problem)
+    | .ok (.error problem) => pure (.ok (.error (.block problem)))
+    | .ok (.ok diff) => pure (.ok (.ok (diff, block)))
+
+/-- If payload preparation is `pure (.error problem)`, `executePreparedPayload` returns
+`problem` as a payload error and does not call `execute`. -/
+private theorem executePreparedPayload_rejected {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m] (consts : HashConsts) (req : NewPayloadRequest) (pre : PreState m)
+    (ctx : ChainContext) (execute : ExecutePreparedBlock m) (problem : PayloadError)
+    (rejected : preparePayloadBlock (m := m) consts req = pure (.error problem)) :
+    executePreparedPayload consts req pre ctx execute =
+      pure (.ok (.error (.payload problem))) := by
+  simp only [executePreparedPayload, rejected, pure_bind]
+
+/-- If payload preparation is `pure (.ok block)`, `executePreparedPayload` calls `execute`
+once on `block`. An internal error stays outer, a block error becomes a stateless block
+error and success returns the diff with `block`. -/
+private theorem executePreparedPayload_accepted {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m] (consts : HashConsts) (req : NewPayloadRequest) (pre : PreState m)
+    (ctx : ChainContext) (execute : ExecutePreparedBlock m) (block : Block)
+    (accepted : preparePayloadBlock (m := m) consts req = pure (.ok block)) :
+    executePreparedPayload consts req pre ctx execute = (do
+      match ← execute consts block pre ctx with
+      | .error problem => pure (.error problem)
+      | .ok (.error problem) => pure (.ok (.error (.block problem)))
+      | .ok (.ok diff) => pure (.ok (.ok (diff, block)))) := by
+  simp only [executePreparedPayload, accepted, pure_bind]
 
 end STFSpec.Stateless
