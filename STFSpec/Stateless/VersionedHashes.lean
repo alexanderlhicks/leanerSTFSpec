@@ -25,7 +25,7 @@ open STFSpec.Base STFSpec.Block
 private abbrev DecodeFailure := Nat × TxDecodeError
 
 private def decodeAt (index : Nat) (wire : ByteArray) : Except DecodeFailure Transaction :=
-  (decodeTransaction (.typed wire)).mapError (fun error => (index, error))
+  (decodeTransaction (.typed wire)).mapError (fun error ↦ (index, error))
 
 private def blobHashes : Transaction → Array VersionedHash
   | .blob tx => tx.blobVersionedHashes
@@ -55,9 +55,9 @@ private def decodeModel (index : Nat) : List ByteArray → Except DecodeFailure 
 
 private theorem collectStepModel (wires : List ByteArray) (index : Nat)
     (hashes : Array VersionedHash) :
-    ((wires.foldlM collectStep (index, hashes)).map (fun acc => acc.2.toList)) =
-      (decodeModel index wires).map (fun txs => hashes.toList ++ txs.flatMap
-        (fun tx => (blobHashes tx).toList)) := by
+    ((wires.foldlM collectStep (index, hashes)).map (fun acc ↦ acc.2.toList)) =
+      (decodeModel index wires).map (fun txs ↦ hashes.toList ++ txs.flatMap
+        (fun tx ↦ (blobHashes tx).toList)) := by
   induction wires generalizing index hashes with
   | nil => simp [decodeModel, Except.map, pure, Except.pure]
   | cons wire wires ih =>
@@ -67,15 +67,17 @@ private theorem collectStepModel (wires : List ByteArray) (index : Nat)
       simp only [List.foldlM_cons, collectStep, hTx, bind, Except.bind, pure, Except.pure]
       rw [ih]
       cases hRest : decodeModel (index + 1) wires <;>
-        simp [decodeModel, hTx, hRest, bind, Except.bind, Except.map, pure, Except.pure, List.append_assoc]
+        simp [decodeModel, hTx, hRest, bind, Except.bind, Except.map, pure, Except.pure,
+          List.append_assoc]
 
 private theorem observeCollected (result : Except DecodeFailure (Nat × Array VersionedHash)) :
-    (result.map Prod.snd).map Array.toList = result.map (fun acc => acc.2.toList) := by
+    (result.map Prod.snd).map Array.toList = result.map (fun acc ↦ acc.2.toList) := by
   cases result <;> rfl
 
 private theorem collectHashesModel (wires : Array ByteArray) :
     (collectHashes wires).map Array.toList =
-      (decodeModel 0 wires.toList).map (fun txs => txs.flatMap (fun tx => (blobHashes tx).toList)) := by
+      (decodeModel 0 wires.toList).map
+        (fun txs ↦ txs.flatMap (fun tx ↦ (blobHashes tx).toList)) := by
   have observed := collectStepModel wires.toList 0 #[]
   rw [Array.foldlM_toList] at observed
   simpa only [collectHashes, observeCollected, Array.toList_empty, List.nil_append]
@@ -84,14 +86,14 @@ private theorem collectHashesModel (wires : Array ByteArray) :
 private theorem versionedHashes_iff (req : NewPayloadRequest) :
     isValidVersionedHashes req = true ↔
       ∃ txs, decodeModel 0 req.executionPayload.transactions.toList = .ok txs ∧
-        txs.flatMap (fun tx => (blobHashes tx).toList) = req.versionedHashes.toList := by
+        txs.flatMap (fun tx ↦ (blobHashes tx).toList) = req.versionedHashes.toList := by
   have observed := collectHashesModel req.executionPayload.transactions
   unfold isValidVersionedHashes
   cases hRuntime : collectHashes req.executionPayload.transactions <;>
     cases hModel : decodeModel 0 req.executionPayload.transactions.toList <;>
     simp [hRuntime, hModel, Except.map] at observed ⊢
   rw [← observed]
-  exact ⟨fun h => congrArg Array.toList h, Array.toList_inj.mp⟩
+  exact ⟨fun h ↦ congrArg Array.toList h, Array.toList_inj.mp⟩
 
 /-- Check the requested versioned hashes and keep a decode failure as a diagnostic. The first
 decode failure, at transaction `index` with `error`, gives
