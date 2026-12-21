@@ -6,10 +6,10 @@ The nominal header and block error carriers, Block error adapters and F14 alias 
 Withdrawal has a certified SSZ dictionary, forward RLP model and named trie byte dictionary.
 Block access list records have forward RLP models and a typed hash. The BAL builder initializer, index update, raw table mutations, standalone updater and materialization are supplied.
 The raw block output, accumulator, raw block chain, recent hash helper and raw chain context are supplied. The transaction access entry, five decoded transaction records and two transaction sums are supplied.
-The raw block configuration, runner environment projection and raw intrinsic gas cost carrier are supplied.
+The raw block configuration with the F8 deposit event topic and request tags, runner environment projection and raw intrinsic gas cost carrier are supplied. The Q141 typed header readers and the Q144 produced-receipt certificate and private scanner are supplied.
 Calldata token count, deposit extraction, requests hash, logs bloom, both execution gas-fee calculations and the standalone header gas-limit and base-fee helpers are supplied.
 Standalone intrinsic pricing, static admission, receipt production and envelope codecs, the nonce check, access-list classification, and transaction envelope codecs and hashes are supplied. Private checked entry and commitment composition is supplied around a caller-supplied body. Complete block execution remains open.
-Date: 2026-12-15. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+Date: 2026-12-21. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q106, Q110, Q111, Q112, Q113, Q114, Q118, Q119, Q121, Q125, Q134, Q141, Q144.*
 
 Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** means read in the pinned source; **[I]** means an inference that has not been checked by running code. EELS `Uint` is `Nat`; `U64`, `U256`, `U32` are the `EthBase` fixed-width types. In `ethereum-types` 0.4.1, fixed-width constructors, `+` and `*` **raise `OverflowError`** when out of range, and every unsigned `-` raises when the result would be negative (`ethereum_types/numeric.py:44–47, 103–128`) [V]. Nothing wraps unless it calls `wrapping_*`. Where such a raise is reachable, this spec names it as an explicit constructor (§2.12). EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -815,8 +815,10 @@ conversion, interpreter/native-library behavior, import-time constant hashing,
 allocation and other host resources remain premises. The retained source
 observations are out-of-tree evidence, not a public source replay driver.
 The forward RLP models below supply the latest-header query input for
-`getLast256BlockHashes`. Header decoding, validation, parent authentication
-and execution remain open.
+`getLast256BlockHashes`. The Q141 typed readers supply header decoding (§§3,
+5 and 7). The private R-VH `validateHeader` supplies validation and parent-hash
+authentication inside private `prepareBlockEntry`. The public block caller and
+complete block execution remain open.
 
 ### Supplied nominal header errors
 
@@ -828,8 +830,9 @@ rejection inside the base-fee helper.
 EELS `src/ethereum/forks/amsterdam/fork.py:387–389,445–478`.
 The private conformance client checks exhaustive case analysis and
 constructor order (§4). The block error carrier below retains each
-`HeaderError` payload. Actual validation and outcome routing remain
-open (§10).
+`HeaderError` payload. The private `validateHeader` supplies
+validation, and private `prepareBlockEntry` calls it. Outcome
+routing and the public block caller remain open (§10).
 
 ### Supplied nominal block errors
 
@@ -904,9 +907,11 @@ self-consistency. The existing header lane compares complete native and
 interpreted forward RLP for six source-admitted inputs through the direct
 and matching parent dictionaries (§4). General source reflection,
 conversion and host allocation remain premises. The history observer uses
-the direct Amsterdam encoding for its latest header. Ordered fallback,
-validation, parent authentication and actual guest and cost obligations
-remain open.
+the direct Amsterdam encoding for its latest header. The typed readers are
+supplied here (Q141), and EthStateless R4 supplies the ordered fallback.
+The private R-VH `validateHeader` supplies validation and parent-hash
+authentication inside private `prepareBlockEntry`. The public block and guest
+callers remain open. Cost obligations also remain open.
 
 ### Supplied typed header RLP readers (Q141)
 
@@ -1104,7 +1109,7 @@ Frame (EthVmCore §§3 and 7).
 
 | Source context | Lean declarations | Domain and result | Checks |
 |---|---|---|---|
-| EELS `src/ethereum/forks/amsterdam/fork.py:103–129`, `src/ethereum/forks/amsterdam/requests.py:49–51` and `src/ethereum/forks/amsterdam/vm/gas.py:39–254` provide parameter provenance. F8 and Q83 specify the project assembly. | `BlockConfig m` and `BlockConfig.runnerEnv` in `STFSpec/Block/BlockConfig.lean`, exported by the Block facade. | Retain all seven supplied fields under the table's `Monad m` premise. Construct `VmConfig` from the complete gas, state gas and limits fields. Forward the original certified table and the selected system address directly. | Private complete constructor and runner projection equations, table certificates and finite controls (§§4 and 7). |
+| EELS `src/ethereum/forks/amsterdam/fork.py:103–129`, `src/ethereum/forks/amsterdam/requests.py:49–51` and `src/ethereum/forks/amsterdam/vm/gas.py:39–254` provide parameter provenance. F8 and Q83 specify the project assembly. | `BlockConfig m` and `BlockConfig.runnerEnv` in `STFSpec/Block/BlockConfig.lean`, exported by the Block facade. | Retain all nine supplied fields, including the deposit event topic and request tags, under the table's `Monad m` premise. Construct `VmConfig` from the complete gas, state gas and limits fields. Forward the original certified table and the selected system address directly. | Private complete constructor and runner projection equations, table certificates and finite controls (§§4 and 7). |
 
 The transport uses the existing `RunnerEnv m` constructor. EthFork supplies
 concrete prices and addresses. The selected Fork configuration and table
@@ -3103,8 +3108,10 @@ order. Construction and independent record updates preserve every other field;
 reconstruction returns the original record. Each common parent getter projects
 the corresponding field from its supplied variant. These are direct structure and
 match reductions, checked by the private complete facade clients in §3. The
-history action above consumes the latest Amsterdam header. General header
-validation and parent authentication remain open.
+history action above consumes the latest Amsterdam header. The private R-VH
+`validateHeader` supplies header validation and parent-hash authentication
+inside private `prepareBlockEntry`. The public block and guest callers remain
+open.
 The three forward RLP instances in §3 expose their complete ordered models.
 Their private clients compose public Codec wire/size laws and retain complete
 assembled Encodable for the raw inverse. The unconditional forward model
@@ -3699,8 +3706,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   placement and source agreement remain open.
 
 - **Raw block.** The four-field R-BLK carrier and private facade clients are
-  supplied (§§3–5 and 7). Block codecs, header and ommer validation, body
-  processing, Q53 root inputs and guest integration remain open.
+  supplied (§§3–5 and 7). The private `prepareBlockEntry` validates the
+  header and rejects ommers. Block codecs, body processing, Q53 root inputs
+  and guest integration remain open.
 
 - **Block chain history.** The raw carrier and recent hash action are
   supplied (§§3–7). Full-state transition wiring, history maintenance
@@ -3768,8 +3776,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   history observer supplies the latest-history-header hash. The two Q141 named
   typed readers and exact raw graph laws are supplied (§§3, 5 and 7). Their
   focused controls are out of tree (§4). EthStateless R4 supplies ordered
-  previous-fork fallback. Header validation, parent authentication and the
-  block and guest callers remain open. General source and host
+  previous-fork fallback. The private R-VH `validateHeader` supplies header
+  validation and parent-hash authentication inside private `prepareBlockEntry`.
+  The public block and guest callers remain open. General source and host
   correspondence, execution, resource and readiness also remain open.
 
 - **Implemented bounded scope:** `countTokensInData`, `extractDepositData`, `computeRequestsHash` and `logsBloom`, with their complete all-finite result/action laws, extraction success-size law and lawful Bloom empty/sequential-append laws, are supplied (§3/§5/§7). Their 266-case, 142-case, 298-case and 20-case complete native/source observations supply finite coupling only. Bloom observations retain all 85 ordered query occurrences of its 20-case catalogue; the operation requires no oracle law or `LawfulMonad`, while the action laws use lawful sequencing. Its independent single-log test attribution repair is owned by §4. Actual receipt/block integration, generic oracle coupling, compiled ownership and all C1–C4 claims remain open. The request commitment retains each inner and outer Q46 bound for source/FIPS agreement, host/API/native premises, separate streaming/materialized-storage limits and no cryptographic binding claim. Original fixture literal provenance adds no fixture/EVM execution claim. Source/runtime authentication, intermediate allocation and host-resource guarantees, BlockError/request collection integration, composed intrinsic gas/floor and the remaining block pipeline remain open. No readiness or resource gate closes.

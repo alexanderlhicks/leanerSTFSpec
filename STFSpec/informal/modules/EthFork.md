@@ -1,6 +1,6 @@
 # `EthFork`: the Amsterdam composition
 
-*Status: informal specification, draft; Amsterdam block, transaction, system-address, VM parameter, input wire-limit, schema identifier and request tag values supplied; `config`, the precompile table and block execution unimplemented. Date: 2026-12-16. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft; Amsterdam block, transaction, system-address, VM parameter, input wire-limit, schema identifier and request tag values supplied; `config`, the precompile table and block execution unimplemented. Date: 2026-12-21. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F8, F9, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D13, D17, D21 · questions: B8 (Q1/Q26/Q43), B11, Q5, Q8, Q83, Q135.*
 
 Line references are to `src/ethereum/forks/amsterdam/`. **[V]** means read (or evaluated) at the pin; **[I]** means an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -160,7 +160,8 @@ consumer aliases, which the actual witness and payload schemas consume. The actu
 input schemas and their Q81 certifications are supplied in EthStateless and EthBlock.
 The selected R2 decoder reads these members. Its canonicality proof uses their
 actual schema models (EthStateless §§3 and 7).
-Defensive header validation and source, guest and resource agreement remain open.
+EthStateless R4 `validateHeaders` supplies the defensive header count check.
+Source, guest and resource agreement remain open.
 
 ### Supplied Amsterdam block parameters
 
@@ -473,12 +474,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **Input schema identifiers.** The five Fork-owned constants and private complete facade controls are supplied (§3). EthStateless §§3 and 7 supplies the nominal transport and aliases. The selected R2 decoder checks the selected identifier. Guest and resource obligations remain open.
-- **Input wire limits.** The five Fork-owned values and private complete facade controls are supplied (§3). The selected R2 decoder reads these members. Its canonicality proof uses the actual schemas owned by EthStateless and the Withdrawal member schema owned by EthBlock. Header validation and guest routing remain EthStateless obligations.
+- **Input wire limits.** The five Fork-owned values and private complete facade controls are supplied (§3). The selected R2 decoder reads these members. Its canonicality proof uses the actual schemas owned by EthStateless and the Withdrawal member schema owned by EthBlock. EthStateless R4 supplies witness header validation. Guest routing remains an EthStateless obligation.
 - **Block parameters:** complete R-F1 data, the actual private subtraction operands and all five quantity controls are supplied (§3); raw construction remains unrestricted in EthBlock. Size/base-fee consumers, division safety, full BlockConfig/WF/coherence and index adequacy remain open.
 - **System address assembly (F8):** the concrete R-F2 value and complete private twenty-byte/budget controls are supplied (§3). Selected config assembly, use of the supplied raw projection at actual runner entries, context and child transport, and both producer refinements remain open. Require all twenty literal bytes, complete output logs and independently varied synthetic address/topic controls at consumer owners; the raw SystemAddrs provider and unchanged implemented VmConfig values do not discharge these obligations.
-- **F8 request configuration assembly.** Supply the selected topic, private tag
-  constants and public tag record (§3). Prove the exact selected config
-  projections (§7). EthBlock and EthStateless own actual consumer wiring.
+- **F8 request configuration assembly.** The selected topic, private tag
+  constants and public tag record are supplied (§3). Prove the exact selected
+  config projections (§7). EthBlock and EthStateless own actual consumer wiring.
 - **Transaction parameters:** complete R-F3 data and private full-field controls are supplied (§3); raw construction remains unrestricted in EthBlock. Admission/intrinsic costing, full BlockConfig/WF and blob-budget specialization remain open.
 - **Fork activation is excluded** (CONTRACT §5). `forkCriteria` is unscheduled at the pin, and the guest never checks the payload timestamp against any activation. This is a deliberate exclusion that follows the reference, and the L1 consumer must supply activation/chain anchoring outside this guest.
 - **EIP-7997 (deterministic factory)** is listed in `__init__.py:15` but has no code in the Amsterdam package [V, by grep]. There is no `apply_fork` irregularity and no predeploy insertion. The fixture area `eip7997_deterministic_factory_contract` (21) presumably relies on pre-state allocation [I, not checked].

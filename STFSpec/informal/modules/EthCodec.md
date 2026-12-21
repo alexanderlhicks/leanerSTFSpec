@@ -1,6 +1,6 @@
 # `EthCodec`: RLP, SSZ, `hash_tree_root` and derived addresses
 
-*Status: informal specification, draft. §3 lists the supplied declarations and §10 the remaining work. Date: 2026-12-16. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. §3 lists the supplied declarations and §10 the remaining work. Date: 2026-12-21. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F13, F17, F18 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D14, D18, D21 · questions: B5/Q21/Q22, B10/Q12, Q20, Q67, Q68, Q69, Q70, Q71, Q72, Q73, Q74, Q75, Q76, Q77, Q78, Q79, Q80, Q81, Q87, Q88, F13, F17, O2.*
 
 Unprefixed paths are relative to `src/ethereum/` at the pin. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16). Two external libraries are part of the semantics:
@@ -3343,9 +3343,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   class and reflection admission, correct recursive view construction,
   faithful backing and cache, and the reached stream, child metadata and
   `uint32(scope)` premises (§3). Differential roundtrips for every Amsterdam
-  schema and Q88 boundary remain open. Typed decoding, decoded-request
-  Rootable support, O1/O2/O12/O13, EEST, guest, security, resource and C1–C4
-  gates remain open.
+  schema and Q88 boundary remain open. EthStateless `decodeAdmittedInput`
+  supplies decoded-request Rootable support. Generic typed decoding,
+  O1/O2/O12/O13, EEST, guest, security, resource and C1–C4 gates remain open.
 
 - **Generic schema forward seam (Q81) supplied; certification remains external.**
   The five metadata fields, two direct forward wrappers and complete ordinary
@@ -3447,16 +3447,19 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   equation and private groups 0–9 in the P family/facade C0–C9 are supplied. Source-only controls are
   UNRUN. Source names/class admission, sparse zero-node contents/root meaning,
   reflection/root widths/hash/global/alias/backing/cache/host premises and whole
-  construction/failure/resource order remain local. Actual decoder/adapter-to-Rootable
-  support, enclosing roots/guest binding, O2/O12/O13, EEST, security, cost and
-  readiness gates remain open. Width alone does not prove source admission;
-  packing supplies no raw-mask injectivity or changed guest accepted domain.
+  construction/failure/resource order remain local. EthStateless
+  `decodeAdmittedInput` supplies the request Rootable proof. Other actual
+  decoder/adapter-to-Rootable support, enclosing roots/guest binding,
+  O2/O12/O13, EEST, security, cost and readiness gates remain open. Width
+  alone does not prove source admission. Packing supplies no raw-mask
+  injectivity or changed guest accepted domain.
 - **Length mix-in limits (Q76).** The two public declarations, complete
   successful-value equation, private lengthP0–lengthP9 and facade C0–C9 are supplied.
   Source-only cases remain UNRUN. Actual standard source class/root/backing/
   endian/hash/global/alias/cache/host premises and whole caller construction/
-  failure/resource order remain separate. Actual decoder/adapter support for Q78
-  and every nested count bound remain open, along with
+  failure/resource order remain separate. EthStateless `decodeAdmittedInput`
+  supplies the request Rootable proof. Other actual decoder/adapter support for
+  Q78 and every nested count bound remain open, along with
   enclosing roots/layout/binding, guest/O2/O12/O13, security, EEST, G/S/W/R/C1–C4
   and readiness gates. No accepted-domain narrowing or new error mapping is adopted.
 - **Progressive helper limits (Q75).** The two public declarations, all-domain
@@ -3465,14 +3468,18 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   global/alias/cache/per-path zero-table and successful-host premises stay local;
   bulk construction does not prove append/navigation correspondence. Q76 supplies
   the local length mix-in, Q77 the local activity mix-in, and Q78 local Rootable
-  support. Actual schemas/decoder/adapter support, enclosing roots, outcomes,
-  resources/C1–C4, security, EEST, guest and readiness gates remain open.
+  support. EthStateless `decodeAdmittedInput` supplies the request Rootable
+  proof. Other actual schema and decoder/adapter support, enclosing roots,
+  outcomes, resources/C1–C4, security, EEST, guest and readiness gates remain
+  open.
 - **Merkleization limits (Q74).** Physical helper and its full ordinary law,
   private merkleP0–merkleP9 and separate public-only C0–C9 are supplied. Original source-runtime
-  controls remain UNRUN. Q78 supplies local Rootable and its complete law;
-  actual declared-count/class/backing admission, decoder/adapter-to-root-support
-  proofs, typed-root/schema refinement and binding remain open; Q79 supplies
-  the local raw root operation and its complete result law.
+  controls remain UNRUN. Q78 supplies local Rootable and its complete law.
+  EthStateless `decodeAdmittedInput` supplies the request Rootable proof.
+  Actual declared-count/class/backing admission, other
+  decoder/adapter-to-root-support proofs, typed-root/schema refinement and
+  binding remain open. Q79 supplies the local raw root operation and its
+  complete result law.
   The local length/activity mix-ins are supplied separately by Q76/Q77. The guest
   still accepts arbitrary bytes under CONTRACT; execution-invalid supported
   payloads root before inner validation. No O2/O12/O13, error/handler, resource, security or readiness gate closes.
