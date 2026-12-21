@@ -1,7 +1,7 @@
 # `EthStateWitness`: the witness-state backend
 
-*Status: draft. The code database and standalone code read are supplied. Date: 2026-12-15. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F4, F6, F7, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D8, D18, D19 · questions: B1 (Q29/Q36), B4 (Q37), B15 (Q35), F6, F7, Q55, Q57, Q90, Q133, Q139; DISC-001, DISC-004.*
+*Status: draft. The private concrete read provider, code database, standalone code read and W6 replay on a supplied eligible order are supplied. Date: 2026-12-17. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Navigation: interface findings F1, F4, F6, F7, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D8, D18, D19 · questions: B1 (Q29/Q36), B4 (Q37), B15 (Q35), F6, F7, Q55, Q57, Q90, Q133, Q139, Q145, Q146; DISC-001, DISC-004.*
 
 `ws:` = `forks/amsterdam/witness_state.py`. "[executed]" = run against the pinned EELS; "[inference]" = argued only. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -28,8 +28,29 @@
   the distinct empty-storage rule. Read keys hash through `KeccakQuery` (D5).
   W10 gives the
   memo scope, and W6 keeps replay acquisitions separate.
-- W3. **Account read** (`get_account_optional a`, `ws:96–110`). Obtain the account trie through W2 before hashing `a`. A decode failure ends the read before the key hash. `mpt_get` hashes `a` even for an empty account trie and then walks the path (`incremental_mpt.py:366–402`, `EthCommit.lookup`). A reached unresolved stub raises `AssertionError` with assertions enabled (`incremental_mpt.py:375`, O4(c)). If the path is absent, record `EMPTY_TRIE_ROOT` for `a` in the address cache and return `none`. If a leaf is present, run `EthStateCommit.decodeAccountLeaf` (SC5). Record its storage root for `a` and return the account only after the leaf decodes successfully.
-- W4. **Storage read** (`get_storage a k`, `ws:112–127`). If the address cache has no entry for `a`, finish W3 first. Its decode, lookup and leaf failures precede any storage-trie work. If the cached storage root is `EMPTY_TRIE_ROOT`, return `0` before invoking the decoder wrapper or hashing `k`. Otherwise obtain the storage trie through W2 before `mpt_get` hashes `k` and walks its path. A decode failure skips key hashing, and a reached stub fails before leaf decoding (O4(c)). An absent slot returns `0`. Decode a present value with `rlp.decode_to(U256, leaf)` (EthStateCommit SC6).
+- W3. **Account read** (`get_account_optional a`, `ws:96–110`). Obtain the
+  parent state root's trie through W2 before hashing `a`. A decode failure
+  ends the read before the key hash. `mpt_get` hashes `a` even for an empty
+  account trie and then walks the path (`incremental_mpt.py:366–402`,
+  `EthCommit.lookup`). A reached unresolved stub raises `AssertionError`
+  with assertions enabled (`incremental_mpt.py:375`, O4(c)). Apply Q145
+  (§7) to a reached acquisition or path error using the parent state root.
+
+  If the path is absent, record `EMPTY_TRIE_ROOT` for `a` in the address cache
+  and return `none`. If a leaf is present, run `EthStateCommit.decodeAccountLeaf`
+  (SC5). Forward a leaf error as returned. Record the storage root for `a`
+  and return the account only after the leaf decodes successfully.
+- W4. **Storage read** (`get_storage a k`, `ws:112–127`). If the address cache
+  has no entry for `a`, finish W3 first. Forward any W3 error in full before
+  selecting a storage root. If the cached root is `EMPTY_TRIE_ROOT`, return
+  `0` before invoking the decoder wrapper or hashing `k`.
+
+  Otherwise obtain the selected storage trie through W2 before `mpt_get`
+  hashes `k` and walks its path. A decode failure skips key hashing, and a
+  reached stub fails before leaf decoding (O4(c)). Apply Q145 (§7) to a
+  reached acquisition or path error using the selected nonempty storage
+  root. An absent slot returns `0`. For a present value return the complete
+  result of `EthStateCommit.decodeStorageLeaf` (SC6, EELS `rlp.decode_to(U256, leaf)`).
 - W5. **Code read** (`get_code h`, `ws:129–137`, Q133). If `h` equals the supplied `EMPTY_CODE_HASH` (`HashConsts.emptyCodeHash`), return empty bytes before consulting the code DB. Otherwise look up `h` once. A hit returns the complete stored bytes, even if they are empty. A miss returns `.error (.missing (.code h))` with the full key, corresponding to the source `KeyError` (O4(d), B2). The read does not acquire constants, hash, check authenticity, use a trie or alter the table.
 - W6. **Root replay** (`compute_state_root d`, `ws:139–202`, Q139). EELS replays the complete block diff in this order. The planned Lean entry is `STFSpec.StateWitness.computeStateRoot` (§5).
   1. Traverse `storage_changes.items()`. A cleared address uses `EMPTY_TRIE_ROOT`. For an uncleared address, run `get_account_optional` if the address cache lacks an entry, then take the cached root with `EMPTY_TRIE_ROOT` as the fallback. For every entry, including an empty slot map, freshly decode a secured storage trie with default `U256(0)`. Use `mpt_set_storage_slots` to apply nonzero writes before zero deletions, preserving slot order within each group. Record the resulting storage root (`ws:151–169`, `incremental_mpt.py:445–463`).
@@ -41,9 +62,41 @@
   The replay acquisitions in steps 1 and 2 do not consult or mutate a read
   memo entry. Prerequisite or original-account reads in steps 1 and 3 use W3
   and the ordinary read memo, with the read interpretation distinct from both
-  replay defaults.
+  replay defaults. Q146 projects the fresh decoder error at the root
+  passed to the reached acquisition (§7).
 - W7. **History condition.** Step 4's default means EELS's root depends on which addresses were looked up earlier. `EthState` guarantees every address in `accountChanges` was looked up (`AccountWritesLookedUp`, `EthState` R32). Under that condition, at concrete Id with its stable hash interpretation, looking the account up again (deterministic, and certain to succeed because it succeeded before) gives the same storage root; the Id prototype does so and needs no mutable cache. This is a reachable-value argument, not a generic stateful/failing-query effect equivalence (Q55).
-- W8. **Order.** Preserve account first-write order and both storage-address and storage-slot first-write orders in BlockDiff. Step 1 partitions each ordered slot list into nonzero writes followed by zero writes, preserving order within each group. No map iteration substitutes for those lists. Step 3's storage-root-only rewrites of present accounts are conjectured to commute, but this needs proof for every accepted encoding, **including failures and observations**, before choosing a deterministic set order. Cross-address independence does not alone establish identical failure priority. This is F7 (open): `storageClears` has no clear order, so either prove the commutation or add a clear order to `BlockDiff` (`EthState` §7.5). A prototype's traversal (storage-address order, then the remaining clears in key order) is not adopted, and a first-clear order alone does not reproduce Python set iteration. The account, storage-address and slot orders are settled by B1.
+- W8. **Order.** W6 steps 1 and 4 use the B1 storage-address and account
+  first-write orders. Step 1 partitions the stored slot order into nonzero
+  writes followed by zero writes and keeps the order within each group.
+
+  The candidate for step 3 enumerates eligible addresses once in ascending
+  order. Form the eligible set from the union of the outer storage-patch
+  keys and clear keys, then remove every explicit account-change key.
+  A present empty storage map contributes its address. An explicit
+  tombstone excludes its address.
+
+  For distinct complete eligible schedules, prove that the complete
+  successful roots or the complete guest O4 outcomes agree on a named
+  reached concrete `Id` domain with its local premises. The existing
+  collision alternative identifies two distinct eligible addresses with
+  distinct address preimages and the same Keccak digest. Its proved
+  premises include Q105, an explicit account-change key for every clear,
+  common successful ordered storage preparation and fresh account decode,
+  complete duplicate-free eligible lists, and a common explicit suffix
+  whose writes agree with the diff. The reached setter error adapter still
+  owes its O4 classification (W9).
+
+  Under matching schedules, compare the exact first reached typed result
+  at the corresponding stage using that stage's projection. Include a
+  failed original W3 read-trie acquisition and the Q145 results. On matched
+  preparation and the process's filtered order, compare the ordered
+  address-key projection after successful original W3 read-trie acquisition.
+  Retain the full traces and identify any
+  additional reached queries for encoded trie nodes. Q55 still requires
+  exact query occurrence, preimage, answer, order and first-failure fidelity
+  within each reached Lean action. Q146 governs the fresh acquisitions in
+  W6 steps 1 and 2. Q55 owns the separate generic oracle coupling.
+  Production step-3 order remains open.
 - W9. **Typed witness failures are O4** and become `false` (`stateless.py:294`): missing root preimage, malformed reachable node, stub on a lookup/update path or collapsing onto a stub, missing code, and leaf-decoding failures (`EthStateCommit` SC5–SC6). Underlying Q55 query-monad failures propagate in their original channel until the caller's owning adapter; no new O4/O11/O12 projection is supplied.
 - W10. **Read-memo ownership** (F6 and ARCHITECTURE §7). One witness backend
   owns one initially empty memo. The root is sufficient as the key only with
@@ -57,8 +110,9 @@
   internal monad. A reached `KeccakQuery` call evaluates concrete `keccak256`
   and leaves the memo state as it was. EthStateless R5 owns the initialization
   and result projection. `PreState Id` remains the mathematical observer for
-  Q57 and full `Models`. The runtime representation remains open. Q55 owns
-  the separate generic effect, lifetime and first-failure refinement.
+  Q57 and full `Models`. The private provider carries the trie memo and
+  address table together. EthStateless R5 still owes the actual execution
+  run. Q55 owns the generic effect, lifetime and first-failure refinement.
 - W11. **Decode timing** (B4, D19). Construction decodes no trie. At a W2
   miss or a W6 replay acquisition, decode eagerly at the reached trigger.
   A malformed available node reachable only from an untriggered storage root
@@ -74,16 +128,16 @@
 | EELS item | Line | Spec declaration | Notes |
 |---|---|---|---|
 | `forks/amsterdam/witness_state.py::build_code_db` | 33–35 at `59c1473d` | `STFSpec.StateWitness.CodeDB`, `CodeDB.map`, `CodeDB.Authentic`, `CodeDB.build` | Implemented. The array fold queries each complete byte string in input order and inserts it under the returned key. A later equal answer replaces the earlier value. Empty input produces an empty table. The private transport and authenticity laws are in §7. |
-| `forks/amsterdam/witness_state.py::WitnessState` | 67–81 at `59c1473d` | `WitnessBackend` | W1 construction and W10/W11 cache refinement remain open. |
+| `forks/amsterdam/witness_state.py::WitnessState` | 67–81 at `59c1473d` | Private `ProviderReadCache` and `cachedProvider` in `STFSpec/StateWitness/WitnessBackend.lean` | The concrete provider takes the fixed read context, parent root and code database from its caller. The initial address and trie tables are empty. W1 and EthStateless R5 still owe actual witness construction and execution. |
 | `forks/amsterdam/witness_state.py::WitnessState._get_decoded_secure_trie` | 83–94 at `59c1473d` | Private `acquireReadTrie` in `STFSpec/StateWitness/WitnessBackend.lean` | The fixed-context memo reuses a stored trie or performs a fresh secured acquisition. A successful miss inserts the complete trie. A failed miss preserves the memo and the decoder error. |
-| `forks/amsterdam/witness_state.py::WitnessState.get_account_optional` | 96–110 at `59c1473d` | `….getAccount?` | W3 decode, key hash, lookup, then SC5 on a present leaf. The private `readTriePath` supplies acquisition and the secured raw path walk (`incremental_mpt.py:366–402`). The provider operation remains open. |
-| `forks/amsterdam/witness_state.py::WitnessState.get_storage` | 112–127 at `59c1473d` | `….getStorage` | W4 account prerequisite, empty-root return, then decode, key hash, lookup and SC6 on a present leaf. The private `readTriePath` supplies acquisition and the secured raw path walk (`incremental_mpt.py:366–402`). The provider operation remains open. |
-| `forks/amsterdam/witness_state.py::WitnessState.get_code` | 129–137 at `59c1473d` | `CodeDB.getCode` in `STFSpec/StateWitness/CodeDB.lean`, exported by the StateWitness facade | Standalone W5 read supplied (Q133). Private `getCode_emptyCodeHash` proves the reserved result. Private `getCode_nonreserved` proves the exact match on the table entry at any other hash. The successful-read authentication law is in §7. The actual `PreState.getCode` binding to the backend remains open. |
-| `forks/amsterdam/witness_state.py::WitnessState.compute_state_root` | 139–202 at `59c1473d` | Planned `STFSpec.StateWitness.computeStateRoot` (Q139) | W6 replays the complete diff and returns the state root. The witness factory binds `PreState.stateRoot` to the partially applied helper. Implementation remains open. |
+| `forks/amsterdam/witness_state.py::WitnessState.get_account_optional` | 96–110 at `59c1473d` | Private `readAccount` and `cachedProvider.getAccount?` in `STFSpec/StateWitness/WitnessBackend.lean` | Runs `readTriePath` at the parent root, projects the reached Q145 error and runs SC5 on a present leaf. Success records the storage root or the empty root for account absence. The provider returns the result and both reached tables. |
+| `forks/amsterdam/witness_state.py::WitnessState.get_storage` | 112–127 at `59c1473d` | Private `readStorage` and `cachedProvider.getStorage` in `STFSpec/StateWitness/WitnessBackend.lean` | Completes the account prerequisite on an address-table miss. Returns zero at an empty storage root. At a nonempty root it runs `readTriePath`, projects the reached Q145 error and runs SC6 on a present leaf. The provider returns the result and both reached tables. |
+| `forks/amsterdam/witness_state.py::WitnessState.get_code` | 129–137 at `59c1473d` | `CodeDB.getCode` in `STFSpec/StateWitness/CodeDB.lean` and private `cachedProvider.getCode` | Standalone W5 read supplied (Q133). The provider lifts its complete result and retains both tables. The successful-read authentication law is in §7. |
+| `forks/amsterdam/witness_state.py::WitnessState.compute_state_root` | 139–202 at `59c1473d` | Private `replayBlockDiffPrefix` (151–178), `replaySuppliedImplicit` (179–190) and `finalizeBlockDiff` (192–202) in `STFSpec/StateWitness/WitnessBackend.lean`. `replaySuppliedRoot` composes the phases. | The caller supplies the eligible step-3 order. Production order (F7), the root-only helper and provider binding (Q139) remain open. |
 
 EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and the trie decoder and lookup used by W2–W4. EthStateCommit owns `_decode_account_from_leaf` and storage-leaf decoding (SC5–SC6).
 
-**External semantics.** `ethereum_rlp.rlp` decodes leaves (`EthStateCommit`). Python dicts preserve insertion order in W6 steps 1 and 4. Step 3 follows Python's hash-dependent set order. F7 requires agreement in failures and observations as well as roots (W8).
+**External semantics.** `ethereum_rlp.rlp` decodes leaves (`EthStateCommit`). Python dicts preserve insertion order in W6 steps 1 and 4. Step 3 follows the process's Python set order. W8 specifies how F7 compares that traversal with a candidate schedule.
 
 ## 4. Tests
 
@@ -104,6 +158,7 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
   per input for `CodeDB.getCode`. The read returns the complete `60425000` bytes
   or the exact typed missing-code hash and leaves the query trace unchanged.
 - **`core` `#guard` cases:** a malformed storage trie never accessed (accepted); a malformed account-trie node off every path (rejected, even for a block that reads no account before root computation); a storage read of an account without storage (no decode); account-trie delete whose collapse needs a stub sibling, with the insertion ordered before and after it (W8 step 4); a pure storage clear of an untouched-account address (step 3); `getAccount?` failure surfacing first in `getStorage`; missing code; history condition: a root computation whose `accountChanges` address was never looked up (EELS uses `EMPTY_TRIE_ROOT`; documents why W7's precondition matters).
+- **F7 comparisons (W8).** For matching schedules, record the reached preparation and the process's filtered step-3 order. Compare the exact first reached typed result at the corresponding stage and the ordered address-key projection after successful original W3 read-trie acquisition. Retain the full traces. For differing complete schedules, use the complete root or guest O4 outcome as the comparison on the stated reached domain.
 - **Differential:** against `EthStateFull` on complete witnesses (identical roots); against EELS `WitnessState` on random pruned witnesses (bug-finding).
 
 - **Raw memoized reads (W2/W10).** Out-of-tree checks use the actual private
@@ -114,6 +169,28 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
   preimages and digests with pinned EELS. Out-of-tree EELS source probes
   record full hash preimages and memo keys on cold and warm reads. The
   repository does not commit these checks or probes.
+
+- **Private W3/W4 controls (Q145).** Out-of-tree controls run the supplied
+  readers twice on each of seven pinned EELS cases. They compare full error
+  hashes, the address entry and every acquired trie key. The cases include
+  distinct parent, storage and malformed descendant hashes, a missing root,
+  an unresolved child and the empty-storage return. Pinned EELS observations
+  give the ordered Keccak calls on the first attempt and retry. The
+  repository does not commit these controls or observations.
+
+  Further out-of-tree controls check malformed selected paths and SC5/SC6
+  leaf failures. They compare the retained trie memo and address table,
+  including W4 forwarding a failed SC5 before storage work. The repository
+  does not commit these controls. Committed same-module controls remain to
+  add for eager off-path acquisition failure in W3, in W4's account
+  prerequisite and after W4 selects a nonempty storage root. They also
+  remain to add for the requested-root projection on a malformed selected
+  path and for `.malformed .leaf` on reached SC5 and SC6 failures. Committed
+  controls also remain to add for the full hashes in missing-root and
+  unresolved-path results, for the ordered Keccak calls and both caches
+  through a retry, and for a successful W3 prerequisite in W4 that keeps its
+  address entry when the storage stage fails. Their expected values come from
+  the reached stages and observations of pinned EELS.
 
 - **F6 implementation controls to add.** Check fresh-backend isolation, reuse of
   an equal read root across addresses and read kinds, and a failed acquisition
@@ -131,8 +208,17 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
   error adapters and the fixed-context invariant. Local proofs for the
   lifted snapshot restore and the certified precompile restore preserve the
   reached outer state. These checks cover read results and the indicated
-  restore actions. Integrated call selection, witness error projection,
-  W6 replay and whole-guest agreement remain open.
+  restore actions. Integrated call selection, the guest caller,
+  W6 replay and whole-guest agreement remain open. The repository does not
+  commit the out-of-tree proofs.
+
+- **Private F6 provider controls.** Out-of-tree controls call the actual
+  account, storage and code fields in pure `StateM`. They check the empty
+  startup, a cold storage prerequisite, a warm retry, complete error
+  results and both reached tables. The code controls check the reserved
+  hash, full bytes on a hit and the exact missing hash. A supplied root
+  action checks forwarding of its result and cache effect. The repository
+  does not commit these controls.
 
 - **Archived storage reads (W3/W4).** `StorageArchiveGuards.lean` deserializes
   three complete Amsterdam inputs and checks the ordered node database queries,
@@ -156,6 +242,34 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
   and a missing root stops before the slot-key query. Both failure modes
   skip the fresh account mutation trie and rewrite. These direct calls leave
   witness replay integration, read memo behavior, F7 and S2 open.
+
+- **Concrete replay preparation (W6 steps 1 and 2).**
+  `StorageArchiveGuards.lean` calls the actual private prefix using the
+  authenticated complete-witness input above. Derived successful cases
+  compare all bytes of the computed storage root, the parent trie root and
+  original account leaf, and check both reached read tables. The cases
+  cover the same write with a cold or warm prerequisite, an empty patch,
+  and a cleared empty patch with cold or warm tables. A finite slot-order
+  guard checks that the two groups retain their relative order. The
+  private laws in §7 cover the first reached failure symbolically.
+
+- **Concrete replay on a supplied order (W6 step 3 and composition).**
+  `StorageArchiveGuards.lean` checks the complete final root and both read
+  tables for a present account with a computed storage root and for a
+  cleared present account with the empty-root fallback. These cases use
+  the complete archived input above and the singleton eligible schedule.
+  A separate empty-trie control checks that the original account's
+  absence leaves the root unchanged and records that absence in the
+  reached tables. The ordinary laws in §7 cover the first reached failure.
+
+- **Concrete replay finalization (W6 steps 4 and 5).**
+  `StorageArchiveGuards.lean` uses the complete archived input above to
+  check the entire final root and both read tables. The successful cases
+  cover a computed root after a clear, a clear with a recorded root,
+  recorded and empty fallback, and an explicit tombstone. The prepared
+  trie can be supplied directly for these cases because each touched
+  address has an explicit account change. The private laws in §7 cover
+  the first reached setter failure and the final commitment.
 
 ## 5. Interface
 
@@ -210,11 +324,12 @@ The private read stage uses an outer pure `StateM` table for one fixed
 node database and constants record. Its callers supply the read root and
 complete key. They still own account and storage routing and leaf adapters.
 
-The planned internal F6 runtime will supply `PreState (StateM cache)` for the reached
-concrete witness execution. Here `cache` stands for the still-open private
-representation. The record's existing fields and their result types are used
-at that monad. The mathematical signatures and Q57 predicates above retain
-their `Id` instantiation.
+The private F6 `cachedProvider` supplies `PreState (StateM ProviderReadCache)`.
+It takes the fixed read context, selected parent root, code database and a
+root action in the same monad. The existing fields and their result types
+apply at that monad. EthStateless R5 owns the reached execution run. The
+mathematical signatures and Q57 predicates above retain their `Id`
+instantiation.
 
 **Generic decoder action lifetime (Q55; unimplemented).** The displayed
 `WitnessBackend` record is the historical Id prototype, not a representation of a
@@ -252,6 +367,7 @@ sets `stateRoot := computeStateRoot backend` for the supplied helper argument.
 |---|---|---|---|---|
 | `NodeDB`, `CodeDB` | `Std.HashMap`, built linearly | `NodeDB.Authentic`/`CodeDB.Authentic` (keys are hashes of values; separate predicates, F4) | read-only shared | build expected O(n) + one keccak per entry |
 | read-trie memo (F6) | Private `HashMap Hash32 IncrementalMPT` in pure `StateM` for the supplied raw read stage. | A hit agrees with fresh secured byte-default acquisition in its fixed backend context | A fresh cache per reached witness execution (W10, EthStateless R5) | Relative costs and replacement checks open |
+| `ProviderReadCache` (F6) | Private pair of the address table and the read-trie memo | Initially both tables are empty. W7 owns the address-history premise. | Outer pure `StateM` for the supplied `PreState` fields | Reads reuse the underlying tables. |
 | historical read baseline | Account thunk and fresh storage decoding | Compare stable Id results with fresh acquisition | Not the selected F6 representation | Repeats reached storage decoding |
 | root computation | `EthCommit.IncrementalMPT` per changed trie | as `EthCommit` | functional, linear use | O(u · d) node rebuilds for `u` updates |
 
@@ -314,9 +430,95 @@ The historical storage baseline repeats work that the source shares by root
   lift and lookup after acquisition. A successful miss retains exactly its
   inserted table through every reached path result. On a sound memo, the
   complete staged read result agrees with a fresh concrete decode and lookup.
+- [C] **Witness read errors (W3–W4, Q145).** At either reached trie stage,
+  project `TrieError` to `WitnessError` using these equations.
+
+  | Reached `TrieError` | `WitnessError` |
+  |---|---|
+  | `.missingRoot key` | `.missing (.node key)` |
+  | `.unresolved key` | `.unresolved key` |
+  | `.malformed _` | `.malformed (.node requestedRoot)` |
+
+  The malformed payload identifies the root requested for the reached
+  acquisition. A malformed descendant can have a different hash or no
+  independent hash. A reached Q90 failure uses the same projection (O4(b)).
+  Apply the table to the first reached acquisition or selected-path error
+  after running its action once. Forward the complete SC5 or SC6 result
+  when the read reaches that decoder, including `.malformed .leaf` on failure
+  (O4(e)). W3 supplies the parent state root. W4 uses the exact nonempty root
+  selected from the address cache on its storage route and forwards its
+  prerequisite W3 error in full.
+
+  Preserve the selected read's successful values, ordered queries, ambient
+  failures and resulting trie memo and address cache (W2–W4, W9). The same
+  W3 rule applies to the ordinary account reads in W6.
+- [C] **Fresh replay acquisition errors (W6 steps 1 and 2, Q146).**
+  Apply the table above to the result of the fresh secured decoder.
+  Step 1 supplies the selected storage root, which can be the empty root.
+  Step 2 supplies the parent state root. Each reached acquisition runs the
+  decoder once with the supplied constants and node database. A malformed
+  node or Q90 path-length failure returns the requested root. Missing and
+  unresolved results retain the decoder's exact hash. A decoder error
+  stops before trie writes or root computation for that acquisition.
+  Forward any earlier W3 failure in full and any ambient query failure in
+  its original channel. W9 owns the typed failure outcome. Setter errors
+  have a separate contract.
+- [C] **Concrete replay preparation (W6 steps 1 and 2).**
+  `replayBlockDiffPrefix` uses the caller's storage-address and slot orders.
+  The Q105 domain gives complete, duplicate-free orders. Within each
+  storage patch, a stable partition puts nonzero writes before zero
+  deletions. A clear selects the supplied empty root before any read.
+  An uncleared miss runs W3 and retains its reached tables. The patch
+  then acquires its storage trie freshly, even when its slot list is
+  empty. The reached setter failure retains the address, storage root,
+  slot and raw `TrieError`. The storage fold stops on its first error.
+  After all storage patches succeed, the action acquires the parent
+  mutation trie freshly with the same reached tables. Both acquisitions
+  use the concrete `Id` decoder and leave the read memo intact. The
+  result identifies the reached prerequisite, storage acquisition,
+  storage setter or parent acquisition on failure.
+- [C] **Concrete replay on a supplied order (W6 step 3 and composition).**
+  `replaySuppliedImplicit` takes the trie from preparation and the caller's
+  eligible order. Each address runs W3 against the original parent.
+  Authenticated absence keeps the trie and continues with the reached
+  read tables. A present account is rewritten with the computed root if
+  present or the supplied empty root. The first W3 error or raw setter
+  error returns its address, the complete error and both reached tables.
+  An ordinary append equation retains an earlier failure or starts the
+  later list on the successful prefix's trie and reached tables.
+  `replaySuppliedRoot` runs preparation, these implicit rewrites and
+  finalization in that order. Each failed phase stops the composition
+  with its reached tables. F7 governs selection of the production order.
+
+- [C] **Concrete replay finalization (W6 steps 4 and 5).**
+  `finalizeBlockDiff` takes the trie and read tables reached after step 3.
+  On the Q105 domain its selected edits enumerate the exact
+  `accountChanges` entries in `accountOrder`, including tombstones. For
+  a present account, use the computed root if present, the supplied empty
+  root for a clear, or the recorded address root with the supplied empty
+  root as fallback. A tombstone supplies deletion without selecting a
+  storage root. This phase makes no original account read. The first
+  failed setter returns its address and raw `TrieError` without executing
+  later writes or committing a root. After all setters succeed, commit
+  the resulting trie with the supplied empty root. The concrete `Id`
+  action returns both read tables unchanged on success and failure.
+- [C] **Private W3 and W4 read laws.** `readAccount_run` finishes the result
+  of `readTriePath` with the complete reached trie memo. The address table
+  gains an entry only on account success or authenticated absence.
+  `readStorage_empty` returns zero with the original trie memo after an empty
+  root is selected. `readStorage_forwards_account_failure` proves that a failed
+  account prerequisite returns its full error and both reached tables.
+- [C] **Private F6 provider projections.** `ProviderReadCache.empty_sound`
+  gives an empty address table and a sound trie memo at startup.
+  `cachedProvider_getAccount_run` and `cachedProvider_getStorage_run` return
+  the reader's complete result and both reached tables.
+  `cachedProvider_getCode_run` gives `CodeDB.getCode` with the caller's
+  constants and keeps the cache. `cachedProvider_stateRoot` gives equality
+  of the root field to the supplied action on the full `BlockDiff`.
 - [C] **F6 read-memo refinement.** Each entry must equal a fresh successful
-  acquisition in the same fixed concrete context through the separately owed
-  error adapter. Prove the invariant from an empty memo through each insertion,
+  acquisition in the same fixed concrete context. Use the private adapters
+  when comparing read results. Prove the invariant through the complete
+  provider from an empty memo,
   including acquisition success followed by a lookup or leaf failure. A failed
   acquisition keeps the memo unchanged and precedes any key hash. Compare the
   complete ordered values and read-local errors of the runtime with the
@@ -329,7 +531,7 @@ The historical storage baseline repeats work that the source shares by root
   stay fresh, and its prerequisite and original-account reads still use W3.
   W7 owns the address-cache history premise. Q55 owns generic query-effect
   agreement. The historical account thunk can retain a failed acquisition.
-- [C] **Order laws:** step-3 commutation (W8; F7, open) and step-1 independence still need proofs. Slot iteration uses the diff's stored order, filtered into the nonzero and zero groups, so no insert/delete group commutation premise is required by the working interface.
+- [C] **Order laws.** Prove the reached F7 comparison for step 3 under W8 and establish step-1 independence. Slot iteration uses the diff's stored order within the nonzero and zero groups.
 
 ### Informal correctness argument
 
@@ -341,9 +543,9 @@ the full code/node preimage set, EthCommit lenient decoding laws, immutable
 pre-state queries and read-before-write for changed accounts. The historical
 `WitnessBackend.WF` form in §5 uses the thunk comparison instead.
 
-**Argument.** Build node and code dictionaries in input order with the reference's duplicate-key policy. Lookup authenticates the relevant path and updates the account storage-root cache. On a reachable trace, read-before-write records a storage root for every explicitly changed account. When replay uses that cache entry, the concrete Id provider can repeat the successful immutable read to obtain the same root (W7). Root computation processes storage addresses in the order retained in BlockDiff, with nonzero writes before zero deletions and slot order preserved within each group. It decodes the account trie afresh, applies the storage-root-only rewrites in source set order, then applies the explicit account changes in first-write order. Induct over these operations, applying the path/update agreement or extracting a collision. Preserve original raw encodings of unchanged nodes.
+**Argument.** Build node and code dictionaries in input order with the reference's duplicate-key policy. Lookup authenticates the relevant path and updates the account storage-root cache. On a reachable trace, read-before-write records a storage root for every explicitly changed account. When replay uses that cache entry, the concrete Id provider can repeat the successful immutable read to obtain the same root (W7). Root computation processes storage addresses in the order retained in BlockDiff, with nonzero writes before zero deletions and slot order preserved within each group. EELS decodes the account trie afresh, applies the storage-root-only rewrites in its set order and applies the explicit account changes in first-write order. W8 gives the proof standard for comparing step-3 schedules. Induct over these operations, applying the path/update agreement or extracting a collision. Preserve original raw encodings of unchanged nodes.
 
-**Open obligations.** Establish agreement for the storage-root-only traversal for all accepted witness encodings, including failures and observations as well as roots (F7). Complete cache-history reachability and implement the collision extractor including σ's code bytes. Canonical full-state agreement is conditional; witness availability and host-resource compatibility cannot be deduced from the root alone.
+**Open obligations.** Prove the reached F7 comparison in W8 and the setter error projection under W9 before selecting the production step-3 order. Complete cache-history reachability and implement the collision extractor including σ's code bytes. Canonical full-state agreement is conditional; witness availability and host-resource compatibility cannot be deduced from the root alone.
 
 See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [REVIEW](../REVIEW.md) for implementation gates. This is a conditional informal argument, not a completed Lean proof.
 
@@ -361,36 +563,48 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - D19 (accepted): eager decoding from the reference's trigger (W11).
 - Q133 (accepted): supply the named standalone W5 read before the backend (§5).
 - Q139 (accepted): use the named W6 root helper and bind the provider field directly (§§5 and 7). The backend argument, factory receiver and error adapter remain open.
+- Q145 (accepted): use the requested root for reached malformed trie errors in W3 and W4 (§7).
+- Q146 (accepted): use the requested root for a reached malformed fresh W6 acquisition (§7). Implementation is tracked in §10.
 - NEW-STATE-1 (from `EthState`): resolved: DECISIONS B1 (Q29).
-- NEW-WIT-1: resolved: DECISIONS B1 (Q36); only the clear order remains (F7).
+- NEW-WIT-1: resolved: DECISIONS B1 (Q36). F7 separately governs step 3.
 - NEW-WIT-2: resolved: DECISIONS B4 (Q37): no construction-time decoding (W11).
-- F6 selects the shared concrete read policy and the internal runtime carrier (W2/W10). Representation and integrated refinement remain open (see §10).
-- F7 (open): clear iteration order in W6 step 3 (W8).
+- F6 selects the shared concrete read policy and the internal runtime carrier (W2/W10). The private provider is supplied. Integrated refinement remains open (§10).
+- F7 (comparison scope approved): use the reached comparison in W8. Production step-3 order remains open.
 
 ## 10. Gaps
 
 - **Backend construction and provider code access** (W1, W5). The local
   code build and successful-read authentication laws are supplied in §7.
   Compose the authenticated databases, parent state root and caller's
-  constants into a backend. Connect the supplied W5 read to the actual
-  provider using its stored constants and table. Agreement, provider
+  constants into a backend and bind the private provider at R5. The private
+  code field uses the supplied constants and code table. Agreement, provider
   availability and guest error classification remain open.
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
-- **Order equivalences** (W8 step 3, which is F7, open; insert/delete groups) are unproved. A minimal example establishes step-4 order dependence [executed at `e1a316a0`]. No fixture in `tests-zkevm@v21.0.0` tests it on the account trie.
+- **Witness step-3 order (F7, W8).** Prove the reached cross-schedule result for the ascending candidate and the matching-schedule typed result and observation comparison. Prove the setter error projection to O4 (W9). Production order, step-1 independence and generic oracle coupling remain open. A minimal example establishes step-4 order dependence [executed at `e1a316a0`]. No fixture in `tests-zkevm@v21.0.0` tests it on the account trie.
 - **Generic action lifetime (Q55).** Prove sequencing at reached W2 decoder calls, successful-result ownership and lifetime, first-failure behavior and
   the adapter. Stable Id results do not prove generic stateful or failing-query
   equivalence.
 - **History condition** (W7) depends on an `EthState` invariant whose formal statement for a pure provider is not settled.
-- **Read-memo integration and refinement (F6).** The private W2 acquisition
-  and raw secured path read are supplied under the fixed-context invariant.
-  Connect W3, W4 and the W5 code read to the runtime provider. Prove the
+- **Read-memo integration and refinement (F6).** The private provider binds
+  W3–W5 and takes a supplied root action. Connect it to the reached runtime
+  execution with the selected W6 action. Prove the
   complete ordered comparison with the mathematical `PreState Id`, including
   the address cache, leaf adapters and rollback scope. Keep W6 replay
   acquisitions fresh. Outer runtime construction and projection, relative
   costs, replacement checks, backend availability and W1/S2 remain open.
-- **Leaf-failure fidelity.** CONTRACT O4(e) records the SC5/SC6 failures. Implement the error adapters and the order in W3–W4. X1 tracks the individual failure sites.
+- **Witness read error projection (W3–W4, Q145).** The private readers supply
+  the projection and ordering in §7, including the complete SC5/SC6 results.
+  X1 tracks the individual O4 failure sites in the guest.
 - **Exponential decode on DAG witnesses** (`EthCommit` C17) remains a host-resource question (DISC-004, DISC-001, O12 unresolved). The single-node RLP-nesting probes exceed guest SSZ admission and establish no admitted-guest divergence (DISC-001). Deep chains of trie nodes no longer give the recorded recursion-output divergence once every decode here is secured (Q90, below; EthCommit C17); executable memory costs remain separate. Q55's total mathematical baseline and any unselected B15 memo remain unreconciled with the remaining host-resource behavior.
-- **Witness root replay (W6, Q139).** Implement the planned root-only helper and bind the existing provider field directly to its partial application (§§5 and 7). Establish the backend argument and factory receiver. The error adapter, F6 memo realization, F7 order and Q55 observations remain separate.
-- **Backend decoding after the re-pin (GAPS-CROSSCUTTING X16).** W2 uses `decodeWitnessToMpt` with secured validation. The TrieError-to-WitnessError adapter must map `.malformed .securedPathLength` to O4(b). Storage reads must use the strict SC6 decoder. W6 still owns its fresh secured replay acquisitions.
+- **Witness root replay (W6, Q139).** The private concrete composition
+  takes an eligible order as input. Implement the root-only helper and
+  bind the existing provider field directly to its partial application
+  (§§5 and 7). Establish the backend argument and factory receiver. The
+  setter error adapter, F6 integration, F7 order and Q55 observations
+  remain open.
+- **Guest projection of fresh replay acquisition errors (Q146).** The
+  concrete preparation supplies the §7 projection and first-failure order.
+  The guest adapter still owes the W9 projection to O4(b) for a reached
+  `.malformed .securedPathLength`. Q55 owns the generic query channel.
 - **No fixtures** for malformed nodes, cycles, non-canonical encodings, malformed account or storage leaves, or balance overflow from witness data.
