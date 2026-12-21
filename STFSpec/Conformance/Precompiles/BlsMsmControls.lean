@@ -18,15 +18,13 @@ set_option maxHeartbeats 1500000
 namespace STFSpec.Conformance.Precompiles
 
 open STFSpec.Base STFSpec.Field STFSpec.Hash STFSpec.Precompiles STFSpec.Vm.Core
+open STFSpec.Curve.Internal.BlsMapConstants (join192)
 
 private def amsterdam := STFSpec.Fork.Amsterdam.vmConfig
 private def zeros (n : Nat) : Bytes := Bytes.empty.leftPadZero n
 private def coordinate (n : Nat) : Bytes := (FixedBytes.ofNat (n := 64) n).toBytes
 private def scalar (n : Nat) : Bytes := (FixedBytes.ofNat (n := 32) n).toBytes
 private def meter (grant : Nat) : GasMeter := ⟨grant,23,31,-7,5,2⟩
-
-/-- Join two 192-bit halves of a field element. -/
-private def join192 (high low : Nat) : Nat := high * 2 ^ 192 + low
 
 private def generatorG1 : Bytes :=
   coordinate (join192 0x17f1d3a73197d7942695638c4fa9ac0fc3688c4f9774b905

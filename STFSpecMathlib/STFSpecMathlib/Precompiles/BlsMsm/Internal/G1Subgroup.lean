@@ -52,6 +52,7 @@ end STFSpec.Curve.Proj
 
 namespace STFSpecMathlib.Internal.BlsG1Subgroup.Generator
 open STFSpec.Curve STFSpec.Field
+open STFSpec.Curve.Internal.BlsMapConstants (join192)
 
 set_option maxRecDepth 8192
 
@@ -62,8 +63,6 @@ private abbrev Fq := PrimeFieldRef Bls12381.q
 private local instance (n : Nat) : OfNat Fq n := ⟨PrimeFieldRef.ofNat n⟩
 
 private def curve : Weierstrass Fq := ⟨0,4⟩
-/-- Join two 192-bit halves of a coordinate. -/
-private def join192 (high low : Nat) : Nat := high * 2 ^ 192 + low
 /-- The affine x-coordinate of the standard G1 generator. -/
 private def gxNat : Nat := join192 0x17f1d3a73197d7942695638c4fa9ac0fc3688c4f9774b905
   0xa14e3a3f171bac586c55e83ff97a1aeffb3af00adb22c6bb
