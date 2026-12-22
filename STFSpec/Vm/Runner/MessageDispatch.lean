@@ -2725,16 +2725,9 @@ private def topDepositWitnessFault : Bool :=
 
 end TopCreationControls
 
-
-private theorem mapBindErase {m : Type → Type} [Monad m] [LawfulMonad m]
-    {α β γ δ : Type} (eraseInput : α → β) (eraseOutput : γ → δ)
-    (first : m α) (original : m β) (next : α → m γ) (finish : β → m δ)
-    (erases : eraseInput <$> first = original)
-    (continues : ∀ value, eraseOutput <$> next value = finish (eraseInput value)) :
-    eraseOutput <$> (first >>= next) = (original >>= finish) := by
-  rw [map_bind, ← erases, bind_map_left]
-  simp only [continues]
-
+/-- A dispatch that opens a frame keeps the supplied configuration, a baseline
+at most the transaction reservoir and a potential at most the execution gas
+grant. A halt carries no bound. -/
 private def DispatchOpeningFits (cfg : VmConfig) : TopDispatch → Prop
   | .halt .. => True
   | .create ctx frame _ => ctx.config = cfg ∧
@@ -2744,8 +2737,11 @@ private def DispatchOpeningFits (cfg : VmConfig) : TopDispatch → Prop
       selection.reached.gasMeter.stateGasBaseline ≤ ctx.txEnv.stateGasReservoir ∧
       selection.reached.gasMeter.phi ≤ ctx.txEnv.executionGasGrant
 
-private abbrev BoundedTopDispatch (cfg : VmConfig) := {result : TopDispatch // DispatchOpeningFits cfg result}
+private abbrev BoundedTopDispatch (cfg : VmConfig) :=
+  {result : TopDispatch // DispatchOpeningFits cfg result}
 
+/-- `prepareTopDispatch` with `DispatchOpeningFits` for the reached opening. The
+call selection keeps the opening meter. -/
 private def prepareTopDispatchBounded {m : Type → Type} [Monad m] [KeccakQuery m]
     (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment) (paid : AddrSet) :
     VmM m (BoundedTopDispatch env.vm) := do
@@ -2768,21 +2764,24 @@ private def prepareTopDispatchBounded {m : Type → Type} [Monad m] [KeccakQuery
       pure ⟨.call ctx opening selected reachedPaid, prepared.property.1,
         selectedBound.symm ▸ bound, selectedPotential.symm ▸ potential⟩
 
-private theorem prepareTopDispatchBounded_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
-    (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment) (paid : AddrSet) :
-    Subtype.val <$> prepareTopDispatchBounded env be te paid = prepareTopDispatch env be te paid := by
+/-- Erasing the bound from `prepareTopDispatchBounded` gives `prepareTopDispatch`. -/
+private theorem prepareTopDispatchBounded_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m] (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment)
+    (paid : AddrSet) :
+    Subtype.val <$> prepareTopDispatchBounded env be te paid =
+      prepareTopDispatch env be te paid := by
   unfold prepareTopDispatchBounded prepareTopDispatch
   apply mapBindErase (Except.map Subtype.val) Subtype.val
   · exact prepareTopLevelBounded_erases env be te paid
   · intro result
     cases result with
-    | error halt => cases halt; simp only [Except.map, map_pure]
+    | error halt =>
+      cases halt
+      simp only [Except.map, map_pure]
     | ok prepared =>
       rcases prepared with ⟨⟨ctx, opening, reachedPaid⟩, _, agreement, bounded, potential⟩
       simp only [Except.map]
       split <;> simp only [map_bind, map_pure]
-
-
 
 section OpeningPotentialControls
 
@@ -2795,7 +2794,7 @@ private def openingPotentialCodeRead : List UInt8 × MeterFields := ([0x62], (0,
 private def openingPotentialWorld (denied : Bool) : VmWorld Probe :=
   let hashes := HashConsts.literals
   let preState : PreState Probe :=
-    ⟨fun address trace =>
+    ⟨fun address trace ↦
       let isCaller := address = testCaller
       let answer : Except WitnessError (Option Account) :=
         if denied && !isCaller then .error (.missing .leaf)
@@ -2803,10 +2802,10 @@ private def openingPotentialWorld (denied : Bool) : VmWorld Probe :=
         else if address = testTarget then .ok (some ⟨0, U256.zero, openingPotentialCodeHash⟩)
         else .ok none
       (answer, trace ++ [if isCaller then callerRead else targetRead]),
-    fun _ _ => pure (.ok U256.zero),
-    fun _ trace => (.ok ((Bytes.ofList [0xef, 0x01, 0x00] ++ testMissing.toBytes).toByteArray),
+    fun _ _ ↦ pure (.ok U256.zero),
+    fun _ trace ↦ (.ok ((Bytes.ofList [0xef, 0x01, 0x00] ++ testMissing.toBytes).toByteArray),
       trace ++ [openingPotentialCodeRead]),
-    fun _ => pure (.ok hashes.emptyCodeHash)⟩
+    fun _ ↦ pure (.ok hashes.emptyCodeHash)⟩
   ⟨TxState.new (BlockState.new preState hashes)⟩
 
 private def openingPotentialConfig : VmConfig :=
@@ -2834,7 +2833,8 @@ private def openingPotentialSummary : TopDispatch → List Nat
     [2, selected.reached.gasMeter.phi, selected.reached.gasMeter.gasLeft,
       selected.reached.gasMeter.stateGasSpilled]
 
-private def observeOpeningPotential (creating delegated : Bool) (grant : Nat) (denied : Bool := false) :
+private def observeOpeningPotential (creating delegated : Bool) (grant : Nat)
+    (denied : Bool := false) :
     List Nat × Bool × List (List UInt8 × MeterFields) :=
   let env : RunnerEnv Probe := ⟨testTable, openingPotentialConfig, testSystem⟩
   let be := (testContext openingPotentialConfig none false).blockEnv

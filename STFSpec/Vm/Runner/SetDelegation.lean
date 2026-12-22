@@ -160,8 +160,9 @@ theorem setDelegation_stateGasLeft_le_of_success (env : RunnerEnv Id) (be : Bloc
         cases success
         exact reservoir
 
-/-- Apply the ordered authorization fold and retain its reservoir and potential bounds.
-EELS `src/ethereum/forks/amsterdam/vm/eoa_delegation.py:231–321`. -/
+/-- Apply the ordered authorization fold and retain its reservoir and potential
+bounds. EELS `src/ethereum/forks/amsterdam/vm/eoa_delegation.py:231–321` at the
+pin. -/
 def setDelegationWith {m : Type → Type} [Monad m] [KeccakQuery m] {α : Type}
     (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment)
     (paidWrites : AddrSet) (g : GasMeter)
@@ -172,12 +173,14 @@ def setDelegationWith {m : Type → Type} [Monad m] [KeccakQuery m] {α : Type}
   if te.isCreate then throw .authorizationInCreation
   else
     let entry : Progress g := ⟨∅, paidWrites, ∅, ⟨g, rfl, rfl, Nat.le_refl _, Nat.le_refl _⟩⟩
-    (fun result => result.map fun next =>
+    (fun result ↦ result.map fun next ↦
       let checked := finish next
       complete checked.1 checked.2.1 checked.2.2.val checked.2.2.property next.meter.property.2.2.1
         next.meter.property.2.2.2) <$>
       (te.authorizations.foldlM (applyAuthorization env be) entry).run
 
+/-- Mapping over `setDelegationWith` composes the projection into its
+continuation. -/
 theorem setDelegationWith_map {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
     {α β : Type} (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment)
     (paidWrites : AddrSet) (g : GasMeter)
@@ -186,35 +189,39 @@ theorem setDelegationWith_map {m : Type → Type} [Monad m] [LawfulMonad m] [Kec
       reached.stateGasLeft ≤ g.stateGasLeft → reached.phi ≤ g.phi → α) (project : α → β) :
     Except.map project <$> setDelegationWith env be te paidWrites g complete =
       setDelegationWith env be te paidWrites g
-        (fun authorities paid reached right left potential =>
+        (fun authorities paid reached right left potential ↦
           project (complete authorities paid reached right left potential)) := by
   unfold setDelegationWith
   split
   · apply StateT.ext
     intro world
     rw [StateT.run_map]
-    change (fun (result : Except ExceptionalHalt α × VmWorld m) =>
+    change (fun (result : Except ExceptionalHalt α × VmWorld m) ↦
       (result.1.map project, result.2)) <$>
         ((throw VmFault.authorizationInCreation : ExceptT VmFault m (Except ExceptionalHalt α)) >>=
-          fun value => pure (value, world)) =
+          fun value ↦ pure (value, world)) =
         ((throw VmFault.authorizationInCreation : ExceptT VmFault m (Except ExceptionalHalt β)) >>=
-          fun value => pure (value, world))
+          fun value ↦ pure (value, world))
     simp only [ExceptT.bind_throw, ExceptT.map_throw]
   · rw [Functor.map_map]
     congr 1
     funext result
     cases result <;> rfl
 
+/-- With a continuation that keeps only the conditional bound,
+`setDelegationWith` is `setDelegation`. -/
 theorem setDelegationWith_erases {m : Type → Type} [Monad m] [KeccakQuery m]
     (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment)
     (paidWrites : AddrSet) (g : GasMeter) :
     setDelegationWith env be te paidWrites g
-      (fun authorities paid reached bounded _ _ =>
+      (fun authorities paid reached bounded _ _ ↦
         (authorities, paid, (⟨reached, bounded⟩ : {r : GasMeter //
           g.stateGasLeft ≤ g.stateGasBaseline → r.stateGasLeft ≤ r.stateGasBaseline}))) =
       setDelegation env be te paidWrites g :=
   rfl
 
+/-- Control: from a 40-gas opening, a state charge that spills 15 and an
+execution charge of 9 leave the potential at 31, and the commit keeps it. -/
 private def authorizationChargePotential (world : VmWorld Id) : Bool :=
   let opening : GasMeter :=
     { gasLeft := 40, stateGasLeft := 20, stateGasBaseline := 20, refundCounter := 0,

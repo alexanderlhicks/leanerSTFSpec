@@ -152,6 +152,8 @@ theorem resolveDelegatedCodeAddress_run_paid (costs : GasCosts) (g : GasMeter)
 
 namespace Internal
 
+/-- A successful code resolution keeps the state gas baseline and does not
+increase the meter potential. -/
 private theorem afterCode_meter_facts (costs : GasCosts) (g : GasMeter)
     (warm : AddrSet) (address : Address) (code : ByteArray)
     (target : Address) (delegated : Bool) (reached : GasMeter) (final : AddrSet)
@@ -168,7 +170,8 @@ private theorem afterCode_meter_facts (costs : GasCosts) (g : GasMeter)
     let price := if isWarm then costs.warmAccess else costs.coldAccountAccess
     change (match chargeGas g price with
       | .error problem => Except.error problem
-      | .ok paid => Except.ok (delegate, true, paid, if isWarm then warm else warm.insert delegate)) =
+      | .ok paid =>
+        Except.ok (delegate, true, paid, if isWarm then warm else warm.insert delegate)) =
       Except.ok (target, delegated, reached, final) at resolved
     cases charged : chargeGas g price with
     | error problem =>
@@ -185,8 +188,9 @@ private theorem afterCode_meter_facts (costs : GasCosts) (g : GasMeter)
       · cases charged
         rfl
 
-/-- Resolve the reached code and carry its baseline and potential bound into a supplied result.
-EELS `src/ethereum/forks/amsterdam/vm/eoa_delegation.py:84–109`. -/
+/-- Resolve the reached code and carry its baseline and potential bound into a
+supplied result. EELS `src/ethereum/forks/amsterdam/vm/eoa_delegation.py:84–109`
+at the pin. -/
 def resolveDelegatedCodeAddressWith {m : Type → Type} [Monad m] {α : Type}
     (costs : GasCosts) (g : GasMeter) (warm : AddrSet) (address : Address)
     (finish : Address → Bool → (reached : GasMeter) → AddrSet →
@@ -197,16 +201,19 @@ def resolveDelegatedCodeAddressWith {m : Type → Type} [Monad m] {α : Type}
   pure (match resolved : afterCode costs g warm address code with
     | .error failure => .error failure
     | .ok (target, delegated, reached, final) =>
-      let facts := afterCode_meter_facts costs g warm address code target delegated reached final resolved
+      let facts :=
+        afterCode_meter_facts costs g warm address code target delegated reached final resolved
       .ok (finish target delegated reached final facts.1 facts.2))
 
+/-- Mapping over `resolveDelegatedCodeAddressWith` composes the projection into
+its continuation. -/
 theorem resolveDelegatedCodeAddressWith_map {m : Type → Type} [Monad m] [LawfulMonad m]
     {α β : Type} (costs : GasCosts) (g : GasMeter) (warm : AddrSet) (address : Address)
     (finish : Address → Bool → (reached : GasMeter) → AddrSet →
       reached.stateGasBaseline = g.stateGasBaseline → reached.phi ≤ g.phi → α) (project : α → β) :
     Except.map project <$> resolveDelegatedCodeAddressWith (m := m) costs g warm address finish =
       resolveDelegatedCodeAddressWith costs g warm address
-        (fun target delegated reached accessed baseline potential =>
+        (fun target delegated reached accessed baseline potential ↦
           project (finish target delegated reached accessed baseline potential)) := by
   unfold resolveDelegatedCodeAddressWith
   simp only [map_bind, map_pure]
@@ -216,10 +223,12 @@ theorem resolveDelegatedCodeAddressWith_map {m : Type → Type} [Monad m] [Lawfu
   funext code
   split <;> rfl
 
+/-- With a continuation that drops both proofs, `resolveDelegatedCodeAddressWith`
+is `resolveDelegatedCodeAddress`. -/
 theorem resolveDelegatedCodeAddressWith_erases {m : Type → Type} [Monad m]
     (costs : GasCosts) (g : GasMeter) (warm : AddrSet) (address : Address) :
     resolveDelegatedCodeAddressWith (m := m) costs g warm address
-      (fun target delegated reached final _ _ => (target, delegated, reached, final)) =
+      (fun target delegated reached final _ _ ↦ (target, delegated, reached, final)) =
       resolveDelegatedCodeAddress costs g warm address := by
   unfold resolveDelegatedCodeAddressWith resolveDelegatedCodeAddress
   congr 1

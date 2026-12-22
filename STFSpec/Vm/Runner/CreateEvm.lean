@@ -515,7 +515,6 @@ end Internal
     committed.refundCounter, committed.stateGasSpilled, committed.stateGasCommittedSpill) ==
       (29, 7, 7, -4, 0, 16)
 
-
 namespace Internal
 
 private abbrev BoundMeter (g : GasMeter) :=
@@ -531,7 +530,7 @@ private def resolveDelegatedCodeBounded {m : Type → Type} [Monad m]
     (costs : GasCosts) (g : GasMeter) (warm : AddrSet) (address : Address) :
     VmM m (Except ExceptionalHalt (BoundResolution g)) :=
   STFSpec.Vm.Instructions.Internal.resolveDelegatedCodeAddressWith costs g warm address
-    (fun destination delegated reached final baseline potential =>
+    (fun destination delegated reached final baseline potential ↦
       (destination, delegated, ⟨reached, baseline, potential⟩, final))
 
 private theorem resolveDelegatedCodeBounded_erases {m : Type → Type} [Monad m] [LawfulMonad m]
@@ -540,7 +539,8 @@ private theorem resolveDelegatedCodeBounded_erases {m : Type → Type} [Monad m]
       resolveDelegatedCodeAddress costs g warm address := by
   unfold resolveDelegatedCodeBounded
   rw [STFSpec.Vm.Instructions.Internal.resolveDelegatedCodeAddressWith_map]
-  exact STFSpec.Vm.Instructions.Internal.resolveDelegatedCodeAddressWith_erases costs g warm address
+  exact
+    STFSpec.Vm.Instructions.Internal.resolveDelegatedCodeAddressWith_erases costs g warm address
 
 private abbrev BoundDelegation (g : GasMeter) :=
   AddrSet × AddrSet × {after : GasMeter //
@@ -555,10 +555,12 @@ private def eraseBoundDelegation {g : GasMeter} (result : BoundDelegation g) :
 private def setDelegationBounded {m : Type → Type} [Monad m] [KeccakQuery m]
     (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment)
     (paid : AddrSet) (g : GasMeter) : VmM m (Except ExceptionalHalt (BoundDelegation g)) :=
-  setDelegationWith env be te paid g fun authorities reachedPaid after conditional reservoir potential =>
-    (authorities, reachedPaid, ⟨after, conditional, reservoir, potential⟩)
+  setDelegationWith env be te paid g
+    fun authorities reachedPaid after conditional reservoir potential ↦
+      (authorities, reachedPaid, ⟨after, conditional, reservoir, potential⟩)
 
-private theorem setDelegationBounded_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+private theorem setDelegationBounded_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m]
     (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment)
     (paid : AddrSet) (g : GasMeter) :
     Except.map eraseBoundDelegation <$> setDelegationBounded env be te paid g =
@@ -567,7 +569,10 @@ private theorem setDelegationBounded_erases {m : Type → Type} [Monad m] [Lawfu
   rw [setDelegationWith_map]
   exact setDelegationWith_erases env be te paid g
 
-private theorem mapBindErase {m : Type → Type} [Monad m] [LawfulMonad m]
+/-- Erase a bind: if the first action erases to `original` and every
+continuation erases to `finish` of the erased value, the bind erases to
+`original >>= finish`. -/
+theorem mapBindErase {m : Type → Type} [Monad m] [LawfulMonad m]
     {α β γ δ : Type} (eraseInput : α → β) (eraseOutput : γ → δ)
     (first : m α) (original : m β) (next : α → m γ) (finish : β → m δ)
     (erases : eraseInput <$> first = original)
@@ -576,10 +581,12 @@ private theorem mapBindErase {m : Type → Type} [Monad m] [LawfulMonad m]
   rw [map_bind, ← erases, bind_map_left]
   simp only [continues]
 
-private def chargeStateBounded (g : GasMeter) (amount : Nat) : Except ExceptionalHalt (BoundMeter g) :=
+private def chargeStateBounded (g : GasMeter) (amount : Nat) :
+    Except ExceptionalHalt (BoundMeter g) :=
   match result : chargeStateGas g amount with
   | .error fault => .error fault
-  | .ok after => .ok ⟨after, chargeState_baseline result, Nat.le_of_eq (chargeStateGas_phi _ _ _ result)⟩
+  | .ok after =>
+    .ok ⟨after, chargeState_baseline result, Nat.le_of_eq (chargeStateGas_phi _ _ _ result)⟩
 
 private theorem chargeStateBounded_erases (g : GasMeter) (amount : Nat) :
     (chargeStateBounded g amount).map Subtype.val = chargeStateGas g amount := by
@@ -587,7 +594,8 @@ private theorem chargeStateBounded_erases (g : GasMeter) (amount : Nat) :
   split <;> rename_i outcome <;> exact outcome.symm
 
 private def valueTransferBounded {m : Type → Type} [Monad m] (cfg : VmConfig)
-    (g : GasMeter) (recipient : Address) (value : U256) : VmM m (Except ExceptionalHalt (BoundMeter g)) := do
+    (g : GasMeter) (recipient : Address) (value : U256) :
+    VmM m (Except ExceptionalHalt (BoundMeter g)) := do
   if 0 < value.toNat then
     let alive ← liftState (isAccountAlive recipient)
     if alive then return .ok ⟨g, rfl, Nat.le_refl _⟩
@@ -601,14 +609,16 @@ private theorem valueTransferBounded_erases {m : Type → Type} [Monad m] [Lawfu
   unfold valueTransferBounded chargeValueTransferToNonAliveAccount
   split
   · rw [map_bind]
-    apply congrArg (fun next => liftState (isAccountAlive recipient) >>= next)
+    apply congrArg (fun next ↦ liftState (isAccountAlive recipient) >>= next)
     funext alive
-    cases alive <;> simp only [Bool.false_eq_true, ↓reduceIte, map_pure, chargeStateBounded_erases] <;> rfl
+    cases alive <;>
+      simp only [Bool.false_eq_true, ↓reduceIte, map_pure, chargeStateBounded_erases] <;> rfl
   · rw [map_pure]
     rfl
 
 private def prepareCreationBounded {m : Type → Type} [Monad m] (cfg : VmConfig)
-    (te : TransactionEnvironment) (g : GasMeter) : VmM m (Except ExceptionalHalt (BoundMeter g)) := do
+    (te : TransactionEnvironment) (g : GasMeter) :
+    VmM m (Except ExceptionalHalt (BoundMeter g)) := do
   let deployable ← liftState (accountDeployable te.recipient)
   if !deployable then return .error .addressCollision
   let account ← liftState (getPreStateAccount te.recipient)
@@ -619,41 +629,50 @@ private def prepareCreationBounded {m : Type → Type} [Monad m] (cfg : VmConfig
 
 private theorem prepareCreationBounded_erases {m : Type → Type} [Monad m] [LawfulMonad m]
     (cfg : VmConfig) (te : TransactionEnvironment) (g : GasMeter) :
-    Except.map Subtype.val <$> prepareCreationBounded (m := m) cfg te g = prepareCreation cfg te g := by
+    Except.map Subtype.val <$> prepareCreationBounded (m := m) cfg te g =
+      prepareCreation cfg te g := by
   unfold prepareCreationBounded prepareCreation
   rw [map_bind]
-  apply congrArg (fun next => liftState (accountDeployable te.recipient) >>= next)
+  apply congrArg (fun next ↦ liftState (accountDeployable te.recipient) >>= next)
   funext deployable
   cases deployable
   · simp only [Bool.not_false, ↓reduceIte, map_pure]
     rfl
   · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, map_bind]
-    apply congrArg (fun next => liftState (getPreStateAccount te.recipient) >>= next)
+    apply congrArg (fun next ↦ liftState (getPreStateAccount te.recipient) >>= next)
     funext account
-    apply congrArg (fun next => (get : VmM m (VmWorld m)) >>= next)
+    apply congrArg (fun next ↦ (get : VmM m (VmWorld m)) >>= next)
     funext world
     split <;> simp only [map_pure, chargeStateBounded_erases] <;> rfl
 
 private abbrev PrepareHaltM (m : Type → Type) [Monad m] := ExceptT ExceptionalHalt (VmM m)
 private abbrev BoundCall (g : GasMeter) := Address × Bool × Bytes × BoundMeter g × AddrSet
 
-private def forgetCall {g : GasMeter} (result : BoundCall g) : Address × Bool × Bytes × GasMeter × AddrSet :=
+private def forgetCall {g : GasMeter} (result : BoundCall g) :
+    Address × Bool × Bytes × GasMeter × AddrSet :=
   let (address, disabled, code, meter, accessed) := result
   (address, disabled, code, meter.val, accessed)
 
+/-- `prepareCall` with the reached meter's baseline and potential bounds.
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:184–196` at the pin. -/
 private def prepareCallBounded {m : Type → Type} [Monad m] (cfg : VmConfig)
-    (te : TransactionEnvironment) (g : GasMeter) (warm : AddrSet) : PrepareHaltM m (BoundCall g) := do
+    (te : TransactionEnvironment) (g : GasMeter) (warm : AddrSet) :
+    PrepareHaltM m (BoundCall g) := do
   let paid ← ExceptT.mk (valueTransferBounded cfg g te.recipient te.value)
   let (address, disabled, charged, accessed) ← ExceptT.mk
     (resolveDelegatedCodeBounded cfg.costs paid.val warm te.recipient)
-  let account ← ExceptT.lift (ε := ExceptionalHalt) (m := VmM m) (liftState (getAccount address))
-  let code ← ExceptT.lift (ε := ExceptionalHalt) (m := VmM m) (liftState (getCode account.codeHash))
+  let account ←
+    ExceptT.lift (ε := ExceptionalHalt) (m := VmM m) (liftState (getAccount address))
+  let code ←
+    ExceptT.lift (ε := ExceptionalHalt) (m := VmM m) (liftState (getCode account.codeHash))
   return (address, disabled, Bytes.ofByteArray code,
-    ⟨charged.val, charged.property.1.trans paid.property.1, Nat.le_trans charged.property.2 paid.property.2⟩, accessed)
+    ⟨charged.val, charged.property.1.trans paid.property.1,
+      Nat.le_trans charged.property.2 paid.property.2⟩, accessed)
 
 private theorem prepareCallBounded_erases {m : Type → Type} [Monad m] [LawfulMonad m]
     (cfg : VmConfig) (te : TransactionEnvironment) (g : GasMeter) (warm : AddrSet) :
-    (forgetCall <$> prepareCallBounded (m := m) cfg te g warm).run = prepareCall cfg te g warm := by
+    (forgetCall <$> prepareCallBounded (m := m) cfg te g warm).run =
+      prepareCall cfg te g warm := by
   unfold prepareCallBounded prepareCall
   apply congrArg ExceptT.run
   apply mapBindErase Subtype.val forgetCall
@@ -668,6 +687,9 @@ private theorem prepareCallBounded_erases {m : Type → Type} [Monad m] [LawfulM
     · rintro ⟨address, disabled, charged, accessed⟩
       simp only [map_bind, map_pure, forgetCall] <;> rfl
 
+/-- A prepared top frame whose context carries the supplied configuration and
+transaction environment, with baseline at most `limit` and potential at most
+`budget`. The `AddrSet` is the reached paid set. -/
 abbrev BoundTopFrame (cfg : VmConfig) (te : TransactionEnvironment) (limit budget : Nat) :=
   {result : FrameCtx × Frame × AddrSet //
     result.1.config = cfg ∧ result.1.txEnv = te ∧ result.2.1.gasMeter.stateGasBaseline ≤ limit ∧
@@ -676,11 +698,13 @@ abbrev BoundTopFrame (cfg : VmConfig) (te : TransactionEnvironment) (limit budge
 private def mkBoundTopFrame {m : Type → Type} [Monad m] (env : RunnerEnv m)
     (be : BlockEnvironment) (te : TransactionEnvironment) (paid : AddrSet) (callData : Bytes)
     (address : Option Address) (disabled : Bool) (code : Bytes) (meter : GasMeter) (warm : AddrSet)
-    (limit budget : Nat) (bounded : meter.stateGasBaseline ≤ limit) (potential : meter.phi ≤ budget) :
+    (limit budget : Nat) (bounded : meter.stateGasBaseline ≤ limit)
+    (potential : meter.phi ≤ budget) :
     BoundTopFrame env.vm te limit budget :=
   let reached := topFrame env be te callData address disabled code meter warm
   ⟨(reached.1, reached.2, paid), rfl, rfl, bounded, potential⟩
 
+/-- `prepareDispatch` with the opening bounds carried from the supplied meter. -/
 private def prepareDispatchBounded {m : Type → Type} [Monad m] (env : RunnerEnv m)
     (be : BlockEnvironment) (te : TransactionEnvironment) (paid authorities : AddrSet)
     (g : GasMeter) (limit budget : Nat) (bounded : g.stateGasBaseline ≤ limit)
@@ -688,33 +712,41 @@ private def prepareDispatchBounded {m : Type → Type} [Monad m] (env : RunnerEn
     VmM m (Except ExceptionalHalt (BoundTopFrame env.vm te limit budget)) :=
   let warm := initialWarm env be te authorities
   if te.isCreate then
-    (fun result => result.map fun meter =>
+    (fun result ↦ result.map fun meter ↦
       mkBoundTopFrame env be te paid Bytes.empty none false te.data meter.val warm limit budget
-        (meter.property.1.symm ▸ bounded) (Nat.le_trans meter.property.2 potential)) <$> prepareCreationBounded env.vm te g
+        (meter.property.1.symm ▸ bounded) (Nat.le_trans meter.property.2 potential)) <$>
+      prepareCreationBounded env.vm te g
   else
-    (fun result => result.map fun (address, disabled, code, meter, accessed) =>
-      mkBoundTopFrame env be te paid te.data (some address) disabled code meter.val accessed limit budget
-        (meter.property.1.symm ▸ bounded) (Nat.le_trans meter.property.2 potential)) <$> (prepareCallBounded env.vm te g warm).run
+    (fun result ↦ result.map fun (address, disabled, code, meter, accessed) ↦
+      mkBoundTopFrame env be te paid te.data (some address) disabled code meter.val accessed
+        limit budget (meter.property.1.symm ▸ bounded)
+        (Nat.le_trans meter.property.2 potential)) <$>
+      (prepareCallBounded env.vm te g warm).run
 
 private theorem prepareDispatchBounded_erases {m : Type → Type} [Monad m] [LawfulMonad m]
-    (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment) (paid authorities : AddrSet)
-    (g : GasMeter) (limit budget : Nat) (bounded : g.stateGasBaseline ≤ limit)
-    (potential : g.phi ≤ budget) :
-    Except.map Subtype.val <$> prepareDispatchBounded env be te paid authorities g limit budget bounded potential =
+    (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment)
+    (paid authorities : AddrSet) (g : GasMeter) (limit budget : Nat)
+    (bounded : g.stateGasBaseline ≤ limit) (potential : g.phi ≤ budget) :
+    Except.map Subtype.val <$>
+        prepareDispatchBounded env be te paid authorities g limit budget bounded potential =
       prepareDispatch env be te paid authorities g := by
   unfold prepareDispatchBounded prepareDispatch
   dsimp only
   split
   · rw [Functor.map_map, ← prepareCreationBounded_erases, Functor.map_map]
-    apply congrArg (fun project => project <$> prepareCreationBounded (m := m) env.vm te g)
+    apply congrArg (fun project ↦ project <$> prepareCreationBounded (m := m) env.vm te g)
     funext result
     cases result <;> rfl
   · rw [Functor.map_map, ← prepareCallBounded_erases, ExceptT.run_map, Functor.map_map]
-    apply congrArg (fun project => project <$> (prepareCallBounded (m := m) env.vm te g
+    apply congrArg (fun project ↦ project <$> (prepareCallBounded (m := m) env.vm te g
       (initialWarm env be te authorities)).run)
     funext result
     cases result <;> rfl
 
+/-- `createEvm` with its opening bounds. The returned frame has the supplied
+configuration and transaction environment, a baseline at most the entry
+baseline and a potential at most the entry potential. EELS
+`src/ethereum/forks/amsterdam/vm/interpreter.py:133–232` at the pin. -/
 def createEvmBounded {m : Type → Type} [Monad m] [KeccakQuery m]
     (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment)
     (paid : AddrSet) (g : GasMeter)
@@ -731,11 +763,15 @@ def createEvmBounded {m : Type → Type} [Monad m] [KeccakQuery m]
         exact next.property.2.2
       prepareDispatchBounded env be te reachedPaid authorities committed g.stateGasBaseline g.phi
         (Nat.le_trans next.property.2.1 (entryBound nonempty)) potential
-  else prepareDispatchBounded env be te paid ∅ g g.stateGasBaseline g.phi (Nat.le_refl _) (Nat.le_refl _)
+  else
+    prepareDispatchBounded env be te paid ∅ g g.stateGasBaseline g.phi (Nat.le_refl _)
+      (Nat.le_refl _)
 
+/-- Erasing the bounds from `createEvmBounded` gives `createEvm`. -/
 theorem createEvmBounded_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
     (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment) (paid : AddrSet)
-    (g : GasMeter) (entryBound : te.authorizations.isEmpty = false → g.stateGasLeft ≤ g.stateGasBaseline) :
+    (g : GasMeter)
+    (entryBound : te.authorizations.isEmpty = false → g.stateGasLeft ≤ g.stateGasBaseline) :
     Except.map Subtype.val <$> createEvmBounded env be te paid g entryBound =
       createEvm env be te paid g entryBound := by
   unfold createEvmBounded createEvm
@@ -744,13 +780,13 @@ theorem createEvmBounded_erases {m : Type → Type} [Monad m] [LawfulMonad m] [K
     · exact setDelegationBounded_erases env be te paid g
     · intro result
       cases result with
-      | error halt => rw [map_pure]; rfl
+      | error halt =>
+        rw [map_pure]
+        rfl
       | ok data =>
         rcases data with ⟨authorities, reachedPaid, next⟩
         exact prepareDispatchBounded_erases _ _ _ _ _ _ _ _ _ _
   · exact prepareDispatchBounded_erases _ _ _ _ _ _ _ _ _ _
-
-
 
 end Internal
 
