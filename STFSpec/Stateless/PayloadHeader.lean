@@ -127,16 +127,23 @@ list. Both tries use the position keys and `consts.emptyTrieRoot` as the empty r
 function does not reject an empty transaction wire, where EELS `root` raises. The R7
 empty-transaction check must run before it.
 EELS `src/ethereum/forks/amsterdam/execution_engine/validation_helpers.py:23–85`. -/
-private def payloadHeader {m : Type → Type} [Monad m] [KeccakQuery m]
+private def payloadHeaderWith {m : Type → Type} [Monad m] [KeccakQuery m] {α : Type}
     (payload : ExecutionPayload) (parentBeaconBlockRoot : Hash32)
-    (requests : ExecutionRequests) : m Header := do
+    (requests : ExecutionRequests)
+    (finish : (header : Header) → header.gasLimit = payload.gasLimit.toNat → α) : m α := do
   let transactionsRoot ← mathRoot consts.emptyTrieRoot (arrayPositionMap id payload.transactions)
   let withdrawalsRoot ← mathRoot consts.emptyTrieRoot
     (arrayPositionMap Rlp.encodeOf payload.withdrawals)
   let requestsHash := computeRequestsHash (encodeExecutionRequests requests).toList
   let blockAccessListHash ← KeccakQuery.keccak payload.blockAccessList
-  pure (payloadHeaderFields consts payload parentBeaconBlockRoot transactionsRoot withdrawalsRoot
-    requestsHash blockAccessListHash)
+  let header := payloadHeaderFields consts payload parentBeaconBlockRoot transactionsRoot withdrawalsRoot
+    requestsHash blockAccessListHash
+  pure (finish header rfl)
+
+private def payloadHeader {m : Type → Type} [Monad m] [KeccakQuery m]
+    (payload : ExecutionPayload) (parentBeaconBlockRoot : Hash32)
+    (requests : ExecutionRequests) : m Header :=
+  payloadHeaderWith consts payload parentBeaconBlockRoot requests fun header _ => header
 
 /-- `payloadHeader` equals the same computation with `referencePositionMap` over the list of
 transaction wires and the list of encoded withdrawals in place of the array folds. -/
@@ -151,7 +158,7 @@ private theorem payloadHeader_eq {m : Type → Type} [Monad m] [KeccakQuery m]
       let blockAccessListHash ← KeccakQuery.keccak payload.blockAccessList
       pure (payloadHeaderFields consts payload parentBeaconBlockRoot transactionsRoot
         withdrawalsRoot requestsHash blockAccessListHash)) := by
-  simp only [payloadHeader, arrayPositionMap_eq, List.map_id]
+  simp only [payloadHeader, payloadHeaderWith, arrayPositionMap_eq, List.map_id]
 
 /-- The header from `payloadHeaderFields` has the given transactions root, withdrawals root,
 requests hash, block access list hash and parent beacon block root. Its ommers hash is
@@ -431,10 +438,11 @@ private theorem payloadBlock_error {m : Type → Type} [Monad m] [KeccakQuery m]
 /-- Check a new payload request in EELS order and build its block. The first empty
 transaction wire returns `emptyTransaction` with its index before any query. Otherwise a
 false block hash check returns `invalidBlockHash`, and a versioned-hash error returns as
-is. Only a request that passes both checks reaches `payloadBlock`. EELS
+is. Only a request that passes both checks runs the supplied block constructor. EELS
 `src/ethereum/forks/amsterdam/execution_engine/new_payload.py:100–121` at the pin. -/
-private def preparePayloadBlock {m : Type → Type} [Monad m] [KeccakQuery m]
-    (consts : HashConsts) (req : NewPayloadRequest) : m (Except PayloadError Block) :=
+private def preparePayloadBlockWith {m : Type → Type} [Monad m] [KeccakQuery m] {α : Type}
+    (consts : HashConsts) (req : NewPayloadRequest)
+    (build : Unit → m (Except PayloadError α)) : m (Except PayloadError α) :=
   let payload := req.executionPayload
   match payload.transactions.findIdx? (fun wire ↦ wire.size == 0) with
   | some index => pure (.error (.emptyTransaction index))
@@ -444,8 +452,13 @@ private def preparePayloadBlock {m : Type → Type} [Monad m] [KeccakQuery m]
     if validHash then
       match checkVersionedHashes req with
       | .error problem => pure (.error problem)
-      | .ok () => payloadBlock consts payload req.parentBeaconBlockRoot req.executionRequests
+      | .ok () => build ()
     else pure (.error .invalidBlockHash)
+
+private def preparePayloadBlock {m : Type → Type} [Monad m] [KeccakQuery m]
+    (consts : HashConsts) (req : NewPayloadRequest) : m (Except PayloadError Block) :=
+  preparePayloadBlockWith consts req fun () =>
+    payloadBlock consts req.executionPayload req.parentBeaconBlockRoot req.executionRequests
 
 /-- If the first empty transaction wire of the payload is at `index`, `preparePayloadBlock`
 returns `emptyTransaction index` without a query. EELS
@@ -456,7 +469,7 @@ private theorem preparePayloadBlock_firstEmpty {m : Type → Type} [Monad m] [Ke
       some index) :
     preparePayloadBlock (m := m) consts req =
       pure (.error (.emptyTransaction index)) := by
-  simp only [preparePayloadBlock, found]
+  simp only [preparePayloadBlock, preparePayloadBlockWith, found]
 
 /-- If the payload has no empty transaction wire, `preparePayloadBlock` runs the block hash
 check, then the versioned-hash check, then `payloadBlock`. EELS
@@ -473,7 +486,7 @@ private theorem preparePayloadBlock_afterEmptyCheck {m : Type → Type} [Monad m
         | .error problem => pure (.error problem)
         | .ok () => payloadBlock consts payload req.parentBeaconBlockRoot req.executionRequests
       else pure (.error .invalidBlockHash)) := by
-  simp only [preparePayloadBlock, noEmpty]
+  simp only [preparePayloadBlock, preparePayloadBlockWith, noEmpty]
 
 /-- If `checkVersionedHashes req` returns `.ok ()`, every transaction wire of the payload
 converts, so `convertIndexed 0` returns a transaction list. -/
@@ -517,17 +530,23 @@ private abbrev ExecutePreparedBlock (m : Type → Type) :=
 /-- Prepare the payload, then run the supplied checked block action on success.
 Preserve the prepared block in the successful result. EELS
 `src/ethereum/forks/amsterdam/execution_engine/new_payload.py:100–127` at the pin. -/
+private def executePreparedPayloadWith {m : Type → Type} [Monad m] {α : Type}
+    (prepared : m (Except PayloadError α)) (block : α → Block)
+    (execute : α → m (CheckedResult BlockError BlockDiff)) :
+    m (CheckedResult StatelessError (BlockDiff × Block)) := do
+  match ← prepared with
+  | .error problem => pure (.ok (.error (.payload problem)))
+  | .ok reached =>
+    match ← execute reached with
+    | .error problem => pure (.error problem)
+    | .ok (.error problem) => pure (.ok (.error (.block problem)))
+    | .ok (.ok diff) => pure (.ok (.ok (diff, block reached)))
+
 private def executePreparedPayload {m : Type → Type} [Monad m] [KeccakQuery m]
     (consts : HashConsts) (req : NewPayloadRequest) (pre : PreState m) (ctx : ChainContext)
     (execute : ExecutePreparedBlock m) :
-    m (CheckedResult StatelessError (BlockDiff × Block)) := do
-  match ← preparePayloadBlock consts req with
-  | .error problem => pure (.ok (.error (.payload problem)))
-  | .ok block =>
-    match ← execute consts block pre ctx with
-    | .error problem => pure (.error problem)
-    | .ok (.error problem) => pure (.ok (.error (.block problem)))
-    | .ok (.ok diff) => pure (.ok (.ok (diff, block)))
+    m (CheckedResult StatelessError (BlockDiff × Block)) :=
+  executePreparedPayloadWith (preparePayloadBlock consts req) id fun block => execute consts block pre ctx
 
 /-- If payload preparation is `pure (.error problem)`, `executePreparedPayload` returns
 `problem` as a payload error and does not call `execute`. -/
@@ -537,7 +556,7 @@ private theorem executePreparedPayload_rejected {m : Type → Type} [Monad m] [L
     (rejected : preparePayloadBlock (m := m) consts req = pure (.error problem)) :
     executePreparedPayload consts req pre ctx execute =
       pure (.ok (.error (.payload problem))) := by
-  simp only [executePreparedPayload, rejected, pure_bind]
+  simp only [executePreparedPayload, executePreparedPayloadWith, rejected, pure_bind]
 
 /-- If payload preparation is `pure (.ok block)`, `executePreparedPayload` calls `execute`
 once on `block`. An internal error stays outer, a block error becomes a stateless block
@@ -551,6 +570,110 @@ private theorem executePreparedPayload_accepted {m : Type → Type} [Monad m] [L
       | .error problem => pure (.error problem)
       | .ok (.error problem) => pure (.ok (.error (.block problem)))
       | .ok (.ok diff) => pure (.ok (.ok (diff, block)))) := by
-  simp only [executePreparedPayload, accepted, pure_bind]
+  simp only [executePreparedPayload, executePreparedPayloadWith, accepted, pure_bind, id_eq]
+
+private abbrev BlockGasWidth := { block : Block // block.header.gasLimit < 2 ^ 64 }
+
+private def payloadBlockGasWidth {m : Type → Type} [Monad m] [KeccakQuery m]
+    (consts : HashConsts) (payload : ExecutionPayload) (parentBeaconBlockRoot : Hash32)
+    (requests : ExecutionRequests) : m (Except PayloadError BlockGasWidth) := do
+  let header ← payloadHeaderWith consts payload parentBeaconBlockRoot requests fun header gas =>
+    (⟨header, gas.symm ▸ payload.gasLimit.toNat_lt⟩ : { header : Header // header.gasLimit < 2 ^ 64 })
+  pure ((convertIndexed 0 payload.transactions.toList).map fun transactions =>
+    ⟨⟨header.val, transactions.toArray, #[], payload.withdrawals⟩, header.property⟩)
+
+private theorem payloadBlockGasWidth_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (consts : HashConsts) (payload : ExecutionPayload) (parentBeaconBlockRoot : Hash32)
+    (requests : ExecutionRequests) :
+    Except.map Subtype.val <$> payloadBlockGasWidth (m := m) consts payload parentBeaconBlockRoot requests =
+      payloadBlock consts payload parentBeaconBlockRoot requests := by
+  simp only [payloadBlockGasWidth, payloadBlock, payloadHeader, payloadHeaderWith, map_eq_pure_bind,
+    bind_assoc, pure_bind]
+  congr 1
+  funext txRoot
+  congr 1
+  funext withdrawalsRoot
+  congr 1
+  funext accessListHash
+  cases convertIndexed 0 payload.transactions.toList <;> rfl
+
+private def preparePayloadGasWidth {m : Type → Type} [Monad m] [KeccakQuery m]
+    (consts : HashConsts) (req : NewPayloadRequest) : m (Except PayloadError BlockGasWidth) :=
+  preparePayloadBlockWith consts req fun () =>
+    payloadBlockGasWidth consts req.executionPayload req.parentBeaconBlockRoot req.executionRequests
+
+private theorem preparePayloadGasWidth_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (consts : HashConsts) (req : NewPayloadRequest) :
+    Except.map Subtype.val <$> preparePayloadGasWidth (m := m) consts req = preparePayloadBlock consts req := by
+  unfold preparePayloadGasWidth preparePayloadBlock preparePayloadBlockWith
+  cases found : req.executionPayload.transactions.findIdx? (fun wire => wire.size == 0) with
+  | some ordinal => simp only [found, map_pure, Except.map]
+  | none =>
+    simp only [found, map_eq_pure_bind, bind_assoc]
+    congr 1
+    funext valid
+    cases valid with
+    | false => simp only [Bool.false_eq_true, ↓reduceIte, pure_bind, Except.map]
+    | true =>
+      simp only [↓reduceIte]
+      cases checkVersionedHashes req with
+      | error rejected => simp only [pure_bind, Except.map]
+      | ok accepted =>
+        cases accepted
+        simpa only [map_eq_pure_bind] using
+          payloadBlockGasWidth_erases (m := m) consts req.executionPayload req.parentBeaconBlockRoot
+            req.executionRequests
+
+private def executePreparedPayloadGasWidth {m : Type → Type} [Monad m] [KeccakQuery m]
+    (consts : HashConsts) (req : NewPayloadRequest) (pre : PreState m) (ctx : ChainContext)
+    (execute : HashConsts → (block : Block) → block.header.gasLimit < 2 ^ 64 → PreState m → ChainContext →
+      m (CheckedResult BlockError BlockDiff)) : m (CheckedResult StatelessError (BlockDiff × Block)) :=
+  executePreparedPayloadWith (preparePayloadGasWidth consts req) Subtype.val fun block =>
+    execute consts block.val block.property pre ctx
+
+private theorem executePreparedPayloadGasWidth_erases {m : Type → Type}
+    [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (consts : HashConsts) (req : NewPayloadRequest) (pre : PreState m) (ctx : ChainContext)
+    (execute : ExecutePreparedBlock m) :
+    executePreparedPayloadGasWidth consts req pre ctx (fun selected block _ => execute selected block) =
+      executePreparedPayload consts req pre ctx execute := by
+  unfold executePreparedPayloadGasWidth executePreparedPayload executePreparedPayloadWith
+  rw [← preparePayloadGasWidth_erases]
+  simp only [map_eq_pure_bind, bind_assoc, pure_bind]
+  congr 1
+  funext result
+  cases result <;> rfl
+
+#guard
+  let zero := Hash32.ofBytes32 (FixedBytes.ofNat 0)
+  let payload : ExecutionPayload :=
+    { parentHash := zero
+      feeRecipient := Address.ofNat 0
+      stateRoot := zero
+      receiptsRoot := zero
+      logsBloom := FixedBytes.ofNat 0
+      prevRandao := FixedBytes.ofNat 0
+      blockNumber := U64.ofNat 0
+      gasLimit := U64.ofNat (2 ^ 64 - 1)
+      gasUsed := U64.ofNat 0
+      timestamp := U64.ofNat 0
+      extraData := ByteArray.empty
+      baseFeePerGas := U256.ofNat 0
+      blockHash := zero
+      transactions := #[]
+      withdrawals := #[]
+      blobGasUsed := U64.ofNat 0
+      excessBlobGas := U64.ofNat 0
+      blockAccessList := ByteArray.empty
+      slotNumber := U64.ofNat 0 }
+  let requests : ExecutionRequests := ⟨#[], #[], #[], #[], #[]⟩
+  let consts := HashConsts.literals
+  let header : Header := payloadHeader (m := Id) consts payload zero requests
+  let digest : Hash32 := KeccakQuery.keccak (m := Id) (Rlp.encodeOf header)
+  let request : NewPayloadRequest := ⟨{ payload with blockHash := digest }, #[], zero, requests⟩
+  let emptyWire := { request with executionPayload := { payload with transactions := #[ByteArray.empty] } }
+  match preparePayloadGasWidth (m := Id) consts request, preparePayloadGasWidth (m := Id) consts emptyWire with
+  | .ok block, .error (.emptyTransaction 0) => block.val.header.gasLimit == 2 ^ 64 - 1
+  | _, _ => false
 
 end STFSpec.Stateless

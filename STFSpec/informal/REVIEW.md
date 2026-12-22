@@ -946,10 +946,13 @@ guest/resource/readiness. The selected R2 decoder reads these members through th
 actual schemas (EthStateless §7).
 The remaining obligations stay with EthStateless §10.
 
-EthStateless §§3–5 and 7 supplies `PayloadError` for the eventual R7 payload
-caller. The carrier uses EthBlock's complete `TxDecodeError`. The enclosing
-order, attachment and routing of diagnostics, legacy-decode reachability proof,
-and payload and guest execution remain open under EthStateless §10.
+EthStateless §§3–5 and 7 supplies `PayloadError` for R7, using EthBlock's
+complete `TxDecodeError`. The private checked handoff preserves preparation
+effects and passes the prepared block's U64 gas width to its supplied action.
+The same-file law erases that proof over the complete checked action. The
+same-file control checks the maximum gas value and indexed empty-wire
+rejection. The actual block consumer and guest execution remain open
+under EthStateless §10.
 
 EthStateless §3/§4/§5/§7 owns the five supplied nominal raw execution-request item
 carriers, with all 17 independent Base fields and their identity models. Private
