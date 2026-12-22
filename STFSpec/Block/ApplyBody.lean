@@ -22,11 +22,12 @@ import STFSpec.Vm.Runner.Output
 
 Library `EthBlock`. Run the two supplied system actions before the transaction
 scan. The scan decodes each reached entry and runs the supplied transaction
-action before advancing. The unchecked system action builds a fresh transaction
+action before advancing. The private transaction entry registers the wire
+and admits the chain ID. The unchecked system action builds a fresh transaction
 context and incorporates the supplied runner result. The checked action first
 reads the target's code and checks the frame result of the reached unchecked call.
 The withdrawal batch credits the ordered entries before BAL update and incorporation.
-EELS `src/ethereum/forks/amsterdam/fork.py:665–780,815–828,1096–1115`.
+EELS `src/ethereum/forks/amsterdam/fork.py:665–780,815–828,1034–1049,1096–1115`.
 Spec guidance: `STFSpec/informal/modules/EthBlock.md` R-AB and §§3–4, 7.
 -/
 
@@ -93,6 +94,79 @@ private theorem foldBlockTransactions_next (transactions : Array BlockTx)
     | ok result => cases result <;> rfl
 
 open STFSpec.Base STFSpec.Vm.Core
+
+/-- Read the chain ID needed by transaction admission. A legacy `v` of 27 or 28
+has no chain ID. Any other value below 35 gives the indexed signature error.
+At 35 and above, the checked U64 conversion gives the chain ID or the
+arithmetic overflow. Each typed transaction carries its chain ID directly.
+EELS `src/ethereum/forks/amsterdam/transactions.py:860–875`. -/
+private def transactionChainIdAt (index : Nat) : Transaction → Except BlockError (Option U64)
+  | .legacy tx =>
+    let v := tx.v.toNat
+    if v == 27 || v == 28 then .ok none
+    else if v < 35 then .error (.invalidTransaction index .invalidSignature)
+    else
+      match U64.ofNat? ((v - 35) >>> 1) with
+      | none => .error (.arith .chainIdOverflow)
+      | some chainId => .ok (some chainId)
+  | .accessList tx => .ok (some tx.chainId)
+  | .feeMarket tx => .ok (some tx.chainId)
+  | .blob tx => .ok (some tx.chainId)
+  | .setCode tx => .ok (some tx.chainId)
+
+/-- Admit a transaction with no chain ID or the expected chain ID. Preserve an
+extraction error and report both IDs on a mismatch.
+EELS `src/ethereum/forks/amsterdam/fork.py:1044–1049`. -/
+private def admitTransactionChainId (expected : U64) (index : Nat) (tx : Transaction) :
+    Except BlockError Unit := do
+  match ← transactionChainIdAt index tx with
+  | none => pure ()
+  | some actual =>
+    if actual == expected then pure ()
+    else throw (.invalidTransaction index (.wrongChainId expected actual))
+
+/-- Set the BAL index to the next ordinal and add the encoded transaction to
+the dense trie values. The caller supplies the index width proof.
+EELS `src/ethereum/forks/amsterdam/fork.py:1034–1042`. -/
+private def registerTransaction {m : Type → Type} (acc : BlockAcc m) (tx : Transaction)
+    (index : Nat) (_fits : index + 1 < 2 ^ 32) : BlockAcc m :=
+  let builder := acc.2.2.setIndex (U32.ofNat (index + 1))
+  let value := BlockTx.trieValue.encode (some (encodeTransaction tx))
+  ({ acc.1 with transactionValues := acc.1.transactionValues.push value }, acc.2.1, builder)
+
+/-- Register the transaction before checking its chain ID. Success gives the
+registered accumulator. An extraction error or mismatch ends this action.
+EELS `src/ethereum/forks/amsterdam/fork.py:1034–1049`. -/
+private def prepareIndexedTransaction {m : Type → Type} (expected : U64) (acc : BlockAcc m)
+    (tx : Transaction) (index : Nat) (fits : index + 1 < 2 ^ 32) :
+    Except BlockError (BlockAcc m) :=
+  let registered := registerTransaction acc tx index fits
+  match admitTransactionChainId expected index tx with
+  | .error error => .error error
+  | .ok () => .ok registered
+
+/-- Registration changes only the transaction values and the builder index.
+The U32 given to the builder represents the exact successor ordinal. -/
+private theorem registerTransaction_eq {m : Type → Type}
+    (acc : BlockAcc m) (tx : Transaction) (index : Nat) (fits : index + 1 < 2 ^ 32) :
+    (U32.ofNat (index + 1)).toNat = index + 1 ∧
+    let wire := BlockTx.trieValue.encode (some (encodeTransaction tx))
+    registerTransaction acc tx index fits =
+      ({ acc.1 with transactionValues := acc.1.transactionValues.push wire },
+        acc.2.1, acc.2.2.setIndex (U32.ofNat (index + 1))) :=
+  ⟨U32.toNat_ofNat_of_lt fits, rfl⟩
+
+/-- A successful preparation gives the exact registered accumulator and a
+successful chain-ID admission for the transaction at this ordinal. -/
+private theorem prepareIndexedTransaction_ok {m : Type → Type}
+    (expected : U64) (acc : BlockAcc m) (tx : Transaction) (index : Nat)
+    (fits : index + 1 < 2 ^ 32) {registered : BlockAcc m} :
+    prepareIndexedTransaction expected acc tx index fits = .ok registered ↔
+      admitTransactionChainId expected index tx = .ok () ∧
+        registerTransaction acc tx index fits = registered := by
+  cases h : admitTransactionChainId expected index tx with
+  | error fault => simp [prepareIndexedTransaction, h]
+  | ok accepted => cases accepted; simp [prepareIndexedTransaction, h]
 
 /-- Run the two system actions that precede the transaction scan. First run `runSystem` at
 the beacon roots address with the parent beacon block root as data. Then run it at the

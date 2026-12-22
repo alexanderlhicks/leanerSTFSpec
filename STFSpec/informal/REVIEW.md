@@ -714,6 +714,10 @@ readiness result follows.
 
 ## 4. Agent implementation contract
 
+| Block operation | Source and Lean entry | Focused evidence |
+|---|---|---|
+| Indexed transaction entry | EELS `fork.py:1034–1049` and `transactions.py:860–875` at the pin. Private `prepareIndexedTransaction` in `STFSpec/Block/ApplyBody.lean`. | EthBlock §§3–4 and 7 give the complete registration and success equations and 18 out-of-tree comparisons of positional keys, complete wires, index and chain-ID result. The production continuation to R-CT remains open. |
+
 | Host operation | Source and Lean entry | Focused evidence |
 |---|---|---|
 | Decode the stateless result | EELS `stateless_host.py:41–43` at the pin. `deserializeStatelessOutput` in `STFSpec/Conformance/Stateless/OutputDecode.lean`. | EthConformance §4 compares all decoded fields, re-encoded bytes and malformed inputs. Its §7 proves the output clause of L-host-inverse, and a private proof gives exact re-encoding of every accepted wire. |
