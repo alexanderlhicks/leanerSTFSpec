@@ -427,6 +427,7 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 | `vm/interpreter.py:414–448,450–468` and `vm/__init__.py:221,226–228` at the pin, with F11 and Q138 | Private `prepareMeteredDispatch` and `MeteredDispatch.nonTopReady?` in the same module | Prepare and select once, retaining the reached meter's equality to the opening meter before selection. Prove complete lawful-action erasure to `prepareAndDispatch`. Only a selected completion can supply the F11 carrier and separate return-grant bound. The two opening premises and the composed caller remain open. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:295–321,432–448,450–468` and `vm/gas.py:558–591` at the pin | Private `MeteredDispatch.projectSelectedTop?` in the same module | Use the exact selected result and a proof that the opening baseline fits the supplied transaction reservoir. An ordinary handoff returns `none`. A disabled or enabled completion uses `projectTopLevelOutput` without replaying any action. A reached refund conversion fault is a selected error inside `some`. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:261–293,414–448` | Private `prepareTopDispatch` in the same module | Run checked preparation once. Return its typed halt and entry paid set, keep a successful creation handoff before creation effects, or pass the reached call context and opening frame to metered dispatch once. The result retains the successfully prepared paid set. Both actions use the reached world and propagate outer VM faults. |
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:261–321` | `Internal.prepareTopLevel_stateGasBaseline_le_of_success` in `STFSpec/Vm/Runner/TopPreparation.lean` and private `dispatch_baseline` and `reachedCallProjection` in `MessageDispatch.lean` | A reached `Id` opening has baseline at most the actual transaction reservoir. The selected projection uses the same successful dispatch observation and the existing refund check. |
 
 ### Supplied private ordinary segment
 
@@ -1328,7 +1329,11 @@ no F11 or return-grant premise. Its three equations preserve `none` for
 an ordinary handoff, project the complete reached disabled result and
 project the exact certified enabled result. Neither selected equation
 removes the refund check, and neither replays the message action.
-Composed dispatch and tracing, the reached opening bound and the refund
+Successful `Id` checked preparation passes its actual initial meter to
+`createEvm`; that meter's baseline equals the transaction reservoir.
+The reached dispatch keeps the bound on creation and call openings.
+`reachedCallProjection` uses that observation to supply the selected
+projection's local proof. Composed dispatch and tracing and the refund
 range after a successful return remain open (R-TOP-3).
 
 **Authorization creation fault (Q121).** A reached creation entry to
@@ -1490,9 +1495,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   transports the opening baseline bound. The ordinary continuation carries
   the supplied terminal baseline bound through settlement. Successful
   `Id` frame preparation bounds the returned baseline by the entry
-  meter's baseline (§7). The checked caller still needs to supply that
-  bound in terms of its transaction reservoir. Supply the terminal baseline
-  proofs from actual ordinary and creation execution. Top message settlement clears
+  meter's baseline (§7). The successful `Id` checked preparation sets
+  the initial baseline to the transaction reservoir and supplies that bound to
+  the reached dispatch. Supply the terminal baseline proofs from actual
+  ordinary and creation execution. Top message settlement clears
   the refund on failure. Establish whether the fault is reachable after an
   actual successful return (EthVmCore §10). The preparation cast
   at `interpreter.py:279` still executes, but its failure is unreachable as

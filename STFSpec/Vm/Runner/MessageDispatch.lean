@@ -628,6 +628,49 @@ private theorem prepareTopDispatch_run (env : RunnerEnv Id) (be : BlockEnvironme
         cases dispatched <;> rfl
       · rfl
 
+private def TopDispatch.openingBound (te : TransactionEnvironment) (dispatch : TopDispatch) : Prop := by
+  cases dispatch with
+  | halt => exact True
+  | create _ frame _ | call _ frame _ _ => exact frame.gasMeter.stateGasBaseline ≤ te.stateGasReservoir
+
+private theorem dispatch_baseline (env : RunnerEnv Id) (be : BlockEnvironment)
+    (te : TransactionEnvironment) (paid : AddrSet) (world reached : VmWorld Id)
+    (dispatch : TopDispatch)
+    (success : ((prepareTopDispatch env be te paid).run world).run =
+      .ok (dispatch, reached)) : TopDispatch.openingBound te dispatch := by
+  rw [prepareTopDispatch_run] at success
+  cases prepared : ((prepareTopLevel env be te paid).run world).run with
+  | error fault =>
+    rw [prepared] at success
+    cases success
+  | ok pair =>
+    rcases pair with ⟨result, post⟩
+    cases result with
+    | error halt =>
+      rcases halt with ⟨output, entryPaid⟩
+      rw [prepared] at success
+      cases success
+      trivial
+    | ok frameFields =>
+      rcases frameFields with ⟨ctx, frame, returned⟩
+      have baseline := prepareTopLevel_stateGasBaseline_le_of_success env be te paid returned world post ctx frame prepared
+      rw [prepared] at success
+      dsimp only at success
+      by_cases creates : te.isCreate = true
+      · rw [ite_eq_left creates] at success
+        cases success
+        exact baseline
+      · rw [ite_eq_right creates] at success
+        cases selected : ((prepareMeteredDispatch env ctx frame).run post).run with
+        | error fault =>
+          rw [selected] at success
+          cases success
+        | ok pair =>
+          rcases pair with ⟨selection, finalWorld⟩
+          rw [selected] at success
+          cases success
+          exact baseline
+
 /-- Project the selected completion, without running any part of the message
 again. An ordinary handoff has no output. A selected refund fault is still
 a selection. EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:295–321`. -/
@@ -637,6 +680,17 @@ private def MeteredDispatch.projectSelectedTop? {opening : Frame} (d : MeteredDi
   let chosen ← d.selectedResult?
   have reachedBound : d.reached.gasMeter.stateGasBaseline ≤ reservoir := d.meter_eq ▸ bound
   pure (projectTopLevelOutput chosen.result reservoir (chosen.baseline ▸ reachedBound))
+
+/-- Project the selected output from a reached concrete call dispatch.
+The preparation bound comes from the same observation. -/
+private def reachedCallProjection (env : RunnerEnv Id) (be : BlockEnvironment)
+    (te : TransactionEnvironment) (paid returned : AddrSet) (world reached : VmWorld Id)
+    (ctx : FrameCtx) (frame : Frame) (selection : MeteredDispatch frame)
+    (success : ((prepareTopDispatch env be te paid).run world).run =
+      .ok (TopDispatch.call ctx frame selection returned, reached)) :
+    Option (Except VmFault TransactionOutput) :=
+  let bound := dispatch_baseline env be te paid world reached _ success
+  selection.projectSelectedTop? te.stateGasReservoir bound
 
 private theorem ordinary_does_not_project_top {opening : Frame} (d : MeteredDispatch opening)
     (snapshot : TxRevertible) (loop : d.branch = .loop snapshot)
