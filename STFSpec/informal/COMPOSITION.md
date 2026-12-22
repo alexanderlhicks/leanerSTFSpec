@@ -1,6 +1,6 @@
 # Conditional correctness of the complete guest
 
-*Status: conditional proof plan. Date: 2026-12-21.*
+*Status: conditional proof plan. Date: 2026-12-22.*
 
 Reviewed against `tests-zkevm@v21.0.0`, commit `e1a316a06fc3d3e0a5da36fdc78580811e9d8a36`, on 2026-09-28. The pin has since moved to `tests-zkevm@v21.0.6`, commit `59c1473ddfba341babaeca1c97a50e996f639a0b` (DECISIONS P1); the deltas that affect this plan are re-pin items in the owning modules' §10 (GAPS-CROSSCUTTING X16). This is the shared contract for the spec guidance documents. It states a proof plan and its unproved premises; it does **not** certify that the current draft, or a future implementation merely following it, is already complete or sound. [REVIEW](REVIEW.md) records the remaining gates.
 
@@ -176,10 +176,10 @@ The checked registry is [contracts.toml](contracts.toml). A consumer imports the
 | BlockOutput | EthBlock | EthBlock §§3–5 supplies the raw ten-field record with independent counters, encoded value arrays, log rope, ordered requests and BAL. Initialization, ordinal root inputs and block execution remain open (EthBlock §10). |
 | `BlockAcc m` | EthBlock | The raw three-component product carries the supplied output, block tracker and BAL builder in order (EthBlock §§3–5 and 7). Initialization and body execution remain open. |
 | `BlockConfig m`, `BlockConfig.runnerEnv` | EthBlock | EthBlock §§3–5 and 7 supplies all nine raw fields and the Monad-only projection. It forwards the complete certified table and system address and groups the three VM policy fields. Selected Fork assembly, table installation and actual runner calls remain open. |
-| ExecutionPayload, NewPayloadRequest | EthStateless | Use exactly the nineteen-/four-field raw constructors/projections in EthStateless §3/§5/§7, with private complete arbitrary clients and whole finite controls in §4. Retain every independent whole field, including actual Block.Withdrawal and ExecutionRequests providers, all opaque bytes and ordered duplicate arrays. Raw storage adds no admission, effects, public helper laws or schema; actual Payload/NewPayloadRequest dictionaries and their Q81 certificates, private count/support/layout clients and complete mathematical wire controls are supplied there. Raw decoding/roots, validation, Header adapters, source-host and input/guest/resource/security/readiness remain separate (§10). |
+| ExecutionPayload, NewPayloadRequest | EthStateless | Use exactly the nineteen-/four-field raw constructors/projections in EthStateless §3/§5/§7, with private complete arbitrary clients and whole finite controls in §4. Retain every independent whole field, including actual Block.Withdrawal and ExecutionRequests providers, all opaque bytes and ordered duplicate arrays. Raw storage adds no admission, effects, public helper laws or schema; actual Payload/NewPayloadRequest dictionaries and their Q81 certificates, private count/support/layout clients and complete mathematical wire controls are supplied there. Standalone decoding, the raw-value R3 interface, payload validation, Header adapters, source-host agreement and whole-guest, resource, security and readiness obligations remain separate (§10). |
 | ProtocolFork | EthStateless | The complete historical carrier and total forward UInt8 tag observation are supplied under EthStateless §3/§4/§7, with private complete facade proofs and literal guards. EthFork §3 owns the five selected schema constants; EthStateless §3/§5/§7 supplies the nominal selector via a private bounded transport and four transparent owner aliases, with private all-supported/selected coherence proofs and complete facade controls. No public inverse, schema decoder, guest policy or resource/readiness result follows (EthStateless §10). |
-| five execution-request item types | EthStateless | Use the exact nominal raw constructors/projections owned by EthStateless §3/§5/§7, with private complete facade proofs and controls in §4. Preserve all independent Base fields and complete byte/unsigned observations, without admission or amount conversion. The five actual Q81 dictionaries and fifteen certificates, with private actual Serializable/CountRecoverable/full-wire clients and complete finite controls, are supplied there. The raw aggregate is supplied by the handoff below; its actual schema/certificates are supplied there, while raw decoding, roots, source-host agreement and payload/input/guest composition remain separate (§10). |
-| ExecutionWitness, StatelessInput and StatelessValidationResult | EthStateless | The exact three-field raw StatelessInput and private whole-field clients/complete nested controls are supplied under EthStateless §3–§7, using actual NewPayloadRequest, ExecutionWitness and Base.U64 without admission or authored public helper laws. The actual input dictionary and three Q81 certificates, private actual count/support/layout clients and complete 48-input/385957-byte mathematical controls are supplied there. Its co-located private generic public-law size foundation and actual raw request-size formulas, operation-local encoded-size laws, fixed classifications and inherited child/member support are described in EthStateless §3/§4/§7. Its private raw count/leaf bounds, operation-local encoded forms, actual input-to-request support and strict later witness-start bound are supplied there with exact hypotheses in §7. The selected R2 input decoder supplies the success equivalence in EthStateless §7. `decodeAdmittedInput` supplies the request `Rootable` proof on each successful decode. Root computation and its caller, guest, security, resource and readiness gates remain open (§10). The raw three-array witness and private complete facade clients/controls are supplied under EthStateless §3/§4/§7; the actual witness dictionary and three Q81 certificates are supplied under EthStateless §3/§5/§7, independently of Serializable/Rootable, source backing and host premises. R2 decodes the witness within the selected input. A standalone witness decoder and DB/hash construction remain open. EthFork §3 supplies the five F8 wire-limit values, and EthStateless §3/§5 supplies their transparent consumer aliases without wire admission; the actual witness schema consumes those aliases. The bounded output record/serializer/sentinel and ordinary complete layout, size and injectivity laws are supplied under EthStateless §3/§7; its §10 owns the remaining input and guest obligations. EthConformance §7 supplies the host output decoder left inverse, and a private proof there gives exact re-encoding of every accepted output wire. Expected bytes are independent of a containing fixture's block-validity label. |
+| five execution-request item types | EthStateless | Use the exact nominal raw constructors/projections owned by EthStateless §3/§5/§7, with private complete facade proofs and controls in §4. Preserve all independent Base fields and complete byte/unsigned observations, without admission or amount conversion. The five actual Q81 dictionaries and fifteen certificates, with private actual Serializable/CountRecoverable/full-wire clients and complete finite controls, are supplied there. The raw aggregate is supplied by the handoff below; its actual schema/certificates are supplied there, and the selected input decoder reads the item lists. Standalone decoding, source-host agreement, payload validation and whole-guest composition remain open (§10). |
+| ExecutionWitness, StatelessInput and StatelessValidationResult | EthStateless | The exact three-field raw StatelessInput and private whole-field clients/complete nested controls are supplied under EthStateless §3–§7, using actual NewPayloadRequest, ExecutionWitness and Base.U64 without admission or authored public helper laws. The actual input dictionary and three Q81 certificates, private actual count/support/layout clients and complete 48-input/385957-byte mathematical controls are supplied there. Its co-located private generic public-law size foundation and actual raw request-size formulas, operation-local encoded-size laws, fixed classifications and inherited child/member support are described in EthStateless §3/§4/§7. Its private raw count/leaf bounds, operation-local encoded forms, actual input-to-request support and strict later witness-start bound are supplied there with exact hypotheses in §7. The selected R2 decoder supplies the success equivalence in EthStateless §7. The private byte entry roots the admitted request with the proof from `decodeAdmittedInput`, then prepares the witness (EthStateless §§3 and 7). The raw-value R3 interface, O2 and whole-guest, security, resource and readiness obligations remain open (§10). The raw three-array witness and private complete facade clients/controls are supplied under EthStateless §3/§4/§7; the actual witness dictionary and three Q81 certificates are supplied under EthStateless §3/§5/§7, independently of Serializable/Rootable, source backing and host premises. R2 decodes the witness within the selected input. R4/R5 validates the header chain and prepares the node and code databases for the selected parent. Standalone witness decoding and the handoff to the concrete witness backend remain open. EthFork §3 supplies the five F8 wire-limit values, and EthStateless §3/§5 supplies their transparent consumer aliases without wire admission; the actual witness schema consumes those aliases. The bounded output record/serializer/sentinel and ordinary complete layout, size and injectivity laws are supplied under EthStateless §3/§7; its §10 owns the remaining input and guest obligations. EthConformance §7 supplies the host output decoder left inverse, and a private proof there gives exact re-encoding of every accepted output wire. Expected bytes are independent of a containing fixture's block-validity label. |
 
 ### Private CALL preflight gas handoff
 
@@ -219,9 +219,10 @@ siblings retained. The actual aggregate Q81 dictionary and three certificates,
 private CountRecoverable/Serializable/full-wire clients and complete mathematical
 controls are supplied in EthStateless §3–§7. Consumers keep all five ordered lists
 and the actual child dictionaries. The selected input decoder reads the
-aggregate. `decodeAdmittedInput` supplies the request Rootable proof.
-Standalone decoding, root computation and source, host, payload and guest
-composition remain with EthStateless §10.
+aggregate. The private byte entry roots the admitted request using the
+proof from `decodeAdmittedInput` (EthStateless §§3 and 7). Standalone
+decoding and the raw-value R3 interface, source-host agreement, payload
+validation and whole-guest composition remain with EthStateless §10.
 This handoff supplies no admission, effect, resource, security or readiness result.
 
 ### Supplied local SSZ count-recovery handoff (Q87)
@@ -237,10 +238,11 @@ round trip. Success is exactly the encoding of a Serializable, CountRecoverable
 value under the supplied raw tag. Q88 leaves rejection tags and their order
 unspecified. EthStateless §7 supplies canonicality in both directions for the
 selected R2 decoder. Typed callers still need transport through their actual
-schema adapters and typing premises. `decodeAdmittedInput` supplies the
-request Rootable proof. Request-root computation and its caller remain open.
-Source invocation remains open, as do the large-scope and host premises. The
-guest O2 bridge also remains open.
+schema adapters and typing premises. The private byte entry uses the request
+`Rootable` proof from `decodeAdmittedInput` to compute the reached root, then
+prepares the witness (EthStateless §§3 and 7). The raw-value R3 interface,
+source invocation, large-scope and host premises, and guest O2 bridge remain
+open.
 
 ### Supplied generic SSZ schema forward handoff (Q81)
 
@@ -727,9 +729,9 @@ secured policy and generic coupling remain open with their existing owners.
 [EthHash §3](modules/EthHash.md#3-eels-source-map) supplies the pure total
 `sha256 : ByteArray → Bytes32` API and its padding, byte-order, ordered chaining
 and full-digest model laws. Standard-domain correspondence retains Q46's caller
-hypothesis. This supplies the digest operation for future SSZ/request consumers;
-record encoding, request-root composition and collision assumptions remain their
-owners' obligations.
+hypothesis. EthCodec uses this digest for SSZ rooting, and EthStateless §§3
+and 7 owns the private reached request-root computation. Record encoding and
+composition premises, including collision assumptions, remain with their owners.
 
 ### RIPEMD-160 digest premise
 
@@ -1229,9 +1231,12 @@ generic interpretation coupling remains open (D5, X7).
 The query interface additionally supplies definitionally concrete Id dispatch,
 forwarding ExceptT/StateT instances and ordered four-query `HashConsts.query`
 acquisition, with public run equations and arbitrary-answer/error observations
-(EthHash §3). Concrete equality to Base literals is evaluated through guards and
-authenticated pinned globals; it is not an equality theorem. Production F20 entry
-seams, consumer coherence and generic oracle coupling remain open.
+(EthHash §3). Concrete equality with Base literals is evaluated through guards
+and authenticated pinned globals, and no equality theorem is supplied. The
+private R5 stage acquires one record before building either database and
+retains it in the prepared witness. F20 threading through the concrete backend
+and payload or block consumers, consumer coherence and generic oracle coupling
+remain open.
 
 ### Checked error channels
 
@@ -1335,9 +1340,11 @@ Private complete clients/count recovery and 129 independent whole-wire controls 
 owned by §4; operation support and source parser/backing/host domains stay separate.
 The selected R2 decoder reads the nested payload and request. Its canonicality
 proof uses their actual schema models (EthStateless §§3 and 7).
-`decodeAdmittedInput` supplies the success-to-request `Rootable` bridge. The
-standalone decoder interfaces, request-root computation, validation, guest
-O1/O2 routing and resource, security and readiness gates remain open.
+The private byte entry uses `decodeAdmittedInput` to classify O1 errors, root
+the admitted request and reach R4/R5 witness preparation (EthStateless §§3 and 7).
+Standalone decoder and raw-value R3 interfaces, O2 source-host correspondence,
+payload validation, whole-guest output routing and resource, security and
+readiness gates remain open.
 
 EthVmInstructions §3/§4/§7 also supplies EXP and exactly six ordinary local
 laws. The four complete Monad-only equations retain ordered partial failures,

@@ -1,6 +1,6 @@
 # `EthFork`: the Amsterdam composition
 
-*Status: informal specification, draft; Amsterdam block, transaction, system-address, VM parameter, input wire-limit, schema identifier and request tag values supplied; `config`, the precompile table and block execution unimplemented. Date: 2026-12-21. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft; Amsterdam block, transaction, system-address, VM parameter, input wire-limit, schema identifier and request tag values supplied; `config`, the precompile table and block execution unimplemented. Date: 2026-12-22. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F8, F9, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D13, D17, D21 · questions: B8 (Q1/Q26/Q43), B11, Q5, Q8, Q83, Q135.*
 
 Line references are to `src/ethereum/forks/amsterdam/`. **[V]** means read (or evaluated) at the pin; **[I]** means an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -132,9 +132,10 @@ of byte-array size with the owned width. Private facade clients in
 `STFSpec/Conformance/Fork/AmsterdamSchemaIdentifiersGuards.lean` check all five
 exact types and complete values, the ID and byte formulas, size and helper privacy.
 EthStateless §3/§5/§7 owns the consumer aliases and private bounded nominal transport.
-This is input-prefix data (CONTRACT §2), separate from output SSZ's little-endian
-schema field (CONTRACT §3). Actual decoding at `stateless_guest.py:26–38`, request
-roots and guest/resource obligations remain open.
+These constants identify the input prefix (CONTRACT §2). Output SSZ encodes its
+schema field little-endian (CONTRACT §3). EthStateless §§3 and 7 supplies the
+selected decoding and reached request root. The raw-value R3 interface, O2 and
+whole-guest resource obligations remain open.
 
 ### Supplied Amsterdam input wire limits
 
@@ -474,7 +475,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **Input schema identifiers.** The five Fork-owned constants and private complete facade controls are supplied (§3). EthStateless §§3 and 7 supplies the nominal transport and aliases. The selected R2 decoder checks the selected identifier. Guest and resource obligations remain open.
-- **Input wire limits.** The five Fork-owned values and private complete facade controls are supplied (§3). The selected R2 decoder reads these members. Its canonicality proof uses the actual schemas owned by EthStateless and the Withdrawal member schema owned by EthBlock. EthStateless R4 supplies witness header validation. Guest routing remains an EthStateless obligation.
+- **Input wire limits.** The five Fork-owned values and private complete facade controls are supplied (§3). The selected R2 decoder reads these members. Its canonicality proof uses the actual schemas owned by EthStateless and the Withdrawal member schema owned by EthBlock. EthStateless supplies witness header validation and private R4/R5 routing. Whole-guest output routing remains an EthStateless obligation.
 - **Block parameters:** complete R-F1 data, the actual private subtraction operands and all five quantity controls are supplied (§3); raw construction remains unrestricted in EthBlock. Size/base-fee consumers, division safety, full BlockConfig/WF/coherence and index adequacy remain open.
 - **System address assembly (F8):** the concrete R-F2 value and complete private twenty-byte/budget controls are supplied (§3). Selected config assembly, use of the supplied raw projection at actual runner entries, context and child transport, and both producer refinements remain open. Require all twenty literal bytes, complete output logs and independently varied synthetic address/topic controls at consumer owners; the raw SystemAddrs provider and unchanged implemented VmConfig values do not discharge these obligations.
 - **F8 request configuration assembly.** The selected topic, private tag
