@@ -6,7 +6,7 @@ The nominal header and block error carriers, Block error adapters and F14 alias 
 Withdrawal has a certified SSZ dictionary, forward RLP model and named trie byte dictionary.
 Block access list records have forward RLP models and a typed hash. The BAL builder initializer, index update, raw table mutations, standalone updater and materialization are supplied.
 The raw block output, accumulator, raw block chain, recent hash helper and raw chain context are supplied. The transaction access entry, five decoded transaction records and two transaction sums are supplied.
-The raw block configuration with the F8 deposit event topic and request tags, runner environment projection and raw intrinsic gas cost carrier are supplied. The Q141 typed header readers and the Q144 produced-receipt certificate and private scanner are supplied.
+The raw block configuration with the F8 deposit event topic and request tags, runner environment projection and raw intrinsic gas cost carrier are supplied. The Q141 typed header readers, Q144 produced-receipt certificate and configured deposit parser are supplied.
 Calldata token count, deposit extraction, requests hash, logs bloom, both execution gas-fee calculations and the standalone header gas-limit and base-fee helpers are supplied.
 Standalone intrinsic pricing, static admission, receipt production and envelope codecs, the nonce check, access-list classification, and transaction envelope codecs and hashes are supplied. Private checked entry and commitment composition is supplied around a caller-supplied body. The private transaction entry supplies R-PT steps 1–3. Complete block execution remains open.
 Date: 2026-12-22. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
@@ -377,7 +377,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/blocks.py::Log` | 330 | `Vm.Core.Log` | reused in `Receipt` (D27) |
 | `forks/amsterdam/blocks.py::Receipt` | 363–391 | `Receipt` | raw carrier supplied below |
 | `forks/amsterdam/blocks.py::encode_receipt` | 394–414 | `encodeReceipt` in `STFSpec/Block/ReceiptEnvelope.lean`, exported by Block | Supplies all five envelopes on raw decoded transactions and receipts. See §7 for the exact result and §4 for the complete controls. |
-| `forks/amsterdam/blocks.py::decode_receipt` | 417–436 | `decodeReceipt` in `STFSpec/Block/ReceiptEnvelope.lean`, exported by Block | Supplied pure envelope inverse on produced receipts (Q47 for the typed wire). The `parseDepositRequests` caller remains open. See §§4 and 7. |
+| `forks/amsterdam/blocks.py::decode_receipt` | 417–436 | `decodeReceipt` in `STFSpec/Block/ReceiptEnvelope.lean`, exported by Block | Supplied pure envelope inverse on produced receipts (Q47 for the typed wire). The configured deposit parser reads produced values through the private `decodeReceiptValue`, which uses this inverse on typed wires and the legacy RLP reader on legacy wires. The producer's receipt certificate proof and request-stage binding remain open. See §§4 and 7. |
 | `forks/bpo5/blocks.py::Withdrawal` | 37 | — | unused: only the bpo5 `Header` is decoded (`stateless.py:227`) |
 | `forks/bpo5/blocks.py::Header` | 71 | `PrevHeader` | raw 21-field parent carrier supplied below |
 | `forks/bpo5/blocks.py::Block` | 253 | — | unused: only the bpo5 `Header` is decoded (`stateless.py:227`) |
@@ -427,7 +427,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/requests.py::SIGNATURE_SIZE` | 158 | literal `96` in `extractDepositData`; no public declaration | 96 |
 | `forks/amsterdam/requests.py::INDEX_SIZE` | 163 | literal `8` in `extractDepositData`; no public declaration | 8 |
 | `forks/amsterdam/requests.py::extract_deposit_data` | 170–271 | `extractDepositData : ByteArray → Except DepositError ByteArray` | Supplied on every finite input; eleven ordered checks, R-RQ; complete result/size laws below |
-| `forks/amsterdam/requests.py::parse_deposit_requests` | 274–304 | `ProducedReceiptValues` and private `parseDepositArray` in `STFSpec/Block/ReceiptEnvelope.lean` | The Q144 predicate relates the complete ordered wires to produced receipts. The private scanner decodes each wire and processes its logs before advancing. The configured wrapper and producer proof remain open. See §§4, 5 and 7. |
+| `forks/amsterdam/requests.py::parse_deposit_requests` | 274–304 | `parseDepositRequests` in `STFSpec/Block/ReceiptEnvelope.lean` | The Q144 predicate relates the complete ordered wires to produced receipts. The parser uses the supplied deposit address and first-topic hash, and maps the first extraction error to the Block channel. The producer proof and request-stage call remain open. See §§4, 5 and 7. |
 | `forks/amsterdam/requests.py::compute_requests_hash` | 307–328 | `computeRequestsHash : List ByteArray → Hash32` | Supplied ordered complete SHA-256-of-digests result law; no request validation; Q46/host limits below |
 | `forks/amsterdam/block_access_lists.py::StorageChange` | 34 | `StorageChange` | raw carrier supplied below |
 | `forks/amsterdam/block_access_lists.py::BalanceChange` | 61 | `BalanceChange` | raw carrier supplied below |
@@ -1988,8 +1988,15 @@ These are future consumer checks; the guidance clarification claims no new confo
     receipts in both orders, incompatible addresses and topics, the first
     reached deposit length failure and empty input. Both pinned Python
     modes agree on the complete case bytes. The repository does not commit
-    these clients or controls. The actual R-PT certificate producer and
-    configured parser wrapper remain open.
+    these clients or controls. The actual R-PT certificate producer remains open.
+  - **Configured deposit parser (Q144, R-RQ).** An out-of-tree control
+    checks all 962 bytes of the actual produced legacy receipt and all 192
+    extracted bytes against the authenticated input observed in both source
+    modes. Two controls change the configuration's address and first-topic
+    hash independently. The changed selection and the empty receipt array
+    return empty data. A reached malformed matching log gives
+    `.deposit .length` before a later valid log. The repository does not
+    commit these controls.
   - **Archived deposit request commitment (R-RQ).**
     `DepositCommitmentControls.lean` starts with two logs from the captured
     legacy receipt of block 0 in `extra_logs.json` (`_info.hash` begins
@@ -1997,10 +2004,11 @@ These are future consumer checks; the guidance clarification claims no new confo
     The selected log carries the complete 576-byte event. The control checks
     all 192 extracted bytes through the complete 193-byte type-zero group
     and compares its commitment with the archived header. The control's own
-    log filter mirrors the source loop, because `parseDepositRequests` is not
-    yet implemented. The filter skips a matching topic in the second position
-    and a wrong emitter. An earlier selected malformed event reaches
-    `extractDepositData` and fails on its length.
+    log filter mirrors the source loop, so the control checks the request
+    commitment independently of `parseDepositRequests`. The filter skips a
+    matching topic in the second position and a wrong emitter. An earlier
+    selected malformed event reaches `extractDepositData` and fails on its
+    length.
   - BAL `build`: out-of-order inserts; reads that overlap writes; nonce-maximum versus balance-last-wins in one index; a write reverted to its pre-value (removed); two incorporations in index `n + 1`.
   - Signing hashes against EEST transaction vectors. Recover senders for legacy pre-EIP-155 and protected signatures with both parities, and for all four typed transaction variants. Compare the signing digest, parity and complete sender address.
 - **Adversarial transactions:**
@@ -2443,8 +2451,8 @@ def ProducedReceiptValues : Array ByteArray → Prop
 private def parseDepositArray (depositContract : Address) (eventTopic : Hash32)
     (wires : Array ByteArray) (produced : ProducedReceiptValues wires) :
     Except DepositError ByteArray
--- Planned configured wrapper.
-def parseDepositRequests (cfg) (out : BlockOutput)
+-- Supplied configured wrapper.
+def parseDepositRequests {m : Type → Type} [Monad m] (cfg : BlockConfig m) (out : BlockOutput)
     (produced : ProducedReceiptValues out.receiptValues) : Except BlockError ByteArray
 def computeRequestsHash : List ByteArray → Hash32
 -- BAL (§6)
@@ -2716,8 +2724,12 @@ reached extraction error ends the scan through `DepositError`. Empty input
 returns empty bytes. The private `parseDepositArray_produced` law equates
 the entire result to the chronological fold over the certificate's
 transaction and receipt witness, including the first reached failure.
-The configured wrapper, actual producer proof and source relation from
-recorded ordinal keys to trie values remain open. EELS `blocks.py:394–436`,
+`parseDepositRequests` reads `cfg.system.depositContract` and
+`cfg.depositEventSignatureHash` and maps that same error through
+`BlockError.deposit`. The private `parseDepositRequests_produced` law
+gives the complete chronological result in the Block channel.
+The actual producer proof and source relation from recorded ordinal keys
+to trie values remain open. EELS `blocks.py:394–436`,
 `fork.py:1072–1084`, `requests.py:274–304`.
 
 **Lazy transaction scan (R-AB step 3).** The private
@@ -3855,11 +3867,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Negative refund counter.** `U256(gas_meter.refund_counter)` (`vm/interpreter.py`, G4) raises if the counter is negative: the cast at `:279` is proved unreachable; the one at `:312` is unresolved. `negativeRefund` is reserved for it.
 - **EEST exception labels.** Mapping `blockchain_tests` `expectException` strings to constructors (for example the legacy `gasPrice < baseFee`, which EELS raises as `InvalidBlock`, and `txDecode`) is warning-only; validity is decisive (DECISIONS Q9).
 - **`TransactionTypeContractCreationError`** is believed unreachable after RLP decoding [I]. It needs an EthCodec lemma (`Address` cannot decode from the empty string).
-- **Deposit receipt scan (Q144).** The produced-value predicate and the
-  private ordered array scan with its complete result law are supplied
-  (§§5 and 7). Build the configured parser wrapper and prove and transport
-  the assembled certificate from R-AB and R-PT. Connect the parser result
-  to the request stage before the four checked system calls.
+- **Deposit receipt scan (Q144).** The produced-value predicate,
+  configured parser and complete chronological result law are supplied
+  (§§5 and 7). Prove and transport the assembled certificate from R-AB
+  and R-PT. Connect the parser result to the request stage before the four
+  checked system calls.
 - **Body prefix** (R-AB steps 1–3) supplies the two ordered system calls
   and the scan starting at zero, with the system and transaction actions
   supplied by the caller (§§3–4 and 7). The private unchecked system
