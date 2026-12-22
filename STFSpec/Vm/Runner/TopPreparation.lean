@@ -116,4 +116,39 @@ theorem prepareTopLevel_stateGasBaseline_le_of_success (env : RunnerEnv Id) (be 
       exact createEvm_stateGasBaseline_le_of_success env be te paid returned initial fits
         world reached ctx frame prepared
 
+
+private theorem mapBindErase {m : Type → Type} [Monad m] [LawfulMonad m]
+    {α β γ δ : Type} (eraseInput : α → β) (eraseOutput : γ → δ)
+    (first : m α) (original : m β) (next : α → m γ) (finish : β → m δ)
+    (erases : eraseInput <$> first = original)
+    (continues : ∀ value, eraseOutput <$> next value = finish (eraseInput value)) :
+    eraseOutput <$> (first >>= next) = (original >>= finish) := by
+  rw [map_bind, ← erases, bind_map_left]
+  simp only [continues]
+
+def prepareTopLevelBounded {m : Type → Type} [Monad m] [KeccakQuery m]
+    (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment) (paid : AddrSet) :
+    VmM m (Except (TransactionOutput × AddrSet) (BoundTopFrame env.vm te te.stateGasReservoir te.executionGasGrant)) := do
+  let entry : VmWorld m ← get
+  let saved := copyTxState entry.tx
+  match ← createEvmBounded env be te paid (entryMeter te) (fun _ => Nat.le_refl _) with
+  | .error err =>
+    liftState (restoreTxState saved)
+    pure (.error (haltOutput te err, paid))
+  | .ok prepared => pure (.ok prepared)
+
+theorem prepareTopLevelBounded_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment) (paid : AddrSet) :
+    Except.map Subtype.val <$> prepareTopLevelBounded env be te paid = prepareTopLevel env be te paid := by
+  unfold prepareTopLevelBounded prepareTopLevel
+  rw [map_bind]
+  apply congrArg (fun next => (get : VmM m (VmWorld m)) >>= next)
+  funext entry
+  apply mapBindErase (Except.map Subtype.val) (Except.map Subtype.val)
+  · exact createEvmBounded_erases env be te paid (entryMeter te) (fun _ => Nat.le_refl _)
+  · intro result
+    cases result <;> simp only [Except.map, map_bind, map_pure] <;> rfl
+
+
+
 end STFSpec.Vm.Runner.Internal

@@ -1435,8 +1435,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   caller.
 
 - **Authorization meter transport (F12):** the standalone `createEvm` uses
-  the supplied conditional certificate at commit. Prove the reached State and
-  partial-meter conditions needed by the R-TOP-2 rollback in the checked caller.
+  the supplied conditional certificate at commit. The generic checked
+  opening also carries the reached reservoir and potential bounds.
+  Prove the partial-meter conditions needed for R-TOP-2 and its source
+  agreement in the checked caller.
 
 - **Authorization fold in the runner:** `createEvm` composes `setDelegation`
   with frame preparation. `Internal.prepareTopLevel` restores the saved writes

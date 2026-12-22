@@ -283,6 +283,13 @@ execution/fuel/resource/readiness obligations remain open.
 |---|---|---|
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:361–392` and `src/ethereum/forks/amsterdam/state_tracker.py:715–738` at `59c1473d` | Private `finishCodeDeposit` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Consume a settled init result and a supplied outer snapshot. Check and pay in R-CRE-2 order. On success query the exact bytes once and give State the actual answer. Restore the supplied snapshot on ordinary failure. The action and certificate are local to the stage (§7). |
 
+### Supplied generic checked opening
+
+| Pinned EELS source | Lean declaration | Domain, effects and ordered failures |
+|---|---|---|
+| `src/ethereum/forks/amsterdam/vm/eoa_delegation.py:231–321` at `59c1473d` | `Internal.setDelegationWith` in `STFSpec/Vm/Runner/SetDelegation.lean` | Keep the exact authorization action and carry the reservoir and potential bounds from its actual entry. Forgetting the proofs gives the existing fold action (§7). |
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:119–233,261–293,414–448` and `src/ethereum/forks/amsterdam/vm/gas.py:379–437,459–490` at `59c1473d` | `Internal.createEvmBounded`, `Internal.prepareTopLevelBounded`, and private `prepareTopDispatchBounded` | The reached creation frame or reached call selection carries the configuration, transaction reservoir bound and execution-potential bound. Lawful erasure preserves the complete action and the existing failure order (§7). |
+
 ### Supplied private top-level creation
 
 | Pinned EELS source | Lean declaration | Domain, effects and ordered failures |
@@ -482,6 +489,13 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   revert, invalid prefix, both charge failures and a typed installation
   fault. They compare the complete output bytes and meter, the outer
   rollback, retained observations and ordered query and read effects.
+
+- **Generic checked opening.** Same-file controls exercise actual cold
+  delegation resolution after a skipped nonempty authorization, value
+  and creation spill, a denied charge and a reached witness fault. A
+  separate authorization control uses the actual charge producers and
+  commit. The laws compare complete actions. The controls check the reached
+  meter and which code reads occur.
 
 - **Private ordinary segment.** A same-owner law with `[Monad m]` and
   `[KeccakQuery m]` equates the identity specialization to the complete
@@ -1241,6 +1255,23 @@ for R-CRE-1. A successful call uses that world for `prepareMeteredDispatch`;
 its result carries the original opening frame and reached selection. The
 private handoff leaves execution and final output projection to the caller.
 
+**Generic checked opening (supplied).** The authorization loop keeps the
+reached reservoir and execution-potential bounds. Each execution debit
+decreases potential, each state debit preserves it, and F12 commit
+preserves it when moving pending spill to committed spill. The actual
+creation or call preparation carries the bound across its selected
+charges. Delegation resolution keeps its account read, code read and
+chosen payment. The existing message transfer meter equality passes the
+bound to the actual selected frame.
+
+The entry meter has zero spill and potential equal to the execution
+grant. Each reached creation or call branch carries its actual configured
+context, the reservoir bound on its baseline, and potential at most that
+grant. The complete erasure in a lawful base monad gives the original
+checked preparation and dispatch, including typed halts, outer faults,
+the reached world and effects. Terminal execution and the combined
+returned gas and signed credit bounds remain caller obligations.
+
 **Private top-level creation stages (supplied).** R-CRE-1 takes the reached
 top context and opening. It shares destination reset and message preparation
 with the nested creation stage. Its lawful erasure keeps the two snapshots,
@@ -1439,8 +1470,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   caller.
 
 - **Authorization meter transport (F12):** the standalone `createEvm` uses
-  the supplied conditional certificate at commit. Prove the reached State and
-  partial-meter conditions needed by the R-TOP-2 rollback in the checked caller.
+  the supplied conditional certificate at commit. The generic checked
+  opening also carries the reached reservoir and potential bounds.
+  Prove the partial-meter conditions needed for R-TOP-2 and its source
+  agreement in the checked caller.
 
 - **Authorization fold in the runner:** `createEvm` composes `setDelegation`
   with frame preparation. `Internal.prepareTopLevel` restores the saved writes

@@ -4679,6 +4679,13 @@ extractor to that byte array and calls `chargeGas` on a designator. The price
 comes from `warmAccess` or `coldAccountAccess` according to membership of the
 delegate in the input set.
 
+The `Internal.resolveDelegatedCodeAddressWith` continuation uses the same
+two reads and selected payment. Its reached result retains the baseline
+and cannot increase the entry meter's potential. Selecting the original
+tuple gives the complete original resolver action. The projection law
+also transports an arbitrary supplied result mapping in a lawful base
+monad.
+
 The five local Id laws identify the reached account fault, reached code fault,
 ordinary return, selected-price denial and paid resolution. Both State faults
 are outer `VmFault.state` values. Gas denial is an inner `.outOfGas` with the
