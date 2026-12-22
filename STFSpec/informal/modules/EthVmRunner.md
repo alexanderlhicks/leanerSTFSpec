@@ -1,6 +1,6 @@
 # `EthVmRunner`: message-call and create execution, child frames, precompile dispatch, termination
 
-*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, raw precompile adapter, local Q138 precompile adapter, private message selection and nested creation stages, top-level value-transfer charge, authorization fold, top-level frame preparation with the shared Q132 price, local checked preparation rollback (Q137), checked post-dispatch output projection (R-TOP-3), private top dispatch, private ordinary segment, private top message settlement, private ordinary top-message continuation, private authorization commit and reached checked opening baseline supplied. Date: 2026-12-22. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, raw precompile adapter, local Q138 precompile adapter, private message selection and nested creation stages, top-level value-transfer charge, authorization fold, top-level frame preparation with the shared Q132 price, local checked preparation rollback (Q137), checked post-dispatch output projection (R-TOP-3), private top dispatch, private ordinary segment, private top message settlement, private ordinary top-message continuation, private authorization commit, reached checked opening baseline and private top-level creation stages supplied. Date: 2026-12-22. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F3, F8, F10, F11, F12, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D13, D14, D17, D22, D23, D24, D26 · questions: B11/Q28, B12/Q4, B14, F11, Q6/Q20, Q83, Q91, Q108, Q121, Q129, Q137, Q138.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference not yet checked by proof or execution. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -140,7 +140,8 @@ In this order:
 - **R-CRE-2** On success, with `c = output`, in this order: `c[0] = 0xEF` → `InvalidContractPrefix` (EIP-3541); `|c| > MAX_CODE_SIZE (0x10000, EIP-7954)` → `OutOfGasError`; charge `6 · ceil32(|c|)/32` execution gas; charge `1530 · |c|` state gas. Any failure: restore the **outer** snapshot, `restore_state_gas`, `forfeit_remaining_gas`, output := ∅, record the error. Otherwise `set_code(target, c)`. On an unsuccessful `processCall`, restore the outer snapshot (`:390–391`).
 
 The private stages in §7 supply nested creation preparation in R-CRE-1,
-code deposit in R-CRE-2 and resumption of the held parent after deposit.
+code deposit in R-CRE-2 and resumption of the held parent after deposit,
+and the top-level preparation and settle-then-deposit stages.
 The composed caller still has to execute and settle init and pass its
 result with the reached preparation to the continuation.
 
@@ -287,8 +288,8 @@ execution/fuel/resource/readiness obligations remain open.
 
 | Pinned EELS source | Lean declaration | Domain, effects and ordered failures |
 |---|---|---|
-| `src/ethereum/forks/amsterdam/vm/interpreter.py:339–359,414–431` at `59c1473d` | Private `prepareTopInit` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Save the outer snapshot, reset the target and use the reached opening to prepare the init call and save its inner snapshot. The top and child paths share the same preparation action and lawful erasure. |
-| `src/ethereum/forks/amsterdam/vm/interpreter.py:359–392,450–469` and `src/ethereum/forks/amsterdam/state_tracker.py:715–738` at `59c1473d` | Private `finishTopCreation` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Settle the supplied init result with the inner snapshot, then run the top deposit. Prior init failure restores the outer snapshot. Deposit denial also restores the outer snapshot and settles the error. Installation uses the returned digest and forwards a reached typed State fault. The result retains its baseline bound. |
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:339–358,414–431` at `59c1473d` | Private `prepareTopInit` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Save the outer snapshot, reset the target and use the reached opening to prepare the init call and save its inner snapshot. The top and child paths share the same preparation action and lawful erasure. |
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:361–392,450–469` and `src/ethereum/forks/amsterdam/state_tracker.py:715–738` at `59c1473d` | Private `finishTopCreation` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Settle the supplied init result with the inner snapshot, then run the top deposit. Prior init failure restores the outer snapshot. Deposit denial also restores the outer snapshot and settles the error. Installation uses the returned digest and forwards a reached typed State fault. The result retains its baseline bound. |
 
 ### Supplied private CREATE parent resume
 
@@ -1245,7 +1246,7 @@ private handoff leaves execution and final output projection to the caller.
 top context and opening. It shares destination reset and message preparation
 with the nested creation stage. Its lawful erasure keeps the two snapshots,
 complete frame, reached world and failure order. R-CRE-2 takes the supplied
-init result whose baseline fits the transaction reservoir. Settle the init
+init result whose baseline fits the supplied reservoir. Settle the init
 against the inner snapshot before deposit. Restore the outer snapshot on a
 prior init failure or a denied deposit, keeping the created observation.
 Apply the existing ordered prefix and size checks, execution charge and
@@ -1473,7 +1474,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   bound of `returned_le_grant`. For CALL, supply the
   distinct F10 copied-window proof through the R-LOOP-2 handoff.
 
-- **Nested creation wiring (R-CRE-1/2).** The private stages in §7
+- **Creation wiring (R-CRE-1/2).** The private stages in §7
   prepare a supplied suspension and resume its parent after deposit on a
   supplied settled init result. Run actual init, use the inner snapshot
   for settlement and pass the reached preparation and child result to the

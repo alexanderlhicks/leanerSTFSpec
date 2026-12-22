@@ -1469,7 +1469,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   bound of `returned_le_grant`. For CALL, supply the
   distinct F10 copied-window proof through the R-LOOP-2 handoff.
 
-- **Nested creation wiring (R-CRE-1/2).** The private stages in §7
+- **Creation wiring (R-CRE-1/2).** The private stages in §7
   prepare a supplied suspension and resume its parent after deposit on a
   supplied settled init result. Run actual init, use the inner snapshot
   for settlement and pass the reached preparation and child result to the

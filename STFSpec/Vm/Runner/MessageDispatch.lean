@@ -30,7 +30,8 @@ Library `EthVmRunner`. Select a local precompile handoff after message entry.
 Prepare a nested creation child before init execution. Deposit an already
 settled init result and resume its held parent. Settle a top message's terminal
 result against a supplied snapshot. Continue an ordinary top message through
-a supplied executor and project its output. The composed runner still
+a supplied executor and project its output. Prepare top-level init, then
+settle its supplied result and deposit the code. The composed runner still
 supplies the init result.
 Spec guidance: `STFSpec/informal/modules/EthVmRunner.md` R-CALL-3, R-CRE-1/2, R-TOP-3 and §7.
 -/
@@ -739,11 +740,15 @@ private def resetCreationDestination {m : Type → Type} [Monad m] (target : Add
   liftState (markAccountCreated target)
   liftState (incrementNonce target)
 
+/-- Save the outer creation snapshot, reset the context's current target, then
+prepare the supplied creation frame. The transfer helper supplies the inner
+snapshot. EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:339–358,414–431`
+at the pin. -/
 private def prepareCreationFrame {m : Type → Type} [Monad m]
     (ctx : FrameCtx) (opening : Frame) : VmM m (PreparedCreation opening) := fun world ↦
   let outer := copyTxState world.tx
-  let action := resetCreationDestination ctx.currentTarget >>= fun _ =>
-    prepareCertified ctx opening >>= fun message => pure (PreparedCreation.mk outer message)
+  let action := resetCreationDestination ctx.currentTarget >>= fun _ ↦
+    prepareCertified ctx opening >>= fun message ↦ pure (PreparedCreation.mk outer message)
   action.run world
 
 /-- Save the outer creation snapshot, reset the destination, then prepare the
@@ -777,30 +782,33 @@ private def eraseCreationResult {m : Type → Type} {opening : Frame}
     Except VmFault (RawCreation × VmWorld m) :=
   result.map fun (p, reached) => ((p.outer, p.message.erase), reached)
 
+/-- `prepareCreationFrame` without the message certificate. -/
 private def rawCreationFrame {m : Type → Type} [Monad m]
     (ctx : FrameCtx) (entry : Frame) : VmM m RawCreation := fun world ↦
   let outer := copyTxState world.tx
-  let action := resetCreationDestination ctx.currentTarget >>= fun _ =>
-    prepareMessageTransfer ctx entry >>= fun message => pure (outer, message)
+  let action := resetCreationDestination ctx.currentTarget >>= fun _ ↦
+    prepareMessageTransfer ctx entry >>= fun message ↦ pure (outer, message)
   action.run world
 
+/-- `prepareCreationChild` without the message certificate. -/
 private def rawCreationChild {m : Type → Type} [Monad m]
     (ctx : FrameCtx) (parent : Frame) (request : CreateRequest)
     (depth : ctx.depth < STACK_DEPTH_LIMIT) : VmM m RawCreation :=
   rawCreationFrame (childCtxOfCreate ctx request depth)
     (childFrame parent request.gas request.stateGasReservoir)
 
+/-- Erasing the certificate from `prepareCreationFrame` gives `rawCreationFrame`. -/
 private theorem prepareCreationFrame_erases {m : Type → Type} [Monad m] [LawfulMonad m]
     (ctx : FrameCtx) (entry : Frame) (world : VmWorld m) :
     eraseCreationResult <$> runCreationAction (prepareCreationFrame ctx entry) world =
       runCreationAction (rawCreationFrame ctx entry) world := by
   let outer := copyTxState world.tx
   change eraseCreationResult <$> runCreationAction
-      (resetCreationDestination ctx.currentTarget >>= fun _ =>
-        prepareCertified ctx entry >>= fun msg =>
+      (resetCreationDestination ctx.currentTarget >>= fun _ ↦
+        prepareCertified ctx entry >>= fun msg ↦
           pure (PreparedCreation.mk outer msg)) world =
-    runCreationAction (resetCreationDestination ctx.currentTarget >>= fun _ =>
-      prepareMessageTransfer ctx entry >>= fun msg => pure (outer, msg)) world
+    runCreationAction (resetCreationDestination ctx.currentTarget >>= fun _ ↦
+      prepareMessageTransfer ctx entry >>= fun msg ↦ pure (outer, msg)) world
   rw [runCreationBind, runCreationBind]
   simp only [map_eq_pure_bind, bind_assoc]
   congr 1
@@ -809,8 +817,8 @@ private theorem prepareCreationFrame_erases {m : Type → Type} [Monad m] [Lawfu
   · simp only [pure_bind, eraseCreationResult, Except.map]
   · dsimp only
     rw [runCreationBind, runCreationBind]
-    let eraseMessage := fun r : Except VmFault (PreparedMessage entry × VmWorld m) =>
-      r.map fun v => (v.1.erase, v.2)
+    let eraseMessage := fun r : Except VmFault (PreparedMessage entry × VmWorld m) ↦
+      r.map fun v ↦ (v.1.erase, v.2)
     have erased : eraseMessage <$> runCreationAction (prepareCertified ctx entry) reset =
         runCreationAction (prepareMessageTransfer ctx entry) reset :=
       prepareCertified_erases ctx entry reset
@@ -822,6 +830,7 @@ private theorem prepareCreationFrame_erases {m : Type → Type} [Monad m] [Lawfu
       simp only [eraseMessage, runCreationAction, StateT.run_pure, ExceptT.run_pure,
         pure_bind, eraseCreationResult, Except.map]
 
+/-- Erasing the certificate from `prepareCreationChild` gives `rawCreationChild`. -/
 private theorem prepareCreationChild_erases {m : Type → Type} [Monad m] [LawfulMonad m]
     (ctx : FrameCtx) (parent : Frame) (request : CreateRequest)
     (depth : ctx.depth < STACK_DEPTH_LIMIT) (world : VmWorld m) :
@@ -2475,11 +2484,12 @@ end TopOrdinaryControls
 
 /-- Save the outer creation snapshot before the destination reset and capture
 the inner snapshot during the subsequent message preparation.
-EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:341–358,414–431`. -/
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:339–358,414–431` at the pin. -/
 private def prepareTopInit {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
     VmM m (PreparedCreation opening) :=
   prepareCreationFrame ctx opening
 
+/-- Erasing the certificate from `prepareTopInit` gives `rawCreationFrame`. -/
 private theorem prepareTopInit_erases {m : Type → Type} [Monad m] [LawfulMonad m]
     (ctx : FrameCtx) (opening : Frame) (world : VmWorld m) :
     eraseCreationResult <$> runCreationAction (prepareTopInit ctx opening) world =
@@ -2488,11 +2498,12 @@ private theorem prepareTopInit_erases {m : Type → Type} [Monad m] [LawfulMonad
 
 /-- Apply the top-level deposit at the reached meter. The continuation may
 carry its baseline equality forward to the output projection.
-EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:359–392`. -/
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:361–392` at the pin. -/
 private def finishTopCodeDepositWith {m : Type → Type} [Monad m] [KeccakQuery m] {α : Type}
     (cfg : VmConfig) (target : Address) (outer : TxRevertible) (raw : FrameResult)
     (finish : (result : FrameResult) →
-      result.frame.gasMeter.stateGasBaseline = raw.frame.gasMeter.stateGasBaseline → α) : VmM m α := do
+      result.frame.gasMeter.stateGasBaseline = raw.frame.gasMeter.stateGasBaseline → α) :
+    VmM m α := do
   match raw.error with
   | some _ =>
     liftState (restoreTxState outer)
@@ -2500,44 +2511,59 @@ private def finishTopCodeDepositWith {m : Type → Type} [Monad m] [KeccakQuery 
   | none =>
     match charged : chargeCodeDeposit (.ofConfig cfg) raw.output raw.frame.gasMeter with
     | .error (failure, reached) =>
-      let facts := charged ▸ charge_code_deposit_facts (.ofConfig cfg) raw.output raw.frame.gasMeter
-      let failed : FrameResult := ⟨{raw.frame with gasMeter := reached}, raw.output, some (.halt failure)⟩
-      settleTopMessageWith outer failed fun settled baseline => finish settled (baseline.trans facts.baseline)
+      let facts :=
+        charged ▸ charge_code_deposit_facts (.ofConfig cfg) raw.output raw.frame.gasMeter
+      let failed : FrameResult :=
+        ⟨{raw.frame with gasMeter := reached}, raw.output, some (.halt failure)⟩
+      settleTopMessageWith outer failed fun settled baseline ↦
+        finish settled (baseline.trans facts.baseline)
     | .ok paid =>
-      let facts := charged ▸ charge_code_deposit_facts (.ofConfig cfg) raw.output raw.frame.gasMeter
+      let facts :=
+        charged ▸ charge_code_deposit_facts (.ofConfig cfg) raw.output raw.frame.gasMeter
       let code := raw.output.toByteArray
       let digest ← KeccakQuery.keccak (m := VmM m) code
       liftState (setCode target code digest)
       pure (finish ⟨{raw.frame with gasMeter := paid}, raw.output, none⟩ facts.baseline)
 
+/-- `finishTopCodeDepositWith` without the baseline equation. -/
 private def finishTopCodeDeposit {m : Type → Type} [Monad m] [KeccakQuery m]
-    (cfg : VmConfig) (target : Address) (outer : TxRevertible) (raw : FrameResult) : VmM m FrameResult :=
-  finishTopCodeDepositWith cfg target outer raw fun result _ => result
+    (cfg : VmConfig) (target : Address) (outer : TxRevertible) (raw : FrameResult) :
+    VmM m FrameResult :=
+  finishTopCodeDepositWith cfg target outer raw fun result _ ↦ result
 
+/-- Settle the top-level init result against the inner snapshot, then apply the
+deposit against the outer snapshot. The result keeps the reservoir bound of
+the supplied terminal. EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:361–392,450–469`
+at the pin. -/
 private def finishTopCreation {m : Type → Type} [Monad m] [KeccakQuery m]
     (cfg : VmConfig) (target : Address) (inner outer : TxRevertible) {reservoir : Nat}
     (raw : TopMessageTerminal reservoir) : VmM m (TopMessageTerminal reservoir) := do
   let settled ← settleTopMessageWith inner raw.val
-    fun result baseline => (⟨result, baseline⟩ : {r : FrameResult //
+    fun result baseline ↦ (⟨result, baseline⟩ : {r : FrameResult //
       r.frame.gasMeter.stateGasBaseline = raw.val.frame.gasMeter.stateGasBaseline})
-  finishTopCodeDepositWith cfg target outer settled.val fun result baseline =>
+  finishTopCodeDepositWith cfg target outer settled.val fun result baseline ↦
     ⟨result, by rw [baseline, settled.property]; exact raw.property⟩
 
+/-- Mapping over `settleTopMessageWith` composes the map into its continuation. -/
 private theorem settleTopMessageWith_map {m : Type → Type} [Monad m] [LawfulMonad m] {α β : Type}
     (saved : TxRevertible) (raw : FrameResult)
     (finish : (settled : FrameResult) → settled.frame.gasMeter.stateGasBaseline =
       raw.frame.gasMeter.stateGasBaseline → α) (erase : α → β) :
     erase <$> settleTopMessageWith (m := m) saved raw finish =
-      settleTopMessageWith saved raw (fun settled baseline => erase (finish settled baseline)) := by
+      settleTopMessageWith saved raw (fun settled baseline ↦ erase (finish settled baseline)) := by
   unfold settleTopMessageWith
   split <;> simp only [map_bind, map_pure]
 
+/-- Mapping over `finishTopCodeDepositWith` composes the map into its
+continuation. -/
 private theorem finishTopCodeDepositWith_map {m : Type → Type} [Monad m] [LawfulMonad m]
     [KeccakQuery m] {α β : Type} (cfg : VmConfig) (target : Address) (outer : TxRevertible)
     (raw : FrameResult) (finish : (result : FrameResult) →
-      result.frame.gasMeter.stateGasBaseline = raw.frame.gasMeter.stateGasBaseline → α) (erase : α → β) :
+      result.frame.gasMeter.stateGasBaseline = raw.frame.gasMeter.stateGasBaseline → α)
+    (erase : α → β) :
     erase <$> finishTopCodeDepositWith (m := m) cfg target outer raw finish =
-      finishTopCodeDepositWith cfg target outer raw (fun result baseline => erase (finish result baseline)) := by
+      finishTopCodeDepositWith cfg target outer raw
+        (fun result baseline ↦ erase (finish result baseline)) := by
   unfold finishTopCodeDepositWith
   split
   · simp only [map_bind, map_pure]
@@ -2545,7 +2571,10 @@ private theorem finishTopCodeDepositWith_map {m : Type → Type} [Monad m] [Lawf
     · simp only [settleTopMessageWith_map]
     · simp only [map_bind, map_pure]
 
-private theorem finishTopCreation_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+/-- Erasing the reservoir bound from `finishTopCreation` gives settlement
+followed by the plain deposit. -/
+private theorem finishTopCreation_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m]
     (cfg : VmConfig) (target : Address) (inner outer : TxRevertible) {reservoir : Nat}
     (raw : TopMessageTerminal reservoir) :
     Subtype.val <$> finishTopCreation (m := m) cfg target inner outer raw =
@@ -2553,19 +2582,21 @@ private theorem finishTopCreation_erases {m : Type → Type} [Monad m] [LawfulMo
   unfold finishTopCreation
   simp only [map_bind, finishTopCodeDepositWith_map]
   have noCertificate := settleTopMessageWith_map (m := m) inner raw.val
-    (fun result baseline => (⟨result, baseline⟩ : {r : FrameResult //
+    (fun result baseline ↦ (⟨result, baseline⟩ : {r : FrameResult //
       r.frame.gasMeter.stateGasBaseline = raw.val.frame.gasMeter.stateGasBaseline})) Subtype.val
   change _ = settleTopMessage inner raw.val at noCertificate
   rw [← noCertificate, bind_map_left]
   rfl
 
+/-- The run form of `finishTopCreation_erases`. -/
 private theorem finishTopCreation_run {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
     (cfg : VmConfig) (target : Address) (inner outer : TxRevertible) {reservoir : Nat}
     (raw : TopMessageTerminal reservoir) (world : VmWorld m) :
-    (fun outcome : Except VmFault (TopMessageTerminal reservoir × VmWorld m) =>
-      outcome.map fun (result, reached) => (result.val, reached)) <$>
+    (fun outcome : Except VmFault (TopMessageTerminal reservoir × VmWorld m) ↦
+      outcome.map fun (result, reached) ↦ (result.val, reached)) <$>
         ((finishTopCreation cfg target inner outer raw).run world).run =
-      (((settleTopMessage inner raw.val >>= finishTopCodeDeposit cfg target outer).run world).run) := by
+      (((settleTopMessage inner raw.val >>= finishTopCodeDeposit cfg target outer).run
+        world).run) := by
   rw [← finishTopCreation_erases cfg target inner outer raw]
   rw [StateT.run_map, ExceptT.run_map]
 
@@ -2600,16 +2631,17 @@ private def topInitSuccess : Bool :=
     let opening := prepared.message.frame
     let codeWrites := reached.tx.rev.codeWrites
     trace == [37, 19] &&
-    (prepared.outer.storageWrites[target]?).any (fun slots =>
+    (prepared.outer.storageWrites[target]?).any (fun slots ↦
       slots[preparationKey]? == some (U256.ofNat 91)) &&
     (prepared.outer.accountWrites[target]?).isNone &&
     !prepared.outer.storageClears.contains target &&
     snapshot.storageClears.contains target &&
     (snapshot.storageWrites[target]?).isNone &&
-    (preparationAccount snapshot target).any (fun a => a.nonce == 1 && a.balance.toNat == 5) &&
-    (preparationAccount reached.tx.rev target).any (fun a => a.nonce == 1 && a.balance.toNat == 7) &&
+    (preparationAccount snapshot target).any (fun a ↦ a.nonce == 1 && a.balance.toNat == 5) &&
+    (preparationAccount reached.tx.rev target).any
+      (fun a ↦ a.nonce == 1 && a.balance.toNat == 7) &&
     (preparationAccount reached.tx.rev preparationSender).any
-      (fun a => a.nonce == 6 && a.balance.toNat == 69) &&
+      (fun a ↦ a.nonce == 6 && a.balance.toNat == 69) &&
     reached.tx.obs.createdAccounts.contains target &&
     reached.tx.obs.storageReads.contains (target, preparationKey) &&
     opening.pc == 3 && opening.logs.toList.length == 1 && opening.returnData.toList == [0x73] &&
@@ -2632,10 +2664,12 @@ private def runTopDepositControl (deny : Bool) (gas : Nat) (code : List UInt8)
     (error : Option FrameError) :=
   let outer := depositWorld deny
   let inner := {outer with tx.rev.storageClears := outer.tx.rev.storageClears.insert depositTarget}
-  let reached := {inner with tx.obs.createdAccounts := inner.tx.obs.createdAccounts.insert depositTarget}
+  let reached :=
+    {inner with tx.obs.createdAccounts := inner.tx.obs.createdAccounts.insert depositTarget}
   let terminal : TopMessageTerminal 17 := ⟨⟨depositFrame ⟨gas, 0, 17, -3, 2, 11⟩,
     Bytes.ofList code, error⟩, Nat.le_refl _⟩
-  let action := finishTopCreation ctlCfg depositTarget (copyTxState inner.tx) (copyTxState outer.tx) terminal
+  let action :=
+    finishTopCreation ctlCfg depositTarget (copyTxState inner.tx) (copyTxState outer.tx) terminal
   ((action.run reached).run).run []
 
 private def topDepositSuccess : Bool :=
@@ -2649,8 +2683,8 @@ private def topDepositSuccess : Bool :=
     done.val.frame.returnData.toList == [0x73] &&
     g.gasLeft == 464 && g.stateGasLeft == 0 && g.stateGasBaseline == 17 &&
     g.refundCounter == -3 && g.stateGasSpilled == 1532 && g.stateGasCommittedSpill == 11 &&
-    account.any (fun a => a.nonce == 5 && a.balance.toNat == 71 && a.codeHash == returnedDigest) &&
-    code.any (fun b => b.toList == [0x2a]) &&
+    account.any (fun a ↦ a.nonce == 5 && a.balance.toNat == 71 && a.codeHash == returnedDigest) &&
+    code.any (fun b ↦ b.toList == [0x2a]) &&
     decide (depositTarget ∈ world.tx.obs.createdAccounts) &&
     decide (depositTarget ∈ world.tx.rev.storageClears) &&
     decide (depositOther ∈ world.tx.rev.storageClears)
