@@ -88,4 +88,32 @@ theorem prepareTopLevel_run {m : Type → Type} [Monad m] [LawfulMonad m] [Kecca
         StateT.run_pure,ExceptT.run_pure,haltOutput_eq]
     case ok prepared => rfl
 
+/-- The successful concrete checked preparation supplies the bound against the transaction reservoir.
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:261–293`. -/
+theorem prepareTopLevel_stateGasBaseline_le_of_success (env : RunnerEnv Id) (be : BlockEnvironment)
+    (te : TransactionEnvironment) (paid returned : AddrSet) (world reached : VmWorld Id)
+    (ctx : FrameCtx) (frame : Frame)
+    (success : ((prepareTopLevel env be te paid).run world).run =
+      .ok (.ok (ctx, frame, returned), reached)) :
+    frame.gasMeter.stateGasBaseline ≤ te.stateGasReservoir := by
+  rw [prepareTopLevel_run] at success
+  let initial : GasMeter := ⟨te.executionGasGrant, te.stateGasReservoir, te.stateGasReservoir, 0, 0, 0⟩
+  have fits (_ : te.authorizations.isEmpty = false) : initial.stateGasLeft ≤ initial.stateGasBaseline :=
+    Nat.le_refl _
+  cases prepared : ((createEvm env be te paid initial fits).run world).run with
+  | error fault =>
+    rw [prepared] at success
+    cases success
+  | ok pair =>
+    rcases pair with ⟨result, post⟩
+    cases result with
+    | error halt =>
+      rw [prepared] at success
+      cases success
+    | ok preparedFrame =>
+      rw [prepared] at success
+      cases success
+      exact createEvm_stateGasBaseline_le_of_success env be te paid returned initial fits
+        world reached ctx frame prepared
+
 end STFSpec.Vm.Runner.Internal
