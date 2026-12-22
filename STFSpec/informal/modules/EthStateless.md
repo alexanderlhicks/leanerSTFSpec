@@ -745,10 +745,12 @@ the full trace and pass the supplied provider and context. They check the
 internal error, block rejection and successful diff with the prepared block.
 The repository does not commit these controls.
 
-The same-file gas-width control passes the maximum U64 gas limit through the
-empty transaction array and checks the exact indexed rejection for an empty
-transaction wire. The whole-action erasure law also covers both checked
-error layers and the effects of the preparation and supplied block action.
+A `#guard` in `STFSpec/Stateless/PayloadHeader.lean` passes the maximum U64
+gas limit with an empty transaction array and checks the exact indexed
+rejection for an empty transaction wire. The whole-action erasure law
+`executePreparedPayloadGasWidth_erases` in the same file also covers both
+checked error layers and the effects of the preparation and supplied block
+action.
 
 **Protocol fork metadata controls.**
 `STFSpec/Conformance/Stateless/ProtocolForkCallerProofs.lean` imports the public
@@ -2190,13 +2192,13 @@ inner success returns the whole diff and original prepared block. The action
 itself uses `Monad` and `KeccakQuery`. EELS
 `execution_engine/new_payload.py:100–127`. F14 owns the checked layers.
 
-`executePreparedPayloadGasWidth` passes the supplied continuation
+`executePreparedPayloadGasWidth` passes the supplied continuation a proof of
 `block.header.gasLimit < 2 ^ 64` from the actual prepared block. The
 certificate uses the header's copy of the input payload's U64 gas limit.
 It shares the preparation and checked routing with the existing handoff.
 Under `LawfulMonad`, a continuation that ignores the certificate has the
-same complete action as `executePreparedPayload`. EthBlock owns the
-remaining consumer of the bound.
+same complete action as `executePreparedPayload`. The actual block body that
+consumes the bound remains open (§10).
 
 ### Informal correctness argument
 
