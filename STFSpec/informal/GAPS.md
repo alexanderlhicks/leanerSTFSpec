@@ -1447,7 +1447,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   supplies the checked pair in R-TOP-2 and returns the successful preparation
   unchanged. The private top dispatch handoff supplies the reached creation
   and call inputs. The ordinary continuation returns the reached paid set
-  with the projected result from its supplied executor. Complete checked
+  with the projected result from its supplied executor. Complete the checked
   routing and prove the pinned ordinary and system caller projections with
   the reached reads and restored State. Q137 specifies the returned set at
   the call boundary.
