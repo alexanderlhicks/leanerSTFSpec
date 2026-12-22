@@ -241,9 +241,11 @@ private theorem run_bind_success {α β : Type} {action : VmM Id α} {next : α 
   · rename_i value post evaluated
     exact ⟨value, post, evaluated, success⟩
 
-private theorem run_map_checked_success {α β : Type} {action : VmM Id (Except ExceptionalHalt α)}
+private theorem run_map_checked_success {α β : Type}
+    {action : VmM Id (Except ExceptionalHalt α)}
     {project : α → β} {world reached : VmWorld Id} {result : β}
-    (success : (((Except.map project <$> action).run world).run) = .ok (.ok result, reached)) :
+    (success : (((Except.map project <$> action).run world).run) =
+      .ok (.ok result, reached)) :
     ∃ value, ((action.run world).run) = .ok (.ok value, reached) ∧ project value = result := by
   rw [run_map_id] at success
   split at success
@@ -295,7 +297,8 @@ private theorem valueTransfer_baseline (cfg : VmConfig) (meter after : GasMeter)
   · cases success
     rfl
 
-private theorem resolution_baseline (costs : GasCosts) (meter after : GasMeter) (initial final : AddrSet)
+private theorem resolution_baseline (costs : GasCosts) (meter after : GasMeter)
+    (initial final : AddrSet)
     (recipient selected : Address) (disabled : Bool) (world reached : VmWorld Id)
     (success : ((resolveDelegatedCodeAddress costs meter initial recipient).run world).run =
       .ok (.ok (selected, disabled, after, final), reached)) :
@@ -314,7 +317,8 @@ private theorem resolution_baseline (costs : GasCosts) (meter after : GasMeter) 
       cases success
       exact chargeExecution_baseline charged
 
-private theorem creation_baseline (cfg : VmConfig) (te : TransactionEnvironment) (meter after : GasMeter)
+private theorem creation_baseline (cfg : VmConfig) (te : TransactionEnvironment)
+    (meter after : GasMeter)
     (world reached : VmWorld Id)
     (success : ((prepareCreation cfg te meter).run world).run = .ok (.ok after, reached)) :
     after.stateGasBaseline = meter.stateGasBaseline := by
@@ -348,10 +352,12 @@ private theorem run_inner_bind {α β : Type} (action : VmM Id (Except Exception
     rcases pair with ⟨result, reached⟩
     cases result <;> rfl
 
-private theorem run_inner_bind_success {α β : Type} {action : VmM Id (Except ExceptionalHalt α)}
+private theorem run_inner_bind_success {α β : Type}
+    {action : VmM Id (Except ExceptionalHalt α)}
     {next : α → ExceptT ExceptionalHalt (VmM Id) β} {world reached : VmWorld Id} {result : β}
-    (success : ((((ExceptT.mk action : ExceptT ExceptionalHalt (VmM Id) α) >>= next).run).run world).run =
-      .ok (.ok result, reached)) :
+    (success :
+      ((((ExceptT.mk action : ExceptT ExceptionalHalt (VmM Id) α) >>= next).run).run
+        world).run = .ok (.ok result, reached)) :
     ∃ value post, ((action.run world).run) = .ok (.ok value, post) ∧
       (((next value).run).run post).run = .ok (.ok result, reached) := by
   rw [run_inner_bind] at success
@@ -361,8 +367,9 @@ private theorem run_inner_bind_success {α β : Type} {action : VmM Id (Except E
   · rename_i value post evaluated
     exact ⟨value, post, evaluated, success⟩
 
-private theorem call_baseline (cfg : VmConfig) (te : TransactionEnvironment) (meter after : GasMeter)
-    (warm final : AddrSet) (selected : Address) (disabled : Bool) (code : Bytes) (world reached : VmWorld Id)
+private theorem call_baseline (cfg : VmConfig) (te : TransactionEnvironment)
+    (meter after : GasMeter) (warm final : AddrSet) (selected : Address) (disabled : Bool)
+    (code : Bytes) (world reached : VmWorld Id)
     (success : ((prepareCall cfg te meter warm).run world).run =
       .ok (.ok (selected, disabled, code, after, final), reached)) :
     after.stateGasBaseline = meter.stateGasBaseline := by
@@ -373,13 +380,14 @@ private theorem call_baseline (cfg : VmConfig) (te : TransactionEnvironment) (me
   simp only [ExceptT.run_bind_lift, ExceptT.run_pure] at success
   obtain ⟨account, withAccount, _, success⟩ := run_bind_success success
   obtain ⟨bytes, withCode, _, success⟩ := run_bind_success success
-  have baseline := (resolution_baseline cfg.costs paid charged warm accessed te.recipient address delegate
-    paidWorld resolvedWorld resolution).trans
+  have baseline := (resolution_baseline cfg.costs paid charged warm accessed te.recipient
+    address delegate paidWorld resolvedWorld resolution).trans
       (valueTransfer_baseline cfg meter paid te.recipient te.value world paidWorld payment)
   cases success
   exact baseline
 
-private theorem dispatch_baseline (env : RunnerEnv Id) (be : BlockEnvironment) (te : TransactionEnvironment)
+private theorem dispatch_baseline (env : RunnerEnv Id) (be : BlockEnvironment)
+    (te : TransactionEnvironment)
     (paid authorities returned : AddrSet) (meter : GasMeter) (world reached : VmWorld Id)
     (ctx : FrameCtx) (frame : Frame)
     (success : ((prepareDispatch env be te paid authorities meter).run world).run =
@@ -471,10 +479,11 @@ private theorem createEvm_builds_topFrame (env : RunnerEnv Id) (be : BlockEnviro
 namespace Internal
 
 /-- Successful `Id` frame preparation leaves the returned baseline at most the entry baseline.
-EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:159–225`. -/
-theorem createEvm_stateGasBaseline_le_of_success (env : RunnerEnv Id) (be : BlockEnvironment) (te : TransactionEnvironment)
-    (paid returned : AddrSet) (meter : GasMeter)
-    (entryBound : te.authorizations.isEmpty = false → meter.stateGasLeft ≤ meter.stateGasBaseline)
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:160–232` at the pin. -/
+theorem createEvm_stateGasBaseline_le_of_success (env : RunnerEnv Id) (be : BlockEnvironment)
+    (te : TransactionEnvironment) (paid returned : AddrSet) (meter : GasMeter)
+    (entryBound :
+      te.authorizations.isEmpty = false → meter.stateGasLeft ≤ meter.stateGasBaseline)
     (world reached : VmWorld Id) (ctx : FrameCtx) (frame : Frame)
     (success : ((createEvm env be te paid meter entryBound).run world).run =
       .ok (.ok (ctx, frame, returned), reached)) :
@@ -486,13 +495,15 @@ theorem createEvm_stateGasBaseline_le_of_success (env : RunnerEnv Id) (be : Bloc
     rcases result with halt | ⟨authorities, paidWrites, after⟩
     · cases success
     · have dispatched := dispatch_baseline env be te paidWrites authorities returned
-        (commitStateGas after.val (after.property (entryBound nonempty))) post reached ctx frame success
+        (commitStateGas after.val (after.property (entryBound nonempty))) post reached ctx frame
+        success
       change frame.gasMeter.stateGasBaseline = after.val.stateGasLeft at dispatched
       rw [dispatched]
-      have reservoir := Internal.setDelegation_stateGasLeft_le_of_success env be te paid authorities
-        paidWrites meter world post after evaluated
+      have reservoir := Internal.setDelegation_stateGasLeft_le_of_success env be te paid
+        authorities paidWrites meter world post after evaluated
       exact Nat.le_trans reservoir (entryBound nonempty)
-  · have dispatched := dispatch_baseline env be te paid ∅ returned meter world reached ctx frame success
+  · have dispatched :=
+      dispatch_baseline env be te paid ∅ returned meter world reached ctx frame success
     exact Nat.le_of_eq dispatched
 
 end Internal

@@ -122,11 +122,12 @@ def setDelegation {m : Type → Type} [Monad m] [KeccakQuery m]
 namespace Internal
 
 /-- A successful `Id` authorization fold leaves its reservoir at most the entry reservoir.
-EELS `src/ethereum/forks/amsterdam/vm/eoa_delegation.py:291–316`. -/
+EELS `src/ethereum/forks/amsterdam/vm/eoa_delegation.py:286–321` at the pin. -/
 theorem setDelegation_stateGasLeft_le_of_success (env : RunnerEnv Id) (be : BlockEnvironment)
     (te : TransactionEnvironment) (entryPaid authorities reachedPaid : AddrSet) (meter : GasMeter)
     (world reached : VmWorld Id)
-    (after : {g : GasMeter // meter.stateGasLeft ≤ meter.stateGasBaseline → g.stateGasLeft ≤ g.stateGasBaseline})
+    (after : {g : GasMeter //
+      meter.stateGasLeft ≤ meter.stateGasBaseline → g.stateGasLeft ≤ g.stateGasBaseline})
     (success : ((setDelegation env be te entryPaid meter).run world).run =
       .ok (.ok (authorities, reachedPaid, after), reached)) :
     after.val.stateGasLeft ≤ meter.stateGasLeft := by
