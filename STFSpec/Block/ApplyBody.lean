@@ -496,11 +496,13 @@ private def appendExecutionRequest {m : Type → Type} (acc : BlockAcc m) (tag :
   if bytes.isEmpty then acc
   else ({ acc.1 with requests := acc.1.requests.push (⟨#[tag]⟩ ++ bytes) }, acc.2)
 
+/-- A checked system call from the reached accumulator to a target with the given data. -/
 private abbrev CheckedRequestCall (m : Type → Type) :=
   BlockAcc m → Address → ByteArray → BlockM m (TransactionOutput × BlockAcc m)
 
 /-- Call the checked system transaction and append its nonempty returned bytes.
-The next stage uses the reached accumulator. EELS `fork.py:875–920`. -/
+The next stage uses the reached accumulator.
+EELS `src/ethereum/forks/amsterdam/fork.py:875–920` at the pin. -/
 private def runRequestContract {m : Type → Type} [Monad m] (runChecked : CheckedRequestCall m)
     (acc : BlockAcc m) (address : Address) (tag : UInt8) : BlockM m (BlockAcc m) := do
   let (result, reached) ← runChecked acc address ByteArray.empty
@@ -522,20 +524,23 @@ private def processRequestsWith {m : Type → Type} [Monad m] (cfg : BlockConfig
       cfg.system.consolidationRequests cfg.requestTags.consolidation
     let builderDeposit ← runRequestContract runChecked consolidation
       cfg.system.builderDeposits cfg.requestTags.builderDeposit
-    runRequestContract runChecked builderDeposit cfg.system.builderExits cfg.requestTags.builderExit
+    runRequestContract runChecked builderDeposit cfg.system.builderExits
+      cfg.requestTags.builderExit
 
 /-- Use the checked system transaction action for all four configured request contracts.
 The caller supplies the checked runner and the certificate for the reached receipt array. -/
 private def processGeneralPurposeRequestsThrough {m : Type → Type} [Monad m]
     (cfg : BlockConfig m) (env : BlockEnvironment) (acc : BlockAcc m)
     (receipts : ProducedReceiptValues acc.1.receiptValues)
-    (execute : RunnerEnv m → BlockEnvironment → TransactionEnvironment → AddrSet → VmWorld m →
-      m (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld m))) : BlockM m (BlockAcc m) :=
-  processRequestsWith cfg acc receipts fun reached address data =>
+    (execute : RunnerEnv m → BlockEnvironment → TransactionEnvironment → AddrSet →
+      VmWorld m → m (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld m))) :
+    BlockM m (BlockAcc m) :=
+  processRequestsWith cfg acc receipts fun reached address data ↦
     processCheckedSystemTransaction cfg env reached address data execute
 
 /-- A reached deposit error ends the request stage before any system action. -/
-private theorem processRequestsWith_depositError {m : Type → Type} [Monad m] (cfg : BlockConfig m)
+private theorem processRequestsWith_depositError {m : Type → Type} [Monad m]
+    (cfg : BlockConfig m)
     (acc : BlockAcc m) (receipts : ProducedReceiptValues acc.1.receiptValues)
     (runChecked : CheckedRequestCall m) (error : BlockError)
     (rejected : parseDepositRequests cfg acc.1 receipts = .error error) :
@@ -543,34 +548,43 @@ private theorem processRequestsWith_depositError {m : Type → Type} [Monad m] (
   rw [processRequestsWith, rejected]
 
 /-- On deposit success, process the four supplied calls on the successively
-reached accumulators after the nonempty deposit group has been appended. -/
-private theorem processRequestsWith_deposits {m : Type → Type} [Monad m] (cfg : BlockConfig m)
+reached accumulators after appending the deposit group when it is nonempty. -/
+private theorem processRequestsWith_deposits {m : Type → Type} [Monad m]
+    (cfg : BlockConfig m)
     (acc : BlockAcc m) (receipts : ProducedReceiptValues acc.1.receiptValues)
     (runChecked : CheckedRequestCall m) (bytes : ByteArray)
     (accepted : parseDepositRequests cfg acc.1 receipts = .ok bytes) :
     processRequestsWith cfg acc receipts runChecked = (do
       let start := appendExecutionRequest acc cfg.requestTags.deposit bytes
-      let first ← runRequestContract runChecked start cfg.system.withdrawalRequests cfg.requestTags.withdrawal
-      let second ← runRequestContract runChecked first cfg.system.consolidationRequests cfg.requestTags.consolidation
-      let third ← runRequestContract runChecked second cfg.system.builderDeposits cfg.requestTags.builderDeposit
-      runRequestContract runChecked third cfg.system.builderExits cfg.requestTags.builderExit) := by
+      let first ← runRequestContract runChecked start cfg.system.withdrawalRequests
+        cfg.requestTags.withdrawal
+      let second ← runRequestContract runChecked first cfg.system.consolidationRequests
+        cfg.requestTags.consolidation
+      let third ← runRequestContract runChecked second cfg.system.builderDeposits
+        cfg.requestTags.builderDeposit
+      runRequestContract runChecked third cfg.system.builderExits
+        cfg.requestTags.builderExit) := by
   rw [processRequestsWith, accepted]
 
 /-- Install the final access index, process withdrawals and requests in order,
 then materialize and validate the reached BAL. The request action receives the
 same certified receipt array. EELS `src/ethereum/forks/amsterdam/fork.py:830–850`. -/
 private def finishBodyWith {m : Type → Type} [Monad m] (cfg : BlockConfig m)
-    (env : BlockEnvironment) (acc : BlockAcc m) (receipts : ProducedReceiptValues acc.1.receiptValues)
+    (env : BlockEnvironment) (acc : BlockAcc m)
+    (receipts : ProducedReceiptValues acc.1.receiptValues)
     (scale : WithdrawalScale) (withdrawals : Array Withdrawal)
-    (count : Nat) (_indexFits : count + 1 < 2 ^ 32) (positive : 0 < cfg.gas.blockAccessListItem)
+    (count : Nat) (_indexFits : count + 1 < 2 ^ 32)
+    (positive : 0 < cfg.gas.blockAccessListItem)
     (runRequests : (reached : BlockAcc m) → ProducedReceiptValues reached.1.receiptValues →
       BlockM m (BlockAcc m)) : BlockM m (BlockAcc m) := do
   let builder := acc.2.2.setIndex (U32.ofNat (count + 1))
   let (values, state, reachedBuilder) ← applyWithdrawalBatch scale withdrawals acc.2.1 builder
-  let withWithdrawals : BlockAcc m := ({ acc.1 with withdrawalValues := values }, state, reachedBuilder)
+  let withWithdrawals : BlockAcc m :=
+    ({ acc.1 with withdrawalValues := values }, state, reachedBuilder)
   let reached ← runRequests withWithdrawals receipts
   let bal := buildBlockAccessList reached.2.2 reached.2.1
-  match validateBlockAccessListGasLimit bal env.blockGasLimit cfg.gas.blockAccessListItem positive with
+  match validateBlockAccessListGasLimit bal env.blockGasLimit cfg.gas.blockAccessListItem
+      positive with
   | .error problem => throw problem
   | .ok () => pure ({ reached.1 with blockAccessList := bal }, reached.2)
 
@@ -578,13 +592,16 @@ private def finishBodyWith {m : Type → Type} [Monad m] (cfg : BlockConfig m)
 for the body suffix. The caller supplies the reached post-transaction
 accumulator and proof of its receipt values. -/
 private def finishBodyThrough {m : Type → Type} [Monad m] (cfg : BlockConfig m)
-    (env : BlockEnvironment) (acc : BlockAcc m) (receipts : ProducedReceiptValues acc.1.receiptValues)
+    (env : BlockEnvironment) (acc : BlockAcc m)
+    (receipts : ProducedReceiptValues acc.1.receiptValues)
     (scale : WithdrawalScale) (withdrawals : Array Withdrawal) (count : Nat)
     (indexFits : count + 1 < 2 ^ 32) (positive : 0 < cfg.gas.blockAccessListItem)
-    (execute : RunnerEnv m → BlockEnvironment → TransactionEnvironment → AddrSet → VmWorld m →
-      m (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld m))) : BlockM m (BlockAcc m) :=
-  finishBodyWith cfg env acc receipts scale withdrawals count indexFits positive fun reached evidence =>
-    processGeneralPurposeRequestsThrough cfg env reached evidence execute
+    (execute : RunnerEnv m → BlockEnvironment → TransactionEnvironment → AddrSet →
+      VmWorld m → m (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld m))) :
+    BlockM m (BlockAcc m) :=
+  finishBodyWith cfg env acc receipts scale withdrawals count indexFits positive
+    fun reached evidence ↦
+      processGeneralPurposeRequestsThrough cfg env reached evidence execute
 
 /-- The selected final access index represents the exact successor ordinal. -/
 private theorem finalBodyIndex_exact (count : Nat) (fits : count + 1 < 2 ^ 32) :

@@ -360,15 +360,15 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::state_transition` | 228 | `stateTransition` | full-state path only (blockchain_tests) |
 | `forks/amsterdam/fork.py::execute_block` | 267–358 | Private `executeBlockThrough` and `executeBlockThroughReceiptEntry` in `STFSpec/Block/ExecuteBlock.lean` | Supplies admission and fresh state, the prepared body input, a supplied body action at :319–323 and the existing result checker at :324–358. Preserves both checked result layers. The production body and public entries remain open. See §§4 and 7. |
 | R-EB/R-AB body entry | `fork.py:301–323,813–819`, `vm/__init__.py:43–61,98–114` and `block_access_lists.py:305–333` | Private `blockEnvironmentAtEntry`, `initialBodyAccumulator`, `prepareBlockBody` and `prepareReceiptBody` in `STFSpec/Block/ExecuteBlock.lean` | Pure body entry supplies all eleven environment fields, the admitted state, the empty output and index-zero builder, and the admitted final BAL index proof. The receipt-certified body entry also carries its initial receipt and gas proofs (§§4 and 7). |
-| R-AB final index, withdrawals and BAL | `fork.py:830–850` | Private `finishBodyThrough` in `STFSpec/Block/ApplyBody.lean` | Uses the supplied final-index bound and positive BAL price. Stores the complete withdrawal encodings, proceeds through R-RQ and validates the BAL from the reached accumulator. |
-| R-RQ ordered execution requests | `fork.py:855–920`; `requests.py:274–304` | Private `processRequestsWith` and `processGeneralPurposeRequestsThrough` in `STFSpec/Block/ApplyBody.lean` | Scans the certified receipt array before the four checked system actions with empty calldata. Appends the configured tag and exact bytes for each nonempty group. |
+| R-AB final index, withdrawals and BAL | `fork.py:830–850` | Private `finishBodyThrough` in `STFSpec/Block/ApplyBody.lean` | Accepts the supplied final-index bound and positive BAL price. Stores the complete withdrawal encodings, proceeds through R-RQ and validates the BAL from the reached accumulator. |
+| R-RQ ordered execution requests | `fork.py:855–920` and `requests.py:274–304` | Private `processRequestsWith` and `processGeneralPurposeRequestsThrough` in `STFSpec/Block/ApplyBody.lean` | Scans the certified receipt array before the four checked system actions with empty calldata. Appends the configured tag and exact bytes for each nonempty group. |
 | `forks/amsterdam/fork.py::calculate_base_fee_per_gas` | 361–421 | `calculateBaseFeePerGas` | Supplied Q114 two-record helper with the four local proof arguments. The Lean equation follows the source by computing the target before the Q103 limit check. It returns `BlockError.header .gasLimit` on its false result. |
 | `forks/amsterdam/fork.py::validate_header` | 424–478 | `validateHeader`, `HeaderError` | The private Amsterdam-domain validator in `STFSpec/Block/ExecuteBlock.lean` checks R-VH in order, preserving the gas-limit rejection at `:389` and the checked blob arithmetic in `vm/gas.py:886–934`. Private block admission calls it after the size check. |
 | `forks/amsterdam/fork.py::check_transaction` | 481–625 | `checkTransaction` | Unimplemented. Sender recovery starts R-CT. At `:542–546`, the caller supplies the counters, selected policy and local bounds to the supplied EthVmCore capacity helper (Q110). Sections 2.5 and 2.12 specify the call and indexed result. |
 | `forks/amsterdam/fork.py::make_receipt` | 628–662 | `makeReceipt` | Supplied standalone receipt production from the frame error, cumulative gas and logs (§§4 and 7). The R-PT call at `:1072–1075` remains to be wired. |
 | `forks/amsterdam/fork.py::process_checked_system_transaction` | 665–721 | `processCheckedSystemTransaction` in `STFSpec/Block/ApplyBody.lean` | Private action with a throwaway code precheck, followed by the unchecked action on the original accumulator (§§4 and 7). The private R-RQ specialization calls it for all four configured request contracts. |
 | `forks/amsterdam/fork.py::process_unchecked_system_transaction` | 724–780 | `processUncheckedSystemTransaction` in `STFSpec/Block/ApplyBody.lean` | Private action over a supplied checked runner. It builds the system transaction context, updates the BAL before merging state, and returns the complete nominal output and unchanged block output (§§4 and 7). The actual runner binding remains open. |
-| `forks/amsterdam/fork.py::apply_body` | 783–852 | `BlockAcc`, `applyBody` | The private `applyBodyPrefix` in `STFSpec/Block/ApplyBody.lean` supplies the order at :815–828. `finishBodyThrough` supplies the final index, withdrawals, requests and BAL stages at :830–850. The complete caller connects the prepared accumulator, actual runner and receipt certificate to these stages. |
+| `forks/amsterdam/fork.py::apply_body` | 783–852 | `BlockAcc`, `applyBody` | The private `applyBodyPrefix` in `STFSpec/Block/ApplyBody.lean` supplies the order at :815–828. `finishBodyThrough` supplies the final index, withdrawals, requests and BAL stages at :830–850. The complete caller, which connects the prepared accumulator, actual runner and receipt certificate to these stages, remains open. |
 | `forks/amsterdam/fork.py::process_general_purpose_requests` | 855–920 | Private `processGeneralPurposeRequestsThrough` in `STFSpec/Block/ApplyBody.lean` | EIP-7685 and EIP-8282. The supplied runner gets the configured checked calls in order after the certified deposit scan. |
 | `forks/amsterdam/fork.py::update_sender_state` | 924 | `updateSenderState` |  |
 | `forks/amsterdam/fork.py::disburse_gas_fees` | 965 | `disburseGasFees` |  |
@@ -1437,9 +1437,9 @@ separate obligations.
   the full topic and each tag independently of the address and runner
   policy, including repeated, zero and nonmonotone raw tags. The migrated
   pricing, static admission and signed STOP controls keep their existing
-  observations. The configured deposit parser tests independent topic and
-  address selection. The private R-RQ controls below check sparse groups,
-  preexisting entries, complete returned bodies and reached failures.
+  observations. Out-of-tree controls of the configured deposit parser test
+  independent topic and address selection. The out-of-tree R-RQ controls
+  below check sparse groups, complete returned bodies and reached failures.
 
 - **Header gas limit (Q103).** `GasLimitControls.lean` calls the Block facade and
   compares 19 whole Bool results. It uses the actual Amsterdam gas schedule for
@@ -1697,16 +1697,17 @@ separate obligations.
 
 - **Ordered requests and final body suffix (R-RQ, R-AB).** Out-of-tree controls
   compare the four ordered calls and complete request groups with pinned EELS
-  in both interpreter modes. Lean controls exercise empty and nonempty return
-  bodies, repeated and descending supplied tags, and both checked failure
-  channels at each call. The deposit-error law covers the prior extraction
-  failure. The suffix controls check the complete withdrawal encoding,
-  credit at the exact final index, withdrawal and request failure priority,
-  and rejection of the materialized BAL above the selected limit. An out-of-tree
-  legacy deposit integration uses the same suffix with separately staged
-  transaction preparation and a supplied runner. The native and interpreted
-  runs agree with the archived result and both pinned source modes, including
-  the complete receipt, request and BAL bytes.
+  in both interpreter modes. Out-of-tree Lean controls exercise empty and
+  nonempty return bodies, repeated and descending supplied tags, and both
+  checked failure channels at each call. The private deposit-error law
+  covers the prior extraction failure. Out-of-tree suffix controls check the
+  complete withdrawal encoding, credit at the exact final index, withdrawal
+  and request failure priority, and rejection of the materialized BAL above
+  the selected limit. An out-of-tree legacy deposit integration uses the
+  same suffix with separately staged transaction preparation and a supplied
+  runner. The native and interpreted runs agree with the archived result and
+  both pinned source modes, including the complete receipt, request and BAL
+  bytes. The repository does not commit these controls or the integration.
 
 - **Block RLP size (R-EB).** An out-of-tree comparison checks the size and
   complete encoded block of 12 authenticated Amsterdam payloads against pinned
@@ -2685,7 +2686,7 @@ through the reached branch. Neither system call runs after an earlier
 checked failure, and the scan starts only after both calls succeed.
 The private body suffix is supplied below. The complete body needs to bind
 its prepared opening state, the actual unchecked runner and the transaction
-producer, then pass the producer’s receipt certificate from the prefix into
+producer, then pass the producer's receipt certificate from the prefix into
 the suffix. EELS `fork.py:815–850`.
 
 **Unchecked system action.** The private
@@ -2777,18 +2778,20 @@ configured octets. Arbitrary topic and tag values, including repeated or
 descending tags, impose no raw validity premise. Every finite return body is
 in the append domain. Agreement with the pinned stage uses the selected Fork
 values and the reached source actions. Host-side schema and item decoding
-conditions belong to EthConformance R10.
-The private `processRequestsWith` deposit-error and deposit-success laws
-identify the complete action. The error stops before any system call. The
-success law identifies the tagged append and all four sequenced calls. The
-checked specialization uses `processCheckedSystemTransaction` with the
-supplied runner. `finishBodyThrough` sets the builder index before the
-withdrawal batch, stores the complete withdrawal values, then runs the
-checked request stage and builds the BAL from the reached state and builder.
-Its local width law gives the exact `U32` index `n + 1`. The limit check compares the BAL item count with the quotient of the
-supplied block gas limit by the selected positive price. The body
-caller still supplies the receipt certificate, final-index bound, scale and
-runner. EELS `fork.py:830–920`, `requests.py:274–304`.
+conditions belong to EthConformance R10. The private `processRequestsWith`
+deposit-error and deposit-success laws identify the complete action. The
+error stops before any system call. The success law identifies the tagged
+append and all four sequenced calls. The checked specialization uses
+`processCheckedSystemTransaction` with the supplied runner.
+`finishBodyThrough` sets the builder index before the withdrawal batch,
+stores the complete withdrawal values, then runs the checked request stage
+and builds the BAL from the reached state and builder. Its local width law
+gives the exact `U32` index `n + 1`. The limit check compares the BAL item
+count with the quotient of the supplied block gas limit by the selected
+positive price. The body caller must supply the receipt certificate,
+final-index bound, scale and runner. Source agreement with the pinned stage
+and the production caller remain open. EELS `fork.py:830–920`,
+`requests.py:274–304`.
 
 **Header validation (R-VH).** The private `validateHeader` uses the caller's
 F20 constants and supplied GasCosts and BlockParams. EthFork supplies the
@@ -3879,9 +3882,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **F8 request configuration migration.** The two raw BlockConfig fields and
   RequestTags record are supplied with constructor, projection, copy and
   runner-configuration controls (§§3–5 and 7). EthFork supplies the selected
-  values. The ordered R-RQ action with its reached failure and append laws
-  is supplied (§§2.10 and 7). The complete body still supplies the actual runner
-  and receipt certificate.
+  values. The ordered R-RQ action with its deposit-error and success laws
+  is supplied (§§2.10 and 7). The complete body, which must supply the actual
+  runner and receipt certificate, remains open.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
@@ -3950,7 +3953,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   passes the admitted state and final BAL index proof to a supplied
   body. It checks the reached accumulator only on body success
   (§§3–4 and 7). The private body suffix accepts the final-index proof.
-  Bind it to the checked block composition and the actual transaction fold. Source trie and witness-root correspondence,
-  provider coherence and the public checked and guest entries remain open.
+  Bind it to the checked block composition and the actual transaction fold.
+  Source trie and witness-root correspondence, provider coherence and the
+  public checked and guest entries remain open.
 - **Sender recovery and block execution (P1, O5, X16).** The private R-PT entry supplies registration and the indexed chain-ID guard (§§3–4 and 7). Wire the production continuation to R-CT, implement sender recovery and discharge the remaining pipeline laws. The D26 curve adapter and the refinement of signature failures to indexed transaction errors remain open. For a direct `recover_sender` call with `v < 35` outside `{27, 28}`, bad `r` or `s` still fails at its own guard. With valid scalars the source raises `AssertionError` in normal Python and `OverflowError` from checked subtraction with assertions disabled. R-PT 3 excludes these direct cases and also rejects a legacy chain ID that overflows U64 before recovery. The total completion and precise diagnostic for direct calls with malformed `v` remain open. EELS `transactions.py:860–875,892–906` and `fork.py:1044–1051` [V at `59c1473d`].
 - **Ancestor tracking (X16).** `apply_body` no longer calls `track_ancestor_access` after the EIP-2935 system call (PR #3657; EthState §10). R-AB gives the current call sequence.

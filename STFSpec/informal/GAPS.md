@@ -1684,9 +1684,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **F8 request configuration migration.** The two raw BlockConfig fields and
   RequestTags record are supplied with constructor, projection, copy and
   runner-configuration controls (§§3–5 and 7). EthFork supplies the selected
-  values. The ordered R-RQ action with its reached failure and append laws
-  is supplied (§§2.10 and 7). The complete body still supplies the actual runner
-  and receipt certificate.
+  values. The ordered R-RQ action with its deposit-error and success laws
+  is supplied (§§2.10 and 7). The complete body, which must supply the actual
+  runner and receipt certificate, remains open.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
@@ -1755,8 +1755,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   passes the admitted state and final BAL index proof to a supplied
   body. It checks the reached accumulator only on body success
   (§§3–4 and 7). The private body suffix accepts the final-index proof.
-  Bind it to the checked block composition and the actual transaction fold. Source trie and witness-root correspondence,
-  provider coherence and the public checked and guest entries remain open.
+  Bind it to the checked block composition and the actual transaction fold.
+  Source trie and witness-root correspondence, provider coherence and the
+  public checked and guest entries remain open.
 - **Sender recovery and block execution (P1, O5, X16).** The private R-PT entry supplies registration and the indexed chain-ID guard (§§3–4 and 7). Wire the production continuation to R-CT, implement sender recovery and discharge the remaining pipeline laws. The D26 curve adapter and the refinement of signature failures to indexed transaction errors remain open. For a direct `recover_sender` call with `v < 35` outside `{27, 28}`, bad `r` or `s` still fails at its own guard. With valid scalars the source raises `AssertionError` in normal Python and `OverflowError` from checked subtraction with assertions disabled. R-PT 3 excludes these direct cases and also rejects a legacy chain ID that overflows U64 before recovery. The total completion and precise diagnostic for direct calls with malformed `v` remain open. EELS `transactions.py:860–875,892–906` and `fork.py:1044–1051` [V at `59c1473d`].
 - **Ancestor tracking (X16).** `apply_body` no longer calls `track_ancestor_access` after the EIP-2935 system call (PR #3657; EthState §10). R-AB gives the current call sequence.
 
