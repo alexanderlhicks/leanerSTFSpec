@@ -2,6 +2,9 @@
 Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 -/
 
+import STFSpec.Block.BlockConfig
+import STFSpec.Block.BlockError
+import STFSpec.Block.BlockOutput
 import STFSpec.Block.DepositData
 import STFSpec.Block.ReceiptRlp
 import STFSpec.Block.Transaction
@@ -505,5 +508,32 @@ private theorem parseDepositArray_produced (depositContract : Address) (eventTop
     producedReceiptValue_decodes wires produced wire (ordered.symm ▸ mem)
   exact (scanCertifiedReceipts_congr depositContract eventTopic _ _ ordered _ _ covered).trans
     (scanCertifiedReceipts_produced depositContract eventTopic entries _ encodable covered)
+
+/-- Scan the block's produced receipt values in transaction order using the
+configured deposit address and first event topic. Return the concatenated
+deposit data or the first extraction error in the Block channel.
+EELS `src/ethereum/forks/amsterdam/requests.py:274–304`. -/
+def parseDepositRequests {m : Type → Type} [Monad m] (cfg : BlockConfig m)
+    (out : BlockOutput) (produced : ProducedReceiptValues out.receiptValues) :
+    Except BlockError ByteArray :=
+  (parseDepositArray cfg.system.depositContract cfg.depositEventSignatureHash
+    out.receiptValues produced).mapError BlockError.deposit
+
+/-- On the certified wires, the configured scan is the chronological scan of
+the original receipts, with its first error mapped to the Block channel. -/
+private theorem parseDepositRequests_produced {m : Type → Type} [Monad m] (cfg : BlockConfig m)
+    (out : BlockOutput) (produced : ProducedReceiptValues out.receiptValues) :
+    ∃ entries : List (Transaction × Receipt),
+      out.receiptValues.toList = entries.map receiptValueOf ∧
+      (∀ entry ∈ entries, Rlp.Encodable (RlpEncode.toRlp entry.2)) ∧
+      parseDepositRequests cfg out produced =
+        (scanOriginalReceipts cfg.system.depositContract cfg.depositEventSignatureHash
+          entries ByteArray.empty).mapError BlockError.deposit := by
+  obtain ⟨entries, ordered, encodable, exactScan⟩ :=
+    parseDepositArray_produced cfg.system.depositContract cfg.depositEventSignatureHash
+      out.receiptValues produced
+  refine ⟨entries, ordered, encodable, ?_⟩
+  unfold parseDepositRequests
+  rw [exactScan]
 
 end STFSpec.Block
