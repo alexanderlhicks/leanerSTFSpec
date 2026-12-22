@@ -433,11 +433,12 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 |---|---|---|
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:438–445` | Private `ordinarySegmentWith`, `ordinarySegment` and `ordinarySegmentCounted` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Follow the actual fetched step in one immutable context. Each continuation passes the reached frame and world to the next iteration. The first frame exit or child suspension returns its exact indexed result and reached world. The supplied fuel counts each attempted fetch, including the final one. The counted specialization returns the residual after that fetch. Zero fuel produces the F14 internal diagnostic at the current depth before any fetch. A fetched VM fault propagates through the existing VM action. |
 
-### Supplied private top message settlement
+### Supplied private top message settlement and continuation
 
 | Pinned EELS source | Lean declaration | Domain, effects and ordered failures |
 |---|---|---|
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:450–469` and `src/ethereum/forks/amsterdam/vm/gas.py:493–517,650–663` | Private `settleTopMessage` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Use a supplied snapshot and reached ordinary `FrameResult`. Success retains the complete result and world. Revert restores the state reservoir, credits pending spill and clears the refund. Halt also forfeits the restored execution balance and clears output. Both failures retain committed spill, restore only the revertible transaction record and preserve the original error. |
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:295–321,414–469` | Private `continueTopMessage?` and `continueTopOrdinary` in the same module | Select only the ordinary handoff. Run the supplied checked executor once on the reached context, frame and world. Internal errors and VM faults return before settlement. With a returned frame and its baseline bound, settle against the saved pre-transfer snapshot, project the output and preserve the reached paid set. The other selections return no ordinary action. |
 
 ## 4. Tests
 
@@ -446,6 +447,14 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   They compare all six meter fields, output, the distinct frame return data,
   the complete world and the unchanged effect trace. Failure restores the
   supplied writes while retaining a reached block write and read observation.
+
+- **Private ordinary top-message continuation.** The same-file `Id` equation
+  and stateful controls check the complete success, revert, exceptional halt,
+  fuel exhaustion, VM fault and refund conversion fault. They check one executor
+  invocation on the selected frame, the restored writes on failure, reached
+  observations and the paid set. The other dispatch selections yield no ordinary
+  action. A bounded control runs `prepareTopDispatch`, a value-transfer handoff
+  and one `ordinarySegment` fetch through `runVmChecked` before projection.
 
 - **Private top preparation and dispatch.** The same-owner `Id` law proves the
   complete result and world of preparation, including the typed halt, a
@@ -954,10 +963,22 @@ result output and preserves the frame's separate return data. Both branches
 retain the original error. The baseline and committed spill agree with the
 incoming meter on all results. At zero committed spill, the complete `Id`
 action agrees with `settleNonTop` after erasing its child proof.
+`settleTopMessageWith` carries the baseline equality for callers that need it.
 
 The caller must still select the pre-transfer snapshot and supply the reached
 terminal result once. Trace emission and projection from the composed caller
 remain open.
+
+**Private ordinary top-message continuation (supplied).** The selector takes
+`.loop` from `prepareTopDispatch` with its saved snapshot, reached context and
+frame, and reached paid set. Run the supplied `CheckedT` executor once in the
+reached world. An internal error or VM fault returns before settlement. A
+successful executor return carries its raw terminal frame and the proof that
+its state gas baseline fits the transaction reservoir. Settlement preserves
+that baseline, so `projectTopLevelOutput` applies its usual refund check and
+returns the complete output with the paid set and settled world. The executor
+must derive the baseline proof for actual recursive returns. Complete checked
+routing, trace emission and fuel guarantees remain open.
 
 **Private nested creation preparation (supplied).** The stage takes the held
 parent frame, the creation request and its existing depth proof. It saves the
@@ -1376,10 +1397,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Checked preparation-halt paid-write result (Q137):** the internal helper
   supplies the checked pair in R-TOP-2 and returns the successful preparation
   unchanged. The private top dispatch handoff supplies the reached creation
-  and call inputs. Wire them into execution and the R-TOP-3 projection.
-  Prove the pinned ordinary and system caller projection with the reached
-  reads and restored State. Q137 specifies the returned set at the call
-  boundary.
+  and call inputs. The ordinary continuation returns the reached paid set
+  with the projected result from its supplied executor. Complete checked
+  routing and prove the pinned ordinary and system caller projections with
+  the reached reads and restored State. Q137 specifies the returned set at
+  the call boundary.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
   exact reached outer fault at Id and the empty-list bypass. Checked forwarding
@@ -1445,13 +1467,14 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Φ + 1 per frame is only a candidate.** It relies on "every continuing opcode costs ≥ 1 execution gas" and "a child returns ≤ the potential it was granted", neither proved; the stipend accounting (2300 returned through `restore_child_gas` on preflight failure, or inside `sub_call` to the child) is covered only by the inequality `transfer cost − stipend = 9000`.
 - **Top-level refund range.** The R-TOP-3 helper supplies the local
   check and existing conversion fault. The private selected projection
-  transports the opening baseline bound. Prove that bound from actual
-  top preparation and supply the returned baseline proof for the other
-  dispatch routes. Private top message settlement clears the refund on
-  failure. Wire it to the checked caller with its pre-transfer snapshot.
-  Establish whether the fault is reachable after an actual successful
-  return (EthVmCore §10). The preparation cast at `interpreter.py:279`
-  still executes, but its failure is unreachable as R-TOP-2 explains.
+  transports the opening baseline bound. The ordinary continuation carries
+  the supplied terminal baseline bound through settlement. Prove the opening
+  bound from actual top preparation and supply the terminal baseline proofs
+  from actual ordinary and creation execution. Top message settlement clears
+  the refund on failure. Establish whether the fault is reachable after an
+  actual successful return (EthVmCore §10). The preparation cast at
+  `interpreter.py:279` still executes, but its failure is unreachable as
+  R-TOP-2 explains.
 - **Host resources.** Gas and fuel do not bound Lean stack depth, allocation or zkVM cycles (ARCHITECTURE §4). 1025 nested runner activations in compiled Lean have not been measured. In the guest process the Python recursion limit is 100,000 (py_ecc raises it; `import ethereum` alone gives 12,288, `src/ethereum/__init__.py:28–30`); deeper host limits are DISC-001 territory (O12).
 - **`move_ether` preconditions**: the sender-balance assertion in EthState's `move_ether` is unreachable only because of preflight checks (CALL/CREATE) and transaction validation (top level). EthVmRunner owns the CALL/CREATE caller proof; EthBlock owns the top-level admission proof; both consume EthState's checked `moveEther` contract. Record both proofs before treating the assertion as unreachable.
 - **System transactions** (`fork.py:724–780`) run with 30 M execution gas and a 16-SSTORE reservoir; `phiBudget` gives ≈ 3·10⁷ fuel, which is fine as a bound but the error path (`fork.py:715–719` raises on a failed system call) belongs to EthBlock.
