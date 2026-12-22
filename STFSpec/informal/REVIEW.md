@@ -1026,7 +1026,10 @@ Actual inclusion and caller proof transport remain open in EthBlock §10.
 
 EthBlock §§3–5 and 7 supply the four-field raw R-BLK carrier. The private
 facade clients and six complete interpreted and pinned constructor observations
-are in EthBlock §4. R-EB owns the later ommer check.
+are in EthBlock §4. R-EB owns the later ommer check. Its receipt-certified
+body entry uses the admitted state and initial output and tracks zero
+cumulative gas and the gas-limit projection from the header. The
+complete erasure equation preserves the checked block action.
 
 EthBlock §§3–5 supply the six raw R-BAL records and the outer array alias.
 Private public-facade clients verify whole-field construction, reconstruction
