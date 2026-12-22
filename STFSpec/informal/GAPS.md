@@ -1517,8 +1517,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   check and existing conversion fault. The private selected projection
   transports the opening baseline bound. Prove that bound from actual
   top preparation and supply the returned baseline proof for the other
-  dispatch routes. R-TOP-3 shows that a failed top frame reaches the
-  projection with refund 0. Establish whether the fault is reachable
+  dispatch routes. Private top message settlement clears the refund on
+  failure. Wire it to the checked caller with its pre-transfer snapshot.
+  Establish whether the fault is reachable
   after an actual successful return (EthVmCore §10). The preparation cast
   at `interpreter.py:279` still executes, but its failure is unreachable as
   R-TOP-2 explains.

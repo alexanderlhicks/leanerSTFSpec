@@ -433,7 +433,19 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 |---|---|---|
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:438–445` | Private `ordinarySegmentWith`, `ordinarySegment` and `ordinarySegmentCounted` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Follow the actual fetched step in one immutable context. Each continuation passes the reached frame and world to the next iteration. The first frame exit or child suspension returns its exact indexed result and reached world. The supplied fuel counts each attempted fetch, including the final one. The counted specialization returns the residual after that fetch. Zero fuel produces the F14 internal diagnostic at the current depth before any fetch. A fetched VM fault propagates through the existing VM action. |
 
+### Supplied private top message settlement
+
+| Pinned EELS source | Lean declaration | Domain, effects and ordered failures |
+|---|---|---|
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:450–469` and `src/ethereum/forks/amsterdam/vm/gas.py:493–517,650–663` | Private `settleTopMessage` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Use a supplied snapshot and reached ordinary `FrameResult`. Success retains the complete result and world. Revert restores the state reservoir, credits pending spill and clears the refund. Halt also forfeits the restored execution balance and clears output. Both failures retain committed spill, restore only the revertible transaction record and preserve the original error. |
+
 ## 4. Tests
+
+- **Private top message settlement.** Same-file controls exercise success,
+  revert and exceptional halt on a frame with pending and committed spill.
+  They compare all six meter fields, output, the distinct frame return data,
+  the complete world and the unchanged effect trace. Failure restores the
+  supplied writes while retaining a reached block write and read observation.
 
 - **Private top preparation and dispatch.** The same-owner `Id` law proves the
   complete result and world of preparation, including the typed halt, a
@@ -933,6 +945,18 @@ F11 settlement evidence.
 The returned-child potential bound and strict parent-iteration progress are
 separate G2 obligations.
 
+**Private top message settlement (supplied).** The complete `Id` equation
+leaves success unchanged. Failure updates the supplied terminal result and
+installs the snapshot in the current world, so the reached block and
+observations survive. Revert preserves output and uses `restoreStateGas`.
+Halt uses the same restoration before `forfeitRemainingGas`, clears the
+result output and preserves the frame's separate return data. Both branches
+retain the original error. The baseline and committed spill agree with the
+incoming meter on all results. At zero committed spill, the complete `Id`
+action agrees with `settleNonTop` after erasing its child proof. The caller
+must still select the pre-transfer snapshot and supply the reached terminal
+result once. Trace emission and projection from the composed caller remain open.
+
 **Private nested creation preparation (supplied).** The stage takes the held
 parent frame, the creation request and its existing depth proof. It saves the
 outer snapshot from the supplied world, which is the reached world of the
@@ -1421,8 +1445,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   check and existing conversion fault. The private selected projection
   transports the opening baseline bound. Prove that bound from actual
   top preparation and supply the returned baseline proof for the other
-  dispatch routes. R-TOP-3 shows that a failed top frame reaches the
-  projection with refund 0. Establish whether the fault is reachable
+  dispatch routes. Private top message settlement clears the refund on
+  failure. Wire it to the checked caller with its pre-transfer snapshot.
+  Establish whether the fault is reachable
   after an actual successful return (EthVmCore §10). The preparation cast
   at `interpreter.py:279` still executes, but its failure is unreachable as
   R-TOP-2 explains.
