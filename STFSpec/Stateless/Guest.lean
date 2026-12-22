@@ -155,7 +155,6 @@ private theorem prepareWitnessContext_selected {m : Type → Type} [Monad m] [La
   simp only [prepareWitnessContext, validated, pure_bind,
     prepareAfterHeaders_parent headers hashes parent selected, prepareWitness_eq, bind_assoc]
 
-
 /-- The request and witness context carried from byte admission to payload validation. -/
 private structure PreparedGuestInput where
   root : Hash32

@@ -1,6 +1,6 @@
 # `EthStateless`: the stateless guest (bytes → bytes), payload validation and header chain
 
-*Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer, zero sentinel, selected input decoder with its canonicality proof, proof-bearing byte admission, execution request group encoder, R4 header-chain validator, private R5 witness context, R7 direct block-hash check, ordered versioned-hash guard and checked adapter with its member law, private R7 payload preparation and checked handoff, nominal payload error carrier and guest outcome projection supplied. Guest execution remains open. Date: 2026-12-21. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer, zero sentinel, selected input decoder with its canonicality proof, proof-bearing byte admission, execution request group encoder, R4 header-chain validator, private R3–R5 byte entry and witness context, R7 direct block-hash check, ordered versioned-hash guard and checked adapter with its member law, private R7 payload preparation and checked handoff, nominal payload error carrier and guest outcome projection supplied. Guest execution remains open. Date: 2026-12-22. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F4, F6, F8, F13, F14, F18, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D13, D14, D18, D19 · questions: B12 (Q4), Q5, Q6/Q20, Q47, Q80, Q81, Q87, Q88, Q141, Q142, Q143, O2, O13.*
 
 Source references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** marks a claim checked by reading the pinned source or by running the pinned EELS or the pinned fixtures (environment and reproduction: [REVIEW §2](../REVIEW.md)); **[I]** marks an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -1092,18 +1092,20 @@ all 989 output bytes and the recorded query counts. These controls cover
 local byte admission and reached rooting. O2 source-host correspondence remains
 open. The repository does not commit these controls or the projection-law client.
 
-**Byte entry through witness preparation.** Private controls run `prepareGuestInput`
-on four authenticated EEST inputs. The empty wire reaches the exact O1 error and
-43-byte sentinel. The missing-parent input retains the admitted request root and
-chain ID. The header decode rejection retains the failing index and both RLP
-errors. Both inner rejections match all 43 archived output bytes. These three
-paths make no Keccak query. A separate unsupported identifier control preserves
-the observed identifier, returns the full sentinel and makes no query. The
-admitted success checks the archived request root. It also checks all 26 query
-preimages in order, from the header and four hash constants through 13 node rows
-and eight code rows. The recording oracle supplies a distinct answer for each query. The chain context,
-F20 constants and both tables retain those answers. The private byte entry stops
-at witness preparation, before payload execution.
+**Byte entry through witness preparation.** Out-of-tree controls run
+`prepareGuestInput` on four authenticated EEST inputs. The empty wire reaches
+the exact O1 error and 43-byte sentinel. The missing-parent input retains the
+admitted request root and chain ID. The header decode rejection retains the
+failing index and both RLP errors. Both inner rejections match all 43 archived
+output bytes. These three paths make no Keccak query. A separate unsupported
+identifier control preserves the observed identifier, returns the full sentinel
+and makes no query. The admitted success checks the archived request root. It
+also checks all 26 query preimages in order, from the header and four hash
+constants through 13 node rows and eight code rows. The recording oracle
+supplies a distinct answer for each query. The chain context, F20 constants and
+both tables retain those answers. The private byte entry stops at witness
+preparation, before payload execution. The repository does not commit these
+controls.
 
 **Witness header admission controls.** Out-of-tree controls use the exact
 archived inputs in `eip8025_optional_proofs/stateless_input_bytes` and

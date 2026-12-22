@@ -1,6 +1,6 @@
 # Conditional correctness of the complete guest
 
-*Status: conditional proof plan. Date: 2026-12-21.*
+*Status: conditional proof plan. Date: 2026-12-22.*
 
 Reviewed against `tests-zkevm@v21.0.0`, commit `e1a316a06fc3d3e0a5da36fdc78580811e9d8a36`, on 2026-09-28. The pin has since moved to `tests-zkevm@v21.0.6`, commit `59c1473ddfba341babaeca1c97a50e996f639a0b` (DECISIONS P1); the deltas that affect this plan are re-pin items in the owning modules' §10 (GAPS-CROSSCUTTING X16). This is the shared contract for the spec guidance documents. It states a proof plan and its unproved premises; it does **not** certify that the current draft, or a future implementation merely following it, is already complete or sound. [REVIEW](REVIEW.md) records the remaining gates.
 
@@ -1231,11 +1231,12 @@ generic interpretation coupling remains open (D5, X7).
 The query interface additionally supplies definitionally concrete Id dispatch,
 forwarding ExceptT/StateT instances and ordered four-query `HashConsts.query`
 acquisition, with public run equations and arbitrary-answer/error observations
-(EthHash §3). Guards and authenticated pinned globals give the concrete evidence
-for equality with Base literals. The private R5 stage acquires one record before
-building either database and retains it in the prepared witness. F20 threading
-through the concrete backend and payload or block consumers, consumer coherence
-and generic oracle coupling remain open.
+(EthHash §3). Concrete equality with Base literals is evaluated through guards
+and authenticated pinned globals, and no equality theorem is supplied. The
+private R5 stage acquires one record before building either database and
+retains it in the prepared witness. F20 threading through the concrete backend
+and payload or block consumers, consumer coherence and generic oracle coupling
+remain open.
 
 ### Checked error channels
 
