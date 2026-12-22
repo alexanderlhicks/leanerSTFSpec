@@ -225,10 +225,12 @@ establishes local bytes, types, modes and origins; it does not authenticate a
 publisher or prove first-ever access chronology. It supplies source input, not a
 Lean correctness verdict.
 
-This is the raw configuration abstraction, not an EELS record. Runtime acquisition,
-full `config.system` assembly, runner/context/child transport, actual system-call
-and request consumers and both producer refinements remain open. No F20 hash
-acquisition, fuel/resource, whole-config or guest/EEST claim follows.
+The private request action in EthBlock uses the supplied addresses and tags.
+The supplied record is the raw configuration abstraction, not an EELS record.
+Runtime acquisition, full `config.system` assembly, runner/context/child
+transport, actual runner binding and both producer refinements remain open.
+No F20 hash acquisition, fuel/resource, whole-config or guest/EEST claim
+follows.
 
 ### Supplied Amsterdam transaction parameters
 
