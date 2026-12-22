@@ -509,10 +509,11 @@ private theorem parseDepositArray_produced (depositContract : Address) (eventTop
   exact (scanCertifiedReceipts_congr depositContract eventTopic _ _ ordered _ _ covered).trans
     (scanCertifiedReceipts_produced depositContract eventTopic entries _ encodable covered)
 
-/-- Scan the block's produced receipt values in transaction order using the
+/-- Scan the block's produced receipt values in stored order using the
 configured deposit address and first event topic. Return the concatenated
-deposit data or the first extraction error in the Block channel.
-EELS `src/ethereum/forks/amsterdam/requests.py:274–304`. -/
+deposit data or the first extraction error in the Block channel. Stored order
+is transaction order once the receipt producer establishes chronology.
+EELS `src/ethereum/forks/amsterdam/requests.py:274–304` at the pin. -/
 def parseDepositRequests {m : Type → Type} [Monad m] (cfg : BlockConfig m)
     (out : BlockOutput) (produced : ProducedReceiptValues out.receiptValues) :
     Except BlockError ByteArray :=

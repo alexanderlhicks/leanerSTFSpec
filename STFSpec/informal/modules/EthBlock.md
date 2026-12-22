@@ -377,7 +377,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/blocks.py::Log` | 330 | `Vm.Core.Log` | reused in `Receipt` (D27) |
 | `forks/amsterdam/blocks.py::Receipt` | 363–391 | `Receipt` | raw carrier supplied below |
 | `forks/amsterdam/blocks.py::encode_receipt` | 394–414 | `encodeReceipt` in `STFSpec/Block/ReceiptEnvelope.lean`, exported by Block | Supplies all five envelopes on raw decoded transactions and receipts. See §7 for the exact result and §4 for the complete controls. |
-| `forks/amsterdam/blocks.py::decode_receipt` | 417–436 | `decodeReceipt` in `STFSpec/Block/ReceiptEnvelope.lean`, exported by Block | Supplied pure envelope inverse on produced receipts (Q47 for the typed wire). The configured deposit parser uses the inverse on produced values. The producer's receipt certificate proof and request-stage binding remain open. See §§4 and 7. |
+| `forks/amsterdam/blocks.py::decode_receipt` | 417–436 | `decodeReceipt` in `STFSpec/Block/ReceiptEnvelope.lean`, exported by Block | Supplied pure envelope inverse on produced receipts (Q47 for the typed wire). The configured deposit parser reads produced values through the private `decodeReceiptValue`, which uses this inverse on typed wires and the legacy RLP reader on legacy wires. The producer's receipt certificate proof and request-stage binding remain open. See §§4 and 7. |
 | `forks/bpo5/blocks.py::Withdrawal` | 37 | — | unused: only the bpo5 `Header` is decoded (`stateless.py:227`) |
 | `forks/bpo5/blocks.py::Header` | 71 | `PrevHeader` | raw 21-field parent carrier supplied below |
 | `forks/bpo5/blocks.py::Block` | 253 | — | unused: only the bpo5 `Header` is decoded (`stateless.py:227`) |
@@ -2004,9 +2004,11 @@ These are future consumer checks; the guidance clarification claims no new confo
     The selected log carries the complete 576-byte event. The control checks
     all 192 extracted bytes through the complete 193-byte type-zero group
     and compares its commitment with the archived header. The control's own
-    log filter mirrors the source loop, to verify the hash separately from the certified receipt parser. The filter skips a matching topic in the second position
-    and a wrong emitter. An earlier selected malformed event reaches
-    `extractDepositData` and fails on its length.
+    log filter mirrors the source loop, so the control checks the request
+    commitment independently of `parseDepositRequests`. The filter skips a
+    matching topic in the second position and a wrong emitter. An earlier
+    selected malformed event reaches `extractDepositData` and fails on its
+    length.
   - BAL `build`: out-of-order inserts; reads that overlap writes; nonce-maximum versus balance-last-wins in one index; a write reverted to its pre-value (removed); two incorporations in index `n + 1`.
   - Signing hashes against EEST transaction vectors. Recover senders for legacy pre-EIP-155 and protected signatures with both parities, and for all four typed transaction variants. Compare the signing digest, parity and complete sender address.
 - **Adversarial transactions:**
