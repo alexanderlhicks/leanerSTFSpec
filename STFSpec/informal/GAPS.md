@@ -1519,13 +1519,13 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   transports the opening baseline bound. The ordinary continuation carries
   the supplied terminal baseline bound through settlement. Successful
   `Id` frame preparation bounds the returned baseline by the entry
-  meter's baseline (§7). The successful `Id` checked preparation sets
-  the initial baseline to the transaction reservoir and supplies that bound to
+  meter's baseline (§7). The successful `Id` checked preparation sets the
+  initial baseline to the transaction reservoir and supplies that bound to
   the reached dispatch. Supply the terminal baseline proofs from actual
-  ordinary and creation execution. Top message settlement clears
-  the refund on failure. Establish whether the fault is reachable after an
-  actual successful return (EthVmCore §10). The preparation cast
-  at `interpreter.py:279` still executes, but its failure is unreachable as
+  ordinary and creation execution. Top message settlement clears the
+  refund on failure. Establish whether the fault is reachable after an
+  actual successful return (EthVmCore §10). The preparation cast at
+  `interpreter.py:279` still executes, but its failure is unreachable as
   R-TOP-2 explains.
 - **Host resources.** Gas and fuel do not bound Lean stack depth, allocation or zkVM cycles (ARCHITECTURE §4). 1025 nested runner activations in compiled Lean have not been measured. In the guest process the Python recursion limit is 100,000 (py_ecc raises it; `import ethereum` alone gives 12,288, `src/ethereum/__init__.py:28–30`); deeper host limits are DISC-001 territory (O12).
 - **`move_ether` preconditions**: the sender-balance assertion in EthState's `move_ether` is unreachable only because of preflight checks (CALL/CREATE) and transaction validation (top level). EthVmRunner owns the CALL/CREATE caller proof; EthBlock owns the top-level admission proof; both consume EthState's checked `moveEther` contract. Record both proofs before treating the assertion as unreachable.

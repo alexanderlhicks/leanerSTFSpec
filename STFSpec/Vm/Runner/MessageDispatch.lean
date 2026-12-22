@@ -630,12 +630,17 @@ private theorem prepareTopDispatch_run (env : RunnerEnv Id) (be : BlockEnvironme
         cases dispatched <;> rfl
       · rfl
 
-private def TopDispatch.openingBound (te : TransactionEnvironment) (dispatch : TopDispatch) : Prop := by
-  cases dispatch with
-  | halt => exact True
-  | create _ frame _ | call _ frame _ _ => exact frame.gasMeter.stateGasBaseline ≤ te.stateGasReservoir
+/-- The opening obligation of a dispatch. A created or called frame's state gas
+baseline is at most the transaction reservoir. A halt opens no frame, so its
+obligation is `True`. -/
+private def TopDispatch.openingBound (te : TransactionEnvironment) : TopDispatch → Prop
+  | .halt .. => True
+  | .create _ frame _ | .call _ frame _ _ =>
+    frame.gasMeter.stateGasBaseline ≤ te.stateGasReservoir
 
-private theorem dispatch_baseline (env : RunnerEnv Id) (be : BlockEnvironment)
+/-- A successful concrete `prepareTopDispatch` meets `TopDispatch.openingBound`.
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:261–293` at the pin. -/
+private theorem topDispatch_openingBound (env : RunnerEnv Id) (be : BlockEnvironment)
     (te : TransactionEnvironment) (paid : AddrSet) (world reached : VmWorld Id)
     (dispatch : TopDispatch)
     (success : ((prepareTopDispatch env be te paid).run world).run =
@@ -655,7 +660,8 @@ private theorem dispatch_baseline (env : RunnerEnv Id) (be : BlockEnvironment)
       trivial
     | ok frameFields =>
       rcases frameFields with ⟨ctx, frame, returned⟩
-      have baseline := prepareTopLevel_stateGasBaseline_le_of_success env be te paid returned world post ctx frame prepared
+      have baseline := prepareTopLevel_stateGasBaseline_le_of_success env be te paid returned
+        world post ctx frame prepared
       rw [prepared] at success
       dsimp only at success
       by_cases creates : te.isCreate = true
@@ -684,14 +690,15 @@ private def MeteredDispatch.projectSelectedTop? {opening : Frame} (d : MeteredDi
   pure (projectTopLevelOutput chosen.result reservoir (chosen.baseline ▸ reachedBound))
 
 /-- Project the selected output from a reached concrete call dispatch.
-The preparation bound comes from the same observation. -/
+The preparation bound comes from the same observation.
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:295–321` at the pin. -/
 private def reachedCallProjection (env : RunnerEnv Id) (be : BlockEnvironment)
     (te : TransactionEnvironment) (paid returned : AddrSet) (world reached : VmWorld Id)
     (ctx : FrameCtx) (frame : Frame) (selection : MeteredDispatch frame)
     (success : ((prepareTopDispatch env be te paid).run world).run =
       .ok (TopDispatch.call ctx frame selection returned, reached)) :
     Option (Except VmFault TransactionOutput) :=
-  let bound := dispatch_baseline env be te paid world reached _ success
+  let bound := topDispatch_openingBound env be te paid world reached _ success
   selection.projectSelectedTop? te.stateGasReservoir bound
 
 private theorem ordinary_does_not_project_top {opening : Frame} (d : MeteredDispatch opening)
