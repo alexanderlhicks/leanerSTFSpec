@@ -202,7 +202,7 @@ body and the existing result checker (§7). Admission rejection ends
 the action before the body. The body receives the prepared environment,
 accumulator and final BAL bound. Each reached body error retains its
 F14 layer (§2.12). Only body success runs the result checker, once, on
-the returned accumulator. The receipt-certified handoff gives the
+the returned accumulator. The receipt-certified body entry gives the
 supplied body the initial receipt production proof, zero cumulative gas
 and the environment's gas-limit equation. The production body and
 public callers remain open.
@@ -358,8 +358,8 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::BlockChain` | 155–163 | `BlockChain σ` | Supplied raw full-state driver data with a class-free state carrier (§§3–7). |
 | `forks/amsterdam/fork.py::get_last_256_block_hashes` | 188–225 | `getLast256BlockHashes` | Supplied ordered parent-hash suffix and one latest header hash. An empty history returns an empty array without a query (§§4 and 7). |
 | `forks/amsterdam/fork.py::state_transition` | 228 | `stateTransition` | full-state path only (blockchain_tests) |
-| `forks/amsterdam/fork.py::execute_block` | 267–358 | Private `executeBlockThrough` in `STFSpec/Block/ExecuteBlock.lean` | Supplies admission and fresh state, the prepared body input, a supplied body action at :319–323 and the existing result checker at :324–358. Preserves both checked result layers. The production body and public entries remain open. See §§4 and 7. |
-| R-EB/R-AB body entry | `fork.py:301–323,813–819`, `vm/__init__.py:43–61,98–114` and `block_access_lists.py:305–333` | Private `blockEnvironmentAtEntry`, `initialBodyAccumulator`, `prepareBlockBody` and `prepareReceiptBody` in `STFSpec/Block/ExecuteBlock.lean` | Pure body entry supplies all eleven environment fields, the admitted state, the empty output and index-zero builder, and the admitted final BAL index proof. The receipt handoff also carries its initial receipt and gas proofs (§§4 and 7). |
+| `forks/amsterdam/fork.py::execute_block` | 267–358 | Private `executeBlockThrough` and `executeBlockThroughReceiptEntry` in `STFSpec/Block/ExecuteBlock.lean` | Supplies admission and fresh state, the prepared body input, a supplied body action at :319–323 and the existing result checker at :324–358. Preserves both checked result layers. The production body and public entries remain open. See §§4 and 7. |
+| R-EB/R-AB body entry | `fork.py:301–323,813–819`, `vm/__init__.py:43–61,98–114` and `block_access_lists.py:305–333` | Private `blockEnvironmentAtEntry`, `initialBodyAccumulator`, `prepareBlockBody` and `prepareReceiptBody` in `STFSpec/Block/ExecuteBlock.lean` | Pure body entry supplies all eleven environment fields, the admitted state, the empty output and index-zero builder, and the admitted final BAL index proof. The receipt-certified body entry also carries its initial receipt and gas proofs (§§4 and 7). |
 | `forks/amsterdam/fork.py::calculate_base_fee_per_gas` | 361–421 | `calculateBaseFeePerGas` | Supplied Q114 two-record helper with the four local proof arguments. The Lean equation follows the source by computing the target before the Q103 limit check. It returns `BlockError.header .gasLimit` on its false result. |
 | `forks/amsterdam/fork.py::validate_header` | 424–478 | `validateHeader`, `HeaderError` | The private Amsterdam-domain validator in `STFSpec/Block/ExecuteBlock.lean` checks R-VH in order, preserving the gas-limit rejection at `:389` and the checked blob arithmetic in `vm/gas.py:886–934`. Private block admission calls it after the size check. |
 | `forks/amsterdam/fork.py::check_transaction` | 481–625 | `checkTransaction` | Unimplemented. Sender recovery starts R-CT. At `:542–546`, the caller supplies the counters, selected policy and local bounds to the supplied EthVmCore capacity helper (Q110). Sections 2.5 and 2.12 specify the call and indexed result. |
@@ -1736,8 +1736,9 @@ separate obligations.
   check after body success. The successful body supplies an updated
   state and output. The controls compare the reached diff, root call
   and local query order, including witness and commitment failures.
-  The body is supplied by the control. The receipt-certified handoff has
-  a definitional complete-action erasure law in the same file.
+  The body is supplied by the control. The receipt-certified body entry has
+  a definitional complete-action erasure law,
+  `executeBlockThroughReceiptEntry_erases` in `STFSpec/Block/ExecuteBlock.lean`.
 
 - **Post-body commitments (R-EB).** Five out-of-tree archived body
   projections check the complete implied header and BAL wire bytes, all 45
@@ -2817,7 +2818,9 @@ The private `prepareReceiptBody` carries the proof that the prepared
 receipt sequence is produced, that its cumulative gas is zero, and that
 the prepared environment's gas limit equals the block header's gas limit.
 These follow from the same initial accumulator and environment
-definitions. The selected payload supplies any width bound on the header.
+definitions. `ReceiptBodyEntry` states no width bound on `gasLimit : Nat`.
+On the guest path the execution payload supplies one
+(`execution_engine/types.py:58`).
 
 **Indexed transaction entry (R-PT steps 1–3).** The private
 `registerTransaction_eq` gives the whole registered accumulator and the
@@ -2856,7 +2859,7 @@ a production body that retains the admitted provider and F20 constants
 in the reached state. The production body and
 public entries remain open. EELS `fork.py:292–358`.
 
-`executeBlockThroughReceiptEntry` passes the certified receipt entry to
+`executeBlockThroughReceiptEntry` passes the receipt-certified body entry to
 the supplied body after the same admission. Erasure of that proof-bearing
 entry recovers the complete original checked action by definition.
 
@@ -3754,10 +3757,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Raw block.** The four-field R-BLK carrier and private facade clients are
   supplied (§§3–5 and 7). The private `prepareBlockEntry` validates the
-  header and rejects ommers. The checked body entry can supply the empty
-  receipt provenance and initial cumulative gas proof. Their transport
-  through the production body, block codecs, Q53 root inputs and guest
-  integration remain open.
+  header and rejects ommers. The receipt-certified body entry can supply the
+  empty receipt provenance and initial cumulative gas proof. The production
+  body, transport of these proofs through it, block codecs, Q53 root inputs
+  and guest integration remain open.
 
 - **Block chain history.** The raw carrier and recent hash action are
   supplied (§§3–7). Full-state transition wiring, history maintenance

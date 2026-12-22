@@ -830,6 +830,8 @@ private def executeBlockThroughWith {m : Type → Type} [Monad m] [KeccakQuery m
       let checked ← checkBlockExecutionResult block.header reached
       pure (.ok checked)
 
+/-- Execute a block through `executeBlockThroughWith`, passing the body the prepared body
+of the admitted entry (`fork.py:292–358`). -/
 private def executeBlockThrough {m : Type → Type} [Monad m] [KeccakQuery m]
     (cfg : BlockConfig m) (consts : HashConsts) (block : Block) (preState : PreState m)
     (ctx : ChainContext) (blob : ExcessBlobGasDivisors cfg.gas ctx.parentHeader)
@@ -837,19 +839,29 @@ private def executeBlockThrough {m : Type → Type} [Monad m] [KeccakQuery m]
     (size : cfg.block.maxRlpBlockSize + 1 < 2 ^ 32)
     (body : PreparedBlockBody m block → BlockM m (BlockAcc m)) :
     m (CheckedResult BlockError BlockDiff) :=
-  executeBlockThroughWith cfg consts block preState ctx blob fees size fun entry =>
+  executeBlockThroughWith cfg consts block preState ctx blob fees size fun entry ↦
     body (prepareBlockBody ctx block entry)
 
+/-- A prepared block body with the facts that hold before the first transaction. The
+still-empty receipt values satisfy `ProducedReceiptValues`, cumulative gas is zero and the
+environment's block gas limit is the header's. -/
 private structure ReceiptBodyEntry (m : Type → Type) (block : Block) where
+  /-- The prepared body. -/
   prepared : PreparedBlockBody m block
+  /-- The prepared receipt values satisfy `ProducedReceiptValues`. -/
   receipts : ProducedReceiptValues prepared.accumulator.1.receiptValues
+  /-- Cumulative gas starts at zero. -/
   cumulativeGasZero : prepared.accumulator.1.cumulativeGasUsed = 0
+  /-- The environment's block gas limit is the header's. -/
   gasLimit_eq : prepared.environment.blockGasLimit = block.header.gasLimit
 
+/-- Prepare the body of an admitted entry together with its initial receipt and gas facts. -/
 private def prepareReceiptBody {m : Type → Type} (ctx : ChainContext) (block : Block)
     (entry : PreparedBlockEntry m block) : ReceiptBodyEntry m block :=
   ⟨prepareBlockBody ctx block entry, ⟨[], rfl, by simp⟩, rfl, rfl⟩
 
+/-- Execute a block as `executeBlockThrough` does, passing the body the prepared body with
+its initial receipt and gas facts. -/
 private def executeBlockThroughReceiptEntry {m : Type → Type} [Monad m] [KeccakQuery m]
     (cfg : BlockConfig m) (consts : HashConsts) (block : Block) (preState : PreState m)
     (ctx : ChainContext) (blob : ExcessBlobGasDivisors cfg.gas ctx.parentHeader)
@@ -857,17 +869,19 @@ private def executeBlockThroughReceiptEntry {m : Type → Type} [Monad m] [Kecca
     (size : cfg.block.maxRlpBlockSize + 1 < 2 ^ 32)
     (body : ReceiptBodyEntry m block → BlockM m (BlockAcc m)) :
     m (CheckedResult BlockError BlockDiff) :=
-  executeBlockThroughWith cfg consts block preState ctx blob fees size fun entry =>
+  executeBlockThroughWith cfg consts block preState ctx blob fees size fun entry ↦
     body (prepareReceiptBody ctx block entry)
 
-private theorem executeBlockThroughReceiptEntry_erases {m : Type → Type} [Monad m] [KeccakQuery m]
+/-- A body that ignores the initial facts gives the action of `executeBlockThrough`. -/
+private theorem executeBlockThroughReceiptEntry_erases {m : Type → Type}
+    [Monad m] [KeccakQuery m]
     (cfg : BlockConfig m) (consts : HashConsts) (block : Block) (preState : PreState m)
     (ctx : ChainContext) (blob : ExcessBlobGasDivisors cfg.gas ctx.parentHeader)
     (fees : HeaderBaseFeeDivisors cfg.gas cfg.block ctx.parentHeader block.header)
     (size : cfg.block.maxRlpBlockSize + 1 < 2 ^ 32)
     (body : PreparedBlockBody m block → BlockM m (BlockAcc m)) :
     executeBlockThroughReceiptEntry cfg consts block preState ctx blob fees size
-      (fun entry => body entry.prepared) =
+      (fun entry ↦ body entry.prepared) =
     executeBlockThrough cfg consts block preState ctx blob fees size body := rfl
 
 /-- If the block entry action is `pure (.error problem)`, `executeBlockThrough` returns
