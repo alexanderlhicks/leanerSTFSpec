@@ -115,6 +115,42 @@ private def prepareDispatch {m : Type → Type} [Monad m] (env : RunnerEnv m)
       let (ctx, frame) := topFrame env be te te.data (some address) disabled code paid accessed
       (ctx, frame, paidWrites)) <$> prepareCall env.vm te g warm
 
+private structure AuthorizedOpening where
+  authorities : AddrSet
+  paidWrites : AddrSet
+  meter : GasMeter
+  reservoir_eq_baseline : meter.stateGasLeft = meter.stateGasBaseline
+
+private def commitAuthorization (reached : GasMeter)
+    (bound : reached.stateGasLeft ≤ reached.stateGasBaseline) :
+    {committed : GasMeter // committed.stateGasBaseline = reached.stateGasLeft ∧
+      committed.stateGasLeft = reached.stateGasLeft} :=
+  ⟨commitStateGas reached bound, rfl, rfl⟩
+
+private def prepareAuthorizedOpening {m : Type → Type} [Monad m] [KeccakQuery m]
+    (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment)
+    (paidWrites : AddrSet) (g : GasMeter) (bound : g.stateGasLeft ≤ g.stateGasBaseline) :
+    VmM m (Except ExceptionalHalt AuthorizedOpening) :=
+  (fun result => result.map fun (authorities, paid, next) =>
+    let committed := commitAuthorization next.val (next.property bound)
+    ⟨authorities, paid, committed.val, committed.property.2.trans committed.property.1.symm⟩) <$>
+      setDelegation env be te paidWrites g
+
+private theorem prepareAuthorizedOpening_erases {m : Type → Type}
+    [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment)
+    (paidWrites : AddrSet) (g : GasMeter) (bound : g.stateGasLeft ≤ g.stateGasBaseline) :
+    Except.map (fun opening : AuthorizedOpening =>
+        (opening.authorities, opening.paidWrites, opening.meter)) <$>
+        prepareAuthorizedOpening env be te paidWrites g bound =
+      (fun result => result.map fun (authorities, paid, next) =>
+        (authorities, paid, commitStateGas next.val (next.property bound))) <$>
+        setDelegation env be te paidWrites g := by
+  rw [prepareAuthorizedOpening, Functor.map_map]
+  apply congrArg (fun project => project <$> setDelegation env be te paidWrites g)
+  funext result
+  cases result <;> rfl
+
 /-- Prepare one depth-zero frame, preserving typed halts and outer VM faults.
 EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:133–232`. -/
 def createEvm {m : Type → Type} [Monad m] [KeccakQuery m]
@@ -129,6 +165,22 @@ def createEvm {m : Type → Type} [Monad m] [KeccakQuery m]
       let committed := commitStateGas next.val (next.property (entryBound nonempty))
       prepareDispatch env be te paid authorities committed
   else prepareDispatch env be te paidWrites ∅ g
+
+private theorem createEvm_with_authorizations {m : Type → Type}
+    [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment)
+    (paidWrites : AddrSet) (g : GasMeter)
+    (entryBound : te.authorizations.isEmpty = false → g.stateGasLeft ≤ g.stateGasBaseline)
+    (nonempty : te.authorizations.isEmpty = false) :
+    createEvm env be te paidWrites g entryBound = (do
+      match ← prepareAuthorizedOpening env be te paidWrites g (entryBound nonempty) with
+      | .error halt => return .error halt
+      | .ok opening =>
+        prepareDispatch env be te opening.paidWrites opening.authorities opening.meter) := by
+  rw [createEvm, dite_eq_left nonempty, prepareAuthorizedOpening, bind_map_left]
+  apply congrArg (fun finish => setDelegation env be te paidWrites g >>= finish)
+  funext result
+  cases result <;> rfl
 
 private theorem createEvm_without_authorizations {m : Type → Type} [Monad m] [KeccakQuery m]
     (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment)
@@ -237,5 +289,12 @@ private theorem createEvm_builds_topFrame (env : RunnerEnv Id) (be : BlockEnviro
           ctx frame success
   · exact prepareDispatch_builds_topFrame env be te paidWrites ∅ paid' g world reached
       ctx frame success
+
+#guard
+  let reached : GasMeter := ⟨29, 7, 23, -4, 5, 11⟩
+  let committed := (commitAuthorization reached (by decide)).val
+  (committed.gasLeft, committed.stateGasLeft, committed.stateGasBaseline,
+    committed.refundCounter, committed.stateGasSpilled, committed.stateGasCommittedSpill) ==
+      (29, 7, 7, -4, 0, 16)
 
 end STFSpec.Vm.Runner
