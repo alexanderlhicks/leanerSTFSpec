@@ -283,6 +283,13 @@ execution/fuel/resource/readiness obligations remain open.
 |---|---|---|
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:361–392` and `src/ethereum/forks/amsterdam/state_tracker.py:715–738` at `59c1473d` | Private `finishCodeDeposit` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Consume a settled init result and a supplied outer snapshot. Check and pay in R-CRE-2 order. On success query the exact bytes once and give State the actual answer. Restore the supplied snapshot on ordinary failure. The action and certificate are local to the stage (§7). |
 
+### Supplied private top-level creation
+
+| Pinned EELS source | Lean declaration | Domain, effects and ordered failures |
+|---|---|---|
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:339–359,414–431` at `59c1473d` | Private `prepareTopInit` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Save the outer snapshot, reset the target and use the reached opening to prepare the init call and save its inner snapshot. The top and child paths share the same preparation action and lawful erasure. |
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:359–392,450–469` and `src/ethereum/forks/amsterdam/state_tracker.py:715–738` at `59c1473d` | Private `finishTopCreation` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Settle the supplied init result with the inner snapshot, then run the top deposit. Prior init failure restores the outer snapshot. Deposit denial also restores the outer snapshot and settles the error. Installation uses the returned digest and forwards a reached typed State fault. The result retains its baseline bound. |
+
 ### Supplied private CREATE parent resume
 
 | Pinned EELS source | Lean declaration | Domain, effects and ordered failures |
@@ -468,6 +475,13 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   ordinary frame through its receipt and ordered provider observations. The
   repository does not commit these controls, and `prepareTopDispatch` is
   private.
+
+- **Private top-level creation stages.** Same-file controls check target
+  reset, both snapshots, the transfer and its ordered reads, and each
+  preparation fault position. Deposit controls check installation, prior
+  revert, invalid prefix, both charge failures and a typed installation
+  fault. They compare the complete output bytes and meter, the outer
+  rollback, retained observations and ordered query and read effects.
 
 - **Private ordinary segment.** A same-owner law with `[Monad m]` and
   `[KeccakQuery m]` equates the identity specialization to the complete
@@ -1227,6 +1241,20 @@ for R-CRE-1. A successful call uses that world for `prepareMeteredDispatch`;
 its result carries the original opening frame and reached selection. The
 private handoff leaves execution and final output projection to the caller.
 
+**Private top-level creation stages (supplied).** R-CRE-1 takes the reached
+top context and opening. It shares destination reset and message preparation
+with the nested creation stage. Its lawful erasure keeps the two snapshots,
+complete frame, reached world and failure order. R-CRE-2 takes the supplied
+init result whose baseline fits the transaction reservoir. Settle the init
+against the inner snapshot before deposit. Restore the outer snapshot on a
+prior init failure or a denied deposit, keeping the created observation.
+Apply the existing ordered prefix and size checks, execution charge and
+state charge. Installation uses the bytes of the returned code and the
+digest of its single query. A reached State fault stays in the VM fault
+channel. The lawful erasure keeps the complete settle-then-deposit action,
+including both failure and world observations. Actual init execution and its
+caller projection remain open.
+
 **Authorization recovery (Q129, supplied).** The operation follows the
 R-AUTH-1 branches in `eoa_delegation.py:132–152` at `59c1473d`. The two
 queries consume their supplied answers in order. The first is the signing
@@ -1450,8 +1478,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   supplied settled init result. Run actual init, use the inner snapshot
   for settlement and pass the reached preparation and child result to the
   continuation. Discharge its grant and held-frame premises at the actual
-  caller. Top-level creation and composed source, oracle and resource proofs
-  remain open.
+  caller. For top-level creation, connect the supplied preparation and
+  finish stages to the actual init executor and output projection. Their
+  composed source, oracle and resource proofs remain open.
 
 - **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. End-to-end F11 and G2–G7 proofs remain open, including exhaustion unreachability.
 

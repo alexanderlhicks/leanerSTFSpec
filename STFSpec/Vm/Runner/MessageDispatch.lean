@@ -730,19 +730,21 @@ private def resetCreationDestination {m : Type → Type} [Monad m] (target : Add
   liftState (markAccountCreated target)
   liftState (incrementNonce target)
 
+private def prepareCreationFrame {m : Type → Type} [Monad m]
+    (ctx : FrameCtx) (opening : Frame) : VmM m (PreparedCreation opening) := fun world ↦
+  let outer := copyTxState world.tx
+  let action := resetCreationDestination ctx.currentTarget >>= fun _ =>
+    prepareCertified ctx opening >>= fun message => pure (PreparedCreation.mk outer message)
+  action.run world
+
 /-- Save the outer creation snapshot, reset the destination, then prepare the
 actual child call. The transfer helper supplies the inner snapshot. -/
 private def prepareCreationChild {m : Type → Type} [Monad m]
     (ctx : FrameCtx) (parent : Frame) (request : CreateRequest)
     (depth : ctx.depth < STACK_DEPTH_LIMIT) :
     VmM m (PreparedCreation (childFrame parent request.gas request.stateGasReservoir)) :=
-  fun world ↦
-    let outer := copyTxState world.tx
-    let action := resetCreationDestination request.contractAddress >>= fun _ =>
-      prepareCertified (childCtxOfCreate ctx request depth)
-        (childFrame parent request.gas request.stateGasReservoir) >>= fun message =>
-      pure (PreparedCreation.mk outer message)
-    action.run world
+  prepareCreationFrame (childCtxOfCreate ctx request depth)
+    (childFrame parent request.gas request.stateGasReservoir)
 
 private def runCreationAction {m : Type → Type} {α : Type} (action : VmM m α)
     (world : VmWorld m) :
@@ -766,31 +768,30 @@ private def eraseCreationResult {m : Type → Type} {opening : Frame}
     Except VmFault (RawCreation × VmWorld m) :=
   result.map fun (p, reached) => ((p.outer, p.message.erase), reached)
 
-private def rawCreationChild {m : Type → Type} [Monad m]
-    (ctx : FrameCtx) (parent : Frame) (request : CreateRequest)
-    (depth : ctx.depth < STACK_DEPTH_LIMIT) : VmM m RawCreation := fun world ↦
+private def rawCreationFrame {m : Type → Type} [Monad m]
+    (ctx : FrameCtx) (entry : Frame) : VmM m RawCreation := fun world ↦
   let outer := copyTxState world.tx
-  let action := resetCreationDestination request.contractAddress >>= fun _ =>
-    prepareMessageTransfer (childCtxOfCreate ctx request depth)
-      (childFrame parent request.gas request.stateGasReservoir) >>= fun message =>
-    pure (outer, message)
+  let action := resetCreationDestination ctx.currentTarget >>= fun _ =>
+    prepareMessageTransfer ctx entry >>= fun message => pure (outer, message)
   action.run world
 
-private theorem prepareCreationChild_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+private def rawCreationChild {m : Type → Type} [Monad m]
     (ctx : FrameCtx) (parent : Frame) (request : CreateRequest)
-    (depth : ctx.depth < STACK_DEPTH_LIMIT) (world : VmWorld m) :
-    eraseCreationResult <$>
-        runCreationAction (prepareCreationChild ctx parent request depth) world =
-      runCreationAction (rawCreationChild ctx parent request depth) world := by
-  let childCtx := childCtxOfCreate ctx request depth
-  let entry := childFrame parent request.gas request.stateGasReservoir
+    (depth : ctx.depth < STACK_DEPTH_LIMIT) : VmM m RawCreation :=
+  rawCreationFrame (childCtxOfCreate ctx request depth)
+    (childFrame parent request.gas request.stateGasReservoir)
+
+private theorem prepareCreationFrame_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (entry : Frame) (world : VmWorld m) :
+    eraseCreationResult <$> runCreationAction (prepareCreationFrame ctx entry) world =
+      runCreationAction (rawCreationFrame ctx entry) world := by
   let outer := copyTxState world.tx
   change eraseCreationResult <$> runCreationAction
-      (resetCreationDestination request.contractAddress >>= fun _ =>
-        prepareCertified childCtx entry >>= fun msg =>
+      (resetCreationDestination ctx.currentTarget >>= fun _ =>
+        prepareCertified ctx entry >>= fun msg =>
           pure (PreparedCreation.mk outer msg)) world =
-    runCreationAction (resetCreationDestination request.contractAddress >>= fun _ =>
-      prepareMessageTransfer childCtx entry >>= fun msg => pure (outer, msg)) world
+    runCreationAction (resetCreationDestination ctx.currentTarget >>= fun _ =>
+      prepareMessageTransfer ctx entry >>= fun msg => pure (outer, msg)) world
   rw [runCreationBind, runCreationBind]
   simp only [map_eq_pure_bind, bind_assoc]
   congr 1
@@ -801,9 +802,9 @@ private theorem prepareCreationChild_erases {m : Type → Type} [Monad m] [Lawfu
     rw [runCreationBind, runCreationBind]
     let eraseMessage := fun r : Except VmFault (PreparedMessage entry × VmWorld m) =>
       r.map fun v => (v.1.erase, v.2)
-    have erased : eraseMessage <$> runCreationAction (prepareCertified childCtx entry) reset =
-        runCreationAction (prepareMessageTransfer childCtx entry) reset :=
-      prepareCertified_erases childCtx entry reset
+    have erased : eraseMessage <$> runCreationAction (prepareCertified ctx entry) reset =
+        runCreationAction (prepareMessageTransfer ctx entry) reset :=
+      prepareCertified_erases ctx entry reset
     rw [← erased]
     simp only [map_eq_pure_bind, bind_assoc]
     congr 1
@@ -811,6 +812,15 @@ private theorem prepareCreationChild_erases {m : Type → Type} [Monad m] [Lawfu
     rcases transferResult with failure | ⟨prepared, reached⟩ <;>
       simp only [eraseMessage, runCreationAction, StateT.run_pure, ExceptT.run_pure,
         pure_bind, eraseCreationResult, Except.map]
+
+private theorem prepareCreationChild_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (parent : Frame) (request : CreateRequest)
+    (depth : ctx.depth < STACK_DEPTH_LIMIT) (world : VmWorld m) :
+    eraseCreationResult <$>
+        runCreationAction (prepareCreationChild ctx parent request depth) world =
+      runCreationAction (rawCreationChild ctx parent request depth) world :=
+  prepareCreationFrame_erases (childCtxOfCreate ctx request depth)
+    (childFrame parent request.gas request.stateGasReservoir) world
 
 private theorem resetCreationDestination_receipts (target : Address) (before reset : VmWorld Id)
     (ran : runCreationAction (resetCreationDestination target) before = .ok ((), reset)) :
@@ -2423,5 +2433,223 @@ private def topOrdinaryPreparedFields : Option (List Nat × List (List UInt8 × 
   some ([19, 0, 48, 0, 1, 27, 18], [targetRead, targetRead, targetRead, callerRead, targetRead])
 
 end TopOrdinaryControls
+
+/-- Save the outer creation snapshot before the destination reset and capture
+the inner snapshot during the subsequent message preparation.
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:341–358,414–431`. -/
+private def prepareTopInit {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
+    VmM m (PreparedCreation opening) :=
+  prepareCreationFrame ctx opening
+
+private theorem prepareTopInit_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening : Frame) (world : VmWorld m) :
+    eraseCreationResult <$> runCreationAction (prepareTopInit ctx opening) world =
+      runCreationAction (rawCreationFrame ctx opening) world :=
+  prepareCreationFrame_erases ctx opening world
+
+/-- Apply the top-level deposit at the reached meter. The continuation may
+carry its baseline equality forward to the output projection.
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:359–392`. -/
+private def finishTopCodeDepositWith {m : Type → Type} [Monad m] [KeccakQuery m] {α : Type}
+    (cfg : VmConfig) (target : Address) (outer : TxRevertible) (raw : FrameResult)
+    (finish : (result : FrameResult) →
+      result.frame.gasMeter.stateGasBaseline = raw.frame.gasMeter.stateGasBaseline → α) : VmM m α := do
+  match raw.error with
+  | some _ =>
+    liftState (restoreTxState outer)
+    pure (finish raw rfl)
+  | none =>
+    match charged : chargeCodeDeposit (.ofConfig cfg) raw.output raw.frame.gasMeter with
+    | .error (failure, reached) =>
+      let facts := charged ▸ charge_code_deposit_facts (.ofConfig cfg) raw.output raw.frame.gasMeter
+      let failed : FrameResult := ⟨{raw.frame with gasMeter := reached}, raw.output, some (.halt failure)⟩
+      settleTopMessageWith outer failed fun settled baseline => finish settled (baseline.trans facts.baseline)
+    | .ok paid =>
+      let facts := charged ▸ charge_code_deposit_facts (.ofConfig cfg) raw.output raw.frame.gasMeter
+      let code := raw.output.toByteArray
+      let digest ← KeccakQuery.keccak (m := VmM m) code
+      liftState (setCode target code digest)
+      pure (finish ⟨{raw.frame with gasMeter := paid}, raw.output, none⟩ facts.baseline)
+
+private def finishTopCodeDeposit {m : Type → Type} [Monad m] [KeccakQuery m]
+    (cfg : VmConfig) (target : Address) (outer : TxRevertible) (raw : FrameResult) : VmM m FrameResult :=
+  finishTopCodeDepositWith cfg target outer raw fun result _ => result
+
+private def finishTopCreation {m : Type → Type} [Monad m] [KeccakQuery m]
+    (cfg : VmConfig) (target : Address) (inner outer : TxRevertible) {reservoir : Nat}
+    (raw : TopMessageTerminal reservoir) : VmM m (TopMessageTerminal reservoir) := do
+  let settled ← settleTopMessageWith inner raw.val
+    fun result baseline => (⟨result, baseline⟩ : {r : FrameResult //
+      r.frame.gasMeter.stateGasBaseline = raw.val.frame.gasMeter.stateGasBaseline})
+  finishTopCodeDepositWith cfg target outer settled.val fun result baseline =>
+    ⟨result, by rw [baseline, settled.property]; exact raw.property⟩
+
+private theorem settleTopMessageWith_map {m : Type → Type} [Monad m] [LawfulMonad m] {α β : Type}
+    (saved : TxRevertible) (raw : FrameResult)
+    (finish : (settled : FrameResult) → settled.frame.gasMeter.stateGasBaseline =
+      raw.frame.gasMeter.stateGasBaseline → α) (erase : α → β) :
+    erase <$> settleTopMessageWith (m := m) saved raw finish =
+      settleTopMessageWith saved raw (fun settled baseline => erase (finish settled baseline)) := by
+  unfold settleTopMessageWith
+  split <;> simp only [map_bind, map_pure]
+
+private theorem finishTopCodeDepositWith_map {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m] {α β : Type} (cfg : VmConfig) (target : Address) (outer : TxRevertible)
+    (raw : FrameResult) (finish : (result : FrameResult) →
+      result.frame.gasMeter.stateGasBaseline = raw.frame.gasMeter.stateGasBaseline → α) (erase : α → β) :
+    erase <$> finishTopCodeDepositWith (m := m) cfg target outer raw finish =
+      finishTopCodeDepositWith cfg target outer raw (fun result baseline => erase (finish result baseline)) := by
+  unfold finishTopCodeDepositWith
+  split
+  · simp only [map_bind, map_pure]
+  · split
+    · simp only [settleTopMessageWith_map]
+    · simp only [map_bind, map_pure]
+
+private theorem finishTopCreation_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (cfg : VmConfig) (target : Address) (inner outer : TxRevertible) {reservoir : Nat}
+    (raw : TopMessageTerminal reservoir) :
+    Subtype.val <$> finishTopCreation (m := m) cfg target inner outer raw =
+      (settleTopMessage inner raw.val >>= finishTopCodeDeposit cfg target outer) := by
+  unfold finishTopCreation
+  simp only [map_bind, finishTopCodeDepositWith_map]
+  have noCertificate := settleTopMessageWith_map (m := m) inner raw.val
+    (fun result baseline => (⟨result, baseline⟩ : {r : FrameResult //
+      r.frame.gasMeter.stateGasBaseline = raw.val.frame.gasMeter.stateGasBaseline})) Subtype.val
+  change _ = settleTopMessage inner raw.val at noCertificate
+  rw [← noCertificate, bind_map_left]
+  rfl
+
+private theorem finishTopCreation_run {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (cfg : VmConfig) (target : Address) (inner outer : TxRevertible) {reservoir : Nat}
+    (raw : TopMessageTerminal reservoir) (world : VmWorld m) :
+    (fun outcome : Except VmFault (TopMessageTerminal reservoir × VmWorld m) =>
+      outcome.map fun (result, reached) => (result.val, reached)) <$>
+        ((finishTopCreation cfg target inner outer raw).run world).run =
+      (((settleTopMessage inner raw.val >>= finishTopCodeDeposit cfg target outer).run world).run) := by
+  rw [← finishTopCreation_erases cfg target inner outer raw]
+  rw [StateT.run_map, ExceptT.run_map]
+
+section TopCreationControls
+
+private local instance : KeccakQuery DepositProbe where
+  keccak bytes := do
+    modify (· ++ [.keccak bytes.toList])
+    pure returnedDigest
+
+private local instance : BEq DepositEvent where
+  beq
+    | .keccak a, .keccak b => a == b
+    | .account a, .account b => a == b
+    | _, _ => false
+
+private def topInitControl (targetFault senderFault : Bool) :=
+  let target := preparationTarget false
+  let code := (preparationReq false 2).initCode
+  let ctx := {testContext ctlCfg none false with
+    caller := preparationSender, currentTarget := target, value := U256.ofNat 2,
+    callData := Bytes.empty, code, jumpdests := validJumpDestinations code}
+  let opening := depositFrame ⟨103, 37, 41, 5, 6, 0⟩
+  let world := preparationWorld false targetFault senderFault
+  (runCreationAction (prepareTopInit ctx opening) world).run []
+
+private def topInitSuccess : Bool :=
+  match topInitControl false false with
+  | (.ok (prepared, reached), trace) =>
+    let target := preparationTarget false
+    let snapshot := prepared.message.snapshot
+    let opening := prepared.message.frame
+    let codeWrites := reached.tx.rev.codeWrites
+    trace == [37, 19] &&
+    (prepared.outer.storageWrites[target]?).any (fun slots =>
+      slots[preparationKey]? == some (U256.ofNat 91)) &&
+    (prepared.outer.accountWrites[target]?).isNone &&
+    !prepared.outer.storageClears.contains target &&
+    snapshot.storageClears.contains target &&
+    (snapshot.storageWrites[target]?).isNone &&
+    (preparationAccount snapshot target).any (fun a => a.nonce == 1 && a.balance.toNat == 5) &&
+    (preparationAccount reached.tx.rev target).any (fun a => a.nonce == 1 && a.balance.toNat == 7) &&
+    (preparationAccount reached.tx.rev preparationSender).any
+      (fun a => a.nonce == 6 && a.balance.toNat == 69) &&
+    reached.tx.obs.createdAccounts.contains target &&
+    reached.tx.obs.storageReads.contains (target, preparationKey) &&
+    opening.pc == 3 && opening.logs.toList.length == 1 && opening.returnData.toList == [0x73] &&
+    meterFields opening.gasMeter == (103, 37, 41, 5, 6, 0) && codeWrites.isEmpty
+  | _ => false
+
+private theorem topInit_firstFault :
+    (topInitControl true true).1 = .error (.state (.witness preparationWitness)) ∧
+      (topInitControl true true).2 = [37] :=
+  ⟨rfl, rfl⟩
+
+private theorem topInit_transferFault :
+    (topInitControl false true).1 = .error (.state (.witness preparationWitness)) ∧
+      (topInitControl false true).2 = [37, 19] :=
+  ⟨rfl, rfl⟩
+
+#guard topInitSuccess
+
+private def runTopDepositControl (deny : Bool) (gas : Nat) (code : List UInt8)
+    (error : Option FrameError) :=
+  let outer := depositWorld deny
+  let inner := {outer with tx.rev.storageClears := outer.tx.rev.storageClears.insert depositTarget}
+  let reached := {inner with tx.obs.createdAccounts := inner.tx.obs.createdAccounts.insert depositTarget}
+  let terminal : TopMessageTerminal 17 := ⟨⟨depositFrame ⟨gas, 0, 17, -3, 2, 11⟩,
+    Bytes.ofList code, error⟩, Nat.le_refl _⟩
+  let action := finishTopCreation ctlCfg depositTarget (copyTxState inner.tx) (copyTxState outer.tx) terminal
+  ((action.run reached).run).run []
+
+private def topDepositSuccess : Bool :=
+  match runTopDepositControl false 2000 [0x2a] none with
+  | (.ok (done, world), trace) =>
+    let g := done.val.frame.gasMeter
+    let account := (world.tx.rev.accountWrites[depositTarget]?).join
+    let code := world.tx.rev.codeWrites[returnedDigest]?
+    trace == [.keccak [0x2a], .account depositTarget] &&
+    done.val.error.isNone && done.val.output.toList == [0x2a] &&
+    done.val.frame.returnData.toList == [0x73] &&
+    g.gasLeft == 464 && g.stateGasLeft == 0 && g.stateGasBaseline == 17 &&
+    g.refundCounter == -3 && g.stateGasSpilled == 1532 && g.stateGasCommittedSpill == 11 &&
+    account.any (fun a => a.nonce == 5 && a.balance.toNat == 71 && a.codeHash == returnedDigest) &&
+    code.any (fun b => b.toList == [0x2a]) &&
+    decide (depositTarget ∈ world.tx.obs.createdAccounts) &&
+    decide (depositTarget ∈ world.tx.rev.storageClears) &&
+    decide (depositOther ∈ world.tx.rev.storageClears)
+  | _ => false
+
+private def topDepositRollback (gas : Nat) (code : List UInt8) (error : Option FrameError)
+    (expected : FrameError) (output : List UInt8) (left : Nat) : Bool :=
+  match runTopDepositControl true gas code error with
+  | (.ok (done, world), trace) =>
+    let g := done.val.frame.gasMeter
+    let rightError := match done.val.error, expected with
+      | some .revert, .revert => true
+      | some (.halt .outOfGas), .halt .outOfGas => true
+      | some (.halt .invalidContractPrefix), .halt .invalidContractPrefix => true
+      | _, _ => false
+    trace.isEmpty && rightError && done.val.output.toList == output &&
+    done.val.frame.returnData.toList == [0x73] &&
+    g.gasLeft == left && g.stateGasBaseline == 17 && g.stateGasLeft == 17 &&
+    g.refundCounter == 0 && g.stateGasSpilled == 0 && g.stateGasCommittedSpill == 11 &&
+    decide (depositTarget ∈ world.tx.obs.createdAccounts) &&
+    !decide (depositTarget ∈ world.tx.rev.storageClears) &&
+    decide (depositOther ∈ world.tx.rev.storageClears) &&
+    (world.tx.rev.accountWrites[depositTarget]?).isNone && world.tx.rev.codeWrites.isEmpty
+  | _ => false
+
+private def topDepositWitnessFault : Bool :=
+  match runTopDepositControl true 2000 [0x2a] none with
+  | (.error (.state (.witness (.missing (.node missing)))), trace) =>
+    missing == depositHash 37 && trace == [.keccak [0x2a], .account depositTarget]
+  | _ => false
+
+#guard topDepositSuccess
+#guard topDepositRollback 301 [0xef, 0x71] (some .revert) .revert [0xef, 0x71] 303
+#guard topDepositRollback 0 [0xef] none (.halt .invalidContractPrefix) [] 0
+#guard topDepositRollback 5 [0x2a] none (.halt .outOfGas) [] 0
+#guard topDepositRollback 1535 [0x2a] none (.halt .outOfGas) [] 0
+#guard topDepositWitnessFault
+
+end TopCreationControls
 
 end STFSpec.Vm.Runner.Internal
