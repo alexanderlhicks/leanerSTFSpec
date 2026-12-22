@@ -1589,7 +1589,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Raw block.** The four-field R-BLK carrier and private facade clients are
   supplied (§§3–5 and 7). The private `prepareBlockEntry` validates the
-  header and rejects ommers. Block codecs, body processing, Q53 root inputs
+  header and rejects ommers. The receipt-certified body entry can supply the
+  empty receipt provenance and initial cumulative gas proof. The production
+  body, transport of these proofs through it, block codecs, Q53 root inputs
   and guest integration remain open.
 
 - **Block chain history.** The raw carrier and recent hash action are
