@@ -527,9 +527,12 @@ The historical storage baseline repeats work that the source shares by root
   same root on a hit as a fresh account prerequisite would supply.
   `cachedProvider_getCode_run` gives the complete code result and cache.
   A failed acquisition keeps the memo and precedes the key hash (W2).
-  Compose the read laws with the concrete runtime to prove the ordered
-  comparison from an empty cache. W6 replay acquisitions stay fresh, and its
-  prerequisite and original-account reads still use W3. Q55 owns the
+  `exactReadObservations_fromEmpty` composes these laws for finite read
+  programs from an empty cache. Each next request can depend on the complete
+  preceding reply. The cached run and fresh run give the same final value
+  and ordered request/reply list, and the reached cache stays sound. Whole
+  runtime composition remains open. W6 replay acquisitions stay fresh, and
+  its prerequisite and original-account reads still use W3. Q55 owns the
   generic query-effect comparison.
 - [C] **Order laws.** Prove the reached F7 comparison for step 3 under W8 and establish step-1 independence. Slot iteration uses the diff's stored order within the nonzero and zero groups.
 
@@ -591,8 +594,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   execution with the selected W6 action. Prove the
   complete ordered comparison with the mathematical `PreState Id`. The
   concrete local read laws now preserve the address and trie memo invariant
-  and give the fresh account and storage results. Prove the reached runtime
-  composition and rollback scope. Keep W6 replay acquisitions fresh. Outer
+  and give the fresh account and storage results. Finite response-dependent
+  read programs also preserve the memo invariant and agree on every ordered
+  request and reply. Prove the reached runtime composition and rollback
+  scope. Keep W6 replay acquisitions fresh. Outer
   runtime construction and projection, relative costs, replacement checks,
   backend availability and W1/S2 remain open.
 - **Witness read error projection (W3–W4, Q145).** The private readers supply

@@ -616,6 +616,147 @@ private theorem providerAccount_result (ctx : ReadContext) (parent : Hash32) (co
   exact (readAccount_result ctx parent address (ProviderReadCache.addresses cache)
     (ProviderReadCache.tries cache) sound.2).1
 
+/-- A finite sequence of reads. Each next request can depend on the complete previous reply. -/
+private inductive ReadProgram (α : Type) where
+  | done (value : α)
+  | account (address : Address) (next : Except WitnessError (Option Account) → ReadProgram α)
+  | storage (address : Address) (slot : Bytes32) (next : Except WitnessError U256 → ReadProgram α)
+  | code (digest : Hash32) (next : Except WitnessError ByteArray → ReadProgram α)
+
+/-- One read request and its complete reply. -/
+private inductive ReadObservation where
+  | account (address : Address) (answer : Except WitnessError (Option Account))
+  | storage (address : Address) (slot : Bytes32) (answer : Except WitnessError U256)
+  | code (digest : Hash32) (answer : Except WitnessError ByteArray)
+
+private def recordReads {α : Type} (previous : List ReadObservation) :
+    ReadProgram α → ReadProgram (α × List ReadObservation)
+  | .done value => .done (value, previous.reverse)
+  | .account address next =>
+    .account address (fun answer => recordReads (.account address answer :: previous) (next answer))
+  | .storage address slot next =>
+    .storage address slot (fun answer => recordReads (.storage address slot answer :: previous) (next answer))
+  | .code digest next =>
+    .code digest (fun answer => recordReads (.code digest answer :: previous) (next answer))
+
+private def withReadObservations {α : Type} (program : ReadProgram α) : ReadProgram (α × List ReadObservation) :=
+  recordReads [] program
+
+
+private def runCached {α : Type} (ctx : ReadContext) (parent : Hash32) (codes : CodeDB) (root : RootProvider) :
+    ReadProgram α → StateM ProviderReadCache α
+  | .done value => pure value
+  | .account address next => do
+    let answer ← (cachedProvider ctx parent codes root).getAccount? address
+    runCached ctx parent codes root (next answer)
+  | .storage address slot next => do
+    let answer ← (cachedProvider ctx parent codes root).getStorage address slot
+    runCached ctx parent codes root (next answer)
+  | .code digest next => do
+    let answer ← (cachedProvider ctx parent codes root).getCode digest
+    runCached ctx parent codes root (next answer)
+
+private def runFresh {α : Type} (ctx : ReadContext) (parent : Hash32) (codes : CodeDB) : ReadProgram α → α
+  | .done value => value
+  | .account address next => runFresh ctx parent codes (next (freshAccountRead ctx parent address).1)
+  | .storage address slot next => runFresh ctx parent codes (next (coldStorage ctx parent address slot))
+  | .code digest next => runFresh ctx parent codes (next (codes.getCode (ReadContext.consts ctx) digest))
+
+/-- Starting with a sound cache, the cached program returns the fresh result and leaves a sound cache. -/
+private theorem exactReadProgram {α : Type} (ctx : ReadContext) (parent : Hash32) (codes : CodeDB) (root : RootProvider)
+    (program : ReadProgram α) (cache : ProviderReadCache) (sound : ProviderReadCache.Sound ctx parent cache) :
+    let reached := (runCached ctx parent codes root program).run cache
+    reached.1 = runFresh ctx parent codes program ∧ ProviderReadCache.Sound ctx parent reached.2 := by
+  induction program generalizing cache with
+  | done value => exact ⟨rfl, sound⟩
+  | account address next ih =>
+    let reached := ((cachedProvider ctx parent codes root).getAccount? address).run cache
+    have agrees := providerAccount_result ctx parent codes root address cache sound
+    have preserved := providerAccount_sound ctx parent codes root address cache sound
+    change reached.1 = (freshAccountRead ctx parent address).1 at agrees
+    change ProviderReadCache.Sound ctx parent reached.2 at preserved
+    simp only [runCached, runFresh, StateT.run_bind]
+    rw [← agrees]
+    exact ih reached.1 reached.2 preserved
+  | storage address slot next ih =>
+    let reached := ((cachedProvider ctx parent codes root).getStorage address slot).run cache
+    have agrees := providerStorage_result ctx parent codes root address slot cache sound
+    have preserved := providerStorage_sound ctx parent codes root address slot cache sound
+    change reached.1 = coldStorage ctx parent address slot at agrees
+    change ProviderReadCache.Sound ctx parent reached.2 at preserved
+    simp only [runCached, runFresh, StateT.run_bind]
+    rw [← agrees]
+    exact ih reached.1 reached.2 preserved
+  | code digest next ih =>
+    have exactCode := cachedProvider_getCode_run ctx parent codes root digest cache
+    simp only [runCached, runFresh, StateT.run_bind, exactCode]
+    exact ih _ cache sound
+
+private theorem exactReadProgram_fromEmpty {α : Type} (ctx : ReadContext) (parent : Hash32) (codes : CodeDB)
+    (root : RootProvider) (program : ReadProgram α) :
+    let reached := (runCached ctx parent codes root program).run ProviderReadCache.empty
+    reached.1 = runFresh ctx parent codes program ∧ ProviderReadCache.Sound ctx parent reached.2 :=
+  exactReadProgram ctx parent codes root program ProviderReadCache.empty
+    (providerReadCache_empty_sound ctx parent)
+
+/-- From an empty cache, the cached program and the fresh program agree on the result and all ordered replies. -/
+private theorem exactReadObservations_fromEmpty {α : Type} (ctx : ReadContext) (parent : Hash32) (codes : CodeDB)
+    (root : RootProvider) (program : ReadProgram α) :
+    let traced := withReadObservations program
+    let reached := (runCached ctx parent codes root traced).run ProviderReadCache.empty
+    reached.1 = runFresh ctx parent codes traced ∧ ProviderReadCache.Sound ctx parent reached.2 :=
+  exactReadProgram_fromEmpty ctx parent codes root (withReadObservations program)
+
+private def emptyReadProgramControl : Bool :=
+  let consts := HashConsts.query (m := Id)
+  let ctx : ReadContext := ⟨consts, ⟨∅⟩⟩
+  let address := Address.ofNat 23
+  let slot : Bytes32 := FixedBytes.ofNat 7
+  let parent := consts.emptyTrieRoot
+  let program : ReadProgram Bool := .account address fun result =>
+    match result with
+    | .ok none => .storage address slot fun answer =>
+      match answer with
+      | .ok word => if word = U256.zero then .code consts.emptyCodeHash fun code =>
+          match code with
+          | .ok bytes => .done bytes.isEmpty
+          | .error _ => .done false
+        else .done false
+      | .error _ => .done false
+    | _ => .done false
+  let ((value, observations), reached) :=
+    (runCached ctx parent ⟨∅⟩ (fun _ => pure (.ok parent)) (withReadObservations program)).run ProviderReadCache.empty
+  match observations with
+  | [.account account (.ok none), .storage storage observedSlot (.ok word), .code digest (.ok code)] =>
+    value && account == address && storage == address && observedSlot == slot && word == U256.zero &&
+      digest == consts.emptyCodeHash && code.isEmpty && reached.addresses[address]? == some parent && reached.tries.size == 1
+  | _ => false
+
+private def failedReadProgramControl : Bool :=
+  let ctx : ReadContext := ⟨HashConsts.query (m := Id), ⟨∅⟩⟩
+  let address := Address.ofNat 23
+  let slot : Bytes32 := FixedBytes.ofNat 7
+  let parent := Hash32.ofBytes32 (FixedBytes.ofNat 19)
+  let digest := Hash32.ofBytes32 (FixedBytes.ofNat 29)
+  let program : ReadProgram Bool := .storage address slot fun result =>
+    match result with
+    | .error (.missing (.node missing)) => if missing == parent then .code digest fun code =>
+        match code with
+        | .error (.missing (.code unavailable)) => .done (unavailable == digest)
+        | _ => .done false
+      else .done false
+    | _ => .done false
+  let ((value, observations), reached) :=
+    (runCached ctx parent ⟨∅⟩ (fun _ => pure (.ok parent)) (withReadObservations program)).run ProviderReadCache.empty
+  match observations with
+  | [.storage storage observedSlot (.error (.missing (.node missing))), .code observedDigest (.error (.missing (.code unavailable)))] =>
+    value && storage == address && observedSlot == slot && missing == parent && observedDigest == digest &&
+      unavailable == digest && reached.addresses[address]?.isNone && reached.tries.isEmpty
+  | _ => false
+
+#guard emptyReadProgramControl
+#guard failedReadProgramControl
+
 /-! W6 steps 1 and 2. B1 supplies storage order, Q145 owns the account
 prerequisite and Q146 owns the fresh replay acquisitions.
 EELS `src/ethereum/forks/amsterdam/witness_state.py:139–178` at the pin. -/
