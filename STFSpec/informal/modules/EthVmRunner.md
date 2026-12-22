@@ -1,6 +1,6 @@
 # `EthVmRunner`: message-call and create execution, child frames, precompile dispatch, termination
 
-*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, raw precompile adapter, local Q138 precompile adapter, private message selection and nested creation stages, top-level value-transfer charge, authorization fold, top-level frame preparation with the shared Q132 price, local checked preparation rollback (Q137), checked post-dispatch output projection (R-TOP-3), private top dispatch and private ordinary segment supplied. Date: 2026-12-14. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, raw precompile adapter, local Q138 precompile adapter, private message selection and nested creation stages, top-level value-transfer charge, authorization fold, top-level frame preparation with the shared Q132 price, local checked preparation rollback (Q137), checked post-dispatch output projection (R-TOP-3), private top dispatch, private ordinary segment and private top message settlement supplied. Date: 2026-12-22. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F3, F8, F10, F11, F12, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D13, D14, D17, D22, D23, D24, D26 · questions: B11/Q28, B12/Q4, B14, F11, Q6/Q20, Q83, Q91, Q108, Q121, Q129, Q137, Q138.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference not yet checked by proof or execution. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -953,9 +953,11 @@ Halt uses the same restoration before `forfeitRemainingGas`, clears the
 result output and preserves the frame's separate return data. Both branches
 retain the original error. The baseline and committed spill agree with the
 incoming meter on all results. At zero committed spill, the complete `Id`
-action agrees with `settleNonTop` after erasing its child proof. The caller
-must still select the pre-transfer snapshot and supply the reached terminal
-result once. Trace emission and projection from the composed caller remain open.
+action agrees with `settleNonTop` after erasing its child proof.
+
+The caller must still select the pre-transfer snapshot and supply the reached
+terminal result once. Trace emission and projection from the composed caller
+remain open.
 
 **Private nested creation preparation (supplied).** The stage takes the held
 parent frame, the creation request and its existing depth proof. It saves the
@@ -1447,10 +1449,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   top preparation and supply the returned baseline proof for the other
   dispatch routes. Private top message settlement clears the refund on
   failure. Wire it to the checked caller with its pre-transfer snapshot.
-  Establish whether the fault is reachable
-  after an actual successful return (EthVmCore §10). The preparation cast
-  at `interpreter.py:279` still executes, but its failure is unreachable as
-  R-TOP-2 explains.
+  Establish whether the fault is reachable after an actual successful
+  return (EthVmCore §10). The preparation cast at `interpreter.py:279`
+  still executes, but its failure is unreachable as R-TOP-2 explains.
 - **Host resources.** Gas and fuel do not bound Lean stack depth, allocation or zkVM cycles (ARCHITECTURE §4). 1025 nested runner activations in compiled Lean have not been measured. In the guest process the Python recursion limit is 100,000 (py_ecc raises it; `import ethereum` alone gives 12,288, `src/ethereum/__init__.py:28–30`); deeper host limits are DISC-001 territory (O12).
 - **`move_ether` preconditions**: the sender-balance assertion in EthState's `move_ether` is unreachable only because of preflight checks (CALL/CREATE) and transaction validation (top level). EthVmRunner owns the CALL/CREATE caller proof; EthBlock owns the top-level admission proof; both consume EthState's checked `moveEther` contract. Record both proofs before treating the assertion as unreachable.
 - **System transactions** (`fork.py:724–780`) run with 30 M execution gas and a 16-SSTORE reservoir; `phiBudget` gives ≈ 3·10⁷ fuel, which is fine as a bound but the error path (`fork.py:715–719` raises on a failed system call) belongs to EthBlock.
