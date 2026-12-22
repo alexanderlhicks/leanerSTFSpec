@@ -8,8 +8,8 @@ Block access list records have forward RLP models and a typed hash. The BAL buil
 The raw block output, accumulator, raw block chain, recent hash helper and raw chain context are supplied. The transaction access entry, five decoded transaction records and two transaction sums are supplied.
 The raw block configuration with the F8 deposit event topic and request tags, runner environment projection and raw intrinsic gas cost carrier are supplied. The Q141 typed header readers and the Q144 produced-receipt certificate and private scanner are supplied.
 Calldata token count, deposit extraction, requests hash, logs bloom, both execution gas-fee calculations and the standalone header gas-limit and base-fee helpers are supplied.
-Standalone intrinsic pricing, static admission, receipt production and envelope codecs, the nonce check, access-list classification, and transaction envelope codecs and hashes are supplied. Private checked entry and commitment composition is supplied around a caller-supplied body. Complete block execution remains open.
-Date: 2026-12-21. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+Standalone intrinsic pricing, static admission, receipt production and envelope codecs, the nonce check, access-list classification, and transaction envelope codecs and hashes are supplied. Private checked entry and commitment composition is supplied around a caller-supplied body. The private transaction entry supplies R-PT steps 1–3. Complete block execution remains open.
+Date: 2026-12-22. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q106, Q110, Q111, Q112, Q113, Q114, Q118, Q119, Q121, Q125, Q134, Q141, Q144.*
 
 Conventions. Line references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** means read in the pinned source; **[I]** means an inference that has not been checked by running code. EELS `Uint` is `Nat`; `U64`, `U256`, `U32` are the `EthBase` fixed-width types. In `ethereum-types` 0.4.1, fixed-width constructors, `+` and `*` **raise `OverflowError`** when out of range, and every unsigned `-` raises when the result would be negative (`ethereum_types/numeric.py:44–47, 103–128`) [V]. Nothing wraps unless it calls `wrapping_*`. Where such a raise is reachable, this spec names it as an explicit constructor (§2.12). EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -368,7 +368,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::process_general_purpose_requests` | 855 | `processGeneralPurposeRequests` | EIP-7685 + EIP-8282 |
 | `forks/amsterdam/fork.py::update_sender_state` | 924 | `updateSenderState` |  |
 | `forks/amsterdam/fork.py::disburse_gas_fees` | 965 | `disburseGasFees` |  |
-| `forks/amsterdam/fork.py::process_transaction` | 1004 | `processTransaction` | Unimplemented. R-PT admits the chain ID before R-CT |
+| `forks/amsterdam/fork.py::process_transaction` | 1034–1049 | Private `prepareIndexedTransaction` in `STFSpec/Block/ApplyBody.lean` | Supplies R-PT steps 1–3. Registration sets the index and appends the dense transaction value before the chain-ID guard. R-CT and the production body binding remain open (§§4 and 7). |
 | `forks/amsterdam/fork.py::process_withdrawals` | 1096–1115 | `processWithdrawals` and private `applyWithdrawalBatch` | The private worker supplies ordered withdrawal values and credits, one BAL update at the supplied index, and one incorporation. The body caller still supplies the selected scale, installs `n + 1` and attaches the encoded array (§§4 and 7). |
 | `forks/amsterdam/fork.py::check_gas_limit` | 1118 | `STFSpec.Block.checkGasLimit` | Discharged on the Q103 positive-factor domain. See the source-to-Lean row below. |
 | `forks/amsterdam/blocks.py::Withdrawal` | 38–66 | `Withdrawal` | raw carrier, forward RLP model and certified SSZ dictionary supplied below |
@@ -401,7 +401,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/transactions.py::calculate_effective_gas_price` | 811–837 | `calculateEffectiveGasPrice` (Q106) | Supplied through the Block facade. Section 7 gives the whole result law. The inclusion caller maps any local price error at the actual index (§2.12). |
 | `forks/amsterdam/transactions.py::calculate_max_gas_fee` | 840–847 | `calculateMaxGasFee : Transaction → Nat → Nat` | **Discharged.** Accept every raw decoded variant and supplied natural execution gas limit. Return the exact limit times the selected cap, with no state effects or failure. Private whole-result equations and complete pinned comparisons are in §§4 and 7. R-CT passes the stored gas as the limit at `fork.py:551`. |
 | `forks/amsterdam/transactions.py::check_nonce` | 850–857 | `checkNonce : Transaction → Nat → Except TxError Unit` | **Discharged.** Pure comparison on every raw transaction and supplied sender nonce. The exact ordered results are in §7 and the private equations and source comparisons in §4. R-CT passes the sender account nonce after fee checks at `fork.py:567`. |
-| `forks/amsterdam/transactions.py::chain_id` | 860 | `chainId` | Unimplemented. Checked U64 conversion in R-CHAINID |
+| `forks/amsterdam/transactions.py::chain_id` | 860–875 | Private `transactionChainIdAt` in `STFSpec/Block/ApplyBody.lean` | The reached R-PT reader includes the checked U64 conversion and indexed extraction error. The standalone `chainId` remains open. |
 | `forks/amsterdam/transactions.py::recover_sender` | 878 | `recoverSender` | Unimplemented. Transaction-only input for R-SIG and R-SENDER |
 | `forks/amsterdam/transactions.py::signing_hash_pre155` | 942–963 | `signingHashPre155` | Supplied R-HASH. See §§4 and 7. |
 | `forks/amsterdam/transactions.py::signing_hash_155` | 966–989 | `signingHash155` | Supplied R-HASH. See §§4 and 7. |
@@ -1698,6 +1698,16 @@ separate obligations.
   limit and rejection one byte over it. The repository does not commit this
   comparison or these controls.
 
+- **Indexed transaction entry (R-PT steps 1–3).** Eighteen out-of-tree
+  controls match both pinned EELS modes before `check_transaction`.
+  They compare the full registered wire, the positional key, prior
+  value retention, the successor BAL index and the exact admission
+  result. Cases exercise both legacy parity encodings with and without a
+  chain ID, malformed legacy `v`, the maximum U64 chain ID and its first
+  overflow, and matching and mismatched chain IDs for all four typed
+  variants. These probes stop before sender recovery. The repository
+  does not commit the observer or these controls.
+
 - **Block admission and initialization (R-EB).** An out-of-tree observer
   compares five Lean and pinned EELS results in both interpreter modes.
   The cases reach fresh state, nonempty ommers, a parent-hash mismatch,
@@ -2788,6 +2798,15 @@ provider or hash call. The private checked entry passes the result to the
 supplied body. The production body owns the subsequent actions.
 EELS `fork.py:301–323,813–819`.
 
+**Indexed transaction entry (R-PT steps 1–3).** The private
+`registerTransaction_eq` gives the whole registered accumulator and the
+exact successor ordinal at the local U32 bound. `prepareIndexedTransaction`
+prepares that accumulator before reading and comparing the chain ID.
+It propagates the first admission error without returning the
+accumulator. `prepareIndexedTransaction_ok` gives the exact registered
+result and successful chain admission. R-CT and the production body
+binding remain open. EELS `fork.py:1034–1049` and `transactions.py:860–875`.
+
 **Block commitments after body execution (R-EB steps 6–9).** The private
 `checkBlockExecutionResult` extracts the reached accumulator's block diff
 and calls its own pre-state root action with that exact diff. A reached
@@ -3399,7 +3418,7 @@ interpretation of host limits. EELS
   elasticity at most the factor, this implies a positive target. EthFork
   owns the Amsterdam values. The actual header caller must transport the
   reached premises. [T]
-- **Order.** `validateHeader` returns the error of the first failing check in R-VH order, and similarly for R-VT, R-CT and R-EB. State these as equations that unfold one check at a time. The R-PT equations expose the BAL index and trie write before chain-ID admission, then the first chain-ID failure or the call to R-CT. [R]
+- **Order.** `validateHeader` returns the error of the first failing check in R-VH order, and similarly for R-VT, R-CT and R-EB. State these as equations that unfold one check at a time. The private R-PT entry supplies the BAL index and dense trie value before chain-ID admission. The production continuation to R-CT and order through settlement remain open. [R]
 - **Sender recovery (unimplemented).** On the domain admitted by R-PT 3, prove agreement with the reached R-SIG and R-SENDER source operations under the signing-encoding, oracle and curve-adapter premises. Preserve the order of signature checks, the complete signing digest and recovery inputs, and the address hash on the full unprefixed key after successful recovery. [C][R]
 - **Seam.** `executeBlock cfg consts b ps ctx` depends on `ps` only through the `PreState m` operations. At `m := Id`, a **successful witness execution** over `ps` is simulated by a progressive full backend of σ, assuming `Models ps σ`, code authenticity, reachable caller invariants, and agreement on every successful answer; the post-state root agrees or yields a named hash collision. This is the directional block-level agreement obligation for EthSecurity (COMPOSITION §5), not equality of success and failure for arbitrary `Models` providers. [R][S] The oracle coupling at generic `m` is open (D5).
 - **Constants lifetime (F20).** Private block admission passes the supplied record to `BlockState.new`. The standalone wrapper's acquisition and provider-factory order law, and the law that context consumers read the stored fields (including under synthetic constants that differ from the Id literals), are unimplemented. Generic oracle and backend coupling remains D5/X7. [R]
@@ -3870,5 +3889,5 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   (§§3–4 and 7). Supply the production body and use the proof when
   setting the final index. Source trie and witness-root correspondence,
   provider coherence and the public checked and guest entries remain open.
-- **Sender recovery and block execution (P1, O5, X16).** Implement the ordered pipeline and sender recovery in §§2 and 5, and discharge the tests and laws in §§4 and 7. The D26 curve adapter and the refinement of signature failures to indexed transaction errors remain open. For a direct `recover_sender` call with `v < 35` outside `{27, 28}`, bad `r` or `s` still fails at its own guard. With valid scalars the source raises `AssertionError` in normal Python and `OverflowError` from checked subtraction with assertions disabled. R-PT 3 excludes these direct cases and also rejects a legacy chain ID that overflows U64 before recovery. The total completion and precise diagnostic for direct calls with malformed `v` remain open. EELS `transactions.py:860–875,892–906` and `fork.py:1044–1051` [V at `59c1473d`].
+- **Sender recovery and block execution (P1, O5, X16).** The private R-PT entry supplies registration and the indexed chain-ID guard (§§3–4 and 7). Wire the production continuation to R-CT, implement sender recovery and discharge the remaining pipeline laws. The D26 curve adapter and the refinement of signature failures to indexed transaction errors remain open. For a direct `recover_sender` call with `v < 35` outside `{27, 28}`, bad `r` or `s` still fails at its own guard. With valid scalars the source raises `AssertionError` in normal Python and `OverflowError` from checked subtraction with assertions disabled. R-PT 3 excludes these direct cases and also rejects a legacy chain ID that overflows U64 before recovery. The total completion and precise diagnostic for direct calls with malformed `v` remain open. EELS `transactions.py:860–875,892–906` and `fork.py:1044–1051` [V at `59c1473d`].
 - **Ancestor tracking (X16).** `apply_body` no longer calls `track_ancestor_access` after the EIP-2935 system call (PR #3657; EthState §10). R-AB gives the current call sequence.
