@@ -119,4 +119,40 @@ def setDelegation {m : Type → Type} [Monad m] [KeccakQuery m]
     let entry : Progress g := ⟨∅, paidWrites, ∅, ⟨g, rfl, rfl, Nat.le_refl _⟩⟩
     (fun result => result.map finish) <$> (te.authorizations.foldlM (applyAuthorization env be) entry).run
 
+namespace Internal
+
+/-- A successful `Id` authorization fold leaves its reservoir at most the entry reservoir.
+EELS `src/ethereum/forks/amsterdam/vm/eoa_delegation.py:291–316`. -/
+theorem setDelegation_stateGasLeft_le_of_success (env : RunnerEnv Id) (be : BlockEnvironment)
+    (te : TransactionEnvironment) (entryPaid authorities reachedPaid : AddrSet) (meter : GasMeter)
+    (world reached : VmWorld Id)
+    (after : {g : GasMeter // meter.stateGasLeft ≤ meter.stateGasBaseline → g.stateGasLeft ≤ g.stateGasBaseline})
+    (success : ((setDelegation env be te entryPaid meter).run world).run =
+      .ok (.ok (authorities, reachedPaid, after), reached)) :
+    after.val.stateGasLeft ≤ meter.stateGasLeft := by
+  have runMap {α β : Type} (action : VmM Id α) (f : α → β) (initial : VmWorld Id) :
+      ((f <$> action).run initial).run =
+        match (action.run initial).run with
+        | .error fault => .error fault
+        | .ok (result, post) => .ok (f result, post) := by
+    simp only [StateT.run_map, ExceptT.run_map]
+    cases (action.run initial).run <;> rfl
+  unfold setDelegation at success
+  split at success
+  · cases success
+  · rw [runMap] at success
+    split at success
+    · cases success
+    · rename_i result post evaluated
+      cases result with
+      | error halt =>
+        cases success
+      | ok progress =>
+        have reservoir := progress.meter.property.2.2
+        simp only [Except.map] at success
+        cases success
+        exact reservoir
+
+end Internal
+
 end STFSpec.Vm.Runner

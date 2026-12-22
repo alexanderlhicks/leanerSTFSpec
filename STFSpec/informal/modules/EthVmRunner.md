@@ -225,7 +225,7 @@ Preserve it through execution and use the internal settled result at resume
 |---|---|---|---|
 | `forks/amsterdam/vm/interpreter.py::TransactionOutput` | 86 | `structure TransactionOutput` | Raw carrier supplied. The local top-level paths retain the Nat refund abstraction (Q66). The actual returned refund range remains open. |
 | `forks/amsterdam/vm/interpreter.py::charge_value_transfer_to_non_alive_account` | 119 | `chargeValueTransferToNonAliveAccount` | Standalone charge using the Q132 new-account price, with complete private result checks (§§4–5 and 7). |
-| `forks/amsterdam/vm/interpreter.py::create_evm` | 133–232 | `createEvm` in `STFSpec/Vm/Runner/CreateEvm.lean` | Supplied preparation with typed halts inside `VmM`. Copies the supplied VM config and system address into immutable context (F8). The creation charge reads the Q132 new-account observer. |
+| `forks/amsterdam/vm/interpreter.py::create_evm` | 133–232 | `createEvm` in `STFSpec/Vm/Runner/CreateEvm.lean` | Supplied preparation with typed halts inside `VmM`. Copies the supplied VM config and system address into immutable context (F8). The creation charge reads the Q132 new-account observer. §7 gives the successful `Id` baseline bound. |
 | Authorization branch of `forks/amsterdam/vm/interpreter.py` and commit in `forks/amsterdam/vm/gas.py` | — | Private `prepareAuthorizedOpening` in `STFSpec/Vm/Runner/CreateEvm.lean` | EELS `forks/amsterdam/vm/interpreter.py:160–163` and `forks/amsterdam/vm/gas.py:459–490`. Supplies the authorization commit certificate before dispatch. §7 gives complete action erasure and the nonempty `createEvm` continuation equation. |
 | `forks/amsterdam/vm/interpreter.py::process_top_level` | 235 | `processTopLevelChecked` | The internal `prepareTopLevel` in `STFSpec/Vm/Runner/TopPreparation.lean` supplies :261–288 and the Q137 halt pair. `Internal.projectTopLevelOutput` in `STFSpec/Vm/Runner/TopOutput.lean` supplies the projection of :295–321 with a returned baseline bound and the existing refund diagnostic. Private `prepareTopDispatch` supplies the reached preparation-to-dispatch handoff in `STFSpec/Vm/Runner/MessageDispatch.lean`. Execution after that handoff, tracing and the full checked entry remain open (§7). |
 | `forks/amsterdam/vm/interpreter.py::process_create` | 324 | `processCreate` | |
@@ -234,7 +234,7 @@ Preserve it through execution and use the internal settled result at resume
 | `forks/amsterdam/vm/eoa_delegation.py::NULL_ADDRESS` | 39 | `NULL_ADDRESS : Address := 0` | Supplied in `STFSpec/Vm/Runner/SetDelegation.lean`. |
 | `forks/amsterdam/vm/eoa_delegation.py::recover_authority` | 112 | `recoverAuthority` | Supplied in `STFSpec/Vm/Runner/RecoverAuthority.lean`. Direct `Secp256k1.recover` dependency (D26) and ordered diagnostics and query actions (Q129, R-AUTH-1). |
 | `forks/amsterdam/vm/eoa_delegation.py::validate_authorization` | 191 | `validateAuthorization` | Supplied in `STFSpec/Vm/Runner/ValidateAuthorization.lean`. Recovery, authority insertion and ordered State reads follow R-AUTH-2. |
-| `forks/amsterdam/vm/eoa_delegation.py::set_delegation` | 231 | `setDelegation` | Supplied in `STFSpec/Vm/Runner/SetDelegation.lean`. F12's returned implication delivers the local commit proof. The state charges read the Q132 new-account and authorization observers. |
+| `forks/amsterdam/vm/eoa_delegation.py::set_delegation` | 231 | `setDelegation` | Supplied in `STFSpec/Vm/Runner/SetDelegation.lean`. F12's returned implication delivers the local commit proof. The state charges read the Q132 new-account and authorization observers. §7 gives the successful `Id` reservoir bound. |
 
 The interpreter's limits (`STACK_DEPTH_LIMIT`, `MAX_CODE_SIZE`, `MAX_INIT_CODE_SIZE`) are claimed by `EthVmCore` (`VmLimits`), and the opcode table (`instructions/__init__.py`, `Ops` with `op_implementation`) by `EthVmInstructions`; the precompile mapping (`precompiled_contracts/mapping.py`) is `EthPrecompiles`'; the runner consumes all three.
 
@@ -1270,6 +1270,15 @@ increased. The returned subtype needs only the local implication from
 the entry bound to the returned bound. It can return a complete raw
 meter even when the input bound is unavailable.
 
+`Internal.setDelegation_stateGasLeft_le_of_success` gives the
+reservoir inequality for the meter actually returned by a successful
+`Id` invocation. `Internal.createEvm_stateGasBaseline_le_of_success`
+bounds the returned frame's baseline by the entry meter's baseline.
+On the nonempty branch, commit uses the reached reservoir, which is at
+most the entry reservoir and therefore at most the entry baseline by
+F12. The reached creation or call preparation preserves the selected
+baseline. The empty branch uses the entry baseline directly.
+
 The only typed authorization halt is `outOfGas`. A reached State fault
 uses the outer VM fault channel. R-TOP-2 restores the snapshot and
 state gas after a typed preparation halt, including a halt in later
@@ -1479,15 +1488,15 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Top-level refund range.** The R-TOP-3 helper supplies the local
   check and existing conversion fault. The private selected projection
   transports the opening baseline bound. The ordinary continuation carries
-  the supplied terminal baseline bound through settlement. Authorization
-  commit supplies the equality to the reached fold reservoir (§7). Export
-  the fold's bound that the reservoir does not increase, and transport it
-  through the remaining top preparation actions. Supply the terminal
-  baseline proofs from actual ordinary and creation execution. Top message
-  settlement clears the refund on failure. Establish whether the fault is
-  reachable after an actual successful return (EthVmCore §10). The
-  preparation cast at `interpreter.py:279` still executes, but its failure
-  is unreachable as R-TOP-2 explains.
+  the supplied terminal baseline bound through settlement. Successful
+  `Id` frame preparation bounds the returned baseline by the entry
+  meter's baseline (§7). The checked caller still needs to supply that
+  bound in terms of its transaction reservoir. Supply the terminal baseline
+  proofs from actual ordinary and creation execution. Top message settlement clears
+  the refund on failure. Establish whether the fault is reachable after an
+  actual successful return (EthVmCore §10). The preparation cast
+  at `interpreter.py:279` still executes, but its failure is unreachable as
+  R-TOP-2 explains.
 - **Host resources.** Gas and fuel do not bound Lean stack depth, allocation or zkVM cycles (ARCHITECTURE §4). 1025 nested runner activations in compiled Lean have not been measured. In the guest process the Python recursion limit is 100,000 (py_ecc raises it; `import ethereum` alone gives 12,288, `src/ethereum/__init__.py:28–30`); deeper host limits are DISC-001 territory (O12).
 - **`move_ether` preconditions**: the sender-balance assertion in EthState's `move_ether` is unreachable only because of preflight checks (CALL/CREATE) and transaction validation (top level). EthVmRunner owns the CALL/CREATE caller proof; EthBlock owns the top-level admission proof; both consume EthState's checked `moveEther` contract. Record both proofs before treating the assertion as unreachable.
 - **System transactions** (`fork.py:724–780`) run with 30 M execution gas and a 16-SSTORE reservoir; `phiBudget` gives ≈ 3·10⁷ fuel, which is fine as a bound but the error path (`fork.py:715–719` raises on a failed system call) belongs to EthBlock.

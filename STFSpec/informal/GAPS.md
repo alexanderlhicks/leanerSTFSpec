@@ -1517,15 +1517,15 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Top-level refund range.** The R-TOP-3 helper supplies the local
   check and existing conversion fault. The private selected projection
   transports the opening baseline bound. The ordinary continuation carries
-  the supplied terminal baseline bound through settlement. Authorization
-  commit supplies the equality to the reached fold reservoir (§7). Export
-  the fold's bound that the reservoir does not increase, and transport it
-  through the remaining top preparation actions. Supply the terminal
-  baseline proofs from actual ordinary and creation execution. Top message
-  settlement clears the refund on failure. Establish whether the fault is
-  reachable after an actual successful return (EthVmCore §10). The
-  preparation cast at `interpreter.py:279` still executes, but its failure
-  is unreachable as R-TOP-2 explains.
+  the supplied terminal baseline bound through settlement. Successful
+  `Id` frame preparation bounds the returned baseline by the entry
+  meter's baseline (§7). The checked caller still needs to supply that
+  bound in terms of its transaction reservoir. Supply the terminal baseline
+  proofs from actual ordinary and creation execution. Top message settlement clears
+  the refund on failure. Establish whether the fault is reachable after an
+  actual successful return (EthVmCore §10). The preparation cast
+  at `interpreter.py:279` still executes, but its failure is unreachable as
+  R-TOP-2 explains.
 - **Host resources.** Gas and fuel do not bound Lean stack depth, allocation or zkVM cycles (ARCHITECTURE §4). 1025 nested runner activations in compiled Lean have not been measured. In the guest process the Python recursion limit is 100,000 (py_ecc raises it; `import ethereum` alone gives 12,288, `src/ethereum/__init__.py:28–30`); deeper host limits are DISC-001 territory (O12).
 - **`move_ether` preconditions**: the sender-balance assertion in EthState's `move_ether` is unreachable only because of preflight checks (CALL/CREATE) and transaction validation (top level). EthVmRunner owns the CALL/CREATE caller proof; EthBlock owns the top-level admission proof; both consume EthState's checked `moveEther` contract. Record both proofs before treating the assertion as unreachable.
 - **System transactions** (`fork.py:724–780`) run with 30 M execution gas and a 16-SSTORE reservoir; `phiBudget` gives ≈ 3·10⁷ fuel, which is fine as a bound but the error path (`fork.py:715–719` raises on a failed system call) belongs to EthBlock.
