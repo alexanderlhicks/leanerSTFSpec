@@ -2802,10 +2802,13 @@ EELS `fork.py:301–323,813–819`.
 `registerTransaction_eq` gives the whole registered accumulator and the
 exact successor ordinal at the local U32 bound. `prepareIndexedTransaction`
 prepares that accumulator before reading and comparing the chain ID.
-It propagates the first admission error without returning the
-accumulator. `prepareIndexedTransaction_ok` gives the exact registered
-result and successful chain admission. R-CT and the production body
-binding remain open. EELS `fork.py:1034–1049` and `transactions.py:860–875`.
+`prepareIndexedTransaction_eq` gives the whole result. The first admission
+error is returned without the accumulator, and success returns the
+registered accumulator. `prepareIndexedTransaction_ok` states the success
+case as an equivalence. R-CT and the production body binding remain open.
+The binding must call the entry with `transactionValues.size = index`, so
+that the pushed value sits at key `rlp(index)`. EELS `fork.py:1034–1049`
+and `transactions.py:860–875`.
 
 **Block commitments after body execution (R-EB steps 6–9).** The private
 `checkBlockExecutionResult` extracts the reached accumulator's block diff
@@ -3418,7 +3421,7 @@ interpretation of host limits. EELS
   elasticity at most the factor, this implies a positive target. EthFork
   owns the Amsterdam values. The actual header caller must transport the
   reached premises. [T]
-- **Order.** `validateHeader` returns the error of the first failing check in R-VH order, and similarly for R-VT, R-CT and R-EB. State these as equations that unfold one check at a time. The private R-PT entry supplies the BAL index and dense trie value before chain-ID admission. The production continuation to R-CT and order through settlement remain open. [R]
+- **Order.** `validateHeader` returns the error of the first failing check in R-VH order, and similarly for R-VT, R-CT and R-EB. State these as equations that unfold one check at a time. The private R-PT entry supplies the BAL index and dense trie value before chain-ID admission, and its whole-result equation gives the first chain-ID failure. The production continuation to R-CT and order through settlement remain open. [R]
 - **Sender recovery (unimplemented).** On the domain admitted by R-PT 3, prove agreement with the reached R-SIG and R-SENDER source operations under the signing-encoding, oracle and curve-adapter premises. Preserve the order of signature checks, the complete signing digest and recovery inputs, and the address hash on the full unprefixed key after successful recovery. [C][R]
 - **Seam.** `executeBlock cfg consts b ps ctx` depends on `ps` only through the `PreState m` operations. At `m := Id`, a **successful witness execution** over `ps` is simulated by a progressive full backend of σ, assuming `Models ps σ`, code authenticity, reachable caller invariants, and agreement on every successful answer; the post-state root agrees or yields a named hash collision. This is the directional block-level agreement obligation for EthSecurity (COMPOSITION §5), not equality of success and failure for arbitrary `Models` providers. [R][S] The oracle coupling at generic `m` is open (D5).
 - **Constants lifetime (F20).** Private block admission passes the supplied record to `BlockState.new`. The standalone wrapper's acquisition and provider-factory order law, and the law that context consumers read the stored fields (including under synthetic constants that differ from the Id literals), are unimplemented. Generic oracle and backend coupling remains D5/X7. [R]

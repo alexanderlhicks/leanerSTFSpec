@@ -156,6 +156,17 @@ private theorem registerTransaction_eq {m : Type → Type}
         acc.2.1, acc.2.2.setIndex (U32.ofNat (index + 1))) :=
   ⟨U32.toNat_ofNat_of_lt fits, rfl⟩
 
+/-- Preparation returns the first chain-ID admission error unchanged, and on
+success the registered accumulator. -/
+private theorem prepareIndexedTransaction_eq {m : Type → Type}
+    (expected : U64) (acc : BlockAcc m) (tx : Transaction) (index : Nat)
+    (fits : index + 1 < 2 ^ 32) :
+    prepareIndexedTransaction expected acc tx index fits =
+      (admitTransactionChainId expected index tx).map
+        (fun _ ↦ registerTransaction acc tx index fits) := by
+  cases h : admitTransactionChainId expected index tx <;>
+    simp [prepareIndexedTransaction, h, Except.map]
+
 /-- A successful preparation gives the exact registered accumulator and a
 successful chain-ID admission for the transaction at this ordinal. -/
 private theorem prepareIndexedTransaction_ok {m : Type → Type}
