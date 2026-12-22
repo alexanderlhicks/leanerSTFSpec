@@ -1517,9 +1517,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Top-level refund range.** The R-TOP-3 helper supplies the local
   check and existing conversion fault. The private selected projection
   transports the opening baseline bound. The ordinary continuation carries
-  the supplied terminal baseline bound through settlement. Prove the opening
-  bound from actual top preparation and supply the terminal baseline proofs
-  from actual ordinary and creation execution. Top message settlement clears
+  the supplied terminal baseline bound through settlement. Authorization
+  commit supplies the equality to the reached fold reservoir (§7). Use the
+  fold's reservoir bound and transport it through the remaining top
+  preparation actions. Supply the terminal baseline proofs from actual
+  ordinary and creation execution. Top message settlement clears
   the refund on failure. Establish whether the fault is reachable after an
   actual successful return (EthVmCore §10). The preparation cast
   at `interpreter.py:279` still executes, but its failure is unreachable as
