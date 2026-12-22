@@ -132,9 +132,10 @@ of byte-array size with the owned width. Private facade clients in
 `STFSpec/Conformance/Fork/AmsterdamSchemaIdentifiersGuards.lean` check all five
 exact types and complete values, the ID and byte formulas, size and helper privacy.
 EthStateless §3/§5/§7 owns the consumer aliases and private bounded nominal transport.
-This is input-prefix data (CONTRACT §2), separate from output SSZ's little-endian
-schema field (CONTRACT §3). Actual decoding at `stateless_guest.py:26–38`, request
-roots and guest/resource obligations remain open.
+These constants identify the input prefix (CONTRACT §2). Output SSZ encodes its
+schema field little-endian (CONTRACT §3). EthStateless §§3 and 7 supplies the
+selected decoding and reached request root. The raw-value R3 interface, O2 and
+whole-guest resource obligations remain open.
 
 ### Supplied Amsterdam input wire limits
 
@@ -474,7 +475,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **Input schema identifiers.** The five Fork-owned constants and private complete facade controls are supplied (§3). EthStateless §§3 and 7 supplies the nominal transport and aliases. The selected R2 decoder checks the selected identifier. Guest and resource obligations remain open.
-- **Input wire limits.** The five Fork-owned values and private complete facade controls are supplied (§3). The selected R2 decoder reads these members. Its canonicality proof uses the actual schemas owned by EthStateless and the Withdrawal member schema owned by EthBlock. EthStateless R4 supplies witness header validation. Guest routing remains an EthStateless obligation.
+- **Input wire limits.** The five Fork-owned values and private complete facade controls are supplied (§3). The selected R2 decoder reads these members. Its canonicality proof uses the actual schemas owned by EthStateless and the Withdrawal member schema owned by EthBlock. EthStateless supplies witness header validation and private R4/R5 routing. Whole-guest output routing remains an EthStateless obligation.
 - **Block parameters:** complete R-F1 data, the actual private subtraction operands and all five quantity controls are supplied (§3); raw construction remains unrestricted in EthBlock. Size/base-fee consumers, division safety, full BlockConfig/WF/coherence and index adequacy remain open.
 - **System address assembly (F8):** the concrete R-F2 value and complete private twenty-byte/budget controls are supplied (§3). Selected config assembly, use of the supplied raw projection at actual runner entries, context and child transport, and both producer refinements remain open. Require all twenty literal bytes, complete output logs and independently varied synthetic address/topic controls at consumer owners; the raw SystemAddrs provider and unchanged implemented VmConfig values do not discharge these obligations.
 - **F8 request configuration assembly.** The selected topic, private tag

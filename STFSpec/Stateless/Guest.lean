@@ -4,26 +4,26 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 
 import STFSpec.Block.ChainContext
 import STFSpec.Block.Header
+import STFSpec.Codec.SszRoot
 import STFSpec.Commit.NodeDB
 import STFSpec.StateWitness.CodeDB
 import STFSpec.Stateless.ExecutionWitness
 import STFSpec.Stateless.GuestOutcome
 import STFSpec.Stateless.HeaderChain
+import STFSpec.Stateless.InputDecode
 
 /-!
 # Stateless guest composition
 
-Library `EthStateless`. The witness preparation stage builds the two databases
-for the selected parent and carries the caller's hash constants. The private
-post-header stage selects the last header and acquires the hash constants record.
-The private composition validates the witness headers first.
-Spec guidance: `STFSpec/informal/modules/EthStateless.md` R5.
-Reference: `src/ethereum/forks/amsterdam/stateless.py:273–286` at the pin.
+Library `EthStateless`. The private byte entry admits the input, computes its
+request root and validates the witness headers. For a selected parent it acquires
+the hash constants and prepares the witness databases.
+Spec guidance: `STFSpec/informal/modules/EthStateless.md` R3–R5.
 -/
 
 namespace STFSpec.Stateless
 
-open STFSpec.Base STFSpec.Block STFSpec.Commit STFSpec.Hash STFSpec.StateWitness
+open STFSpec.Base STFSpec.Block STFSpec.Codec STFSpec.Commit STFSpec.Hash STFSpec.StateWitness
 
 /-- The prepared witness for the selected parent: the node database, the parent state root,
 the code database and the caller's hash constants. -/
@@ -154,5 +154,61 @@ private theorem prepareWitnessContext_selected {m : Type → Type} [Monad m] [La
       pure (.ok (⟨chainId, hashes, parent⟩, ⟨nodes, parent.stateRoot, codes, consts⟩))) := by
   simp only [prepareWitnessContext, validated, pure_bind,
     prepareAfterHeaders_parent headers hashes parent selected, prepareWitness_eq, bind_assoc]
+
+
+/-- The request and witness context carried from byte admission to payload validation. -/
+private structure PreparedGuestInput where
+  root : Hash32
+  request : NewPayloadRequest
+  context : ChainContext
+  witness : PreparedWitness
+
+/-- Admit the input and root its request before preparing the witness context. Retain the
+reached root, input chain ID and exact error on witness rejection.
+EELS `src/ethereum/forks/amsterdam/stateless_guest.py:26–38,53–64` and
+`src/ethereum/forks/amsterdam/stateless.py:210–216,261–286,293–302` at the pin. -/
+private def prepareGuestInput {m : Type → Type} [Monad m] [KeccakQuery m]
+    (wire : ByteArray) : m (Except GuestOutcome PreparedGuestInput) :=
+  match decodeAdmittedInput wire with
+  | .error problem => pure (.error (.decodeFailed problem))
+  | .ok ⟨input, rootable⟩ => do
+    let schema := NewPayloadRequest.instSszSchema
+    let root := Hash32.ofBytes32
+      (Ssz.hashTreeRoot schema.type (schema.toValue input.newPayloadRequest) rootable)
+    match ← prepareWitnessContext input.chainId input.witness with
+    | .error problem => pure (.error (.invalid root input.chainId problem))
+    | .ok (context, witness) => pure (.ok ⟨root, input.newPayloadRequest, context, witness⟩)
+
+/-- The byte entry roots the admitted request and binds the maintained witness action once.
+Its rejection and success branches carry the fields reached by that action. -/
+private theorem prepareGuestInput_eq {m : Type → Type} [Monad m] [KeccakQuery m]
+    (wire : ByteArray) : prepareGuestInput (m := m) wire =
+      (match decodeAdmittedInput wire with
+      | .error problem => pure (.error (.decodeFailed problem))
+      | .ok ⟨input, rootable⟩ => do
+        let schema := NewPayloadRequest.instSszSchema
+        let root := Hash32.ofBytes32
+          (Ssz.hashTreeRoot schema.type (schema.toValue input.newPayloadRequest) rootable)
+        match ← prepareWitnessContext input.chainId input.witness with
+        | .error problem => pure (.error (.invalid root input.chainId problem))
+        | .ok (context, witness) =>
+          pure (.ok ⟨root, input.newPayloadRequest, context, witness⟩)) := rfl
+
+/-- A raw decode error reaches the same byte-entry error before the witness action. -/
+private theorem prepareGuestInput_decodeFailed {m : Type → Type} [Monad m] [KeccakQuery m]
+    (wire : ByteArray) (problem : DecodeError)
+    (rejected : deserializeStatelessInput wire = .error problem) :
+    prepareGuestInput (m := m) wire = pure (.error (.decodeFailed problem)) := by
+  have projected := decodeAdmittedInput_project wire
+  rw [rejected] at projected
+  rw [prepareGuestInput_eq]
+  cases admitted : decodeAdmittedInput wire with
+  | error actual =>
+    rw [admitted] at projected
+    cases projected
+    rfl
+  | ok input =>
+    rw [admitted] at projected
+    contradiction
 
 end STFSpec.Stateless
