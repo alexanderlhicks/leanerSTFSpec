@@ -1438,8 +1438,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   caller.
 
 - **Authorization meter transport (F12):** the standalone `createEvm` uses
-  the supplied conditional certificate at commit. Prove the reached State and
-  partial-meter conditions needed by the R-TOP-2 rollback in the checked caller.
+  the supplied conditional certificate at commit. The generic checked
+  opening also carries the reached reservoir and potential bounds.
+  Prove the reached State and partial-meter conditions needed for R-TOP-2
+  and its source agreement in the checked caller.
 
 - **Authorization fold in the runner:** `createEvm` composes `setDelegation`
   with frame preparation. `Internal.prepareTopLevel` restores the saved writes
@@ -1472,13 +1474,14 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   bound of `returned_le_grant`. For CALL, supply the
   distinct F10 copied-window proof through the R-LOOP-2 handoff.
 
-- **Nested creation wiring (R-CRE-1/2).** The private stages in §7
+- **Creation wiring (R-CRE-1/2).** The private stages in §7
   prepare a supplied suspension and resume its parent after deposit on a
   supplied settled init result. Run actual init, use the inner snapshot
   for settlement and pass the reached preparation and child result to the
   continuation. Discharge its grant and held-frame premises at the actual
-  caller. Top-level creation and composed source, oracle and resource proofs
-  remain open.
+  caller. For top-level creation, connect the supplied preparation and
+  finish stages to the actual init executor and output projection. Their
+  composed source, oracle and resource proofs remain open.
 
 - **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. End-to-end F11 and G2–G7 proofs remain open, including exhaustion unreachability.
 
@@ -1520,15 +1523,16 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Top-level refund range.** The R-TOP-3 helper supplies the local
   check and existing conversion fault. The private selected projection
   transports the opening baseline bound. The ordinary continuation carries
-  the supplied terminal baseline bound through settlement. Authorization
-  commit supplies the equality to the reached fold reservoir (§7). Export
-  the fold's bound that the reservoir does not increase, and transport it
-  through the remaining top preparation actions. Supply the terminal
-  baseline proofs from actual ordinary and creation execution. Top message
-  settlement clears the refund on failure. Establish whether the fault is
-  reachable after an actual successful return (EthVmCore §10). The
-  preparation cast at `interpreter.py:279` still executes, but its failure
-  is unreachable as R-TOP-2 explains.
+  the supplied terminal baseline bound through settlement. Successful
+  `Id` frame preparation bounds the returned baseline by the entry
+  meter's baseline (§7). The successful `Id` checked preparation sets the
+  initial baseline to the transaction reservoir and supplies that bound to
+  the reached dispatch. Supply the terminal baseline proofs from actual
+  ordinary and creation execution. Top message settlement clears the
+  refund on failure. Establish whether the fault is reachable after an
+  actual successful return (EthVmCore §10). The preparation cast at
+  `interpreter.py:279` still executes, but its failure is unreachable as
+  R-TOP-2 explains.
 - **Host resources.** Gas and fuel do not bound Lean stack depth, allocation or zkVM cycles (ARCHITECTURE §4). 1025 nested runner activations in compiled Lean have not been measured. In the guest process the Python recursion limit is 100,000 (py_ecc raises it; `import ethereum` alone gives 12,288, `src/ethereum/__init__.py:28–30`); deeper host limits are DISC-001 territory (O12).
 - **`move_ether` preconditions**: the sender-balance assertion in EthState's `move_ether` is unreachable only because of preflight checks (CALL/CREATE) and transaction validation (top level). EthVmRunner owns the CALL/CREATE caller proof; EthBlock owns the top-level admission proof; both consume EthState's checked `moveEther` contract. Record both proofs before treating the assertion as unreachable.
 - **System transactions** (`fork.py:724–780`) run with 30 M execution gas and a 16-SSTORE reservoir; `phiBudget` gives ≈ 3·10⁷ fuel, which is fine as a bound but the error path (`fork.py:715–719` raises on a failed system call) belongs to EthBlock.

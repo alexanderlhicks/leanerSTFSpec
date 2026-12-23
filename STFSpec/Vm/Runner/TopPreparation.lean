@@ -88,4 +88,66 @@ theorem prepareTopLevel_run {m : Type → Type} [Monad m] [LawfulMonad m] [Kecca
         StateT.run_pure,ExceptT.run_pure,haltOutput_eq]
     case ok prepared => rfl
 
+/-- The successful concrete checked preparation bounds the prepared frame's state
+gas baseline by the transaction reservoir.
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:261–288` at the pin. -/
+theorem prepareTopLevel_stateGasBaseline_le_of_success (env : RunnerEnv Id)
+    (be : BlockEnvironment) (te : TransactionEnvironment) (paid returned : AddrSet)
+    (world reached : VmWorld Id)
+    (ctx : FrameCtx) (frame : Frame)
+    (success : ((prepareTopLevel env be te paid).run world).run =
+      .ok (.ok (ctx, frame, returned), reached)) :
+    frame.gasMeter.stateGasBaseline ≤ te.stateGasReservoir := by
+  rw [prepareTopLevel_run] at success
+  let initial : GasMeter :=
+    ⟨te.executionGasGrant, te.stateGasReservoir, te.stateGasReservoir, 0, 0, 0⟩
+  have fits (_ : te.authorizations.isEmpty = false) :
+      initial.stateGasLeft ≤ initial.stateGasBaseline :=
+    Nat.le_refl _
+  cases prepared : ((createEvm env be te paid initial fits).run world).run with
+  | error fault =>
+    rw [prepared] at success
+    cases success
+  | ok pair =>
+    rcases pair with ⟨result, post⟩
+    cases result with
+    | error halt =>
+      rw [prepared] at success
+      cases success
+    | ok preparedFrame =>
+      rw [prepared] at success
+      cases success
+      exact createEvm_stateGasBaseline_le_of_success env be te paid returned initial fits
+        world reached ctx frame prepared
+
+/-- `prepareTopLevel` with the opening bounds. The returned frame's baseline is
+at most the transaction reservoir and its potential at most the execution gas
+grant. EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:261–288` at the
+pin. -/
+def prepareTopLevelBounded {m : Type → Type} [Monad m] [KeccakQuery m]
+    (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment) (paid : AddrSet) :
+    VmM m (Except (TransactionOutput × AddrSet)
+      (BoundTopFrame env.vm te te.stateGasReservoir te.executionGasGrant)) := do
+  let entry : VmWorld m ← get
+  let saved := copyTxState entry.tx
+  match ← createEvmBounded env be te paid (entryMeter te) (fun _ ↦ Nat.le_refl _) with
+  | .error err =>
+    liftState (restoreTxState saved)
+    pure (.error (haltOutput te err, paid))
+  | .ok prepared => pure (.ok prepared)
+
+/-- Erasing the bounds from `prepareTopLevelBounded` gives `prepareTopLevel`. -/
+theorem prepareTopLevelBounded_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (env : RunnerEnv m) (be : BlockEnvironment) (te : TransactionEnvironment) (paid : AddrSet) :
+    Except.map Subtype.val <$> prepareTopLevelBounded env be te paid =
+      prepareTopLevel env be te paid := by
+  unfold prepareTopLevelBounded prepareTopLevel
+  rw [map_bind]
+  apply congrArg (fun next ↦ (get : VmM m (VmWorld m)) >>= next)
+  funext entry
+  apply mapBindErase (Except.map Subtype.val) (Except.map Subtype.val)
+  · exact createEvmBounded_erases env be te paid (entryMeter te) (fun _ ↦ Nat.le_refl _)
+  · intro result
+    cases result <;> simp only [Except.map, map_bind, map_pure] <;> rfl
+
 end STFSpec.Vm.Runner.Internal

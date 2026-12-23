@@ -1,6 +1,6 @@
 # `EthVmInstructions`: one handler per opcode, `StepResult`, child requests and resume operations
 
-*Status: informal specification, draft. Section 3 records the supplied operations and local laws. Date: 2026-12-11. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Section 3 records the supplied operations and local laws. Date: 2026-12-22. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F8, F10, F11, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D1, D5, D13, D14, D17, D18, D26, D27 · questions: B7/Q24, B8/Q1, B14/Q23, Q91, Q92, Q93, Q94, Q95, Q102, Q107, Q108, Q109, Q130, Q131, Q132, Q134, F11.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise; `I/` abbreviates `instructions/`. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -4678,6 +4678,13 @@ complete ordered action under Monad alone. It lifts `getAccount a`, then lifts
 extractor to that byte array and calls `chargeGas` on a designator. The price
 comes from `warmAccess` or `coldAccountAccess` according to membership of the
 delegate in the input set.
+
+The `Internal.resolveDelegatedCodeAddressWith` continuation uses the same
+two reads and selected payment. Its reached result retains the baseline
+and cannot increase the entry meter's potential. Selecting the original
+tuple gives the complete original resolver action. The projection law
+also transports an arbitrary supplied result mapping in a lawful base
+monad.
 
 The five local Id laws identify the reached account fault, reached code fault,
 ordinary return, selected-price denial and paid resolution. Both State faults
