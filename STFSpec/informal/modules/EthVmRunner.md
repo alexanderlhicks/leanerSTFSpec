@@ -1,6 +1,6 @@
 # `EthVmRunner`: message-call and create execution, child frames, precompile dispatch, termination
 
-*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, raw precompile adapter, local Q138 precompile adapter, private message selection and nested creation stages, top-level value-transfer charge, authorization fold, top-level frame preparation with the shared Q132 price, local checked preparation rollback (Q137), checked post-dispatch output projection (R-TOP-3), private top dispatch, private ordinary segment, private top message settlement and private ordinary top-message continuation supplied. Date: 2026-12-22. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, raw precompile adapter, local Q138 precompile adapter, private message selection and nested creation stages, top-level value-transfer charge, authorization fold, top-level frame preparation with the shared Q132 price, local checked preparation rollback (Q137), checked post-dispatch output projection (R-TOP-3), private top dispatch, private ordinary segment, private top message settlement, private ordinary top-message continuation and private authorization commit supplied. Date: 2026-12-22. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F3, F8, F10, F11, F12, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D13, D14, D17, D22, D23, D24, D26 · questions: B11/Q28, B12/Q4, B14, F11, Q6/Q20, Q83, Q91, Q108, Q121, Q129, Q137, Q138.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference not yet checked by proof or execution. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -226,6 +226,7 @@ Preserve it through execution and use the internal settled result at resume
 | `forks/amsterdam/vm/interpreter.py::TransactionOutput` | 86 | `structure TransactionOutput` | Raw carrier supplied. The local top-level paths retain the Nat refund abstraction (Q66). The actual returned refund range remains open. |
 | `forks/amsterdam/vm/interpreter.py::charge_value_transfer_to_non_alive_account` | 119 | `chargeValueTransferToNonAliveAccount` | Standalone charge using the Q132 new-account price, with complete private result checks (§§4–5 and 7). |
 | `forks/amsterdam/vm/interpreter.py::create_evm` | 133–232 | `createEvm` in `STFSpec/Vm/Runner/CreateEvm.lean` | Supplied preparation with typed halts inside `VmM`. Copies the supplied VM config and system address into immutable context (F8). The creation charge reads the Q132 new-account observer. |
+| Authorization branch of `forks/amsterdam/vm/interpreter.py` and commit in `forks/amsterdam/vm/gas.py` | — | Private `prepareAuthorizedOpening` in `STFSpec/Vm/Runner/CreateEvm.lean` | EELS `forks/amsterdam/vm/interpreter.py:160–163` and `forks/amsterdam/vm/gas.py:459–490`. Supplies the authorization commit certificate before dispatch. §7 gives complete action erasure and the nonempty `createEvm` continuation equation. |
 | `forks/amsterdam/vm/interpreter.py::process_top_level` | 235 | `processTopLevelChecked` | The internal `prepareTopLevel` in `STFSpec/Vm/Runner/TopPreparation.lean` supplies :261–288 and the Q137 halt pair. `Internal.projectTopLevelOutput` in `STFSpec/Vm/Runner/TopOutput.lean` supplies the projection of :295–321 with a returned baseline bound and the existing refund diagnostic. Private `prepareTopDispatch` supplies the reached preparation-to-dispatch handoff in `STFSpec/Vm/Runner/MessageDispatch.lean`. Execution after that handoff, tracing and the full checked entry remain open (§7). |
 | `forks/amsterdam/vm/interpreter.py::process_create` | 324 | `processCreate` | |
 | `forks/amsterdam/vm/interpreter.py::process_call` | 395 | `processCall`, `prepareMessageTransfer`, `runFrame`, `runPrecompile` | The supplied preparation covers :414–431, before dispatch. The ordinary segment below covers repeated fetches through the first frame exit or child suspension. |
@@ -694,6 +695,12 @@ and one controlled code-provider rejection. The whole observation retains
 reached provider and Keccak calls. The tested provider rejection compares order
 and payload at the outer boundary, not Python exception types with Lean constructors.
 No fixture, opcode dispatch, rollback or emitted log is exercised here.
+
+A same-file guard checks that committing a supplied post-fold meter sets the
+baseline to its reservoir, moves nonzero pending spill to committed spill,
+and keeps execution gas, reservoir and signed refund. The private
+`createEvm_with_authorizations` equation covers the complete action on the
+nonempty authorization branch for lawful monads.
 
 **Checked preparation-halt controls (Q137).**
 `TopPreparationControls.lean` uses a nonempty entry set and an authority
@@ -1241,6 +1248,14 @@ charge preserves the baseline and refund and decreases the reservoir
 or leaves it unchanged. These facts transport the returned implication
 through the authorization loop, including skipped and rejected items.
 The supplied `createEvm` branch applies it to the entry proof before dispatch preparation.
+The private `prepareAuthorizedOpening` uses the same fold and commits
+only on success. Its committed meter's baseline and reservoir are
+both the fold's reached reservoir. The result carries their equality.
+Under `LawfulMonad`, erasing that proof gives the complete original fold
+action with the same commit, authority and paid-write sets, typed halt,
+outer fault, reached world and underlying effects. A second private
+equation composes the certificate with the existing dispatch preparation
+on the nonempty branch of `createEvm`.
 A consumer that accepts inconsistent entries needs its own evidence to
 obtain an unconditional result bound from those calls.
 `createEvm` requires that entry proof on every nonempty authorization
@@ -1464,13 +1479,15 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Top-level refund range.** The R-TOP-3 helper supplies the local
   check and existing conversion fault. The private selected projection
   transports the opening baseline bound. The ordinary continuation carries
-  the supplied terminal baseline bound through settlement. Prove the opening
-  bound from actual top preparation and supply the terminal baseline proofs
-  from actual ordinary and creation execution. Top message settlement clears
-  the refund on failure. Establish whether the fault is reachable after an
-  actual successful return (EthVmCore §10). The preparation cast at
-  `interpreter.py:279` still executes, but its failure is unreachable as
-  R-TOP-2 explains.
+  the supplied terminal baseline bound through settlement. Authorization
+  commit supplies the equality to the reached fold reservoir (§7). Export
+  the fold's bound that the reservoir does not increase, and transport it
+  through the remaining top preparation actions. Supply the terminal
+  baseline proofs from actual ordinary and creation execution. Top message
+  settlement clears the refund on failure. Establish whether the fault is
+  reachable after an actual successful return (EthVmCore §10). The
+  preparation cast at `interpreter.py:279` still executes, but its failure
+  is unreachable as R-TOP-2 explains.
 - **Host resources.** Gas and fuel do not bound Lean stack depth, allocation or zkVM cycles (ARCHITECTURE §4). 1025 nested runner activations in compiled Lean have not been measured. In the guest process the Python recursion limit is 100,000 (py_ecc raises it; `import ethereum` alone gives 12,288, `src/ethereum/__init__.py:28–30`); deeper host limits are DISC-001 territory (O12).
 - **`move_ether` preconditions**: the sender-balance assertion in EthState's `move_ether` is unreachable only because of preflight checks (CALL/CREATE) and transaction validation (top level). EthVmRunner owns the CALL/CREATE caller proof; EthBlock owns the top-level admission proof; both consume EthState's checked `moveEther` contract. Record both proofs before treating the assertion as unreachable.
 - **System transactions** (`fork.py:724–780`) run with 30 M execution gas and a 16-SSTORE reservoir; `phiBudget` gives ≈ 3·10⁷ fuel, which is fine as a bound but the error path (`fork.py:715–719` raises on a failed system call) belongs to EthBlock.
