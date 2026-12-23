@@ -1720,9 +1720,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **EEST exception labels.** Mapping `blockchain_tests` `expectException` strings to constructors (for example the legacy `gasPrice < baseFee`, which EELS raises as `InvalidBlock`, and `txDecode`) is warning-only; validity is decisive (DECISIONS Q9).
 - **`TransactionTypeContractCreationError`** is believed unreachable after RLP decoding [I]. It needs an EthCodec lemma (`Address` cannot decode from the empty string).
 - **Deposit receipt scan (Q144).** The produced-value predicate,
-  configured parser and complete chronological result law are supplied
-  (§§5 and 7). Prove and transport the assembled certificate from R-AB
-  and R-PT. The private request stage calls the parser before the four
+  configured parser and complete result law for the supplied ordered
+  receipt witness are supplied (§§5 and 7). Prove and transport the
+  assembled certificate from R-AB and R-PT. The private request stage
+  calls the parser before the four
   checked system calls.
 - **Body prefix** (R-AB steps 1–3) supplies the two ordered system calls
   and the scan starting at zero, with the system and transaction actions
