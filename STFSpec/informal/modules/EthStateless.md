@@ -167,7 +167,7 @@ The payload's BAL bytes are only hashed at this level; `execute_block` compares 
 | `forks/amsterdam/stateless_guest.py::run_stateless_guest` | 53–64 | Private `prepareGuestInput` in `STFSpec/Stateless/Guest.lean` | The byte entry retains the exact O1 error in `GuestOutcome.decodeFailed`. The complete `runStatelessGuest{,Checked}` and output composition remain open. See §§4 and 7. |
 | `forks/amsterdam/execution_engine/new_payload.py::is_valid_block_hash` | 23–42 | `isValidBlockHash` in `STFSpec/Stateless/PayloadHeader.lean` | The public Q142 check returns false for an empty transaction wire before any oracle request. Otherwise it compares the hash of the implied header with the advertised value. §7 gives its two private action equations. |
 | `forks/amsterdam/execution_engine/new_payload.py::is_valid_versioned_hashes` | 45–67 | `isValidVersionedHashes` and `checkVersionedHashes` in `STFSpec/Stateless/VersionedHashes.lean` | Both use the ordered EthBlock decoder and exact hash sequence comparison. The named check retains the reached `PayloadError` and supplies the Q143 member law. See §4 controls and §7 laws. |
-| `forks/amsterdam/execution_engine/new_payload.py::execute_new_payload_request` | 70–127 | Private `preparePayloadBlock` and `executePreparedPayload` in `STFSpec/Stateless/PayloadHeader.lean` | The preparation checks empty wires, the block hash and versioned hashes before constructing the block. The handoff runs a supplied checked block action. The public `executeNewPayloadRequest` and actual block entry remain open. |
+| `forks/amsterdam/execution_engine/new_payload.py::execute_new_payload_request` | 70–127 | Private `preparePayloadBlock`, `executePreparedPayload` and `executePreparedPayloadGasWidth` in `STFSpec/Stateless/PayloadHeader.lean` | The preparation checks empty wires, the block hash and versioned hashes before constructing the block. The checked handoff can give its supplied block action a proof that the header gas limit fits in U64. The public `executeNewPayloadRequest` and actual block entry remain open. |
 | `forks/amsterdam/execution_engine/types.py::MAX_EXTRA_DATA_BYTES` | 33 | `maxExtraDataBytes : Nat` | supplied transparent alias of `Fork.Amsterdam.MAX_EXTRA_DATA_BYTES` (F8); payload SSZ limit |
 | `forks/amsterdam/execution_engine/types.py::ExecutionPayload` | 39–72 | `ExecutionPayload` (`STFSpec/Stateless/Payload.lean`) | supplied exact unrestricted nineteen-field carrier and actual progressive Q81 dictionary/certificates below |
 | `forks/amsterdam/execution_engine/types.py::NewPayloadRequest` | 78–96 | `NewPayloadRequest` (`STFSpec/Stateless/Payload.lean`) | supplied exact unrestricted four-field carrier and actual ordinary Q81 dictionary/certificates below |
@@ -744,6 +744,13 @@ preparation trace. The accepted cases append one callback observation after
 the full trace and pass the supplied provider and context. They check the
 internal error, block rejection and successful diff with the prepared block.
 The repository does not commit these controls.
+
+A `#guard` in `STFSpec/Stateless/PayloadHeader.lean` passes the maximum U64
+gas limit with an empty transaction array and checks the exact indexed
+rejection for an empty transaction wire. The whole-action erasure law
+`executePreparedPayloadGasWidth_erases` in the same file also covers both
+checked error layers and the effects of the preparation and supplied block
+action.
 
 **Protocol fork metadata controls.**
 `STFSpec/Conformance/Stateless/ProtocolForkCallerProofs.lean` imports the public
@@ -2185,6 +2192,14 @@ inner success returns the whole diff and original prepared block. The action
 itself uses `Monad` and `KeccakQuery`. EELS
 `execution_engine/new_payload.py:100–127`. F14 owns the checked layers.
 
+`executePreparedPayloadGasWidth` passes the supplied continuation a proof of
+`block.header.gasLimit < 2 ^ 64` from the actual prepared block. The
+certificate uses the header's copy of the input payload's U64 gas limit.
+It shares the preparation and checked routing with the existing handoff.
+Under `LawfulMonad`, a continuation that ignores the certificate has the
+same complete action as `executePreparedPayload`. The actual block body that
+consumes the bound remains open (§10).
+
 ### Informal correctness argument
 
 **Claim.** Given codec domain/totality, block refinement, complete error projection and fuel sufficiency, the guest returns exactly the 43-byte reference result on the agreed input/host domain.
@@ -2268,8 +2283,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   action equations are supplied. Q143 supplies the checked alias and its one
   public member law. The private preparation supplies the ordered checks and
   block construction through R7 step 4. The private checked handoff supplies
-  the callback boundary and result routing (§7). Connect the public payload
-  entry to the actual block driver. Guest outcome routing remains open.
+  the callback boundary, result routing and prepared header gas width (§7).
+  Connect the public payload entry to the actual block driver and pass the
+  prepared width to its body. Guest outcome routing remains open.
   Optimized-source agreement at the reserved envelope tag and the O12 host
   obligations remain separate (DISC-001/006).
 
