@@ -1597,7 +1597,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Raw block.** The four-field R-BLK carrier and private facade clients are
   supplied (§§3–5 and 7). The private `prepareBlockEntry` validates the
-  header and rejects ommers. Block codecs, body processing, Q53 root inputs
+  header and rejects ommers. The receipt-certified body entry can supply the
+  empty receipt provenance and initial cumulative gas proof. The production
+  body, transport of these proofs through it, block codecs, Q53 root inputs
   and guest integration remain open.
 
 - **Block chain history.** The raw carrier and recent hash action are
@@ -1690,8 +1692,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **F8 request configuration migration.** The two raw BlockConfig fields and
   RequestTags record are supplied with constructor, projection, copy and
   runner-configuration controls (§§3–5 and 7). EthFork supplies the selected
-  values. Connect them to the ordered R-RQ action with its reached failure and append law
-  (§§2.10 and 7).
+  values. The ordered R-RQ action with its deposit-error and success laws
+  is supplied (§§2.10 and 7). The complete body, which must supply the actual
+  runner and receipt certificate, remains open.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
@@ -1699,8 +1702,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **System addresses and budgets:** the raw ten-field `SystemAddrs` and
   the private checked and unchecked actions with a supplied runner are
   available (§§3–4 and 7). Actual runner binding, use of the supplied F8
-  projection at the user transaction runner entry, request processing and
-  construction/source coherence remain open. Controls must vary the
+  projection at the user transaction runner entry and construction/source
+  coherence remain open. The private request action uses the checked system
+  action with the supplied runner. Controls must vary the
   supplied address independently of the F20 topic through user and
   unchecked/checked system paths.
 - **Transaction parameters:** the raw three-field `TxParams` is supplied (§3); the Q111 helper reads the two access floor-token fields. Admission callers, selected Fork configuration and coherence and blob-budget premises remain open.
@@ -1726,7 +1730,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Deposit receipt scan (Q144).** The produced-value predicate,
   configured parser and complete chronological result law are supplied
   (§§5 and 7). Prove and transport the assembled certificate from R-AB
-  and R-PT. Connect the parser result to the request stage before the four
+  and R-PT. The private request stage calls the parser before the four
   checked system calls.
 - **Body prefix** (R-AB steps 1–3) supplies the two ordered system calls
   and the scan starting at zero, with the system and transaction actions
@@ -1738,9 +1742,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   Standalone and guest integration remain open.
 - **Withdrawal batch** (R-AB step 5) supplies the private ordered credits,
   complete encoded values, BAL update and incorporation (§§3–4 and 7).
-  The body caller still supplies the selected scale, installs `n + 1` at
-  the checked width and attaches the encoded array to its fresh withdrawal
-  output. General-purpose requests and final BAL validation are later stages.
+  The private suffix sets `n + 1` at the checked width and attaches the
+  encoded array before general-purpose requests and final BAL validation.
+  The complete body must supply the scale, the two local bounds, the reached
+  receipt certificate and the checked runner.
 - **`create_ether` of 0 to the coinbase and origin**: the BAL and state effects of a zero-amount touch depend on `EthState`'s `modify_state` and account-deletion rules, which were not re-read here.
 - **The `SYSTEM_ADDRESS` in the BAL**: whether the system caller is recorded as touched depends on G4's `process_top_level` reads. It is not pinned down here and needs a fixture check (`test_block_access_lists_system_call_reads.py` is the likely generator).
 - **Reference evidence:** rerun load-bearing historical codec experiments against locked 0.1.6; the review environment now matches the lock, but has not exhaustively validated transaction codecs.
@@ -1757,9 +1762,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Checked block composition (R-EB/R-AB).** The private composition
   passes the admitted state and final BAL index proof to a supplied
   body. It checks the reached accumulator only on body success
-  (§§3–4 and 7). Supply the production body and use the proof when
-  setting the final index. Source trie and witness-root correspondence,
-  provider coherence and the public checked and guest entries remain open.
+  (§§3–4 and 7). The private body suffix accepts the final-index proof.
+  Bind it to the checked block composition and the actual transaction fold.
+  Source trie and witness-root correspondence, provider coherence and the
+  public checked and guest entries remain open.
 - **Sender recovery and block execution (P1, O5, X16).** The private R-PT entry supplies registration and the indexed chain-ID guard (§§3–4 and 7). Wire the production continuation to R-CT, implement sender recovery and discharge the remaining pipeline laws. The D26 curve adapter and the refinement of signature failures to indexed transaction errors remain open. For a direct `recover_sender` call with `v < 35` outside `{27, 28}`, bad `r` or `s` still fails at its own guard. With valid scalars the source raises `AssertionError` in normal Python and `OverflowError` from checked subtraction with assertions disabled. R-PT 3 excludes these direct cases and also rejects a legacy chain ID that overflows U64 before recovery. The total completion and precise diagnostic for direct calls with malformed `v` remain open. EELS `transactions.py:860–875,892–906` and `fork.py:1044–1051` [V at `59c1473d`].
 - **Ancestor tracking (X16).** `apply_body` no longer calls `track_ancestor_access` after the EIP-2935 system call (PR #3657; EthState §10). R-AB gives the current call sequence.
 
@@ -1819,8 +1825,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   action equations are supplied. Q143 supplies the checked alias and its one
   public member law. The private preparation supplies the ordered checks and
   block construction through R7 step 4. The private checked handoff supplies
-  the callback boundary and result routing (§7). Connect the public payload
-  entry to the actual block driver. Guest outcome routing remains open.
+  the callback boundary, result routing and prepared header gas width (§7).
+  Connect the public payload entry to the actual block driver and pass the
+  prepared width to its body. Guest outcome routing remains open.
   Optimized-source agreement at the reserved envelope tag and the O12 host
   obligations remain separate (DISC-001/006).
 
