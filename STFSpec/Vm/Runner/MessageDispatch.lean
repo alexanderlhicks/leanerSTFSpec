@@ -28,8 +28,9 @@ import STFSpec.Vm.Runner.TopPreparation
 
 Library `EthVmRunner`. Select a local precompile handoff after message entry.
 Prepare a nested creation child before init execution. Deposit an already
-settled init result and resume its held parent. The composed runner still
-supplies the init result.
+settled init result and resume its held parent. Settle a top message's terminal
+result against a supplied snapshot. The composed runner still supplies the
+init result.
 Spec guidance: `STFSpec/informal/modules/EthVmRunner.md` R-CALL-3, R-CRE-1/2, R-TOP-3 and §7.
 -/
 
@@ -2078,5 +2079,90 @@ private def checkFetchedCreation
   | none => false
 
 end FetchedCreationControl
+
+/-- Apply the top message's reached terminal rule. Revert credits pending spill,
+resets the reservoir to the baseline and clears the refund counter. Halt also
+forfeits the remaining execution gas and clears the output. Committed spill is kept.
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:450–469` and
+`src/ethereum/forks/amsterdam/vm/gas.py:493–517,650–663` at the pin. -/
+private def settleTopMessageResult : FrameResult → FrameResult
+  | success@⟨_, _, none⟩ => success
+  | ⟨frame, output, some .revert⟩ =>
+    ⟨{ frame with gasMeter := restoreStateGas frame.gasMeter }, output, some .revert⟩
+  | ⟨frame, _, some (.halt error)⟩ =>
+    let restored := restoreStateGas frame.gasMeter
+    let forfeited := forfeitRemainingGas restored (restoreStateGas_post frame.gasMeter).1
+    ⟨{ frame with gasMeter := forfeited }, Bytes.empty, some (.halt error)⟩
+
+/-- Settle the top message. Success returns the result unchanged. An error first
+restores the saved transaction state and then applies `settleTopMessageResult`.
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:450–469` at the pin. -/
+private def settleTopMessage {m : Type → Type} [Monad m] (saved : TxRevertible)
+    (raw : FrameResult) : VmM m FrameResult :=
+  match raw.error with
+  | none => pure raw
+  | some _ => do
+    liftState (restoreTxState saved)
+    pure (settleTopMessageResult raw)
+
+/-- Top settlement keeps the incoming committed spill on every result. -/
+private theorem settleTopMessage_keeps_committed (raw : FrameResult) :
+    (settleTopMessageResult raw).frame.gasMeter.stateGasCommittedSpill =
+      raw.frame.gasMeter.stateGasCommittedSpill := by
+  obtain ⟨frame, output, error⟩ := raw
+  cases error with
+  | none => rfl
+  | some error => cases error <;> rfl
+
+/-- Top settlement keeps the incoming state gas baseline on every result. -/
+private theorem settleTopMessage_keeps_baseline (raw : FrameResult) :
+    (settleTopMessageResult raw).frame.gasMeter.stateGasBaseline =
+      raw.frame.gasMeter.stateGasBaseline := by
+  obtain ⟨frame, output, error⟩ := raw
+  cases error with
+  | none => rfl
+  | some error => cases error <;> rfl
+
+/-- At `Id`, settlement leaves a successful result and world unchanged. An error
+installs the saved revertible state and returns the settled result. -/
+private theorem settleTopMessage_run (saved : TxRevertible) (raw : FrameResult)
+    (world : VmWorld Id) :
+    ((settleTopMessage saved raw).run world).run =
+      if raw.error.isSome then .ok (settleTopMessageResult raw, ⟨{ world.tx with rev := saved }⟩)
+      else .ok (raw, world) := by
+  obtain ⟨frame, output, error⟩ := raw
+  cases error <;> rfl
+
+/-- With no committed spill, top settlement agrees with the non-top settlement
+on the result and the world. -/
+private theorem settleTopMessage_agrees_nonTop (saved : TxRevertible) (raw : FrameResult)
+    (zero : raw.frame.gasMeter.stateGasCommittedSpill = 0) (world : VmWorld Id) :
+    ((settleTopMessage saved raw).run world).run =
+      (((settleNonTop saved raw zero).run world).run).map
+        (fun (reached, after) ↦ (reached.val, after)) := by
+  obtain ⟨frame, output, error⟩ := raw
+  cases error with
+  | none => rfl
+  | some error => cases error <;> rfl
+
+private theorem settleTopMessage_controls :
+    let saved := copyTxState (testInitial 60).tx
+    let start := (testInitial 20).tx
+    let reached : VmWorld Probe := ⟨{start with
+      block.accountWrites := start.block.accountWrites.insert testMissing none
+      obs.accountReads := start.obs.accountReads.insert testMissing}⟩
+    let restored : VmWorld Probe := ⟨{reached.tx with rev := saved}⟩
+    let frame := testFrame 19
+    let reverted : Frame := {frame with gasMeter := ⟨26, 37, 37, 0, 0, 11⟩}
+    let halted : Frame := {frame with gasMeter := ⟨0, 37, 37, 0, 0, 11⟩}
+    let trace := [callerRead]
+    ((((settleTopMessage saved ⟨frame, testInput, none⟩).run reached).run).run trace =
+      (.ok (⟨frame, testInput, none⟩, reached), trace)) ∧
+    ((((settleTopMessage saved ⟨frame, testInput, some .revert⟩).run reached).run).run trace =
+      (.ok (⟨reverted, testInput, some .revert⟩, restored), trace)) ∧
+    ((((settleTopMessage saved ⟨frame, testInput, some (.halt (.invalidOpcode 0xfe))⟩).run
+      reached).run).run trace =
+      (.ok (⟨halted, Bytes.empty, some (.halt (.invalidOpcode 0xfe))⟩, restored), trace)) :=
+  ⟨rfl, rfl, rfl⟩
 
 end STFSpec.Vm.Runner.Internal
