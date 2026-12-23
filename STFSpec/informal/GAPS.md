@@ -886,15 +886,14 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **History condition** (W7) depends on an `EthState` invariant whose formal statement for a pure provider is not settled.
 - **Read-memo integration and refinement (F6).** The private provider binds
   W3–W5 and takes a supplied root action. Connect it to the reached runtime
-  execution with the selected W6 action. Prove the
-  complete ordered comparison with the mathematical `PreState Id`. The
-  concrete local read laws now preserve the address and trie memo invariant
-  and give the fresh account and storage results. Finite response-dependent
-  read programs also preserve the memo invariant and agree on every ordered
-  request and reply. Prove the reached runtime composition and rollback
-  scope. Keep W6 replay acquisitions fresh. Outer
-  runtime construction and projection, relative costs, replacement checks,
-  backend availability and W1/S2 remain open.
+  execution with the selected W6 action. Prove the complete ordered
+  comparison with the mathematical `PreState Id`. The concrete local read
+  laws now preserve the address and trie memo invariant and give the fresh
+  account and storage results. Finite response-dependent read programs also
+  preserve the memo invariant and agree on every ordered request and reply.
+  Prove the reached runtime composition and rollback scope. Keep W6 replay
+  acquisitions fresh. Outer runtime construction and projection, relative
+  costs, replacement checks, backend availability and W1/S2 remain open.
 - **Witness read error projection (W3–W4, Q145).** The private readers supply
   the projection and ordering in §7, including the complete SC5/SC6 results.
   X1 tracks the individual O4 failure sites in the guest.

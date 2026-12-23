@@ -352,22 +352,34 @@ private theorem cachedProvider_stateRoot (ctx : ReadContext) (parent : Hash32)
 
 /-! Fixed-context account and storage read memo laws. -/
 
-private def freshTriePath (ctx : ReadContext) (root : Hash32) (key : ByteArray) : ReadPathResult :=
-  (freshReadTrie ctx root).map (fun trie =>
+/-- Acquire the trie at `root` afresh and look up the hashed `key` in it. -/
+private def freshTriePath (ctx : ReadContext) (root : Hash32) (key : ByteArray) :
+    ReadPathResult :=
+  (freshReadTrie ctx root).map (fun trie ↦
     lookup trie.root (bytesToNibbleList (Id.run (KeccakQuery.keccak key)).toBytes.toByteArray))
 
+/-- Read `address` in the parent trie with a fresh path and an empty address table. Return
+the account result and the reached address table. -/
 private def freshAccountRead (ctx : ReadContext) (parent : Hash32) (address : Address) :
     AccountRead × AddressRoots :=
   finishAccountRead (ReadContext.consts ctx) parent address ∅
     (freshTriePath ctx parent address.toBytes.toByteArray)
 
-private def AddressRoots.Sound (ctx : ReadContext) (parent : Hash32) (roots : AddressRoots) : Prop :=
-  ∀ address root, roots[address]? = some root → (freshAccountRead ctx parent address).2[address]? = some root
+/-- Each remembered storage root equals the root that a fresh account read of the same
+address records. -/
+private def AddressRoots.Sound (ctx : ReadContext) (parent : Hash32) (roots : AddressRoots) :
+    Prop :=
+  ∀ address root, roots[address]? = some root →
+    (freshAccountRead ctx parent address).2[address]? = some root
 
-private def ProviderReadCache.Sound (ctx : ReadContext) (parent : Hash32) (cache : ProviderReadCache) : Prop :=
+/-- The address table agrees with fresh account reads and the trie memo agrees with fresh
+acquisitions in the same fixed context. -/
+private def ProviderReadCache.Sound (ctx : ReadContext) (parent : Hash32)
+    (cache : ProviderReadCache) : Prop :=
   AddressRoots.Sound ctx parent (ProviderReadCache.addresses cache) ∧
   ReadMemo.Sound ctx (ProviderReadCache.tries cache)
 
+/-- The empty provider cache is sound. -/
 private theorem providerReadCache_empty_sound (ctx : ReadContext) (parent : Hash32) :
     ProviderReadCache.Sound ctx parent ProviderReadCache.empty := by
   obtain ⟨addresses, tries⟩ := ProviderReadCache.empty_sound ctx
@@ -376,8 +388,10 @@ private theorem providerReadCache_empty_sound (ctx : ReadContext) (parent : Hash
   rw [addresses] at found
   cases found
 
-private theorem finishAccount_keepsBinding (consts : HashConsts) (parent : Hash32) (address selected : Address)
-    (roots : AddressRoots) (path : ReadPathResult) (different : selected ≠ address) :
+/-- Finishing an account read leaves the entries of other addresses unchanged. -/
+private theorem finishAccount_keepsBinding (consts : HashConsts) (parent : Hash32)
+    (address selected : Address) (roots : AddressRoots) (path : ReadPathResult)
+    (different : selected ≠ address) :
     (finishAccountRead consts parent address roots path).2[selected]? = roots[selected]? := by
   unfold finishAccountRead
   rcases path with fault | (fault | (_ | leaf))
@@ -390,8 +404,10 @@ private theorem finishAccount_keepsBinding (consts : HashConsts) (parent : Hash3
       obtain ⟨account, storage⟩ := reached
       simp [decoded, Std.HashMap.getElem?_insert, Ne.symm different]
 
-private theorem finishAccount_selectedBinding (consts : HashConsts) (parent : Hash32) (address : Address)
-    (roots : AddressRoots) (path : ReadPathResult) :
+/-- The entry of the read address is the one recorded from an empty table, or the existing
+entry when that read records none. -/
+private theorem finishAccount_selectedBinding (consts : HashConsts) (parent : Hash32)
+    (address : Address) (roots : AddressRoots) (path : ReadPathResult) :
     (finishAccountRead consts parent address roots path).2[address]? =
     ((finishAccountRead consts parent address ∅ path).2[address]?).or roots[address]? := by
   unfold finishAccountRead
@@ -405,8 +421,9 @@ private theorem finishAccount_selectedBinding (consts : HashConsts) (parent : Ha
       obtain ⟨account, storage⟩ := reached
       simp [decoded]
 
-private theorem cachedRoot_afterAccount (ctx : ReadContext) (parent : Hash32) (address : Address)
-    (roots : AddressRoots) (sound : AddressRoots.Sound ctx parent roots) :
+/-- Finishing an account read on the fresh path keeps the address table sound. -/
+private theorem cachedRoot_afterAccount (ctx : ReadContext) (parent : Hash32)
+    (address : Address) (roots : AddressRoots) (sound : AddressRoots.Sound ctx parent roots) :
     AddressRoots.Sound ctx parent
       (finishAccountRead (ReadContext.consts ctx) parent address roots
         (freshTriePath ctx parent address.toBytes.toByteArray)).2 := by
@@ -414,7 +431,8 @@ private theorem cachedRoot_afterAccount (ctx : ReadContext) (parent : Hash32) (a
   by_cases same : selected = address
   · subst selected
     rw [finishAccount_selectedBinding] at observed
-    change ((freshAccountRead ctx parent address).2[address]?).or roots[address]? = some root at observed
+    change ((freshAccountRead ctx parent address).2[address]?).or roots[address]? =
+      some root at observed
     cases binding : (freshAccountRead ctx parent address).2[address]? with
     | none =>
       rw [binding] at observed
@@ -426,6 +444,7 @@ private theorem cachedRoot_afterAccount (ctx : ReadContext) (parent : Hash32) (a
   · rw [finishAccount_keepsBinding _ _ _ _ _ _ same] at observed
     exact sound _ _ observed
 
+/-- `readAccount` keeps the address table and the trie memo sound. -/
 private theorem readAccount_sound (ctx : ReadContext) (parent : Hash32) (address : Address)
     (roots : AddressRoots) (tries : ReadMemo)
     (addresses : AddressRoots.Sound ctx parent roots) (sound : ReadMemo.Sound ctx tries) :
@@ -433,13 +452,16 @@ private theorem readAccount_sound (ctx : ReadContext) (parent : Hash32) (address
     AddressRoots.Sound ctx parent reached.1.2 ∧ ReadMemo.Sound ctx reached.2 := by
   rw [readAccount_run]
   have correct := readTriePath_correct ctx parent address.toBytes.toByteArray tries sound
-  generalize eq : (readTriePath ctx parent address.toBytes.toByteArray).run tries = reached at correct ⊢
+  generalize eq : (readTriePath ctx parent address.toBytes.toByteArray).run tries = reached
+    at correct ⊢
   obtain ⟨path, memo⟩ := reached
   have reachedPath : path = freshTriePath ctx parent address.toBytes.toByteArray := correct.1
-  exact ⟨reachedPath.symm ▸ cachedRoot_afterAccount ctx parent address roots addresses, correct.2⟩
+  exact ⟨reachedPath.symm ▸ cachedRoot_afterAccount ctx parent address roots addresses,
+    correct.2⟩
 
-private theorem readStorageAtRoot_sound (ctx : ReadContext) (root : Hash32) (slot : Bytes32) (tries : ReadMemo)
-    (sound : ReadMemo.Sound ctx tries) :
+/-- `readStorageAtRoot` keeps the trie memo sound. -/
+private theorem readStorageAtRoot_sound (ctx : ReadContext) (root : Hash32) (slot : Bytes32)
+    (tries : ReadMemo) (sound : ReadMemo.Sound ctx tries) :
     ReadMemo.Sound ctx ((readStorageAtRoot ctx root slot).run tries).2 := by
   unfold readStorageAtRoot
   split
@@ -447,9 +469,10 @@ private theorem readStorageAtRoot_sound (ctx : ReadContext) (root : Hash32) (slo
   · rw [StateT.run_bind]
     exact (readTriePath_correct ctx root slot.toBytes.toByteArray tries sound).2
 
-private theorem readStorage_sound (ctx : ReadContext) (parent : Hash32) (address : Address) (slot : Bytes32)
-    (roots : AddressRoots) (tries : ReadMemo) (addresses : AddressRoots.Sound ctx parent roots)
-    (sound : ReadMemo.Sound ctx tries) :
+/-- `readStorage` keeps the address table and the trie memo sound. -/
+private theorem readStorage_sound (ctx : ReadContext) (parent : Hash32) (address : Address)
+    (slot : Bytes32) (roots : AddressRoots) (tries : ReadMemo)
+    (addresses : AddressRoots.Sound ctx parent roots) (sound : ReadMemo.Sound ctx tries) :
     let reached := (readStorage ctx parent address slot roots).run tries
     AddressRoots.Sound ctx parent reached.1.2 ∧ ReadMemo.Sound ctx reached.2 := by
   unfold readStorage
@@ -459,35 +482,47 @@ private theorem readStorage_sound (ctx : ReadContext) (parent : Hash32) (address
     exact ⟨addresses, readStorageAtRoot_sound ctx root slot tries sound⟩
   · rw [StateT.run_bind]
     have afterAccount := readAccount_sound ctx parent address roots tries addresses sound
-    generalize read : (readAccount ctx parent address roots).run tries = reached at afterAccount ⊢
+    generalize read : (readAccount ctx parent address roots).run tries = reached
+      at afterAccount ⊢
     obtain ⟨⟨outcome, reachedRoots⟩, reachedTries⟩ := reached
     cases outcome with
     | error problem => exact afterAccount
     | ok account =>
       exact ⟨afterAccount.1, readStorageAtRoot_sound ctx
-        (reachedRoots[address]?.getD (ReadContext.consts ctx).emptyTrieRoot) slot reachedTries afterAccount.2⟩
+        (reachedRoots[address]?.getD (ReadContext.consts ctx).emptyTrieRoot) slot reachedTries
+        afterAccount.2⟩
 
+/-- A provider account read keeps a sound cache sound. -/
 private theorem providerAccount_sound (ctx : ReadContext) (parent : Hash32) (codes : CodeDB)
-    (root : RootProvider) (address : Address) (cache : ProviderReadCache) (sound : ProviderReadCache.Sound ctx parent cache) :
-    ProviderReadCache.Sound ctx parent (((cachedProvider ctx parent codes root).getAccount? address).run cache).2 := by
+    (root : RootProvider) (address : Address) (cache : ProviderReadCache)
+    (sound : ProviderReadCache.Sound ctx parent cache) :
+    ProviderReadCache.Sound ctx parent
+      (((cachedProvider ctx parent codes root).getAccount? address).run cache).2 := by
   rw [cachedProvider_getAccount_run]
   exact readAccount_sound ctx parent address (ProviderReadCache.addresses cache)
     (ProviderReadCache.tries cache) sound.1 sound.2
 
+/-- A provider storage read keeps a sound cache sound. -/
 private theorem providerStorage_sound (ctx : ReadContext) (parent : Hash32) (codes : CodeDB)
-    (root : RootProvider) (address : Address) (slot : Bytes32) (cache : ProviderReadCache) (sound : ProviderReadCache.Sound ctx parent cache) :
-    ProviderReadCache.Sound ctx parent (((cachedProvider ctx parent codes root).getStorage address slot).run cache).2 := by
+    (root : RootProvider) (address : Address) (slot : Bytes32) (cache : ProviderReadCache)
+    (sound : ProviderReadCache.Sound ctx parent cache) :
+    ProviderReadCache.Sound ctx parent
+      (((cachedProvider ctx parent codes root).getStorage address slot).run cache).2 := by
   rw [cachedProvider_getStorage_run]
   exact readStorage_sound ctx parent address slot (ProviderReadCache.addresses cache)
     (ProviderReadCache.tries cache) sound.1 sound.2
 
+/-- A provider code read leaves the cache unchanged, so a sound cache stays sound. -/
 private theorem providerCode_sound (ctx : ReadContext) (parent : Hash32) (codes : CodeDB)
-    (root : RootProvider) (hash : Hash32) (cache : ProviderReadCache) (sound : ProviderReadCache.Sound ctx parent cache) :
-    ProviderReadCache.Sound ctx parent (((cachedProvider ctx parent codes root).getCode hash).run cache).2 :=
+    (root : RootProvider) (hash : Hash32) (cache : ProviderReadCache)
+    (sound : ProviderReadCache.Sound ctx parent cache) :
+    ProviderReadCache.Sound ctx parent
+      (((cachedProvider ctx parent codes root).getCode hash).run cache).2 :=
   sound
 
-private theorem finishAccount_result (consts : HashConsts) (parent : Hash32) (address : Address)
-    (roots : AddressRoots) (path : ReadPathResult) :
+/-- The account result of `finishAccountRead` does not depend on the address table. -/
+private theorem finishAccount_result (consts : HashConsts) (parent : Hash32)
+    (address : Address) (roots : AddressRoots) (path : ReadPathResult) :
     (finishAccountRead consts parent address roots path).1 =
       (finishAccountRead consts parent address ∅ path).1 := by
   unfold finishAccountRead
@@ -501,8 +536,9 @@ private theorem finishAccount_result (consts : HashConsts) (parent : Hash32) (ad
       obtain ⟨account, storage⟩ := reached
       simp [decoded]
 
-private theorem finishAccount_failure_binding (consts : HashConsts) (parent : Hash32) (address : Address)
-    (path : ReadPathResult) (problem : WitnessError)
+/-- A failed account read from an empty table records no entry for its address. -/
+private theorem finishAccount_failure_binding (consts : HashConsts) (parent : Hash32)
+    (address : Address) (path : ReadPathResult) (problem : WitnessError)
     (failed : (finishAccountRead consts parent address ∅ path).1 = .error problem) :
     (finishAccountRead consts parent address ∅ path).2[address]? = none := by
   unfold finishAccountRead
@@ -518,25 +554,33 @@ private theorem finishAccount_failure_binding (consts : HashConsts) (parent : Ha
       simp only [decoded] at failed
       cases failed
 
-private theorem readAccount_result (ctx : ReadContext) (parent : Hash32) (address : Address) (roots : AddressRoots)
-    (tries : ReadMemo) (sound : ReadMemo.Sound ctx tries) :
+/-- From a sound trie memo, `readAccount` returns the fresh account result. The entry of the
+read address is the fresh one, or the existing entry when the fresh read records none. -/
+private theorem readAccount_result (ctx : ReadContext) (parent : Hash32) (address : Address)
+    (roots : AddressRoots) (tries : ReadMemo) (sound : ReadMemo.Sound ctx tries) :
     let reached := (readAccount ctx parent address roots).run tries
     reached.1.1 = (freshAccountRead ctx parent address).1 ∧
-    reached.1.2[address]? = ((freshAccountRead ctx parent address).2[address]?).or roots[address]? := by
+    reached.1.2[address]? =
+      ((freshAccountRead ctx parent address).2[address]?).or roots[address]? := by
   rw [readAccount_run]
   have correct := readTriePath_correct ctx parent address.toBytes.toByteArray tries sound
-  generalize eq : (readTriePath ctx parent address.toBytes.toByteArray).run tries = reached at correct ⊢
+  generalize eq : (readTriePath ctx parent address.toBytes.toByteArray).run tries = reached
+    at correct ⊢
   obtain ⟨path, memo⟩ := reached
   have reachedPath : path = freshTriePath ctx parent address.toBytes.toByteArray := correct.1
   subst path
   exact ⟨finishAccount_result _ _ _ _ _, finishAccount_selectedBinding _ _ _ _ _⟩
 
-private def storageAt (ctx : ReadContext) (root : Hash32) (slot : Bytes32) : Except WitnessError U256 :=
+/-- Read `slot` under the storage `root` with a fresh trie acquisition. The empty root
+gives zero without an acquisition. -/
+private def storageAt (ctx : ReadContext) (root : Hash32) (slot : Bytes32) :
+    Except WitnessError U256 :=
   if root = (ReadContext.consts ctx).emptyTrieRoot then .ok U256.zero
   else finishStorageRead root (freshTriePath ctx root slot.toBytes.toByteArray)
 
-private theorem storageAt_correct (ctx : ReadContext) (root : Hash32) (slot : Bytes32) (tries : ReadMemo)
-    (sound : ReadMemo.Sound ctx tries) :
+/-- From a sound trie memo, `readStorageAtRoot` returns the fresh storage result. -/
+private theorem storageAt_correct (ctx : ReadContext) (root : Hash32) (slot : Bytes32)
+    (tries : ReadMemo) (sound : ReadMemo.Sound ctx tries) :
     ((readStorageAtRoot ctx root slot).run tries).1 = storageAt ctx root slot := by
   unfold storageAt
   unfold readStorageAtRoot
@@ -548,16 +592,21 @@ private theorem storageAt_correct (ctx : ReadContext) (root : Hash32) (slot : By
     rw [agrees]
     rfl
 
-private def coldStorage (ctx : ReadContext) (parent : Hash32) (address : Address) (slot : Bytes32) :
-    Except WitnessError U256 :=
+/-- Read `slot` of `address` with a fresh account read followed by a fresh storage read
+under the recorded root. A failed account read is returned unchanged. -/
+private def coldStorage (ctx : ReadContext) (parent : Hash32) (address : Address)
+    (slot : Bytes32) : Except WitnessError U256 :=
   let observed := freshAccountRead ctx parent address
   match observed.1 with
   | .error problem => .error problem
-  | .ok _ => storageAt ctx (observed.2[address]?.getD (ReadContext.consts ctx).emptyTrieRoot) slot
+  | .ok _ =>
+    storageAt ctx (observed.2[address]?.getD (ReadContext.consts ctx).emptyTrieRoot) slot
 
-private theorem readStorage_result (ctx : ReadContext) (parent : Hash32) (address : Address) (slot : Bytes32)
-    (roots : AddressRoots) (tries : ReadMemo) (addresses : AddressRoots.Sound ctx parent roots)
-    (sound : ReadMemo.Sound ctx tries) :
+/-- From a sound address table and trie memo, `readStorage` returns the fresh storage
+result, on an address-table hit and on a miss. -/
+private theorem readStorage_result (ctx : ReadContext) (parent : Hash32) (address : Address)
+    (slot : Bytes32) (roots : AddressRoots) (tries : ReadMemo)
+    (addresses : AddressRoots.Sound ctx parent roots) (sound : ReadMemo.Sound ctx tries) :
     ((readStorage ctx parent address slot roots).run tries).1.1 =
       coldStorage ctx parent address slot := by
   unfold readStorage
@@ -581,7 +630,8 @@ private theorem readStorage_result (ctx : ReadContext) (parent : Hash32) (addres
     rw [StateT.run_bind]
     have result := readAccount_result ctx parent address roots tries sound
     have soundness := readAccount_sound ctx parent address roots tries addresses sound
-    generalize entered : (readAccount ctx parent address roots).run tries = reached at result soundness ⊢
+    generalize entered : (readAccount ctx parent address roots).run tries = reached
+      at result soundness ⊢
     obtain ⟨⟨answer, reachedRoots⟩, reachedTries⟩ := reached
     have same := result.1
     have binding := result.2
@@ -593,12 +643,15 @@ private theorem readStorage_result (ctx : ReadContext) (parent : Hash32) (addres
     | error problem => rfl
     | ok account =>
       change ((readStorageAtRoot ctx
-        (reachedRoots[address]?.getD (ReadContext.consts ctx).emptyTrieRoot) slot).run reachedTries).1 = _
+        (reachedRoots[address]?.getD (ReadContext.consts ctx).emptyTrieRoot) slot).run
+          reachedTries).1 = _
       rw [storageAt_correct _ _ _ _ soundness.2]
-      change reachedRoots[address]? = ((freshAccountRead ctx parent address).2[address]?).or roots[address]? at binding
+      change reachedRoots[address]? =
+        ((freshAccountRead ctx parent address).2[address]?).or roots[address]? at binding
       rw [absent, Option.or_none] at binding
       rw [binding]
 
+/-- From a sound cache, a provider storage read returns the fresh storage result. -/
 private theorem providerStorage_result (ctx : ReadContext) (parent : Hash32) (codes : CodeDB)
     (root : RootProvider) (address : Address) (slot : Bytes32) (cache : ProviderReadCache)
     (sound : ProviderReadCache.Sound ctx parent cache) :
@@ -608,8 +661,10 @@ private theorem providerStorage_result (ctx : ReadContext) (parent : Hash32) (co
   exact readStorage_result ctx parent address slot (ProviderReadCache.addresses cache)
     (ProviderReadCache.tries cache) sound.1 sound.2
 
+/-- From a sound cache, a provider account read returns the fresh account result. -/
 private theorem providerAccount_result (ctx : ReadContext) (parent : Hash32) (codes : CodeDB)
-    (root : RootProvider) (address : Address) (cache : ProviderReadCache) (sound : ProviderReadCache.Sound ctx parent cache) :
+    (root : RootProvider) (address : Address) (cache : ProviderReadCache)
+    (sound : ProviderReadCache.Sound ctx parent cache) :
     (((cachedProvider ctx parent codes root).getAccount? address).run cache).1 =
       (freshAccountRead ctx parent address).1 := by
   rw [cachedProvider_getAccount_run]
@@ -629,22 +684,29 @@ private inductive ReadObservation where
   | storage (address : Address) (slot : Bytes32) (answer : Except WitnessError U256)
   | code (digest : Hash32) (answer : Except WitnessError ByteArray)
 
+/-- `previous` holds earlier observations, newest first. Make the same requests as `program`
+and return those observations and each new request with its reply, all in request order. -/
 private def recordReads {α : Type} (previous : List ReadObservation) :
     ReadProgram α → ReadProgram (α × List ReadObservation)
   | .done value => .done (value, previous.reverse)
   | .account address next =>
-    .account address (fun answer => recordReads (.account address answer :: previous) (next answer))
+    .account address (fun answer ↦
+      recordReads (.account address answer :: previous) (next answer))
   | .storage address slot next =>
-    .storage address slot (fun answer => recordReads (.storage address slot answer :: previous) (next answer))
+    .storage address slot (fun answer ↦
+      recordReads (.storage address slot answer :: previous) (next answer))
   | .code digest next =>
-    .code digest (fun answer => recordReads (.code digest answer :: previous) (next answer))
+    .code digest (fun answer ↦ recordReads (.code digest answer :: previous) (next answer))
 
-private def withReadObservations {α : Type} (program : ReadProgram α) : ReadProgram (α × List ReadObservation) :=
+/-- Make the same requests as `program` and also return every request with its reply in
+request order. -/
+private def withReadObservations {α : Type} (program : ReadProgram α) :
+    ReadProgram (α × List ReadObservation) :=
   recordReads [] program
 
-
-private def runCached {α : Type} (ctx : ReadContext) (parent : Hash32) (codes : CodeDB) (root : RootProvider) :
-    ReadProgram α → StateM ProviderReadCache α
+/-- Answer each request of `program` with the cached provider, threading the cache. -/
+private def runCached {α : Type} (ctx : ReadContext) (parent : Hash32) (codes : CodeDB)
+    (root : RootProvider) : ReadProgram α → StateM ProviderReadCache α
   | .done value => pure value
   | .account address next => do
     let answer ← (cachedProvider ctx parent codes root).getAccount? address
@@ -656,17 +718,25 @@ private def runCached {α : Type} (ctx : ReadContext) (parent : Hash32) (codes :
     let answer ← (cachedProvider ctx parent codes root).getCode digest
     runCached ctx parent codes root (next answer)
 
-private def runFresh {α : Type} (ctx : ReadContext) (parent : Hash32) (codes : CodeDB) : ReadProgram α → α
+/-- Answer each request of `program` with a fresh read and no cache. -/
+private def runFresh {α : Type} (ctx : ReadContext) (parent : Hash32) (codes : CodeDB) :
+    ReadProgram α → α
   | .done value => value
-  | .account address next => runFresh ctx parent codes (next (freshAccountRead ctx parent address).1)
-  | .storage address slot next => runFresh ctx parent codes (next (coldStorage ctx parent address slot))
-  | .code digest next => runFresh ctx parent codes (next (codes.getCode (ReadContext.consts ctx) digest))
+  | .account address next =>
+    runFresh ctx parent codes (next (freshAccountRead ctx parent address).1)
+  | .storage address slot next =>
+    runFresh ctx parent codes (next (coldStorage ctx parent address slot))
+  | .code digest next =>
+    runFresh ctx parent codes (next (codes.getCode (ReadContext.consts ctx) digest))
 
-/-- Starting with a sound cache, the cached program returns the fresh result and leaves a sound cache. -/
-private theorem exactReadProgram {α : Type} (ctx : ReadContext) (parent : Hash32) (codes : CodeDB) (root : RootProvider)
-    (program : ReadProgram α) (cache : ProviderReadCache) (sound : ProviderReadCache.Sound ctx parent cache) :
+/-- Starting with a sound cache, the cached program returns the fresh result and leaves a sound
+cache. -/
+private theorem exactReadProgram {α : Type} (ctx : ReadContext) (parent : Hash32)
+    (codes : CodeDB) (root : RootProvider) (program : ReadProgram α) (cache : ProviderReadCache)
+    (sound : ProviderReadCache.Sound ctx parent cache) :
     let reached := (runCached ctx parent codes root program).run cache
-    reached.1 = runFresh ctx parent codes program ∧ ProviderReadCache.Sound ctx parent reached.2 := by
+    reached.1 = runFresh ctx parent codes program ∧
+      ProviderReadCache.Sound ctx parent reached.2 := by
   induction program generalizing cache with
   | done value => exact ⟨rfl, sound⟩
   | account address next ih =>
@@ -692,32 +762,39 @@ private theorem exactReadProgram {α : Type} (ctx : ReadContext) (parent : Hash3
     simp only [runCached, runFresh, StateT.run_bind, exactCode]
     exact ih _ cache sound
 
-private theorem exactReadProgram_fromEmpty {α : Type} (ctx : ReadContext) (parent : Hash32) (codes : CodeDB)
-    (root : RootProvider) (program : ReadProgram α) :
+/-- From an empty cache, the cached program returns the fresh result and leaves a sound
+cache. -/
+private theorem exactReadProgram_fromEmpty {α : Type} (ctx : ReadContext) (parent : Hash32)
+    (codes : CodeDB) (root : RootProvider) (program : ReadProgram α) :
     let reached := (runCached ctx parent codes root program).run ProviderReadCache.empty
-    reached.1 = runFresh ctx parent codes program ∧ ProviderReadCache.Sound ctx parent reached.2 :=
+    reached.1 = runFresh ctx parent codes program ∧
+      ProviderReadCache.Sound ctx parent reached.2 :=
   exactReadProgram ctx parent codes root program ProviderReadCache.empty
     (providerReadCache_empty_sound ctx parent)
 
-/-- From an empty cache, the cached program and the fresh program agree on the result and all ordered replies. -/
-private theorem exactReadObservations_fromEmpty {α : Type} (ctx : ReadContext) (parent : Hash32) (codes : CodeDB)
-    (root : RootProvider) (program : ReadProgram α) :
+/-- From an empty cache, the cached program and the fresh program agree on the result and all
+ordered replies. -/
+private theorem exactReadObservations_fromEmpty {α : Type} (ctx : ReadContext)
+    (parent : Hash32) (codes : CodeDB) (root : RootProvider) (program : ReadProgram α) :
     let traced := withReadObservations program
     let reached := (runCached ctx parent codes root traced).run ProviderReadCache.empty
-    reached.1 = runFresh ctx parent codes traced ∧ ProviderReadCache.Sound ctx parent reached.2 :=
+    reached.1 = runFresh ctx parent codes traced ∧
+      ProviderReadCache.Sound ctx parent reached.2 :=
   exactReadProgram_fromEmpty ctx parent codes root (withReadObservations program)
 
+/-- Control: an absent account, then a zero storage word, then the empty code. The traced
+cached run returns the three ordered replies and records one root and one trie. -/
 private def emptyReadProgramControl : Bool :=
   let consts := HashConsts.query (m := Id)
   let ctx : ReadContext := ⟨consts, ⟨∅⟩⟩
   let address := Address.ofNat 23
   let slot : Bytes32 := FixedBytes.ofNat 7
   let parent := consts.emptyTrieRoot
-  let program : ReadProgram Bool := .account address fun result =>
+  let program : ReadProgram Bool := .account address fun result ↦
     match result with
-    | .ok none => .storage address slot fun answer =>
+    | .ok none => .storage address slot fun answer ↦
       match answer with
-      | .ok word => if word = U256.zero then .code consts.emptyCodeHash fun code =>
+      | .ok word => if word = U256.zero then .code consts.emptyCodeHash fun code ↦
           match code with
           | .ok bytes => .done bytes.isEmpty
           | .error _ => .done false
@@ -725,33 +802,41 @@ private def emptyReadProgramControl : Bool :=
       | .error _ => .done false
     | _ => .done false
   let ((value, observations), reached) :=
-    (runCached ctx parent ⟨∅⟩ (fun _ => pure (.ok parent)) (withReadObservations program)).run ProviderReadCache.empty
+    (runCached ctx parent ⟨∅⟩ (fun _ ↦ pure (.ok parent))
+      (withReadObservations program)).run ProviderReadCache.empty
   match observations with
-  | [.account account (.ok none), .storage storage observedSlot (.ok word), .code digest (.ok code)] =>
-    value && account == address && storage == address && observedSlot == slot && word == U256.zero &&
-      digest == consts.emptyCodeHash && code.isEmpty && reached.addresses[address]? == some parent && reached.tries.size == 1
+  | [.account account (.ok none), .storage storage observedSlot (.ok word),
+      .code digest (.ok code)] =>
+    value && account == address && storage == address && observedSlot == slot &&
+      word == U256.zero && digest == consts.emptyCodeHash && code.isEmpty &&
+      reached.addresses[address]? == some parent && reached.tries.size == 1
   | _ => false
 
+/-- Control: a storage read under a missing parent node, then a missing code. The traced
+cached run returns both failures in order and leaves both tables empty. -/
 private def failedReadProgramControl : Bool :=
   let ctx : ReadContext := ⟨HashConsts.query (m := Id), ⟨∅⟩⟩
   let address := Address.ofNat 23
   let slot : Bytes32 := FixedBytes.ofNat 7
   let parent := Hash32.ofBytes32 (FixedBytes.ofNat 19)
   let digest := Hash32.ofBytes32 (FixedBytes.ofNat 29)
-  let program : ReadProgram Bool := .storage address slot fun result =>
+  let program : ReadProgram Bool := .storage address slot fun result ↦
     match result with
-    | .error (.missing (.node missing)) => if missing == parent then .code digest fun code =>
+    | .error (.missing (.node missing)) => if missing == parent then .code digest fun code ↦
         match code with
         | .error (.missing (.code unavailable)) => .done (unavailable == digest)
         | _ => .done false
       else .done false
     | _ => .done false
   let ((value, observations), reached) :=
-    (runCached ctx parent ⟨∅⟩ (fun _ => pure (.ok parent)) (withReadObservations program)).run ProviderReadCache.empty
+    (runCached ctx parent ⟨∅⟩ (fun _ ↦ pure (.ok parent))
+      (withReadObservations program)).run ProviderReadCache.empty
   match observations with
-  | [.storage storage observedSlot (.error (.missing (.node missing))), .code observedDigest (.error (.missing (.code unavailable)))] =>
-    value && storage == address && observedSlot == slot && missing == parent && observedDigest == digest &&
-      unavailable == digest && reached.addresses[address]?.isNone && reached.tries.isEmpty
+  | [.storage storage observedSlot (.error (.missing (.node missing))),
+      .code observedDigest (.error (.missing (.code unavailable)))] =>
+    value && storage == address && observedSlot == slot && missing == parent &&
+      observedDigest == digest && unavailable == digest && reached.addresses[address]?.isNone &&
+      reached.tries.isEmpty
   | _ => false
 
 #guard emptyReadProgramControl
