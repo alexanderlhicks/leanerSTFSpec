@@ -1,6 +1,6 @@
 # `EthStateWitness`: the witness-state backend
 
-*Status: draft. The private concrete read provider, code database, standalone code read and W6 replay on a supplied eligible order are supplied. Date: 2026-12-22. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: draft. The private concrete read provider, code database, standalone code read and W6 replay on a supplied eligible order are supplied, with the fixed-context read-memo laws. Date: 2026-12-23. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F4, F6, F7, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D8, D18, D19 · questions: B1 (Q29/Q36), B4 (Q37), B15 (Q35), F6, F7, Q55, Q57, Q90, Q105, Q133, Q139, Q145, Q146; DISC-001, DISC-004.*
 
 `ws:` = `forks/amsterdam/witness_state.py`. "[executed]" = run against the pinned EELS; "[inference]" = argued only. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -515,22 +515,27 @@ The historical storage baseline repeats work that the source shares by root
   `cachedProvider_getCode_run` gives `CodeDB.getCode` with the caller's
   constants and keeps the cache. `cachedProvider_stateRoot` gives equality
   of the root field to the supplied action on the full `BlockDiff`.
-- [C] **F6 read-memo refinement.** Each entry must equal a fresh successful
-  acquisition in the same fixed concrete context. Use the private adapters
-  when comparing read results. Prove the invariant through the complete
-  provider from an empty memo,
-  including acquisition success followed by a lookup or leaf failure. A failed
-  acquisition keeps the memo unchanged and precedes any key hash. Compare the
-  complete ordered values and read-local errors of the runtime with the
-  fresh `Id` observations under the same node and code databases, parent,
-  coherent F20 constants, secured byte-default interpretation and error
-  adapters. Account and storage comparisons preserve the cache invariant.
-  The code result agrees and the code read leaves the memo unchanged. Compare
-  any finite supplied account/storage read sequence starting with an empty
-  cache as in §4. A hit can omit acquisition queries. W6 replay acquisitions
-  stay fresh, and its prerequisite and original-account reads still use W3.
-  W7 owns the address-cache history premise. Q55 owns generic query-effect
-  agreement. The historical account thunk can retain a failed acquisition.
+- [C] **F6 read-memo refinement.** `ProviderReadCache.Sound` requires each
+  remembered trie to equal a fresh successful acquisition in the same fixed
+  context. It also requires each remembered address root to agree with the
+  fresh parent-account path and leaf adapter. The provider starts sound.
+  `providerAccount_sound`, `providerStorage_sound` and `providerCode_sound`
+  keep that invariant through each reached read. In particular, acquisition
+  can populate the trie memo before a later lookup or leaf error.
+  `providerAccount_result` and `providerStorage_result` give the exact fresh
+  concrete results, including the read-local errors. Storage reads use the
+  same root on a hit as a fresh account prerequisite would supply.
+  `cachedProvider_getCode_run` gives the complete code result and cache.
+  A failed acquisition keeps the memo and precedes the key hash (W2). The
+  historical account thunk can retain a failed acquisition.
+  `exactReadObservations_fromEmpty` composes these laws for finite read
+  programs from an empty cache. Each next request can depend on the complete
+  preceding reply. The cached run and fresh run give the same final value
+  and ordered request/reply list, and the reached cache stays sound. A hit
+  can omit acquisition queries. Whole runtime composition remains open. W6
+  replay acquisitions stay fresh, and its prerequisite and original-account
+  reads still use W3. W7 owns the address-history premise. Q55 owns the
+  generic query-effect comparison.
 - [C] **Order laws.** Prove the reached F7 comparison for step 3 under W8 and establish step-1 independence. Slot iteration uses the diff's stored order within the nonzero and zero groups.
 
 ### Informal correctness argument
@@ -588,9 +593,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **History condition** (W7) depends on an `EthState` invariant whose formal statement for a pure provider is not settled.
 - **Read-memo integration and refinement (F6).** The private provider binds
   W3–W5 and takes a supplied root action. Connect it to the reached runtime
-  execution with the selected W6 action. Prove the
-  complete ordered comparison with the mathematical `PreState Id`, including
-  the address cache, leaf adapters and rollback scope. Keep W6 replay
+  execution with the selected W6 action. Prove the complete ordered
+  comparison with the mathematical `PreState Id`. The concrete local read
+  laws now preserve the address and trie memo invariant and give the fresh
+  account and storage results. Finite response-dependent read programs also
+  preserve the memo invariant and agree on every ordered request and reply.
+  Prove the reached runtime composition and rollback scope. Keep W6 replay
   acquisitions fresh. Outer runtime construction and projection, relative
   costs, replacement checks, backend availability and W1/S2 remain open.
 - **Witness read error projection (W3–W4, Q145).** The private readers supply
