@@ -29,8 +29,9 @@ import STFSpec.Vm.Runner.TopPreparation
 Library `EthVmRunner`. Select a local precompile handoff after message entry.
 Prepare a nested creation child before init execution. Deposit an already
 settled init result and resume its held parent. Settle a top message's terminal
-result against a supplied snapshot. The composed runner still supplies the
-init result.
+result against a supplied snapshot. Continue an ordinary top message through
+a supplied executor and project its output. The composed runner still
+supplies the init result.
 Spec guidance: `STFSpec/informal/modules/EthVmRunner.md` R-CALL-3, R-CRE-1/2, R-TOP-3 and §7.
 -/
 
@@ -2094,17 +2095,6 @@ private def settleTopMessageResult : FrameResult → FrameResult
     let forfeited := forfeitRemainingGas restored (restoreStateGas_post frame.gasMeter).1
     ⟨{ frame with gasMeter := forfeited }, Bytes.empty, some (.halt error)⟩
 
-/-- Settle the top message. Success returns the result unchanged. An error first
-restores the saved transaction state and then applies `settleTopMessageResult`.
-EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:450–469` at the pin. -/
-private def settleTopMessage {m : Type → Type} [Monad m] (saved : TxRevertible)
-    (raw : FrameResult) : VmM m FrameResult :=
-  match raw.error with
-  | none => pure raw
-  | some _ => do
-    liftState (restoreTxState saved)
-    pure (settleTopMessageResult raw)
-
 /-- Top settlement keeps the incoming committed spill on every result. -/
 private theorem settleTopMessage_keeps_committed (raw : FrameResult) :
     (settleTopMessageResult raw).frame.gasMeter.stateGasCommittedSpill =
@@ -2122,6 +2112,27 @@ private theorem settleTopMessage_keeps_baseline (raw : FrameResult) :
   cases error with
   | none => rfl
   | some error => cases error <;> rfl
+
+/-- Settle the top message as `settleTopMessage` does and pass `finish` the
+settled result with the proof that settlement kept the state gas baseline.
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:450–469` at the pin. -/
+private def settleTopMessageWith {m : Type → Type} [Monad m] {α : Type}
+    (saved : TxRevertible) (raw : FrameResult)
+    (finish : (settled : FrameResult) →
+      settled.frame.gasMeter.stateGasBaseline = raw.frame.gasMeter.stateGasBaseline → α) :
+    VmM m α :=
+  match raw.error with
+  | none => pure (finish raw rfl)
+  | some _ => do
+    liftState (restoreTxState saved)
+    pure (finish (settleTopMessageResult raw) (settleTopMessage_keeps_baseline raw))
+
+/-- Settle the top message. Success returns the result unchanged. An error first
+restores the saved transaction state and then applies `settleTopMessageResult`.
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:450–469` at the pin. -/
+private def settleTopMessage {m : Type → Type} [Monad m] (saved : TxRevertible)
+    (raw : FrameResult) : VmM m FrameResult :=
+  settleTopMessageWith saved raw fun settled _ ↦ settled
 
 /-- At `Id`, settlement leaves a successful result and world unchanged. An error
 installs the saved revertible state and returns the settled result. -/
@@ -2164,5 +2175,231 @@ private theorem settleTopMessage_controls :
       reached).run).run trace =
       (.ok (⟨halted, Bytes.empty, some (.halt (.invalidOpcode 0xfe))⟩, restored), trace)) :=
   ⟨rfl, rfl, rfl⟩
+
+/-- A raw terminal frame result whose state gas baseline fits the reservoir. -/
+private abbrev TopMessageTerminal (reservoir : Nat) :=
+  { raw : FrameResult // raw.frame.gasMeter.stateGasBaseline ≤ reservoir }
+
+/-- Checked executor for an ordinary top message. From the reached context,
+frame and world it returns the raw terminal result, with its baseline bound,
+and the reached world. -/
+private abbrev TopOrdinaryContinuation (m : Type → Type) :=
+  (ctx : FrameCtx) → Frame → VmWorld m →
+    CheckedT VmFault m (TopMessageTerminal ctx.txEnv.stateGasReservoir × VmWorld m)
+
+/-- Continue one ordinary top message from its reached entry world, settle its
+returned frame against the entry snapshot, and project the settled output.
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:414–469,295–321`. -/
+private def continueTopOrdinary {m : Type → Type} [Monad m]
+    (execute : TopOrdinaryContinuation m) (ctx : FrameCtx) (opened : Frame)
+    (saved : TxRevertible) (paid : AddrSet) (world : VmWorld m) :
+    CheckedT VmFault m ((TransactionOutput × AddrSet) × VmWorld m) :=
+  ExceptT.mk <| ExceptT.mk do
+    match ← (execute ctx opened world).run.run with
+    | .error problem => pure (.error problem)
+    | .ok (.error fault) => pure (.ok (.error fault))
+    | .ok (.ok (raw, reached)) =>
+      let settle := settleTopMessageWith saved raw.val fun result baseline ↦
+        (⟨result, by simpa only [baseline] using raw.property⟩ :
+          TopMessageTerminal ctx.txEnv.stateGasReservoir)
+      match ← (settle.run reached).run with
+      | .error fault => pure (.ok (.error fault))
+      | .ok (settled, after) =>
+        let output :=
+          projectTopLevelOutput settled.val ctx.txEnv.stateGasReservoir settled.property
+        pure (.ok (output.map fun done ↦ ((done, paid), after)))
+
+/-- Select the ordinary continuation using the reached frame and snapshot
+returned by `prepareTopDispatch`. The other selections remain with the caller. -/
+private def continueTopMessage? {m : Type → Type} [Monad m]
+    (execute : TopOrdinaryContinuation m) (dispatch : TopDispatch) (world : VmWorld m) :
+    Option (CheckedT VmFault m ((TransactionOutput × AddrSet) × VmWorld m)) :=
+  match dispatch with
+  | .call ctx _ selection paid =>
+    match selection.branch with
+    | .loop saved => some (continueTopOrdinary execute ctx selection.reached saved paid world)
+    | .disabled | .ran _ => none
+  | .halt .. | .create .. => none
+
+/-- The complete `Id` equation of the ordinary continuation: errors skip
+settlement, and a returned frame is settled and then projected. -/
+private theorem continueTopOrdinary_run (execute : TopOrdinaryContinuation Id)
+    (ctx : FrameCtx) (opened : Frame) (saved : TxRevertible) (paid : AddrSet)
+    (world : VmWorld Id) :
+    (continueTopOrdinary execute ctx opened saved paid world).run.run =
+      match (execute ctx opened world).run.run with
+      | .error problem => .error problem
+      | .ok (.error fault) => .ok (.error fault)
+      | .ok (.ok (raw, reached)) =>
+        let settled := settleTopMessageResult raw.val
+        let after := if raw.val.error.isSome then ⟨{ reached.tx with rev := saved }⟩ else reached
+        let bounded : settled.frame.gasMeter.stateGasBaseline ≤ ctx.txEnv.stateGasReservoir :=
+          by simpa only [settled, settleTopMessage_keeps_baseline] using raw.property
+        .ok ((projectTopLevelOutput settled ctx.txEnv.stateGasReservoir bounded).map
+          (fun done ↦ ((done, paid), after))) := by
+  unfold continueTopOrdinary
+  generalize (execute ctx opened world).run.run = returned
+  rcases returned with problem | returned
+  · rfl
+  · rcases returned with fault | ⟨⟨⟨frame, output, error⟩, bounded⟩, reached⟩
+    · rfl
+    · cases error <;> rfl
+
+/-- The selector continues a `.loop` selection with its saved snapshot. -/
+private theorem continueTopMessage_selects_loop {m : Type → Type} [Monad m]
+    (execute : TopOrdinaryContinuation m) (ctx : FrameCtx) (opening : Frame)
+    (selection : MeteredDispatch opening) (paid : AddrSet) (world : VmWorld m)
+    (saved : TxRevertible) (ordinary : selection.branch = .loop saved) :
+    continueTopMessage? execute (.call ctx opening selection paid) world =
+      some (continueTopOrdinary execute ctx selection.reached saved paid world) := by
+  simp only [continueTopMessage?, ordinary]
+
+/-- The selector leaves the other selections to the caller. -/
+private theorem continueTopMessage_other_selections {m : Type → Type} [Monad m]
+    (execute : TopOrdinaryContinuation m) (ctx : FrameCtx) (opening : Frame)
+    (chosen : CertifiedPrecompileResult opening) (output : TransactionOutput)
+    (paid : AddrSet) (world : VmWorld m) :
+    continueTopMessage? execute (.halt output paid) world = none ∧
+    continueTopMessage? execute (.create ctx opening paid) world = none ∧
+    continueTopMessage? execute (.call ctx opening ⟨opening, rfl, .disabled⟩ paid) world = none ∧
+    continueTopMessage? execute (.call ctx opening ⟨opening, rfl, .ran chosen⟩ paid) world =
+      none :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
+section TopOrdinaryControls
+
+private def topOrdinaryContext : FrameCtx :=
+  let ctx := testContext preparationTestConfig (some testMissing) false
+  { ctx with txEnv.stateGasReservoir := 48 }
+
+private def topOrdinaryOpening : Frame := testFrame 19
+
+private def topOrdinaryReached : Frame :=
+  let logged := emitTransferLog topOrdinaryOpening testSystem HashConsts.literals.transferTopic
+    testCaller testTarget (U256.ofNat 3)
+  { logged with
+    pc := 41
+    returnData := Bytes.ofList [0x91, 0x37]
+    accountsToDelete := (∅ : AddrSet).insert testTarget }
+
+private def topOrdinaryAfter (world : VmWorld Probe) : VmWorld Probe :=
+  let tx := world.tx
+  ⟨{ tx with
+    rev.transient := tx.rev.transient.insert (testTarget, FixedBytes.ofNat 29) (U256.ofNat 41)
+    block.accountWrites := tx.block.accountWrites.insert testMissing none
+    obs.accountReads := tx.obs.accountReads.insert testMissing }⟩
+
+private def topOrdinaryMarker (ctx : FrameCtx) (frame : Frame) : List UInt8 × MeterFields :=
+  (ctx.callData.toList ++ frame.returnData.toList, meterFields frame.gasMeter)
+
+private def topOrdinaryFixtureExecute
+    (reply : CheckedResult VmFault (Int × Option FrameError)) : TopOrdinaryContinuation Probe :=
+  fun ctx opened world ↦ ExceptT.mk <| ExceptT.mk do
+    modify (· ++ [topOrdinaryMarker ctx opened])
+    match reply with
+    | .error problem => pure (.error problem)
+    | .ok (.error fault) => pure (.ok (.error fault))
+    | .ok (.ok (refund, error)) =>
+      if bounded : opened.gasMeter.stateGasBaseline ≤ ctx.txEnv.stateGasReservoir then
+        let terminal := { opened with gasMeter.refundCounter := refund }
+        pure (.ok (.ok (⟨⟨terminal, testInput, error⟩, bounded⟩, topOrdinaryAfter world)))
+      else pure (.error (.fuelExhausted ctx.depth))
+
+private def topOrdinarySaved : TxRevertible := copyTxState (testInitial 60).tx
+private def topOrdinaryWorld : VmWorld Probe := testInitial 20
+private def topOrdinaryPaid : AddrSet := (∅ : AddrSet).insert testMissing
+private def topOrdinaryTrace :=
+  [callerRead, topOrdinaryMarker topOrdinaryContext topOrdinaryReached]
+
+private def topOrdinaryFixtureRun (reply : CheckedResult VmFault (Int × Option FrameError)) :=
+  let selected : MeteredDispatch topOrdinaryOpening :=
+    ⟨topOrdinaryReached, rfl, .loop topOrdinarySaved⟩
+  let dispatch := TopDispatch.call topOrdinaryContext topOrdinaryOpening selected topOrdinaryPaid
+  (continueTopMessage? (topOrdinaryFixtureExecute reply) dispatch topOrdinaryWorld).map
+    fun action ↦ action.run.run.run [callerRead]
+
+private theorem topOrdinary_success_control :
+    let output : TransactionOutput := ⟨19, 5, topOrdinaryReached.logs,
+      topOrdinaryReached.accountsToDelete, none, testInput, 31, 35⟩
+    topOrdinaryFixtureRun (.ok (.ok (5, none))) =
+      some (.ok (.ok ((output, topOrdinaryPaid), topOrdinaryAfter topOrdinaryWorld)),
+        topOrdinaryTrace) := rfl
+
+private theorem topOrdinary_revert_control :
+    let output : TransactionOutput := ⟨26, 0, .empty, ∅, some .revert, testInput, 37, 22⟩
+    let after := topOrdinaryAfter topOrdinaryWorld
+    let restored : VmWorld Probe := ⟨{ after.tx with rev := topOrdinarySaved }⟩
+    topOrdinaryFixtureRun (.ok (.ok (-3, some .revert))) =
+      some (.ok (.ok ((output, topOrdinaryPaid), restored)), topOrdinaryTrace) := rfl
+
+private theorem topOrdinary_halt_control :
+    let error := some (.halt (.invalidOpcode 0xfe))
+    let output : TransactionOutput := ⟨0, 0, .empty, ∅, error, Bytes.empty, 37, 22⟩
+    let after := topOrdinaryAfter topOrdinaryWorld
+    let restored : VmWorld Probe := ⟨{ after.tx with rev := topOrdinarySaved }⟩
+    topOrdinaryFixtureRun (.ok (.ok (-3, error))) =
+      some (.ok (.ok ((output, topOrdinaryPaid), restored)), topOrdinaryTrace) := rfl
+
+private theorem topOrdinary_fuel_control :
+    topOrdinaryFixtureRun (.error (.fuelExhausted 17)) =
+      some (.error (.fuelExhausted 17), topOrdinaryTrace) := rfl
+
+private theorem topOrdinary_vm_fault_control :
+    let fault : VmFault := .state (.witness (.missing .leaf))
+    topOrdinaryFixtureRun (.ok (.error fault)) =
+      some (.ok (.error fault), topOrdinaryTrace) := rfl
+
+private theorem topOrdinary_projection_fault_control :
+    topOrdinaryFixtureRun (.ok (.ok (-3, none))) =
+      some (.ok (.error (.u256Overflow .refundCounter)), topOrdinaryTrace) := rfl
+
+private local instance : KeccakQuery Probe where
+  keccak _ := pure HashConsts.literals.emptyCodeHash
+
+-- A bounded client of the maintained ordinary fetch segment. This control uses
+-- a stop-only fixture and checks the resulting meter when it supplies the premise.
+private def topOrdinaryFetchedStop : TopOrdinaryContinuation Probe :=
+  fun ctx opening world ↦ ExceptT.mk <| ExceptT.mk do
+    match ← runVmChecked (ordinarySegment ctx 1 opening) world with
+    | .error problem => pure (.error problem)
+    | .ok (.error fault) => pure (.ok (.error fault))
+    | .ok (.ok (.stop frame bytes, reached)) =>
+      if bounded : frame.gasMeter.stateGasBaseline ≤ ctx.txEnv.stateGasReservoir then
+        pure (.ok (.ok (⟨⟨frame, bytes, none⟩, bounded⟩, reached)))
+      else pure (.error (.fuelExhausted ctx.depth))
+    | .ok (.ok _) => pure (.error (.fuelExhausted ctx.depth))
+
+private def topOrdinaryPreparedRun : Probe
+    (Option (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld Probe))) := do
+  let context := topOrdinaryContext
+  let tx := { context.txEnv with
+    recipient := testMissing
+    value := U256.ofNat 3
+    executionGasGrant := 19 }
+  let env : RunnerEnv Probe := ⟨testTable, preparationTestConfig, testSystem⟩
+  match ←
+      ((prepareTopDispatch env context.blockEnv tx topOrdinaryPaid).run (tracedWorld 30)).run with
+  | .error fault => pure (some (.ok (.error fault)))
+  | .ok (selection, reached) =>
+    match continueTopMessage? topOrdinaryFetchedStop selection reached with
+    | none => pure none
+    | some action => some <$> action.run.run
+
+private def topOrdinaryPreparedFields : Option (List Nat × List (List UInt8 × MeterFields)) :=
+  match topOrdinaryPreparedRun.run [] with
+  | (some (.ok (.ok ((output, paid), after))), trace) => do
+    let caller ← observedWrite after testCaller
+    let target ← observedWrite after testMissing
+    if output.error.isNone && output.returnData.toList.isEmpty &&
+      output.accountsToDelete.toList.isEmpty && paid.toList == [testMissing] then
+      pure ([output.gasLeft, output.refundCounter, output.stateGasLeft,
+        output.stateGasUsed.toNat, output.logs.toList.length, caller, target], trace)
+    else none
+  | _ => none
+
+#guard topOrdinaryPreparedFields ==
+  some ([19, 0, 48, 0, 1, 27, 18], [targetRead, targetRead, targetRead, callerRead, targetRead])
+
+end TopOrdinaryControls
 
 end STFSpec.Vm.Runner.Internal

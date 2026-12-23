@@ -1446,10 +1446,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Checked preparation-halt paid-write result (Q137):** the internal helper
   supplies the checked pair in R-TOP-2 and returns the successful preparation
   unchanged. The private top dispatch handoff supplies the reached creation
-  and call inputs. Wire them into execution and the R-TOP-3 projection.
-  Prove the pinned ordinary and system caller projection with the reached
-  reads and restored State. Q137 specifies the returned set at the call
-  boundary.
+  and call inputs. The ordinary continuation returns the reached paid set
+  with the projected result from its supplied executor. Complete the checked
+  routing and prove the pinned ordinary and system caller projections with
+  the reached reads and restored State. Q137 specifies the returned set at
+  the call boundary.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
   exact reached outer fault at Id and the empty-list bypass. Checked forwarding
@@ -1515,13 +1516,14 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Φ + 1 per frame is only a candidate.** It relies on "every continuing opcode costs ≥ 1 execution gas" and "a child returns ≤ the potential it was granted", neither proved; the stipend accounting (2300 returned through `restore_child_gas` on preflight failure, or inside `sub_call` to the child) is covered only by the inequality `transfer cost − stipend = 9000`.
 - **Top-level refund range.** The R-TOP-3 helper supplies the local
   check and existing conversion fault. The private selected projection
-  transports the opening baseline bound. Prove that bound from actual
-  top preparation and supply the returned baseline proof for the other
-  dispatch routes. Private top message settlement clears the refund on
-  failure. Wire it to the checked caller with its pre-transfer snapshot.
-  Establish whether the fault is reachable after an actual successful
-  return (EthVmCore §10). The preparation cast at `interpreter.py:279`
-  still executes, but its failure is unreachable as R-TOP-2 explains.
+  transports the opening baseline bound. The ordinary continuation carries
+  the supplied terminal baseline bound through settlement. Prove the opening
+  bound from actual top preparation and supply the terminal baseline proofs
+  from actual ordinary and creation execution. Top message settlement clears
+  the refund on failure. Establish whether the fault is reachable after an
+  actual successful return (EthVmCore §10). The preparation cast at
+  `interpreter.py:279` still executes, but its failure is unreachable as
+  R-TOP-2 explains.
 - **Host resources.** Gas and fuel do not bound Lean stack depth, allocation or zkVM cycles (ARCHITECTURE §4). 1025 nested runner activations in compiled Lean have not been measured. In the guest process the Python recursion limit is 100,000 (py_ecc raises it; `import ethereum` alone gives 12,288, `src/ethereum/__init__.py:28–30`); deeper host limits are DISC-001 territory (O12).
 - **`move_ether` preconditions**: the sender-balance assertion in EthState's `move_ether` is unreachable only because of preflight checks (CALL/CREATE) and transaction validation (top level). EthVmRunner owns the CALL/CREATE caller proof; EthBlock owns the top-level admission proof; both consume EthState's checked `moveEther` contract. Record both proofs before treating the assertion as unreachable.
 - **System transactions** (`fork.py:724–780`) run with 30 M execution gas and a 16-SSTORE reservoir; `phiBudget` gives ≈ 3·10⁷ fuel, which is fine as a bound but the error path (`fork.py:715–719` raises on a failed system call) belongs to EthBlock.
