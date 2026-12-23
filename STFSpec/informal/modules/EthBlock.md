@@ -3923,8 +3923,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   configured parser and complete result law for the supplied ordered
   receipt witness are supplied (§§5 and 7). Prove and transport the
   assembled certificate from R-AB and R-PT. The private request stage
-  calls the parser before the four
-  checked system calls.
+  calls the parser before the four checked system calls.
 - **Body prefix** (R-AB steps 1–3) supplies the two ordered system calls
   and the scan starting at zero, with the system and transaction actions
   supplied by the caller (§§3–4 and 7). The private unchecked system
