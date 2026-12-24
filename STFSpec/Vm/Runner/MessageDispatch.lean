@@ -2935,6 +2935,7 @@ private theorem processTopLevelThrough_run (execute : TopFrameExecution Id)
 section ExplicitBudgetScheduler
 
 open STFSpec.Vm.Instructions (CallRequest childCtxOfCall resumeAfterCall)
+open STFSpec.Vm.Instructions (Ops opImplementation)
 
 private structure SettlementCoordinates (opening reached : Frame) : Prop where
   baseline : reached.gasMeter.stateGasBaseline = opening.gasMeter.stateGasBaseline
@@ -2963,6 +2964,70 @@ private inductive CertifiedOpcode (ctx : FrameCtx) (opening : Frame) where
 
 private abbrev CertifiedOpcodeFetch (m : Type → Type) [Monad m] :=
   (ctx : FrameCtx) → (opening : Frame) → VmM m (CertifiedOpcode ctx opening)
+
+private def OpcodeCoordinates {ctx : FrameCtx} (opening : Frame) : StepResult ctx → Prop
+  | .continue reached | .stop reached _ | .revert reached _ | .halt reached _
+  | .create reached _ _ _ => SettlementCoordinates opening reached
+  | .call held request _ _ =>
+    SettlementCoordinates opening held ∧ ∀ output, CopiedWindow held request output
+
+private abbrev CertifiedInstruction (m : Type → Type) [Monad m] :=
+  Ops → (ctx : FrameCtx) → (opening : Frame) →
+    VmM m {result : StepResult ctx // OpcodeCoordinates opening result}
+
+private def certifyOpcode {ctx : FrameCtx} {opening : Frame}
+    (packed : {result : StepResult ctx // OpcodeCoordinates opening result}) : CertifiedOpcode ctx opening := by
+  rcases packed with ⟨result, kept⟩
+  cases result with
+  | «continue» reached => exact .next reached kept
+  | stop reached bytes => exact .terminal ⟨⟨reached, bytes, none⟩, kept⟩
+  | revert reached bytes => exact .terminal ⟨⟨reached, bytes, some .revert⟩, kept⟩
+  | halt reached fault => exact .terminal ⟨⟨reached, Bytes.empty, some (.halt fault)⟩, kept⟩
+  | call held request depth room => exact .call held request depth room kept.2 kept.1
+  | create held request depth room => exact .create held request depth room kept
+
+private def eraseOpcode {ctx : FrameCtx} {opening : Frame} : CertifiedOpcode ctx opening → StepResult ctx
+  | .next frame _ => .continue frame
+  | .terminal result =>
+    match result.val.error with
+    | none => .stop result.val.frame result.val.output
+    | some .revert => .revert result.val.frame result.val.output
+    | some (.halt fault) => .halt result.val.frame fault
+  | .call held request depth room _ _ => .call held request depth room
+  | .create held request depth room _ => .create held request depth room
+
+private theorem certifyOpcode_erases {ctx : FrameCtx} {opening : Frame}
+    (packed : {result : StepResult ctx // OpcodeCoordinates opening result}) :
+    eraseOpcode (certifyOpcode packed) = packed.val := by
+  rcases packed with ⟨result, kept⟩
+  cases result <;> rfl
+
+/-- Fetch the byte and call the supplied producer exactly when the byte selects an instruction. -/
+private def fetchCertifiedOpcode {m : Type → Type} [Monad m]
+    (instruction : CertifiedInstruction m) : CertifiedOpcodeFetch m := fun ctx opening ↦
+  if available : opening.pc < ctx.code.size then
+    let byte := ctx.code[opening.pc]'available
+    match Ops.ofByte? byte with
+    | none => pure (.terminal ⟨⟨opening, Bytes.empty, some (.halt (.invalidOpcode byte))⟩, ⟨rfl, rfl⟩⟩)
+    | some op => certifyOpcode <$> instruction op ctx opening
+  else pure (.terminal ⟨⟨opening, Bytes.empty, none⟩, ⟨rfl, rfl⟩⟩)
+
+/-- Erasing a checked fetch gives the same transformer action as `step`. -/
+private theorem fetchCertifiedOpcode_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (instruction : CertifiedInstruction m)
+    (erases : ∀ op ctx opening, Subtype.val <$> instruction op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> fetchCertifiedOpcode instruction ctx opening = step ctx opening := by
+  by_cases available : opening.pc < ctx.code.size
+  · cases decoded : Ops.ofByte? (ctx.code[opening.pc]'available) with
+    | none => simp only [fetchCertifiedOpcode, step, dite_eq_left available, decoded, map_pure, eraseOpcode]
+    | some op =>
+      simp only [fetchCertifiedOpcode, step, dite_eq_left available, decoded, Functor.map_map]
+      rw [← erases op ctx opening]
+      congr 1
+      funext packed
+      exact certifyOpcode_erases packed
+  · simp only [fetchCertifiedOpcode, step, dite_eq_right available, map_pure, eraseOpcode]
 
 private theorem call_keeps_coordinates (cfg : VmConfig) (held : Frame) (request : CallRequest)
     (child : ChildOutcome) (room : held.stack.size < STACK_DEPTH_LIMIT)
@@ -3081,6 +3146,29 @@ private def schedulerEnv : RunnerEnv Probe := ⟨testTable, preparationTestConfi
 private def schedulerTrace (ctx : FrameCtx) (frame : Frame) : VmM Probe Unit :=
   liftM (show Probe Unit from fun trace ↦
     ((), trace ++ [([(UInt8.ofNat ctx.depth), (UInt8.ofNat frame.pc)], meterFields frame.gasMeter)]))
+
+private def fetchProbe : CertifiedInstruction Probe := fun op ctx opening ↦ do
+  schedulerTrace ctx opening
+  pure ⟨.stop opening (Bytes.ofList [STFSpec.Vm.Instructions.Ops.toByte op]), ⟨rfl, rfl⟩⟩
+
+private def observeFetch (code : Bytes) :
+    Option (Option UInt8 × List UInt8 × MeterFields) × List (List UInt8 × MeterFields) :=
+  let ctx := { schedulerContext with code := code }
+  let opening := { testFrame 19 with pc := 0 }
+  let (result, trace) := (((fetchCertifiedOpcode fetchProbe ctx opening).run (testInitial 20)).run).run []
+  let observed := match result with
+    | .error _ => none
+    | .ok (result, _) =>
+      match eraseOpcode result with
+      | .stop frame output => some (none, output.toList, meterFields frame.gasMeter)
+      | .halt frame (.invalidOpcode byte) => some (some byte, [], meterFields frame.gasMeter)
+      | _ => none
+  (observed, trace)
+
+#guard observeFetch Bytes.empty == (some (none, [], (19, 31, 37, -3, 7, 11)), [])
+#guard observeFetch (Bytes.ofList [0x0c]) == (some (some 0x0c, [], (19, 31, 37, -3, 7, 11)), [])
+#guard observeFetch (Bytes.ofList [0x01]) ==
+  (some (none, [0x01], (19, 31, 37, -3, 7, 11)), [([0, 0], (19, 31, 37, -3, 7, 11))])
 
 private def schedulerTerminal {ctx : FrameCtx} (frame : Frame) : CertifiedOpcode ctx frame :=
   .terminal ⟨⟨frame, Bytes.ofList [0x2a], none⟩, ⟨rfl, rfl⟩⟩

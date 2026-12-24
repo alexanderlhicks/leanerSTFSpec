@@ -1455,8 +1455,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   supplies the checked pair in R-TOP-2 and returns the successful preparation
   unchanged. The private checked router passes the reached creation and call
   inputs to the supplied frame executor. It returns the entry or prepared paid
-  set with the projected result. Bind the concrete certified fetch and prove
-  the pinned ordinary and system caller projections with the reached reads
+  set with the projected result. The private fetch adapter supplies the byte
+  and result routing. Bind the concrete instruction proofs and prove the
+  pinned ordinary and system caller projections with the reached reads
   and restored State. Q137 specifies the returned set at the call boundary.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
