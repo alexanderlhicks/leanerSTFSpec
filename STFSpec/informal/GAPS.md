@@ -1455,12 +1455,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Checked preparation-halt paid-write result (Q137):** the internal helper
   supplies the checked pair in R-TOP-2 and returns the successful preparation
-  unchanged. The private top dispatch handoff supplies the reached creation
-  and call inputs. The ordinary continuation returns the reached paid set
-  with the projected result from its supplied executor. Complete the checked
-  routing and prove the pinned ordinary and system caller projections with
-  the reached reads and restored State. Q137 specifies the returned set at
-  the call boundary.
+  unchanged. The private checked router passes the reached creation and call
+  inputs to the supplied frame executor. It returns the entry or prepared paid
+  set with the projected result. Bind the concrete certified fetch and prove
+  the pinned ordinary and system caller projections with the reached reads
+  and restored State. Q137 specifies the returned set at the call boundary.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
   exact reached outer fault at Id and the empty-list bypass. Checked forwarding
@@ -1469,24 +1468,19 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Core settlement assertion boundary:** EthVmCore §3/§5/§7 supplies the raw
   ChildSettled predicate and constructive Decidable instance. EthVmInstructions §7
   supplies the committed-spill clause at child entry. The local terminal
-  producer is supplied. Preservation through execution, selection of the
-  actual CALL and CREATE snapshots, and composing the returned proof with
-  their runners remain open. EthVmInstructions §7 proves local CREATE progress
-  through resume under the separately required child-return Φ bound (G2).
-  F11 chooses the proof-carrying return. Wire the producer and the local
-  `toNonTop` return of the Q138 precompile adapter into the child paths, and
-  reach the zero entry committed-spill premise of `toNonTop` and the opening
-  bound of `returned_le_grant`. For CALL, supply the
-  distinct F10 copied-window proof through the R-LOOP-2 handoff.
+  producer is supplied. The supplied-fetch scheduler uses the reached CALL
+  snapshot and the two CREATE snapshots, transports the entry's zero committed
+  spill, and passes the proof-carrying settled result to resume. Prove the
+  settlement-coordinate and F10 copied-window premises for the concrete
+  fetch. The opening bound of `returned_le_grant` and the general child-return
+  Φ bound still require caller proofs (G2).
 
 - **Creation wiring (R-CRE-1/2).** The private stages in §7
-  prepare a supplied suspension and resume its parent after deposit on a
-  supplied settled init result. Run actual init, use the inner snapshot
-  for settlement and pass the reached preparation and child result to the
-  continuation. Discharge its grant and held-frame premises at the actual
-  caller. For top-level creation, connect the supplied preparation and
-  finish stages to the actual init executor and output projection. Their
-  composed source, oracle and resource proofs remain open.
+  prepare a supplied suspension and resume its parent after deposit. The
+  private scheduler connects init to those stages through a supplied fetch.
+  The private top router uses the same scheduler for init before deposit and
+  output projection. Bind the concrete fetch and discharge its grant and
+  held-frame premises, source agreement, oracle and resource obligations.
 
 - **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. End-to-end F11 and G2–G7 proofs remain open, including exhaustion unreachability.
 
@@ -1501,9 +1495,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Output records and child outcome conversion are supplied.** §3/§4/§5/§7 own
   the records, proof-taking adapter and private facade clients. Actual
-  runFrame/processCall/processCreate/processTopLevelChecked and handoff
-  from the local settlement producer (F11) are open, along with the
-  execution/fuel/resource/readiness gates.
+  opcode producers and public `processTopLevelChecked` wiring are open,
+  along with the execution, fuel, resource and readiness gates.
 
 - **Raw RunnerEnv is supplied:** §3/§5/§7 own its exact three-field Monad-only storage and private complete facade clients. Top-frame copying is supplied. Actual config/table assembly, child transport, execution, the F11 producer proof, D5 coupling, fuel, resource and guest/readiness remain open.
 
@@ -1521,8 +1514,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Recursive runner termination.** The private ordinary segment terminates
   on its supplied fuel and stops at the first child suspension (§7). The
-  recursive runner still needs the staged measure and the proof that a
-  complete parent iteration, including child execution and resume, decreases
+  supplied-fetch scheduler uses the staged measure. Prove that a complete
+  concrete parent iteration, including child execution and resume, decreases
   Φ. G2–G7 remain open for the composed runner and guest.
 - **Φ + 1 per frame is only a candidate.** It relies on "every continuing opcode costs ≥ 1 execution gas" and "a child returns ≤ the potential it was granted", neither proved; the stipend accounting (2300 returned through `restore_child_gas` on preflight failure, or inside `sub_call` to the child) is covered only by the inequality `transfer cost − stipend = 9000`.
 - **Top-level refund range.** The R-TOP-3 helper supplies the local

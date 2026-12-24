@@ -11,10 +11,13 @@ import STFSpec.State.SetCode
 import STFSpec.State.TransactionInitialization
 import STFSpec.State.TransactionSnapshot
 import STFSpec.Vm.Core.Jumpdest
+import STFSpec.Vm.Instructions.CallChildContext
+import STFSpec.Vm.Instructions.CallResume
 import STFSpec.Vm.Instructions.ChildFrame
 import STFSpec.Vm.Instructions.CreateChildContext
 import STFSpec.Vm.Instructions.CreateResume
 import STFSpec.Vm.Instructions.Dispatch
+import STFSpec.Vm.Runner.Budget
 import STFSpec.Vm.Runner.Environment
 import STFSpec.Vm.Runner.MessageEntry
 import STFSpec.Vm.Runner.RunCertifiedPrecompile
@@ -31,9 +34,10 @@ Prepare a nested creation child before init execution. Deposit an already
 settled init result and resume its held parent. Settle a top message's terminal
 result against a supplied snapshot. Continue an ordinary top message through
 a supplied executor and project its output. Prepare top-level init, then
-settle its supplied result and deposit the code. The composed runner still
-supplies the init result.
-Spec guidance: `STFSpec/informal/modules/EthVmRunner.md` R-CALL-3, R-CRE-1/2, R-TOP-3 and §7.
+settle its supplied result and deposit the code. The private recursive
+scheduler composes these routes under a supplied fetch and frame budget.
+Spec guidance: `STFSpec/informal/modules/EthVmRunner.md` R-CALL-3, R-CRE-1/2, R-TOP-3,
+R-LOOP, R-TERM and §7.
 -/
 
 namespace STFSpec.Vm.Runner.Internal
@@ -2854,5 +2858,392 @@ private def observeOpeningPotential (creating delegated : Bool) (grant : Nat)
 #guard (observeOpeningPotential false true 40 true).2.1
 
 end OpeningPotentialControls
+
+/-- Supplied executor for a reached top-level frame. It takes the runner environment,
+the caller's budget, the context and the opening frame. A returned frame result has the
+state gas baseline of the opening frame. -/
+private abbrev TopFrameExecution (m : Type → Type) [Monad m] :=
+  RunnerEnv m → BudgetPolicy → (ctx : FrameCtx) → (opening : Frame) →
+    RunM m {r : FrameResult //
+      r.frame.gasMeter.stateGasBaseline = opening.gasMeter.stateGasBaseline}
+
+/-- Project a bounded terminal result with `projectTopLevelOutput` and pair the output
+with `paid`. A projection fault is raised as a VM fault. -/
+private def returnTopOutput {m : Type → Type} [Monad m] (reservoir : Nat)
+    (result : TopMessageTerminal reservoir) (paid : AddrSet) :
+    RunM m (TransactionOutput × AddrSet) :=
+  match projectTopLevelOutput result.val reservoir result.property with
+  | .error fault => ExceptT.lift (throw fault : VmM m (TransactionOutput × AddrSet))
+  | .ok output => pure (output, paid)
+
+/-- Run the supplied executor once on the opening frame with the caller's budget. The
+returned baseline equality carries `bound` to the terminal result. Apply `finish` to that
+result and project the output with `paid`. -/
+private def executeTopFrameThrough {m : Type → Type} [Monad m]
+    (execute : TopFrameExecution m) (env : RunnerEnv m) (budget : BudgetPolicy)
+    (ctx : FrameCtx) (opening : Frame) (paid : AddrSet)
+    (bound : opening.gasMeter.stateGasBaseline ≤ ctx.txEnv.stateGasReservoir)
+    (finish : TopMessageTerminal ctx.txEnv.stateGasReservoir →
+      VmM m (TopMessageTerminal ctx.txEnv.stateGasReservoir)) :
+    RunM m (TransactionOutput × AddrSet) := do
+  let terminal ← execute env budget ctx opening
+  let raw : TopMessageTerminal ctx.txEnv.stateGasReservoir :=
+    ⟨terminal.val, by rw [terminal.property]; exact bound⟩
+  let settled ← ExceptT.lift (finish raw)
+  returnTopOutput ctx.txEnv.stateGasReservoir settled paid
+
+/-- Continue a bounded top dispatch. A typed preparation halt returns its output and
+paid set. A creation prepares the init frame, runs the executor on the reached frame and
+finishes against the inner and outer snapshots. An ordinary call runs the executor on the
+reached frame and settles against the saved snapshot. A disabled precompile hit projects
+empty output on the reached frame. A precompile that ran projects its certified result. -/
+private def continueBoundedTop {m : Type → Type} [Monad m] [KeccakQuery m]
+    (execute : TopFrameExecution m) (env : RunnerEnv m) (budget : BudgetPolicy)
+    (dispatch : BoundedTopDispatch env.vm) : RunM m (TransactionOutput × AddrSet) :=
+  match selected : dispatch.val with
+  | .halt output paid => pure (output, paid)
+  | .create ctx opening paid => do
+    have bound := (selected ▸ dispatch.property :
+      DispatchOpeningFits env.vm (.create ctx opening paid)).2.1
+    let entry ← ExceptT.lift (prepareTopInit ctx opening)
+    let reached := entry.message.frame
+    have reachedBound : reached.gasMeter.stateGasBaseline ≤ ctx.txEnv.stateGasReservoir :=
+      congrArg GasMeter.stateGasBaseline entry.message.meter_eq |>.symm ▸ bound
+    executeTopFrameThrough execute env budget ctx reached paid reachedBound
+      (finishTopCreation ctx.config ctx.currentTarget entry.message.snapshot entry.outer)
+  | .call ctx opening selection paid =>
+    have bound := (selected ▸ dispatch.property :
+      DispatchOpeningFits env.vm (.call ctx opening selection paid)).2.1
+    match selection.branch with
+    | .loop saved =>
+      executeTopFrameThrough execute env budget ctx selection.reached paid bound
+        fun raw ↦ settleTopMessageWith saved raw.val fun settled baseline ↦
+          ⟨settled, baseline.symm ▸ raw.property⟩
+    | .disabled =>
+      returnTopOutput ctx.txEnv.stateGasReservoir
+        ⟨⟨selection.reached, Bytes.empty, none⟩, bound⟩ paid
+    | .ran result =>
+      returnTopOutput ctx.txEnv.stateGasReservoir
+        ⟨result.result, result.baseline.symm ▸ bound⟩ paid
+
+/-- Run checked preparation and continue its reached selection with the supplied frame executor
+and budget. The terminal baseline equality supplies the output projection after settlement.
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:261–321,339–392,414–469` at the pin. -/
+private def processTopLevelThrough {m : Type → Type} [Monad m] [KeccakQuery m]
+    (execute : TopFrameExecution m) (env : RunnerEnv m) (budget : BudgetPolicy)
+    (be : BlockEnvironment) (te : TransactionEnvironment) (paid : AddrSet) :
+    VmM m (Except InternalError (TransactionOutput × AddrSet)) :=
+  ((do
+    let dispatch ← ExceptT.lift (prepareTopDispatchBounded env be te paid)
+    continueBoundedTop execute env budget dispatch) : RunM m (TransactionOutput × AddrSet)).run
+
+/-- At `Id`, `processTopLevelThrough` runs bounded preparation on the supplied world. A
+VM fault from preparation returns in the typed checked channel. Otherwise the reached
+dispatch and world pass to `continueBoundedTop`. -/
+private theorem processTopLevelThrough_run (execute : TopFrameExecution Id)
+    (env : RunnerEnv Id) (budget : BudgetPolicy) (be : BlockEnvironment)
+    (te : TransactionEnvironment) (paid : AddrSet) (world : VmWorld Id) :
+    runVmChecked (processTopLevelThrough execute env budget be te paid) world =
+      match ((prepareTopDispatchBounded env be te paid).run world).run with
+      | .error fault => .ok (.error fault)
+      | .ok (dispatch, reached) =>
+        runVmChecked (continueBoundedTop execute env budget dispatch).run reached := by
+  rw [runVmChecked_eq, processTopLevelThrough, ExceptT.run_bind, ExceptT.run_lift,
+    StateT.run_bind, ExceptT.run_bind, StateT.run_map, ExceptT.run_map]
+  generalize ((prepareTopDispatchBounded env be te paid).run world).run = prepared
+  cases prepared with
+  | error fault => rfl
+  | ok pair =>
+    rcases pair with ⟨dispatch, reached⟩
+    rfl
+
+section ExplicitBudgetScheduler
+
+open STFSpec.Vm.Instructions (CallRequest childCtxOfCall resumeAfterCall)
+
+/-- The reached frame keeps the state gas baseline and committed spill of the opening
+frame. -/
+private structure SettlementCoordinates (opening reached : Frame) : Prop where
+  baseline : reached.gasMeter.stateGasBaseline = opening.gasMeter.stateGasBaseline
+  committed : reached.gasMeter.stateGasCommittedSpill = opening.gasMeter.stateGasCommittedSpill
+
+/-- Settlement coordinates compose along a sequence of reached frames. -/
+private theorem SettlementCoordinates.trans {opening middle reached : Frame}
+    (first : SettlementCoordinates opening middle)
+    (second : SettlementCoordinates middle reached) :
+    SettlementCoordinates opening reached :=
+  ⟨second.baseline.trans first.baseline, second.committed.trans first.committed⟩
+
+/-- A terminal frame result whose frame keeps the settlement coordinates of `opening`. -/
+private abbrev SettlementTerminal (opening : Frame) :=
+  {result : FrameResult // SettlementCoordinates opening result.frame}
+
+/-- The prefix of `output` that a CALL copies back is empty or fits in the memory of the
+held parent. This is the window premise of `resumeAfterCall`. -/
+private abbrev CopiedWindow (held : Frame) (request : CallRequest) (output : Bytes) :=
+  let copied := min request.outSize.toNat output.size
+  copied = 0 ∨ request.outOffset.toNat + copied ≤ held.memory.size
+
+/-- The result of one certified fetch from `opening`. It is a terminal result, a
+continuing frame, or a held parent with a CALL or CREATE request. Each reached frame
+keeps the settlement coordinates of `opening`. A suspension carries the strict depth
+bound and the stack room of the held parent. A CALL also carries the copied window for
+every child output. -/
+private inductive CertifiedOpcode (ctx : FrameCtx) (opening : Frame) where
+  | terminal (result : SettlementTerminal opening)
+  | next (frame : Frame) (kept : SettlementCoordinates opening frame)
+  | call (held : Frame) (request : CallRequest) (depth : ctx.depth < STACK_DEPTH_LIMIT)
+      (room : held.stack.size < STACK_DEPTH_LIMIT)
+      (window : ∀ output, CopiedWindow held request output)
+      (kept : SettlementCoordinates opening held)
+  | create (held : Frame) (request : CreateRequest) (depth : ctx.depth < STACK_DEPTH_LIMIT)
+      (room : held.stack.size < STACK_DEPTH_LIMIT) (kept : SettlementCoordinates opening held)
+
+/-- Supplied fetch. From a context and a frame, one `VmM` action returns a
+`CertifiedOpcode`. -/
+private abbrev CertifiedOpcodeFetch (m : Type → Type) [Monad m] :=
+  (ctx : FrameCtx) → (opening : Frame) → VmM m (CertifiedOpcode ctx opening)
+
+/-- Resuming a held parent after a CALL keeps the parent's settlement coordinates. -/
+private theorem call_keeps_coordinates (cfg : VmConfig) (held : Frame) (request : CallRequest)
+    (child : ChildOutcome) (room : held.stack.size < STACK_DEPTH_LIMIT)
+    (window : CopiedWindow held request child.output) :
+    SettlementCoordinates held (resumeAfterCall cfg held request child room window) := by
+  unfold resumeAfterCall
+  dsimp only
+  split <;> unfold incorporateChild <;> dsimp only <;> split <;> exact ⟨rfl, rfl⟩
+
+/-- Extend the coordinates of a terminal reached from `middle` back to `opening`. -/
+private def wrapTerminal {opening middle : Frame} (kept : SettlementCoordinates opening middle)
+    (terminal : SettlementTerminal middle) : SettlementTerminal opening :=
+  ⟨terminal.val, kept.trans terminal.property⟩
+
+/-- Convert a certified precompile result at a child entry with zero committed spill to
+a child outcome through the F11 return of `toNonTop`. -/
+private def childOutcomeFromSelected {entry : Frame} (selected : CertifiedPrecompileResult entry)
+    (zero : entry.gasMeter.stateGasCommittedSpill = 0) : ChildOutcome :=
+  let returned := selected.toNonTop zero
+  returned.val.toChildOutcome returned.property
+
+/-- Settle a child terminal against the saved snapshot with `settleNonTop`. The zero
+committed spill of the opening frame reaches the terminal through its coordinates. The
+settled result becomes the child outcome. -/
+private def settleReachedChild {m : Type → Type} [Monad m] (saved : TxRevertible)
+    {opening : Frame} (zero : opening.gasMeter.stateGasCommittedSpill = 0)
+    (terminal : SettlementTerminal opening) : VmM m ChildOutcome := do
+  let settled ← settleNonTop saved terminal.val (terminal.property.committed.trans zero)
+  pure (settled.val.toChildOutcome settled.property)
+
+mutual
+
+/-- Run the supplied fetch from `opening` on `fuel`. Zero fuel raises `fuelExhausted` at
+the depth of `ctx` before any fetch. Each fetch consumes one unit. A continuing frame and
+a resumed parent use the remaining fuel. A CALL runs its child with `runExplicitBudgetCall`
+and resumes the parent with the child outcome. A CREATE runs its child and resumes the
+parent with `runExplicitBudgetCreation`. The result keeps the coordinates of `opening`.
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:438–446` and
+`src/ethereum/forks/amsterdam/vm/instructions/system.py:133–185,402–462` at the pin. -/
+private def runExplicitBudgetFrame {m : Type → Type} [Monad m] [KeccakQuery m]
+    (fetch : CertifiedOpcodeFetch m) (env : RunnerEnv m) (budget : BudgetPolicy)
+    (ctx : FrameCtx) (opening : Frame) (fuel : Nat) : RunM m (SettlementTerminal opening) :=
+  match fuel with
+  | 0 => throw (.fuelExhausted ctx.depth)
+  | left + 1 => do
+    match ← ExceptT.lift (fetch ctx opening) with
+    | .terminal result => pure result
+    | .next frame kept =>
+      wrapTerminal kept <$> runExplicitBudgetFrame fetch env budget ctx frame left
+    | .call held request depth room window kept => do
+      let child ← runExplicitBudgetCall fetch env budget (childCtxOfCall ctx request depth)
+        (childFrame held request.gas request.stateGasReservoir) rfl
+      let reached := resumeAfterCall ctx.config held request child room (window child.output)
+      let same := call_keeps_coordinates ctx.config held request child room (window child.output)
+      wrapTerminal (kept.trans same) <$> runExplicitBudgetFrame fetch env budget ctx reached left
+    | .create held request depth room kept => do
+      let reached ← runExplicitBudgetCreation fetch env budget ctx held request depth room
+      wrapTerminal (kept.trans reached.property) <$>
+        runExplicitBudgetFrame fetch env budget ctx reached.val left
+termination_by (STACK_DEPTH_LIMIT - ctx.depth, 0, fuel)
+decreasing_by
+  all_goals simp_wf
+  all_goals first
+    | (apply Prod.Lex.left; change STACK_DEPTH_LIMIT - (ctx.depth + 1) <
+        STACK_DEPTH_LIMIT - ctx.depth; omega)
+    | (apply Prod.Lex.right; apply Prod.Lex.right; exact Nat.lt_succ_self _)
+
+/-- Run a CALL child from an opening frame with zero committed spill. Message preparation
+selects the branch. A disabled hit returns empty output on the reached frame, and a
+precompile that ran returns its certified result. Ordinary code runs with the budget of
+the reached entry meter and settles against the saved pre-transfer snapshot.
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:414–469` at the pin. -/
+private def runExplicitBudgetCall {m : Type → Type} [Monad m] [KeccakQuery m]
+    (fetch : CertifiedOpcodeFetch m) (env : RunnerEnv m) (budget : BudgetPolicy)
+    (ctx : FrameCtx) (opening : Frame) (zero : opening.gasMeter.stateGasCommittedSpill = 0) :
+    RunM m ChildOutcome := do
+  let selected ← ExceptT.lift (prepareMeteredDispatch env ctx opening)
+  let reachedZero : selected.reached.gasMeter.stateGasCommittedSpill = 0 :=
+    selected.meter_eq ▸ zero
+  match selected.branch with
+  | .disabled => pure (childOutcomeFromSelected (disabledResult selected.reached) reachedZero)
+  | .ran result => pure (childOutcomeFromSelected result reachedZero)
+  | .loop saved => do
+    let returned ← runExplicitBudgetFrame fetch env budget ctx selected.reached
+      (budget selected.reached.gasMeter)
+    ExceptT.lift (settleReachedChild saved reachedZero returned)
+termination_by (STACK_DEPTH_LIMIT - ctx.depth, 1, 0)
+decreasing_by simp_wf; apply Prod.Lex.right; apply Prod.Lex.left; decide
+
+/-- Run a CREATE child for the held parent. Preparation saves the outer snapshot, resets
+the destination and saves the inner snapshot. The init frame runs with the budget of its
+entry meter and settles against the inner snapshot. The deposit uses the outer snapshot
+and resumes the parent, which keeps the held frame's coordinates.
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:339–392,414–469` at the pin. -/
+private def runExplicitBudgetCreation {m : Type → Type} [Monad m] [KeccakQuery m]
+    (fetch : CertifiedOpcodeFetch m) (env : RunnerEnv m) (budget : BudgetPolicy)
+    (ctx : FrameCtx) (held : Frame) (request : CreateRequest)
+    (depth : ctx.depth < STACK_DEPTH_LIMIT) (room : held.stack.size < STACK_DEPTH_LIMIT) :
+    RunM m {reached : Frame // SettlementCoordinates held reached} := do
+  let prepared ← ExceptT.lift (prepareCreationChild ctx held request depth)
+  let opened := prepared.message.frame
+  let zero : opened.gasMeter.stateGasCommittedSpill = 0 := by
+    change prepared.message.frame.gasMeter.stateGasCommittedSpill = 0
+    rw [prepared.message.meter_eq]
+    rfl
+  let child := childCtxOfCreate ctx request depth
+  let returned ← runExplicitBudgetFrame fetch env budget child opened (budget opened.gasMeter)
+  let settled ← ExceptT.lift (settleReachedChild prepared.message.snapshot zero returned)
+  let reached ← ExceptT.lift (finishPreparedCreation ctx.config held request room prepared settled)
+  pure ⟨reached.val, ⟨reached.property.1, reached.property.2.1⟩⟩
+termination_by (STACK_DEPTH_LIMIT - (childCtxOfCreate ctx request depth).depth, 2, 0)
+decreasing_by simp_wf; apply Prod.Lex.right; apply Prod.Lex.left; decide
+
+end
+
+/-- The top frame executor for a supplied fetch. It runs `runExplicitBudgetFrame` with the
+budget of the opening meter and keeps the terminal baseline equality. -/
+private def explicitBudgetTopExecution {m : Type → Type} [Monad m] [KeccakQuery m]
+    (fetch : CertifiedOpcodeFetch m) : TopFrameExecution m :=
+  fun env budget ctx opening ↦
+    (fun terminal ↦ ⟨terminal.val, terminal.property.baseline⟩) <$>
+      runExplicitBudgetFrame fetch env budget ctx opening (budget opening.gasMeter)
+
+/-- `processTopLevelThrough` with the frame executor of the supplied fetch. -/
+private def explicitBudgetTop {m : Type → Type} [Monad m] [KeccakQuery m]
+    (fetch : CertifiedOpcodeFetch m) (env : RunnerEnv m) (budget : BudgetPolicy)
+    (be : BlockEnvironment) (te : TransactionEnvironment) (paid : AddrSet) :
+    VmM m (Except InternalError (TransactionOutput × AddrSet)) :=
+  processTopLevelThrough (explicitBudgetTopExecution fetch) env budget be te paid
+
+end ExplicitBudgetScheduler
+
+section ExplicitBudgetSchedulerControls
+
+open STFSpec.Vm.Instructions (CallRequest)
+
+private local instance : KeccakQuery Probe where
+  keccak _ := pure HashConsts.literals.emptyCodeHash
+
+/-- Control helper: the depth-0 test context with the preparation config. -/
+private def schedulerContext : FrameCtx := testContext preparationTestConfig none false
+
+/-- Control helper: the test precompile table with the preparation config. -/
+private def schedulerEnv : RunnerEnv Probe := ⟨testTable, preparationTestConfig, testSystem⟩
+
+/-- Control helper: record the depth, PC and meter fields of a fetched frame. -/
+private def schedulerTrace (ctx : FrameCtx) (frame : Frame) : VmM Probe Unit :=
+  liftM (show Probe Unit from fun trace ↦
+    ((), trace ++ [([(UInt8.ofNat ctx.depth), (UInt8.ofNat frame.pc)],
+      meterFields frame.gasMeter)]))
+
+/-- Control helper: a successful terminal on `frame` with output `0x2a`. -/
+private def schedulerTerminal {ctx : FrameCtx} (frame : Frame) : CertifiedOpcode ctx frame :=
+  .terminal ⟨⟨frame, Bytes.ofList [0x2a], none⟩, ⟨rfl, rfl⟩⟩
+
+/-- Control helper: record the fetch. With `keepsRunning`, PC 17 continues at PC 18.
+Every other fetch is terminal. -/
+private def schedulerFetch (keepsRunning : Bool) : CertifiedOpcodeFetch Probe := fun ctx frame ↦ do
+  schedulerTrace ctx frame
+  if keepsRunning && frame.pc == 17 then
+    pure (.next { frame with pc := 18 } ⟨rfl, rfl⟩)
+  else
+    pure (schedulerTerminal frame)
+
+/-- Control helper: a CALL request to `testMissing` with gas 9, reservoir 23, the test
+input, code `0x00` and an empty output window. -/
+private def schedulerRequest : CallRequest :=
+  ⟨9, 23, U256.zero, testCaller, testMissing, testMissing, false, false, false, false,
+    testInput, Bytes.ofList [0x00], U256.zero, U256.zero⟩
+
+/-- Control helper: record the fetch. At depth 0 and PC 17 the parent suspends on
+`request` when the depth bound and stack room hold and its output size is zero. Every
+other fetch is terminal. -/
+private def schedulerCallFetch (request : CallRequest) :
+    CertifiedOpcodeFetch Probe := fun ctx frame ↦ do
+  schedulerTrace ctx frame
+  if ctx.depth == 0 && frame.pc == 17 then
+    if depth : ctx.depth < STACK_DEPTH_LIMIT then
+      if room : frame.stack.size < STACK_DEPTH_LIMIT then
+        if empty : request.outSize.toNat = 0 then
+          pure (.call frame request depth room (fun output ↦ Or.inl (by
+            change min request.outSize.toNat output.size = 0
+            rw [empty, Nat.zero_min])) ⟨rfl, rfl⟩)
+        else pure (schedulerTerminal frame)
+      else pure (schedulerTerminal frame)
+    else pure (schedulerTerminal frame)
+  else pure (schedulerTerminal frame)
+
+/-- Control helper: run `runExplicitBudgetFrame` on `testFrame 19` in the depth-0 context
+from `testInitial 20`. Return the depth of fuel exhaustion, or the terminal PC, stack,
+meter, return data and output, with the recorded trace. A VM fault returns neither. -/
+private def schedulerObserve (fetch : CertifiedOpcodeFetch Probe) (budget : BudgetPolicy)
+    (fuel : Nat) : Option Nat × Option (Nat × List U256 × MeterFields × List UInt8 × List UInt8) ×
+      List (List UInt8 × MeterFields) :=
+  let opening := testFrame 19
+  let (result, trace) := (runVmChecked
+    (runExplicitBudgetFrame fetch schedulerEnv budget schedulerContext opening fuel).run
+    (testInitial 20)).run []
+  match result with
+  | .error (.fuelExhausted depth) => (some depth, none, trace)
+  | .ok (.error _) => (none, none, trace)
+  | .ok (.ok (terminal, _)) =>
+    let r := terminal.val
+    (none, some (r.frame.pc, r.frame.stack.toList, meterFields r.frame.gasMeter,
+      r.frame.returnData.toList, r.output.toList), trace)
+
+/-- Control helper: the trace entry of the parent fetch at depth 0 and PC 17. -/
+private def schedulerParentTrace : List UInt8 × MeterFields :=
+  ([0, 17], (19, 31, 37, -3, 7, 11))
+
+#guard schedulerObserve (schedulerFetch true) (constBudget 99) 0 == (some 0, none, [])
+
+#guard schedulerObserve (schedulerFetch false) (constBudget 0) 1 ==
+  (none, some (17, [], (19, 31, 37, -3, 7, 11), [0x1b, 0x80], [0x2a]),
+    [schedulerParentTrace])
+
+#guard schedulerObserve (schedulerFetch true) (constBudget 99) 1 ==
+  (some 0, none, [schedulerParentTrace])
+
+#guard schedulerObserve (schedulerFetch true) (constBudget 0) 2 ==
+  (none, some (18, [], (19, 31, 37, -3, 7, 11), [0x1b, 0x80], [0x2a]),
+    [schedulerParentTrace, ([0, 18], (19, 31, 37, -3, 7, 11))])
+
+#guard schedulerObserve (schedulerCallFetch schedulerRequest) (constBudget 0) 2 ==
+  (some 1, none, [schedulerParentTrace])
+
+#guard schedulerObserve (schedulerCallFetch schedulerRequest) (constBudget 1) 2 ==
+  (none, some (18, [U256.ofNat 1], (35, 47, 37, -3, 0, 11), [0x2a], [0x2a]),
+    [schedulerParentTrace, ([1, 0], (9, 23, 23, 0, 0, 0)),
+     ([0, 18], (35, 47, 37, -3, 0, 11))])
+
+#guard schedulerObserve (schedulerCallFetch schedulerRequest) (constBudget 1) 1 ==
+  (some 0, none, [schedulerParentTrace, ([1, 0], (9, 23, 23, 0, 0, 0))])
+
+#guard schedulerObserve (schedulerCallFetch { schedulerRequest with codeAddress := testTarget })
+    (constBudget 0) 2 ==
+  (none, some (18, [U256.ofNat 1], (26, 47, 37, -3, 0, 11), [3, 0x19, 0, 0xa0], [0x2a]),
+    [schedulerParentTrace, (testInput.toList, (9, 23, 23, 0, 0, 0)),
+     ([0, 18], (26, 47, 37, -3, 0, 11))])
+
+end ExplicitBudgetSchedulerControls
 
 end STFSpec.Vm.Runner.Internal
