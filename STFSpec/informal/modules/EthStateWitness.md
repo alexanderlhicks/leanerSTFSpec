@@ -1,6 +1,6 @@
 # `EthStateWitness`: the witness-state backend
 
-*Status: draft. The private concrete read provider, code database, standalone code read and W6 replay on a supplied eligible order are supplied, with the fixed-context read-memo laws. Date: 2026-12-23. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: draft. The private concrete read provider, code database, standalone code read and W6 replay on a supplied eligible order are supplied, with the fixed-context read-memo and recorded-root laws. Date: 2026-12-24. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F4, F6, F7, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D8, D18, D19 · questions: B1 (Q29/Q36), B4 (Q37), B15 (Q35), F6, F7, Q55, Q57, Q90, Q105, Q133, Q139, Q145, Q146; DISC-001, DISC-004.*
 
 `ws:` = `forks/amsterdam/witness_state.py`. "[executed]" = run against the pinned EELS; "[inference]" = argued only. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -192,10 +192,12 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
   address entry when the storage stage fails. Their expected values come from
   the reached stages and observations of pinned EELS.
 
-- **Recorded-root control (W7).** A first storage read records an absent
-  account. A code read contributes no address, a second account read records
-  its root, and repeated storage reads preserve the first root. The control
-  also checks an unvisited address has no entry.
+- **Recorded-root control (W7).** The parent is the empty trie, so a first
+  storage read records the empty storage root of an absent account. A code
+  read contributes no address, an account read of a second address records
+  its root, and a repeated storage read of the first address follows. The
+  control checks the recorded values of both visited addresses, which are
+  equal, and that an unvisited address has no entry.
 
 - **F6 implementation controls to add.** Check fresh-backend isolation, reuse of
   an equal read root across addresses and read kinds, and a failed acquisition
