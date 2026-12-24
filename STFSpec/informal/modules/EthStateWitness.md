@@ -1,6 +1,6 @@
 # `EthStateWitness`: the witness-state backend
 
-*Status: draft. The private concrete read provider, code database, standalone code read and W6 replay on a supplied eligible order are supplied, with the fixed-context read-memo laws. Date: 2026-12-23. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: draft. The private concrete read provider, code database, standalone code read and W6 replay on a supplied eligible order are supplied, with the fixed-context read-memo and recorded-root laws. Date: 2026-12-24. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F4, F6, F7, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D8, D18, D19 · questions: B1 (Q29/Q36), B4 (Q37), B15 (Q35), F6, F7, Q55, Q57, Q90, Q105, Q133, Q139, Q145, Q146; DISC-001, DISC-004.*
 
 `ws:` = `forks/amsterdam/witness_state.py`. "[executed]" = run against the pinned EELS; "[inference]" = argued only. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -191,6 +191,13 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
   through a retry, and for a successful W3 prerequisite in W4 that keeps its
   address entry when the storage stage fails. Their expected values come from
   the reached stages and observations of pinned EELS.
+
+- **Recorded-root control (W7).** The parent is the empty trie, so a first
+  storage read records the empty storage root of an absent account. A code
+  read contributes no address, an account read of a second address records
+  its root, and a repeated storage read of the first address follows. The
+  control checks the recorded values of both visited addresses, which are
+  equal, and that an unvisited address has no entry.
 
 - **F6 implementation controls to add.** Check fresh-backend isolation, reuse of
   an equal read root across addresses and read kinds, and a failed acquisition
@@ -534,8 +541,17 @@ The historical storage baseline repeats work that the source shares by root
   and ordered request/reply list, and the reached cache stays sound. A hit
   can omit acquisition queries. Whole runtime composition remains open. W6
   replay acquisitions stay fresh, and its prerequisite and original-account
-  reads still use W3. W7 owns the address-history premise. Q55 owns the
-  generic query-effect comparison.
+  reads still use W3. Q55 owns the generic query-effect comparison.
+- [C] **Recorded roots of a read program (W7).** For each address,
+  `recordedReadProgramRoots` gives the reached cache entry. If the fresh
+  run visited the address in an account or storage request and the fresh
+  account read records a root, the cached run records that root. In all
+  other cases the previous entry remains. From an empty cache,
+  `recordedReadProgramRootsFromEmpty` gives the fresh account result's
+  optional root at visited addresses and no entry elsewhere. A code request
+  contributes no address. The proof uses fixed-context cache soundness and
+  compares ordered read programs. The actual block still owes the
+  connection between reached reads and explicit account writes.
 - [C] **Order laws.** Prove the reached F7 comparison for step 3 under W8 and establish step-1 independence. Slot iteration uses the diff's stored order within the nonzero and zero groups.
 
 ### Informal correctness argument
@@ -590,7 +606,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Generic action lifetime (Q55).** Prove sequencing at reached W2 decoder calls, successful-result ownership and lifetime, first-failure behavior and
   the adapter. Stable Id results do not prove generic stateful or failing-query
   equivalence.
-- **History condition** (W7) depends on an `EthState` invariant whose formal statement for a pure provider is not settled.
+- **History condition (W7).** The finite read-program law identifies all
+  recorded roots. Relate the actual block's read history to that program
+  and prove that every reached explicit account write has a recorded root
+  wherever finalization needs the fallback.
 - **Read-memo integration and refinement (F6).** The private provider binds
   W3–W5 and takes a supplied root action. Connect it to the reached runtime
   execution with the selected W6 action. Prove the complete ordered

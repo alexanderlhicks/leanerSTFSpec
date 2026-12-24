@@ -883,7 +883,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Generic action lifetime (Q55).** Prove sequencing at reached W2 decoder calls, successful-result ownership and lifetime, first-failure behavior and
   the adapter. Stable Id results do not prove generic stateful or failing-query
   equivalence.
-- **History condition** (W7) depends on an `EthState` invariant whose formal statement for a pure provider is not settled.
+- **History condition (W7).** The finite read-program law identifies all
+  recorded roots. Relate the actual block's read history to that program
+  and prove that every reached explicit account write has a recorded root
+  wherever finalization needs the fallback.
 - **Read-memo integration and refinement (F6).** The private provider binds
   W3–W5 and takes a supplied root action. Connect it to the reached runtime
   execution with the selected W6 action. Prove the complete ordered
