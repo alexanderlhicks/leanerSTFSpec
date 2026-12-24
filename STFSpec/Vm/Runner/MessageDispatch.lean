@@ -11,6 +11,8 @@ import STFSpec.State.SetCode
 import STFSpec.State.TransactionInitialization
 import STFSpec.State.TransactionSnapshot
 import STFSpec.Vm.Core.Jumpdest
+import STFSpec.Vm.Instructions.CallChildContext
+import STFSpec.Vm.Instructions.CallResume
 import STFSpec.Vm.Instructions.ChildFrame
 import STFSpec.Vm.Instructions.CreateChildContext
 import STFSpec.Vm.Instructions.CreateResume
@@ -32,9 +34,9 @@ Prepare a nested creation child before init execution. Deposit an already
 settled init result and resume its held parent. Settle a top message's terminal
 result against a supplied snapshot. Continue an ordinary top message through
 a supplied executor and project its output. Prepare top-level init, then
-settle its supplied result and deposit the code. The composed runner still
-supplies the init result.
-Spec guidance: `STFSpec/informal/modules/EthVmRunner.md` R-CALL-3, R-CRE-1/2, R-TOP-3 and §7.
+settle its supplied result and deposit the code. The private recursive
+scheduler composes these routes under a supplied fetch and frame budget.
+Spec guidance: `STFSpec/informal/modules/EthVmRunner.md` R-CALL-3, R-CRE-1/2, R-TOP-3, R-LOOP, R-TERM and §7.
 -/
 
 namespace STFSpec.Vm.Runner.Internal
@@ -2929,5 +2931,233 @@ private theorem processTopLevelThrough_run (execute : TopFrameExecution Id)
   | ok pair =>
     rcases pair with ⟨dispatch, reached⟩
     rfl
+
+section ExplicitBudgetScheduler
+
+open STFSpec.Vm.Instructions (CallRequest childCtxOfCall resumeAfterCall)
+
+private structure SettlementCoordinates (opening reached : Frame) : Prop where
+  baseline : reached.gasMeter.stateGasBaseline = opening.gasMeter.stateGasBaseline
+  committed : reached.gasMeter.stateGasCommittedSpill = opening.gasMeter.stateGasCommittedSpill
+
+private theorem SettlementCoordinates.trans {opening middle reached : Frame}
+    (first : SettlementCoordinates opening middle) (second : SettlementCoordinates middle reached) :
+    SettlementCoordinates opening reached :=
+  ⟨second.baseline.trans first.baseline, second.committed.trans first.committed⟩
+
+private abbrev SettlementTerminal (opening : Frame) :=
+  {result : FrameResult // SettlementCoordinates opening result.frame}
+
+private abbrev CopiedWindow (held : Frame) (request : CallRequest) (output : Bytes) :=
+  let copied := min request.outSize.toNat output.size
+  copied = 0 ∨ request.outOffset.toNat + copied ≤ held.memory.size
+
+private inductive CertifiedOpcode (ctx : FrameCtx) (opening : Frame) where
+  | terminal (result : SettlementTerminal opening)
+  | next (frame : Frame) (kept : SettlementCoordinates opening frame)
+  | call (held : Frame) (request : CallRequest) (depth : ctx.depth < STACK_DEPTH_LIMIT)
+      (room : held.stack.size < STACK_DEPTH_LIMIT) (window : ∀ output, CopiedWindow held request output)
+      (kept : SettlementCoordinates opening held)
+  | create (held : Frame) (request : CreateRequest) (depth : ctx.depth < STACK_DEPTH_LIMIT)
+      (room : held.stack.size < STACK_DEPTH_LIMIT) (kept : SettlementCoordinates opening held)
+
+private abbrev CertifiedOpcodeFetch (m : Type → Type) [Monad m] :=
+  (ctx : FrameCtx) → (opening : Frame) → VmM m (CertifiedOpcode ctx opening)
+
+private theorem call_keeps_coordinates (cfg : VmConfig) (held : Frame) (request : CallRequest)
+    (child : ChildOutcome) (room : held.stack.size < STACK_DEPTH_LIMIT)
+    (window : CopiedWindow held request child.output) :
+    SettlementCoordinates held (resumeAfterCall cfg held request child room window) := by
+  unfold resumeAfterCall
+  dsimp only
+  split <;> unfold incorporateChild <;> dsimp only <;> split <;> exact ⟨rfl, rfl⟩
+
+private def wrapTerminal {opening middle : Frame} (kept : SettlementCoordinates opening middle)
+    (terminal : SettlementTerminal middle) : SettlementTerminal opening :=
+  ⟨terminal.val, kept.trans terminal.property⟩
+
+private def childOutcomeFromSelected {entry : Frame} (selected : CertifiedPrecompileResult entry)
+    (zero : entry.gasMeter.stateGasCommittedSpill = 0) : ChildOutcome :=
+  let returned := selected.toNonTop zero
+  returned.val.toChildOutcome returned.property
+
+private def settleReachedChild {m : Type → Type} [Monad m] (saved : TxRevertible)
+    {opening : Frame} (zero : opening.gasMeter.stateGasCommittedSpill = 0)
+    (terminal : SettlementTerminal opening) : VmM m ChildOutcome := do
+  let settled ← settleNonTop saved terminal.val (terminal.property.committed.trans zero)
+  pure (settled.val.toChildOutcome settled.property)
+
+mutual
+
+private def runExplicitBudgetFrame {m : Type → Type} [Monad m] [KeccakQuery m]
+    (fetch : CertifiedOpcodeFetch m) (env : RunnerEnv m) (budget : BudgetPolicy)
+    (ctx : FrameCtx) (opening : Frame) (fuel : Nat) : RunM m (SettlementTerminal opening) :=
+  match fuel with
+  | 0 => throw (.fuelExhausted ctx.depth)
+  | left + 1 => do
+    match ← ExceptT.lift (fetch ctx opening) with
+    | .terminal result => pure result
+    | .next frame kept =>
+      wrapTerminal kept <$> runExplicitBudgetFrame fetch env budget ctx frame left
+    | .call held request depth room window kept => do
+      let child ← runExplicitBudgetCall fetch env budget (childCtxOfCall ctx request depth)
+        (childFrame held request.gas request.stateGasReservoir) rfl
+      let reached := resumeAfterCall ctx.config held request child room (window child.output)
+      let same := call_keeps_coordinates ctx.config held request child room (window child.output)
+      wrapTerminal (kept.trans same) <$> runExplicitBudgetFrame fetch env budget ctx reached left
+    | .create held request depth room kept => do
+      let reached ← runExplicitBudgetCreation fetch env budget ctx held request depth room
+      wrapTerminal (kept.trans reached.property) <$>
+        runExplicitBudgetFrame fetch env budget ctx reached.val left
+termination_by (STACK_DEPTH_LIMIT - ctx.depth, 0, fuel)
+decreasing_by
+  all_goals simp_wf
+  all_goals first
+    | (apply Prod.Lex.left; change STACK_DEPTH_LIMIT - (ctx.depth + 1) < STACK_DEPTH_LIMIT - ctx.depth; omega)
+    | (apply Prod.Lex.right; apply Prod.Lex.right; exact Nat.lt_succ_self _)
+
+private def runExplicitBudgetCall {m : Type → Type} [Monad m] [KeccakQuery m]
+    (fetch : CertifiedOpcodeFetch m) (env : RunnerEnv m) (budget : BudgetPolicy)
+    (ctx : FrameCtx) (opening : Frame) (zero : opening.gasMeter.stateGasCommittedSpill = 0) :
+    RunM m ChildOutcome := do
+  let selected ← ExceptT.lift (prepareMeteredDispatch env ctx opening)
+  let reachedZero : selected.reached.gasMeter.stateGasCommittedSpill = 0 := selected.meter_eq ▸ zero
+  match selected.branch with
+  | .disabled => pure (childOutcomeFromSelected (disabledResult selected.reached) reachedZero)
+  | .ran result => pure (childOutcomeFromSelected result reachedZero)
+  | .loop saved => do
+    let returned ← runExplicitBudgetFrame fetch env budget ctx selected.reached
+      (budget selected.reached.gasMeter)
+    ExceptT.lift (settleReachedChild saved reachedZero returned)
+termination_by (STACK_DEPTH_LIMIT - ctx.depth, 1, 0)
+decreasing_by simp_wf; apply Prod.Lex.right; apply Prod.Lex.left; decide
+
+private def runExplicitBudgetCreation {m : Type → Type} [Monad m] [KeccakQuery m]
+    (fetch : CertifiedOpcodeFetch m) (env : RunnerEnv m) (budget : BudgetPolicy)
+    (ctx : FrameCtx) (held : Frame) (request : CreateRequest)
+    (depth : ctx.depth < STACK_DEPTH_LIMIT) (room : held.stack.size < STACK_DEPTH_LIMIT) :
+    RunM m {reached : Frame // SettlementCoordinates held reached} := do
+  let prepared ← ExceptT.lift (prepareCreationChild ctx held request depth)
+  let opened := prepared.message.frame
+  let zero : opened.gasMeter.stateGasCommittedSpill = 0 := by
+    change prepared.message.frame.gasMeter.stateGasCommittedSpill = 0
+    rw [prepared.message.meter_eq]
+    rfl
+  let child := childCtxOfCreate ctx request depth
+  let returned ← runExplicitBudgetFrame fetch env budget child opened (budget opened.gasMeter)
+  let settled ← ExceptT.lift (settleReachedChild prepared.message.snapshot zero returned)
+  let reached ← ExceptT.lift (finishPreparedCreation ctx.config held request room prepared settled)
+  pure ⟨reached.val, ⟨reached.property.1, reached.property.2.1⟩⟩
+termination_by (STACK_DEPTH_LIMIT - (childCtxOfCreate ctx request depth).depth, 2, 0)
+decreasing_by simp_wf; apply Prod.Lex.right; apply Prod.Lex.left; decide
+
+end
+
+private def explicitBudgetTopExecution {m : Type → Type} [Monad m] [KeccakQuery m]
+    (fetch : CertifiedOpcodeFetch m) : TopFrameExecution m :=
+  fun env budget ctx opening ↦
+    (fun terminal ↦ ⟨terminal.val, terminal.property.baseline⟩) <$>
+      runExplicitBudgetFrame fetch env budget ctx opening (budget opening.gasMeter)
+
+private def explicitBudgetTop {m : Type → Type} [Monad m] [KeccakQuery m]
+    (fetch : CertifiedOpcodeFetch m) (env : RunnerEnv m) (budget : BudgetPolicy)
+    (be : BlockEnvironment) (te : TransactionEnvironment) (paid : AddrSet) :
+    VmM m (Except InternalError (TransactionOutput × AddrSet)) :=
+  processTopLevelThrough (explicitBudgetTopExecution fetch) env budget be te paid
+
+end ExplicitBudgetScheduler
+
+section ExplicitBudgetSchedulerControls
+
+open STFSpec.Vm.Instructions (CallRequest)
+
+private local instance : KeccakQuery Probe where
+  keccak _ := pure HashConsts.literals.emptyCodeHash
+
+private def schedulerContext : FrameCtx := testContext preparationTestConfig none false
+
+private def schedulerEnv : RunnerEnv Probe := ⟨testTable, preparationTestConfig, testSystem⟩
+
+private def schedulerTrace (ctx : FrameCtx) (frame : Frame) : VmM Probe Unit :=
+  liftM (show Probe Unit from fun trace ↦
+    ((), trace ++ [([(UInt8.ofNat ctx.depth), (UInt8.ofNat frame.pc)], meterFields frame.gasMeter)]))
+
+private def schedulerTerminal {ctx : FrameCtx} (frame : Frame) : CertifiedOpcode ctx frame :=
+  .terminal ⟨⟨frame, Bytes.ofList [0x2a], none⟩, ⟨rfl, rfl⟩⟩
+
+private def schedulerFetch (keepsRunning : Bool) : CertifiedOpcodeFetch Probe := fun ctx frame ↦ do
+  schedulerTrace ctx frame
+  if keepsRunning && frame.pc == 17 then
+    pure (.next { frame with pc := 18 } ⟨rfl, rfl⟩)
+  else
+    pure (schedulerTerminal frame)
+
+private def schedulerRequest : CallRequest :=
+  ⟨9, 23, U256.zero, testCaller, testMissing, testMissing, false, false, false, false,
+    testInput, Bytes.ofList [0x00], U256.zero, U256.zero⟩
+
+private def schedulerCallFetch (request : CallRequest) : CertifiedOpcodeFetch Probe := fun ctx frame ↦ do
+  schedulerTrace ctx frame
+  if ctx.depth == 0 && frame.pc == 17 then
+    if depth : ctx.depth < STACK_DEPTH_LIMIT then
+      if room : frame.stack.size < STACK_DEPTH_LIMIT then
+        if empty : request.outSize.toNat = 0 then
+          pure (.call frame request depth room (fun output ↦ Or.inl (by
+            change min request.outSize.toNat output.size = 0
+            rw [empty, Nat.zero_min])) ⟨rfl, rfl⟩)
+        else pure (schedulerTerminal frame)
+      else pure (schedulerTerminal frame)
+    else pure (schedulerTerminal frame)
+  else pure (schedulerTerminal frame)
+
+private def schedulerObserve (fetch : CertifiedOpcodeFetch Probe) (budget : BudgetPolicy)
+    (fuel : Nat) : Option Nat × Option (Nat × List U256 × MeterFields × List UInt8 × List UInt8) ×
+      List (List UInt8 × MeterFields) :=
+  let opening := testFrame 19
+  let (result, trace) := (runVmChecked
+    (runExplicitBudgetFrame fetch schedulerEnv budget schedulerContext opening fuel).run
+    (testInitial 20)).run []
+  match result with
+  | .error (.fuelExhausted depth) => (some depth, none, trace)
+  | .ok (.error _) => (none, none, trace)
+  | .ok (.ok (terminal, _)) =>
+    let r := terminal.val
+    (none, some (r.frame.pc, r.frame.stack.toList, meterFields r.frame.gasMeter,
+      r.frame.returnData.toList, r.output.toList), trace)
+
+private def schedulerParentTrace : List UInt8 × MeterFields :=
+  ([0, 17], (19, 31, 37, -3, 7, 11))
+
+#guard schedulerObserve (schedulerFetch true) (constBudget 99) 0 == (some 0, none, [])
+
+#guard schedulerObserve (schedulerFetch false) (constBudget 0) 1 ==
+  (none, some (17, [], (19, 31, 37, -3, 7, 11), [0x1b, 0x80], [0x2a]),
+    [schedulerParentTrace])
+
+#guard schedulerObserve (schedulerFetch true) (constBudget 99) 1 ==
+  (some 0, none, [schedulerParentTrace])
+
+#guard schedulerObserve (schedulerFetch true) (constBudget 0) 2 ==
+  (none, some (18, [], (19, 31, 37, -3, 7, 11), [0x1b, 0x80], [0x2a]),
+    [schedulerParentTrace, ([0, 18], (19, 31, 37, -3, 7, 11))])
+
+#guard schedulerObserve (schedulerCallFetch schedulerRequest) (constBudget 0) 2 ==
+  (some 1, none, [schedulerParentTrace])
+
+#guard schedulerObserve (schedulerCallFetch schedulerRequest) (constBudget 1) 2 ==
+  (none, some (18, [U256.ofNat 1], (35, 47, 37, -3, 0, 11), [0x2a], [0x2a]),
+    [schedulerParentTrace, ([1, 0], (9, 23, 23, 0, 0, 0)),
+     ([0, 18], (35, 47, 37, -3, 0, 11))])
+
+#guard schedulerObserve (schedulerCallFetch schedulerRequest) (constBudget 1) 1 ==
+  (some 0, none, [schedulerParentTrace, ([1, 0], (9, 23, 23, 0, 0, 0))])
+
+#guard schedulerObserve (schedulerCallFetch { schedulerRequest with codeAddress := testTarget })
+    (constBudget 0) 2 ==
+  (none, some (18, [U256.ofNat 1], (26, 47, 37, -3, 0, 11), [3, 0x19, 0, 0xa0], [0x2a]),
+    [schedulerParentTrace, (testInput.toList, (9, 23, 23, 0, 0, 0)),
+     ([0, 18], (26, 47, 37, -3, 0, 11))])
+
+end ExplicitBudgetSchedulerControls
 
 end STFSpec.Vm.Runner.Internal
