@@ -356,6 +356,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   is not a measurement and predates the Montgomery backend
   (`EthField` §6); no pairing has been timed on `Wide8`/`W12`. EIP-2537, EIP-197 and point-evaluation fixtures may dominate
   conformance runtime (the number of pairings in the corpus has not been counted).
+- **KZG scalar validation (R5).** The private scalar reference preserves the
+  unsigned big-endian value below `r` and returns `fieldElementTooLarge`
+  otherwise on exact 32-byte inputs. The concrete carrier and integration
+  into the ordered KZG admission sequence remain open.
 - **KZG G1 validation (R6).** The two wire widths, canonical infinity bytes
   and validation diagnostic carrier are supplied. The validators, decoded
   commitment and proof types, and caller checks remain open.
