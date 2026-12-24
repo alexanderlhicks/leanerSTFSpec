@@ -2010,15 +2010,17 @@ These are measurement gates, separate from the semantic proof gates. Include the
 | C3 | Log concatenation and final traversal | Left/right-skewed ropes, many sibling children, empty merges and mixed child success/revert. Check exact order/duplicates against a list model; demonstrate O(nodes + logs) flatten scaling without recursive list append or dependence on host call depth; include discard cleanup |
 | C4 | Bulk operations and canonical output | Small-to-large and similarly sized overlay commits; repeated/duplicate keys and writes around clear markers; BAL sorted/distinct output from differing insertion orders. Record second-argument conflict bias for `union`, merge-function cost for `mergeWith`, and build/finalization scaling. Custom bulk algorithms are needed only if profiles justify them |
 
-In four State snapshot workloads on native Lean 4.35.0, specializing the
-Address and Bytes32 table fold reduced allocation requests by 92.66% to
-97.96% by bytes. The paired runs matched the complete result observations
-and the measured peak live bytes in each workload. The 256-sibling workload
-with 2,048 seed slots requested 577,928,784 bytes before specialization and
-11,796,048 after. Each run's measured peak was 148,248 bytes. The probe counted
-requests and releases through the wrapped Lean and mimalloc symbols between
-the workload's clock calls. The remaining C1 workloads and aggregate costs
-still need measurement.
+C1's State snapshot allocation evidence covers the Address and Bytes32 table
+fold. In four State snapshot workloads on the native build of Lean 4.35.0,
+specializing the fold reduced the requested allocation bytes by 92.66% to
+97.96%. The paired runs matched the complete result observations and the
+measured peak live bytes in each workload. The 256-sibling workload with 2,048
+seed slots requested 577,928,784 bytes before specialization and 11,796,048
+after. Each run's measured peak was 148,248 bytes. The measurements come from
+an out-of-tree allocation probe and workloads that the repository does not
+commit. The probe counted requests and releases through the wrapped Lean and
+mimalloc symbols between the workload's clock calls. The remaining C1 workloads
+and aggregate costs still need measurement.
 
 C3's supplied local LogRope component evidence is scoped by EthVmCore §4: 102
 retained native process receipts, all 22 complete controls and measured full input-recipe equality,
