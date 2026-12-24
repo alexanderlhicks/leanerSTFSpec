@@ -1059,10 +1059,10 @@ private supplied-fetch scheduler below can serve as the recursive provider. The
 concrete fetch, public checked entry and trace binding remain open.
 
 **Private scheduler for a certified fetch (supplied).** The fetch certifies
-that each terminal or held frame retains its opening baseline and committed
-spill. A CALL suspension also carries strict depth, stack room and a copied
-window that fits for every possible child output. CREATE carries depth and
-stack room. Zero fuel returns the existing internal error before fetching.
+that each terminal, continuing or held frame retains its opening baseline and
+committed spill. A CALL suspension also carries strict depth, stack room and a
+copied window that fits for every possible child output. CREATE carries depth
+and stack room. Zero fuel returns the existing internal error before fetching.
 Each reached fetch consumes one unit, including a terminal fetch. The next
 frame or a resumed parent uses the remaining fuel.
 
@@ -1563,8 +1563,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Core settlement assertion boundary:** EthVmCore §3/§5/§7 supplies the raw
   ChildSettled predicate and constructive Decidable instance. EthVmInstructions §7
   supplies the committed-spill clause at child entry. The local terminal
-  producer is supplied. The supplied-fetch scheduler uses the reached
-  CALL snapshot and the two CREATE snapshots, transports entry zero committed
+  producer is supplied. The supplied-fetch scheduler uses the reached CALL
+  snapshot and the two CREATE snapshots, transports the entry's zero committed
   spill, and passes the proof-carrying settled result to resume. Prove the
   settlement-coordinate and F10 copied-window premises for the concrete
   fetch. The opening bound of `returned_le_grant` and the general child-return
