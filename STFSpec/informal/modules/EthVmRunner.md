@@ -1048,14 +1048,14 @@ VM fault to the typed checked channel and otherwise passes the exact dispatch
 and world to the continuation. A typed preparation halt returns its entry
 paid set. A selected precompile result projects the reached certified output.
 A disabled hit projects empty output on the reached frame. Both selections
-proceed directly to the output projector after preparation. The ordinary and creation branches invoke
-that executor on the reached frame with the caller's budget. Its successful
-terminal proof relates the baseline to the opening meter, which gives the
-reservoir bound for the existing projector. Ordinary settlement uses the
-saved snapshot from selection. Creation uses the inner snapshot for
-settlement and the outer snapshot for deposit and rollback. Internal failures
-and VM faults end the action in their existing channels. The private
-supplied-fetch scheduler below can serve as the recursive provider. The
+proceed directly to the output projector after preparation. The ordinary and
+creation branches invoke the supplied frame executor on the reached frame with
+the caller's budget. Its successful terminal proof relates the baseline to the
+opening meter, which gives the reservoir bound for the existing projector.
+Ordinary settlement uses the saved snapshot from selection. Creation uses the
+inner snapshot for settlement and the outer snapshot for deposit and rollback.
+Internal failures and VM faults end the action in their existing channels. The
+private supplied-fetch scheduler below can serve as the recursive provider. The
 concrete fetch, public checked entry and trace binding remain open.
 
 **Private scheduler for a certified fetch (supplied).** The fetch certifies
