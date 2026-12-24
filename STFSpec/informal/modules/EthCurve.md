@@ -1031,8 +1031,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 ## 10. Gaps
 
-- **BLS12-381 compressed points (R9).** The compression diagnostic carrier
-  is supplied in §§3–5. The executable decoder and key validator remain open.
+- **BLS12-381 compressed points (R9).** The supplied compression diagnostics
+  and the private G1 reference cover decoding and key validation on exact
+  48-byte inputs over natural-reference residues. The public `ByteArray`
+  decoder and key validator, concrete backend correspondence, general G2
+  decoding and executable KZG integration remain open.
 
 - **ECDSA operations.** Sections 3–5 supply the signature error carrier,
   direct secp256k1 recovery, and raw P-256 predicate and verification
