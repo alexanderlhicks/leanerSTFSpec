@@ -1808,11 +1808,13 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   and the result projection are supplied (§§3–5 and 7). EthBlock supplies the
   Q141 named readers and their raw graph laws. The R4 adapter, public
   validator, private phase equations and complete `Id` success law are
-  supplied (§§3–4 and 7). The private byte entry classifies admission and
-  R4/R5 rejections. Routing later errors, the full classifier and checked
-  guest composition remain open. Successful R2 admission proves the header
-  count and byte bounds used at the R4 boundary (§7). The raw-value R3
-  interface and the O2 and O11 obligations remain open.
+  supplied (§§3–4 and 7). The private classifier routes preparation
+  outcomes and the supplied payload reply. Its checked byte projection
+  preserves internal diagnostics (§7). Bind the actual payload action
+  and expose the configured classifier and byte entry. Successful R2
+  admission proves the header count and byte bounds used at the R4 boundary
+  (§7). The raw-value R3 interface and the O2 and O11 obligations remain
+  open.
 
 - **R5 witness preparation.** The private action binds actual R4, selects the
   parent and builds the context and witness databases with the acquired F20
@@ -1831,9 +1833,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   block construction through R7 step 4. The private checked handoff supplies
   the callback boundary, result routing and prepared header gas width (§7).
   Connect the public payload entry to the actual block driver and pass the
-  prepared width to its body. Guest outcome routing remains open.
-  Optimized-source agreement at the reserved envelope tag and the O12 host
-  obligations remain separate (DISC-001/006).
+  prepared width to its body. Bind the complete payload reply to the
+  guest's private classifier. Optimized-source agreement at the reserved
+  envelope tag and the O12 host obligations remain open (DISC-001/006).
 
 - **Implemented protocol fork metadata.** The complete 21-constructor carrier,
   total forward tag observation and private complete facade proofs/guards are supplied

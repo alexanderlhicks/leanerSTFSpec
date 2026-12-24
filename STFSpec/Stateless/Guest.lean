@@ -17,8 +17,9 @@ import STFSpec.Stateless.InputDecode
 
 Library `EthStateless`. The private byte entry admits the input, computes its
 request root and validates the witness headers. For a selected parent it acquires
-the hash constants and prepares the witness databases.
-Spec guidance: `STFSpec/informal/modules/EthStateless.md` R3–R5.
+the hash constants and prepares the witness databases. A private action classifies
+the supplied payload reply and serializes the checked outcome.
+Spec guidance: `STFSpec/informal/modules/EthStateless.md` R1, R3–R5 and §7.
 -/
 
 namespace STFSpec.Stateless
@@ -209,5 +210,119 @@ private theorem prepareGuestInput_decodeFailed {m : Type → Type} [Monad m] [Ke
   | ok input =>
     rw [admitted] at projected
     contradiction
+
+open STFSpec.Vm.Runner (CheckedResult InternalError)
+
+private abbrev ExecutePreparedGuest (m : Type → Type) (α : Type) :=
+  PreparedGuestInput → m (CheckedResult StatelessError α)
+
+/-- Classify the reply of the supplied payload action after actual guest preparation.
+Keep internal errors in the F14 channel. EELS
+`src/ethereum/forks/amsterdam/stateless.py:288–302` at the pin. -/
+private def classifyGuestThrough {m : Type → Type} {α : Type} [Monad m] [KeccakQuery m]
+    (execute : ExecutePreparedGuest m α) (wire : ByteArray) : m (Except InternalError GuestOutcome) := do
+  match ← prepareGuestInput wire with
+  | .error rejected => pure (.ok rejected)
+  | .ok prepared =>
+    return (← execute prepared).map fun
+      | .error problem => .invalid prepared.root prepared.context.chainId problem
+      | .ok _ => .valid prepared.root prepared.context.chainId
+
+/-- Serialize the classified guest outcome in the successful checked channel. EELS
+`src/ethereum/forks/amsterdam/stateless_guest.py:53–64` at the pin. -/
+private def runGuestCheckedThrough {m : Type → Type} {α : Type} [Monad m] [KeccakQuery m]
+    (execute : ExecutePreparedGuest m α) (wire : ByteArray) : m (Except InternalError ByteArray) :=
+  Except.map (fun outcome => serializeStatelessOutput outcome.toResult) <$>
+    classifyGuestThrough execute wire
+
+/-- Preparation and the reached payload callback are bound once in order.
+The checked result selects the internal error, typed rejection or success branch. -/
+private theorem classifyGuestThrough_eq {m : Type → Type} {α : Type} [Monad m] [KeccakQuery m]
+    (execute : ExecutePreparedGuest m α) (wire : ByteArray) :
+    classifyGuestThrough execute wire = (do
+      match ← prepareGuestInput wire with
+      | .error rejected => pure (.ok rejected)
+      | .ok prepared =>
+        match ← execute prepared with
+        | .error internal => pure (.error internal)
+        | .ok (.error problem) =>
+          pure (.ok (.invalid prepared.root prepared.context.chainId problem))
+        | .ok (.ok _) => pure (.ok (.valid prepared.root prepared.context.chainId))) := by
+  unfold classifyGuestThrough
+  congr 1
+  funext reached
+  cases reached with
+  | error rejected => rfl
+  | ok prepared =>
+    dsimp only
+    apply congrArg (fun next => execute prepared >>= next)
+    funext reply
+    rcases reply with internal | ⟨problem | result⟩ <;> rfl
+
+/-- A pure preparation rejection returns its complete outcome before the payload callback. -/
+private theorem classifyGuestThrough_rejected {m : Type → Type} {α : Type}
+    [Monad m] [LawfulMonad m] [KeccakQuery m] (execute : ExecutePreparedGuest m α)
+    (wire : ByteArray) (rejected : GuestOutcome)
+    (reaches : prepareGuestInput (m := m) wire = pure (.error rejected)) :
+    classifyGuestThrough execute wire = pure (.ok rejected) := by
+  simp only [classifyGuestThrough_eq, reaches, pure_bind]
+
+/-- A reached typed rejection retains the prepared root, chain ID and exact error. -/
+private theorem classifyGuestThrough_typedRejected {m : Type → Type} {α : Type}
+    [Monad m] [LawfulMonad m] [KeccakQuery m] (execute : ExecutePreparedGuest m α)
+    (wire : ByteArray) (prepared : PreparedGuestInput) (problem : StatelessError)
+    (reaches : prepareGuestInput (m := m) wire = pure (.ok prepared))
+    (replies : execute prepared = pure (.ok (.error problem))) :
+    classifyGuestThrough execute wire =
+      pure (.ok (.invalid prepared.root prepared.context.chainId problem)) := by
+  simp only [classifyGuestThrough_eq, reaches, replies, pure_bind]
+
+/-- The checked byte action maps exactly the successful classification through the serializer. -/
+private theorem runGuestCheckedThrough_eq {m : Type → Type} {α : Type} [Monad m] [KeccakQuery m]
+    (execute : ExecutePreparedGuest m α) (wire : ByteArray) :
+    runGuestCheckedThrough execute wire =
+      Except.map (fun outcome => serializeStatelessOutput outcome.toResult) <$>
+        classifyGuestThrough execute wire :=
+  rfl
+
+/-- A reached internal error returns its original diagnostic in the checked byte action. -/
+private theorem runGuestCheckedThrough_internal {m : Type → Type} {α : Type}
+    [Monad m] [LawfulMonad m] [KeccakQuery m] (execute : ExecutePreparedGuest m α)
+    (wire : ByteArray) (prepared : PreparedGuestInput) (internal : InternalError)
+    (reaches : prepareGuestInput (m := m) wire = pure (.ok prepared))
+    (replies : execute prepared = pure (.error internal)) :
+    runGuestCheckedThrough execute wire = pure (.error internal) := by
+  simp only [runGuestCheckedThrough_eq, classifyGuestThrough_eq, reaches, replies,
+    pure_bind, map_pure, Except.map]
+
+/-- The empty input reaches O1 and serializes the zero sentinel. -/
+private theorem runGuestCheckedThrough_empty {m : Type → Type} {α : Type}
+    [Monad m] [LawfulMonad m] [KeccakQuery m] (execute : ExecutePreparedGuest m α) :
+    runGuestCheckedThrough execute ByteArray.empty = pure (.ok (serializeStatelessOutput zeroSentinel)) := by
+  rw [runGuestCheckedThrough_eq,
+    classifyGuestThrough_rejected execute _ _ (prepareGuestInput_decodeFailed _ .missingSchemaId rfl),
+    map_pure]
+  rfl
+
+section GuestProjectionControls
+
+private abbrev GuestEntryProbe := StateM (List Bool)
+
+private local instance : KeccakQuery GuestEntryProbe where
+  keccak _ := do
+    modify (true :: ·)
+    pure (Hash32.ofBytes32 (FixedBytes.ofNat 0))
+
+private def markUnexpectedExecution : ExecutePreparedGuest GuestEntryProbe Unit := fun _ ↦ do
+  modify (false :: ·)
+  pure (.error (.fuelExhausted 91))
+
+#guard
+  let (result, trace) := (runGuestCheckedThrough markUnexpectedExecution ByteArray.empty).run []
+  match result with
+  | .error _ => false
+  | .ok bytes => trace.isEmpty && bytes.size == 43 && bytes == serializeStatelessOutput zeroSentinel
+
+end GuestProjectionControls
 
 end STFSpec.Stateless

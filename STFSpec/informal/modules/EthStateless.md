@@ -160,11 +160,11 @@ The payload's BAL bytes are only hashed at this level; `execute_block` compares 
 | `forks/amsterdam/stateless.py::compute_new_payload_request_root` | 210–216, 261–263 | Private `prepareGuestInput` in `STFSpec/Stateless/Guest.lean` | R3 uses the actual request model and the proof from `decodeAdmittedInput` with `Ssz.hashTreeRoot` and `Hash32.ofBytes32` before R4. The raw-value R3 interface remains open. See §§4 and 7. |
 | `forks/amsterdam/stateless.py::_decode_header` | 219–227 | Private `decodeHeader` in `STFSpec/Stateless/HeaderChain.lean` | Select the two named EthBlock dictionaries in R4 order (Q141). A reached fallback follows the Amsterdam RLP error. Preserve both errors if the fallback also fails. |
 | `forks/amsterdam/stateless.py::validate_headers` | 230–252 | `validateHeaders` in `STFSpec/Stateless/HeaderChain.lean` | Checks the count, completes indexed decoding, hashes the original wires in order, and reports the first broken link. Sections 4 and 7 give the controls and action equations. |
-| `forks/amsterdam/stateless.py::verify_stateless_new_payload` | 255, 273–286, 293–302 | Private `prepareGuestInput`, `prepareWitnessContext`, `prepareAfterHeaders` and `prepareWitness` in `STFSpec/Stateless/Guest.lean` | The byte entry calls witness preparation after R3 and retains the reached root, input chain ID and exact R4 or R5 rejection. On success it carries the request, context and prepared witness. The public guest and backend caller remain open. See §§4 and 7. |
+| `forks/amsterdam/stateless.py::verify_stateless_new_payload` | 255, 273–302 | Private `prepareGuestInput`, `prepareWitnessContext`, `prepareAfterHeaders`, `prepareWitness` and `classifyGuestThrough` in `STFSpec/Stateless/Guest.lean` | The byte entry calls witness preparation after R3 and retains the reached root, input chain ID and exact R4 or R5 rejection. The classifier calls the supplied payload action once on successful preparation. It preserves the root and chain ID when classifying a typed rejection or success. F14 keeps internal failures in the checked channel. See §§4 and 7. |
 | `forks/amsterdam/stateless_guest.py::serialize_stateless_output` | 19–23 | `serializeStatelessOutput` (`STFSpec/Stateless/Output.lean`) | supplied on every raw carrier value; §7 complete layout/size/injectivity laws; §4 whole-byte controls |
 | `forks/amsterdam/stateless_guest.py::_default_failed_stateless_output` | 41–50 | `zeroSentinel` (`STFSpec/Stateless/Output.lean`) | supplied; §7 complete field and byte equations; §4 controls |
 | `forks/amsterdam/stateless_guest.py::deserialize_stateless_input` | 26–38 | `deserializeStatelessInput` and `decodeAdmittedInput` in `STFSpec/Stateless/InputDecode.lean` | R2 raw decode and the admitted-input adapter are supplied. The admitted result carries the actual request-root proof and projects to the raw decode for every wire. See §§4, 5 and 7. |
-| `forks/amsterdam/stateless_guest.py::run_stateless_guest` | 53–64 | Private `prepareGuestInput` in `STFSpec/Stateless/Guest.lean` | The byte entry retains the exact O1 error in `GuestOutcome.decodeFailed`. The complete `runStatelessGuest{,Checked}` and output composition remain open. See §§4 and 7. |
+| `forks/amsterdam/stateless_guest.py::run_stateless_guest` | 53–64 | Private `prepareGuestInput` and `runGuestCheckedThrough` in `STFSpec/Stateless/Guest.lean` | The byte entry retains the exact O1 error in `GuestOutcome.decodeFailed`. The checked action serializes the classification of the supplied payload reply. The actual configured caller and the public byte entry remain open. See §7. |
 | `forks/amsterdam/execution_engine/new_payload.py::is_valid_block_hash` | 23–42 | `isValidBlockHash` in `STFSpec/Stateless/PayloadHeader.lean` | The public Q142 check returns false for an empty transaction wire before any oracle request. Otherwise it compares the hash of the implied header with the advertised value. §7 gives its two private action equations. |
 | `forks/amsterdam/execution_engine/new_payload.py::is_valid_versioned_hashes` | 45–67 | `isValidVersionedHashes` and `checkVersionedHashes` in `STFSpec/Stateless/VersionedHashes.lean` | Both use the ordered EthBlock decoder and exact hash sequence comparison. The named check retains the reached `PayloadError` and supplies the Q143 member law. See §4 controls and §7 laws. |
 | `forks/amsterdam/execution_engine/new_payload.py::execute_new_payload_request` | 70–127 | Private `preparePayloadBlock`, `executePreparedPayload` and `executePreparedPayloadGasWidth` in `STFSpec/Stateless/PayloadHeader.lean` | The preparation checks empty wires, the block hash and versioned hashes before constructing the block. The checked handoff can give its supplied block action a proof that the header gas limit fits in U64. The public `executeNewPayloadRequest` and actual block entry remain open. |
@@ -2154,6 +2154,18 @@ an outcome as input, makes no queries and selects no validation phase.
   once. A rejection gives `GuestOutcome.invalid` with that root, the original
   chain ID and exact `StatelessError`. Success retains the root, request, chain
   context and prepared witness.
+- [C] **L-checked-guest-through** (R1, R5, F14, supplied): the private
+  `classifyGuestThrough_eq` gives the complete action. It binds
+  `prepareGuestInput` once. A rejection returns the same classification
+  without reaching the callback. Successful preparation binds the supplied
+  payload action once. The reached typed error becomes `.invalid` with the
+  prepared root and chain ID. Success becomes `.valid` with those fields.
+  The internal error is returned in full. The private rejection equations
+  specialize these branches for lawful monads. `runGuestCheckedThrough_eq`
+  maps the successful checked outcome through the existing serializer.
+  The internal-error equation keeps that diagnostic in the checked byte
+  result. The traced empty-wire control checks the complete 43-byte
+  sentinel and observes no hash query or payload call.
 - [R] **L-constants** (F20): the local R5 action supplies acquisition and
   preservation through witness preparation. Prove that the actual guest
   preserves one record through the witness backend, both payload-header
@@ -2262,11 +2274,13 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   and the result projection are supplied (§§3–5 and 7). EthBlock supplies the
   Q141 named readers and their raw graph laws. The R4 adapter, public
   validator, private phase equations and complete `Id` success law are
-  supplied (§§3–4 and 7). The private byte entry classifies admission and
-  R4/R5 rejections. Routing later errors, the full classifier and checked
-  guest composition remain open. Successful R2 admission proves the header
-  count and byte bounds used at the R4 boundary (§7). The raw-value R3
-  interface and the O2 and O11 obligations remain open.
+  supplied (§§3–4 and 7). The private classifier routes preparation
+  outcomes and the supplied payload reply. Its checked byte projection
+  preserves internal diagnostics (§7). Bind the actual payload action
+  and expose the configured classifier and byte entry. Successful R2
+  admission proves the header count and byte bounds used at the R4 boundary
+  (§7). The raw-value R3 interface and the O2 and O11 obligations remain
+  open.
 
 - **R5 witness preparation.** The private action binds actual R4, selects the
   parent and builds the context and witness databases with the acquired F20
@@ -2285,9 +2299,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   block construction through R7 step 4. The private checked handoff supplies
   the callback boundary, result routing and prepared header gas width (§7).
   Connect the public payload entry to the actual block driver and pass the
-  prepared width to its body. Guest outcome routing remains open.
-  Optimized-source agreement at the reserved envelope tag and the O12 host
-  obligations remain separate (DISC-001/006).
+  prepared width to its body. Bind the complete payload reply to the
+  guest's private classifier. Optimized-source agreement at the reserved
+  envelope tag and the O12 host obligations remain open (DISC-001/006).
 
 - **Implemented protocol fork metadata.** The complete 21-constructor carrier,
   total forward tag observation and private complete facade proofs/guards are supplied
