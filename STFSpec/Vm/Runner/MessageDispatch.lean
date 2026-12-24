@@ -15,6 +15,7 @@ import STFSpec.Vm.Instructions.ChildFrame
 import STFSpec.Vm.Instructions.CreateChildContext
 import STFSpec.Vm.Instructions.CreateResume
 import STFSpec.Vm.Instructions.Dispatch
+import STFSpec.Vm.Runner.Budget
 import STFSpec.Vm.Runner.Environment
 import STFSpec.Vm.Runner.MessageEntry
 import STFSpec.Vm.Runner.RunCertifiedPrecompile
@@ -2854,5 +2855,79 @@ private def observeOpeningPotential (creating delegated : Bool) (grant : Nat)
 #guard (observeOpeningPotential false true 40 true).2.1
 
 end OpeningPotentialControls
+
+private abbrev TopFrameExecution (m : Type → Type) [Monad m] :=
+  RunnerEnv m → BudgetPolicy → (ctx : FrameCtx) → (opening : Frame) →
+    RunM m {r : FrameResult // r.frame.gasMeter.stateGasBaseline = opening.gasMeter.stateGasBaseline}
+
+private def returnTopOutput {m : Type → Type} [Monad m] (reservoir : Nat)
+    (result : TopMessageTerminal reservoir) (paid : AddrSet) : RunM m (TransactionOutput × AddrSet) :=
+  match projectTopLevelOutput result.val reservoir result.property with
+  | .error fault => ExceptT.lift (throw fault : VmM m (TransactionOutput × AddrSet))
+  | .ok output => pure (output, paid)
+
+private def executeTopFrameThrough {m : Type → Type} [Monad m]
+    (execute : TopFrameExecution m) (env : RunnerEnv m) (budget : BudgetPolicy)
+    (ctx : FrameCtx) (opening : Frame) (paid : AddrSet)
+    (bound : opening.gasMeter.stateGasBaseline ≤ ctx.txEnv.stateGasReservoir)
+    (finish : TopMessageTerminal ctx.txEnv.stateGasReservoir → VmM m (TopMessageTerminal ctx.txEnv.stateGasReservoir)) :
+    RunM m (TransactionOutput × AddrSet) := do
+  let terminal ← execute env budget ctx opening
+  let raw : TopMessageTerminal ctx.txEnv.stateGasReservoir :=
+    ⟨terminal.val, by rw [terminal.property]; exact bound⟩
+  let settled ← ExceptT.lift (finish raw)
+  returnTopOutput ctx.txEnv.stateGasReservoir settled paid
+
+private def continueBoundedTop {m : Type → Type} [Monad m] [KeccakQuery m]
+    (execute : TopFrameExecution m) (env : RunnerEnv m) (budget : BudgetPolicy)
+    (dispatch : BoundedTopDispatch env.vm) : RunM m (TransactionOutput × AddrSet) :=
+  match selected : dispatch.val with
+  | .halt output paid => pure (output, paid)
+  | .create ctx opening paid => do
+    have bound := (selected ▸ dispatch.property : DispatchOpeningFits env.vm (.create ctx opening paid)).2.1
+    let entry ← ExceptT.lift (prepareTopInit ctx opening)
+    let reached := entry.message.frame
+    have reachedBound : reached.gasMeter.stateGasBaseline ≤ ctx.txEnv.stateGasReservoir :=
+      congrArg GasMeter.stateGasBaseline entry.message.meter_eq |>.symm ▸ bound
+    executeTopFrameThrough execute env budget ctx reached paid reachedBound
+      (finishTopCreation ctx.config ctx.currentTarget entry.message.snapshot entry.outer)
+  | .call ctx opening selection paid =>
+    have bound := (selected ▸ dispatch.property : DispatchOpeningFits env.vm (.call ctx opening selection paid)).2.1
+    match selection.branch with
+    | .loop saved =>
+      executeTopFrameThrough execute env budget ctx selection.reached paid bound
+        fun raw ↦ settleTopMessageWith saved raw.val fun settled baseline ↦
+          ⟨settled, baseline.symm ▸ raw.property⟩
+    | .disabled =>
+      returnTopOutput ctx.txEnv.stateGasReservoir ⟨⟨selection.reached, Bytes.empty, none⟩, bound⟩ paid
+    | .ran result =>
+      returnTopOutput ctx.txEnv.stateGasReservoir ⟨result.result, result.baseline.symm ▸ bound⟩ paid
+
+/-- Run checked preparation and continue its reached selection with the supplied frame executor
+and budget. The terminal baseline equality supplies the output projection after settlement.
+EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:261–321,339–392,414–469` at the pin. -/
+private def processTopLevelThrough {m : Type → Type} [Monad m] [KeccakQuery m]
+    (execute : TopFrameExecution m) (env : RunnerEnv m) (budget : BudgetPolicy)
+    (be : BlockEnvironment) (te : TransactionEnvironment) (paid : AddrSet) :
+    VmM m (Except InternalError (TransactionOutput × AddrSet)) :=
+  ((do
+    let dispatch ← ExceptT.lift (prepareTopDispatchBounded env be te paid)
+    continueBoundedTop execute env budget dispatch) : RunM m (TransactionOutput × AddrSet)).run
+
+private theorem processTopLevelThrough_run (execute : TopFrameExecution Id)
+    (env : RunnerEnv Id) (budget : BudgetPolicy) (be : BlockEnvironment)
+    (te : TransactionEnvironment) (paid : AddrSet) (world : VmWorld Id) :
+    runVmChecked (processTopLevelThrough execute env budget be te paid) world =
+      match ((prepareTopDispatchBounded env be te paid).run world).run with
+      | .error fault => .ok (.error fault)
+      | .ok (dispatch, reached) => runVmChecked (continueBoundedTop execute env budget dispatch).run reached := by
+  rw [runVmChecked_eq, processTopLevelThrough, ExceptT.run_bind, ExceptT.run_lift, StateT.run_bind, ExceptT.run_bind,
+    StateT.run_map, ExceptT.run_map]
+  generalize ((prepareTopDispatchBounded env be te paid).run world).run = prepared
+  cases prepared with
+  | error fault => rfl
+  | ok pair =>
+    rcases pair with ⟨dispatch, reached⟩
+    rfl
 
 end STFSpec.Vm.Runner.Internal

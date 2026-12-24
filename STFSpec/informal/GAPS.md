@@ -1453,12 +1453,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Checked preparation-halt paid-write result (Q137):** the internal helper
   supplies the checked pair in R-TOP-2 and returns the successful preparation
-  unchanged. The private top dispatch handoff supplies the reached creation
-  and call inputs. The ordinary continuation returns the reached paid set
-  with the projected result from its supplied executor. Complete the checked
-  routing and prove the pinned ordinary and system caller projections with
-  the reached reads and restored State. Q137 specifies the returned set at
-  the call boundary.
+  unchanged. The private checked router passes the reached creation and call
+  inputs to the supplied frame executor. It returns the entry or prepared paid
+  set with the projected result. Bind the actual recursive executor and prove
+  the pinned ordinary and system caller projections with the reached reads
+  and restored State. Q137 specifies the returned set at the call boundary.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
   exact reached outer fault at Id and the empty-list bypass. Checked forwarding

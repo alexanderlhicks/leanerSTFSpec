@@ -1,6 +1,6 @@
 # `EthVmRunner`: message-call and create execution, child frames, precompile dispatch, termination
 
-*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, raw precompile adapter, local Q138 precompile adapter, private message selection and nested creation stages, top-level value-transfer charge, authorization fold, top-level frame preparation with the shared Q132 price, local checked preparation rollback (Q137), checked post-dispatch output projection (R-TOP-3), private top dispatch, private ordinary segment, private top message settlement, private ordinary top-message continuation, private authorization commit, reached checked opening baseline, private top-level creation stages and generic checked opening supplied. Date: 2026-12-22. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, raw precompile adapter, local Q138 precompile adapter, private message selection and nested creation stages, top-level value-transfer charge, authorization fold, top-level frame preparation with the shared Q132 price, local checked preparation rollback (Q137), checked post-dispatch output projection (R-TOP-3), private top dispatch, private ordinary segment, private top message settlement, private ordinary top-message continuation, private authorization commit, reached checked opening baseline, private top-level creation stages, generic checked opening and private checked top routing supplied. Date: 2026-12-24. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F3, F8, F10, F11, F12, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D13, D14, D17, D22, D23, D24, D26 · questions: B11/Q28, B12/Q4, B14, F11, Q6/Q20, Q83, Q91, Q108, Q121, Q129, Q137, Q138.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference not yet checked by proof or execution. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -228,7 +228,7 @@ Preserve it through execution and use the internal settled result at resume
 | `forks/amsterdam/vm/interpreter.py::charge_value_transfer_to_non_alive_account` | 119 | `chargeValueTransferToNonAliveAccount` | Standalone charge using the Q132 new-account price, with complete private result checks (§§4–5 and 7). |
 | `forks/amsterdam/vm/interpreter.py::create_evm` | 133–232 | `createEvm` in `STFSpec/Vm/Runner/CreateEvm.lean` | Supplied preparation with typed halts inside `VmM`. Copies the supplied VM config and system address into immutable context (F8). The creation charge reads the Q132 new-account observer. §7 gives the successful `Id` baseline bound. |
 | Authorization branch of `forks/amsterdam/vm/interpreter.py` and commit in `forks/amsterdam/vm/gas.py` | — | Private `prepareAuthorizedOpening` in `STFSpec/Vm/Runner/CreateEvm.lean` | EELS `forks/amsterdam/vm/interpreter.py:160–163` and `forks/amsterdam/vm/gas.py:459–490`. Supplies the authorization commit certificate before dispatch. §7 gives complete action erasure and the nonempty `createEvm` continuation equation. |
-| `forks/amsterdam/vm/interpreter.py::process_top_level` | 235 | `processTopLevelChecked` | The internal `prepareTopLevel` in `STFSpec/Vm/Runner/TopPreparation.lean` supplies :261–288 and the Q137 halt pair. `Internal.projectTopLevelOutput` in `STFSpec/Vm/Runner/TopOutput.lean` supplies the projection of :295–321 with a returned baseline bound and the existing refund diagnostic. Private `prepareTopDispatch` supplies the reached preparation-to-dispatch handoff in `STFSpec/Vm/Runner/MessageDispatch.lean`. Execution after that handoff, tracing and the full checked entry remain open (§7). |
+| `forks/amsterdam/vm/interpreter.py::process_top_level` | 235 | `processTopLevelChecked` | The internal `prepareTopLevel` in `STFSpec/Vm/Runner/TopPreparation.lean` supplies :261–288 and the Q137 halt pair. `Internal.projectTopLevelOutput` in `STFSpec/Vm/Runner/TopOutput.lean` supplies the projection of :295–321 with a returned baseline bound and the existing refund diagnostic. Private `prepareTopDispatch` supplies the reached preparation-to-dispatch handoff in `STFSpec/Vm/Runner/MessageDispatch.lean`. Private `processTopLevelThrough` binds the bounded preparation to the reached branches with a supplied frame executor and budget. The recursive executor binding, tracing and public checked entry remain open (§7). |
 | `forks/amsterdam/vm/interpreter.py::process_create` | 324 | `processCreate` | |
 | `forks/amsterdam/vm/interpreter.py::process_call` | 395 | `processCall`, `prepareMessageTransfer`, `runFrame`, `runPrecompile` | The supplied preparation covers :414–431, before dispatch. The ordinary segment below covers repeated fetches through the first frame exit or child suspension. |
 | `forks/amsterdam/vm/eoa_delegation.py::SET_CODE_TX_MAGIC` | 35 | `SET_CODE_TX_MAGIC : Bytes := 0x05` | |
@@ -456,8 +456,19 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 |---|---|---|
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:450–469` and `src/ethereum/forks/amsterdam/vm/gas.py:493–517,650–663` | Private `settleTopMessage` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Use a supplied snapshot and reached ordinary `FrameResult`. Success retains the complete result and world. Revert restores the state reservoir, credits pending spill and clears the refund. Halt also forfeits the restored execution balance and clears output. Both failures retain committed spill, restore only the revertible transaction record and preserve the original error. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:295–321,414–469` | Private `continueTopMessage?` and `continueTopOrdinary` in the same module | Select only the ordinary handoff. Run the supplied checked executor once on the reached context, frame and world. Internal errors and VM faults return before settlement. With a returned frame and its baseline bound, settle against the saved pre-transfer snapshot, project the output and preserve the reached paid set. The other selections return no ordinary action. |
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:261–321,339–392,414–469` | Private `processTopLevelThrough` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Run bounded preparation once. Return its typed halt or use the reached ordinary, selected precompile or creation route. The supplied frame executor carries terminal baseline equality and receives the caller's budget. Use the existing settlement and checked projection with the reached snapshots and world. |
 
 ## 4. Tests
+
+- **Private checked top routing.** Twelve out-of-tree controls use the actual
+  bounded preparation and top continuations with a supplied frame executor.
+  They exercise ordinary fetch and value transfer, a zero budget, outer
+  internal failure, preparation and executor VM faults, typed preparation
+  halt, the enabled and disabled precompile routes, refund conversion, and
+  creation deposit, revert and invalid code prefix. The ordinary case uses
+  the maintained fetch segment. The other frame results are supplied by the
+  controls. The `Id` equation checks the complete preparation result and
+  the reached world supplied to the continuation (§7).
 
 - **Private top message settlement.** Same-file controls exercise success,
   revert and exceptional halt on a frame with pending and committed spill.
@@ -1010,8 +1021,24 @@ successful executor return carries its raw terminal frame and the proof that
 its state gas baseline fits the transaction reservoir. Settlement preserves
 that baseline, so `projectTopLevelOutput` applies its usual refund check and
 returns the complete output with the paid set and settled world. The executor
-must derive the baseline proof for actual recursive returns. Complete checked
-routing, trace emission and fuel guarantees remain open.
+must derive the baseline proof for actual recursive returns. The private
+checked routing below binds the corresponding continuation. Trace emission
+and fuel guarantees remain open.
+
+**Private checked top routing (supplied).** `processTopLevelThrough` runs
+`prepareTopDispatchBounded` once. The complete `Id` equation sends a reached
+VM fault to the typed checked channel and otherwise passes the exact dispatch
+and world to the continuation. A typed preparation halt returns its entry
+paid set. A selected precompile result projects the reached certified output.
+A disabled hit projects empty output on the reached frame. Both selections
+proceed directly to the output projector after preparation. The ordinary and creation branches invoke
+that executor on the reached frame with the caller's budget. Its successful
+terminal proof relates the baseline to the opening meter, which gives the
+reservoir bound for the existing projector. Ordinary settlement uses the
+saved snapshot from selection. Creation uses the inner snapshot for
+settlement and the outer snapshot for deposit and rollback. Internal failures
+and VM faults end the action in their existing channels. The actual recursive
+provider, public checked entry and trace binding remain open.
 
 **Private nested creation preparation (supplied).** The stage takes the held
 parent frame, the creation request and its existing depth proof. It saves the
@@ -1393,8 +1420,9 @@ Successful `Id` checked preparation passes its actual initial meter to
 `createEvm`. That meter's baseline equals the transaction reservoir. The
 reached dispatch keeps the bound on creation and call openings.
 `reachedCallProjection` uses that observation to supply the selected
-projection's local proof. Composed dispatch, tracing and the refund range
-after a successful return remain open (R-TOP-3).
+projection's local proof. The private checked router uses the bounded
+preparation. Actual recursive dispatch, tracing and the refund range after
+a successful return remain open (R-TOP-3).
 
 **Authorization creation fault (Q121).** A reached creation entry to
 `setDelegation` fails through `VmM` on any raw meter. The supplied
@@ -1483,12 +1511,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Checked preparation-halt paid-write result (Q137):** the internal helper
   supplies the checked pair in R-TOP-2 and returns the successful preparation
-  unchanged. The private top dispatch handoff supplies the reached creation
-  and call inputs. The ordinary continuation returns the reached paid set
-  with the projected result from its supplied executor. Complete the checked
-  routing and prove the pinned ordinary and system caller projections with
-  the reached reads and restored State. Q137 specifies the returned set at
-  the call boundary.
+  unchanged. The private checked router passes the reached creation and call
+  inputs to the supplied frame executor. It returns the entry or prepared paid
+  set with the projected result. Bind the actual recursive executor and prove
+  the pinned ordinary and system caller projections with the reached reads
+  and restored State. Q137 specifies the returned set at the call boundary.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
   exact reached outer fault at Id and the empty-list bypass. Checked forwarding
