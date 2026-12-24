@@ -360,6 +360,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::state_transition` | 228 | `stateTransition` | full-state path only (blockchain_tests) |
 | `forks/amsterdam/fork.py::execute_block` | 267–358 | Private `executeBlockThrough` and `executeBlockThroughReceiptEntry` in `STFSpec/Block/ExecuteBlock.lean` | Supplies admission and fresh state, the prepared body input, a supplied body action at :319–323 and the existing result checker at :324–358. Preserves both checked result layers. The production body and public entries remain open. See §§4 and 7. |
 | R-EB/R-AB body entry | `fork.py:301–323,813–819`, `vm/__init__.py:43–61,98–114` and `block_access_lists.py:305–333` | Private `blockEnvironmentAtEntry`, `initialBodyAccumulator`, `prepareBlockBody` and `prepareReceiptBody` in `STFSpec/Block/ExecuteBlock.lean` | Pure body entry supplies all eleven environment fields, the admitted state, the empty output and index-zero builder, and the admitted final BAL index proof. The receipt-certified body entry also carries its initial receipt and gas proofs (§§4 and 7). |
+| R-AB system calls, transaction loop and suffix | `fork.py:815–850` | Private `applyReceiptBodyThrough` in `STFSpec/Block/ApplyBody.lean` | Uses the unchecked system action and the existing lazy scan. Carries the certificate from the supplied transaction action to the withdrawal, request and BAL suffix (§7). |
 | R-AB final index, withdrawals and BAL | `fork.py:830–850` | Private `finishBodyThrough` in `STFSpec/Block/ApplyBody.lean` | Accepts the supplied final-index bound and positive BAL price. Stores the complete withdrawal encodings, proceeds through R-RQ and validates the BAL from the reached accumulator. |
 | R-RQ ordered execution requests | `fork.py:855–920` and `requests.py:274–304` | Private `processRequestsWith` and `processGeneralPurposeRequestsThrough` in `STFSpec/Block/ApplyBody.lean` | Scans the certified receipt array before the four checked system actions with empty calldata. Appends the configured tag and exact bytes for each nonempty group. |
 | `forks/amsterdam/fork.py::calculate_base_fee_per_gas` | 361–421 | `calculateBaseFeePerGas` | Supplied Q114 two-record helper with the four local proof arguments. The Lean equation follows the source by computing the target before the Q103 limit check. It returns `BlockError.header .gasLimit` on its false result. |
@@ -1676,6 +1677,16 @@ separate obligations.
   the transaction scan at index zero. A nominal returned frame halt does not
   end the prefix. The repository does not commit these controls.
 
+- **Certified body composition (R-AB).** Out-of-tree Lean controls compare
+  nine cases with both pinned EELS modes, using supplied transaction and
+  system runner replies. The two successes compare complete transaction,
+  receipt, withdrawal, request and BAL bytes, including repeated typed
+  receipts. The other cases check the reached action sequence for decode
+  and callback failures, a deposit scan failure, BAL rejection and missing
+  history after the beacon call. A Lean-only control checks the reached
+  sequence on an internal processor failure. The repository does not commit
+  these controls.
+
 - **Header validation (R-VH).** An out-of-tree observer compares the exact
   Lean owner with pinned EELS in both interpreter modes on 68 cases with
   Amsterdam and bpo5 parents. Each variant exercises every individual
@@ -2684,10 +2695,15 @@ full accumulator from the reached successful call. The private
 The two complete `Id` laws carry typed block and internal failures
 through the reached branch. Neither system call runs after an earlier
 checked failure, and the scan starts only after both calls succeed.
-The private body suffix is supplied below. The complete body needs to bind
-its prepared opening state, the actual unchecked runner and the transaction
-producer, then pass the producer's receipt certificate from the prefix into
-the suffix. EELS `fork.py:815–850`.
+The private `applyReceiptBodyThrough` uses that prefix with
+`processReceiptSystemTransaction`, which keeps the receipt array and its
+proof through the actual unchecked system operation. The supplied R-PT
+action takes and returns the accumulator with its certificate. The private
+`receiptBodyPrefix_map` gives equality of the whole projected action for
+pointwise agreement of the supplied transaction actions under a lawful
+monad. It covers both error channels and every reached action. After
+prefix success the body passes the reached certificate to
+`finishBodyThrough`. EELS `fork.py:815–850`.
 
 **Unchecked system action.** The private
 `processUncheckedSystemTransaction` in `STFSpec/Block/ApplyBody.lean`
@@ -3921,17 +3937,15 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **`TransactionTypeContractCreationError`** is believed unreachable after RLP decoding [I]. It needs an EthCodec lemma (`Address` cannot decode from the empty string).
 - **Deposit receipt scan (Q144).** The produced-value predicate,
   configured parser and complete result law for the supplied ordered
-  receipt witness are supplied (§§5 and 7). Prove and transport the
-  assembled certificate from R-AB and R-PT. The private request stage
-  calls the parser before the four checked system calls.
-- **Body prefix** (R-AB steps 1–3) supplies the two ordered system calls
-  and the scan starting at zero, with the system and transaction actions
-  supplied by the caller (§§3–4 and 7). The private unchecked system
-  action supplies the system environment and ordered incorporation around a
-  supplied checked runner. The actual body must use the prepared accumulator
-  at BAL index zero, bind the system action to the runner, and supply the user
-  transaction action. Continue with the post-execution stages only on success.
-  Standalone and guest integration remain open.
+  receipt witness are supplied (§§5 and 7). The private body transports the
+  certificate from the supplied R-PT action to the request parser. The
+  actual R-PT producer still needs to supply that certificate.
+- **Certified body composition** (R-AB) binds the two ordered unchecked
+  system operations, the lazy transaction scan starting at zero, and the
+  withdrawal, request and BAL suffix (§§3–4 and 7). Bind this composition
+  to the prepared accumulator at BAL index zero, the production R-PT action
+  and the configured checked runner. Standalone and guest integration remain
+  open.
 - **Withdrawal batch** (R-AB step 5) supplies the private ordered credits,
   complete encoded values, BAL update and incorporation (§§3–4 and 7).
   The private suffix sets `n + 1` at the checked width and attaches the
