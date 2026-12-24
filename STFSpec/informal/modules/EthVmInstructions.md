@@ -1054,8 +1054,8 @@ share `error.isSome = true` while retaining their distinct complete payloads.
 | `src/ethereum/forks/amsterdam/vm/instructions/system.py:884–985` | `STFSpec.Vm.Instructions.staticcall` in `STFSpec/Vm/Instructions/Call.lean` | Six pops. Quote and read the selected code, pay the combined execution debit, drain and expand, then check depth. Forward a static child with zero value. | Shared private early-exit equations, complete State and request controls and archived reached cases (§§4 and 7). |
 
 The same private stages can retain the output window proved by the memory
-quote on each admitted request. Section 7 gives complete action erasure
-to the four public handlers.
+quote on each admitted request. The erasure laws of §7 relate these
+proof-aware actions to the four public handlers.
 
 ### Supplied CALL-family resume
 
@@ -2580,8 +2580,8 @@ The paid routes retain coverage of the output window in the expanded
 parent memory. On an admitted child request, preflight passes that proof
 with the actual suspended parent and request. The private
 `copiedWindowFits` law gives the F10 premise for the prefix of any returned
-child output, including an empty prefix. It uses the request's length as
-an upper bound for the copied length.
+child output, including an empty prefix. It bounds the copied length by
+the requested output size.
 
 The private `callAction_erases` and `linkedAction_erases` laws compare
 complete actions under `LawfulMonad`. Mapping away the witness gives
@@ -4772,7 +4772,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Depends on:** `EthVmCore`, `EthHash`, `EthCodec`
 - **Used by:** `EthVmRunner` (calls `step`, `childCtxOf*`, `childFrame`, the resume operations and `resolveDelegatedCodeAddress`); `EthBlock` (uses `isValidDelegation`).
-- **Seams:** supplies `Handler`, `StepResult`, the request carriers, `call`, `callcode`, `delegatecall`, `staticcall`, `create`, `create2`, `childFrame`, `childCtxOfCall`, `childCtxOfCreate`, `resumeAfterCall`, `resumeAfterCreate` and `resolveDelegatedCodeAddress`. The standalone Q107 handler and `step` are supplied. Consumes EthVmCore's frame, meter and memory contracts, EthState's lookup/overlay laws (through `VmM m`), `KeccakQuery` (KECCAK; CREATE and CREATE2 addresses through EthCodec's `…Q` forms), RLP (CREATE address). Relies on: the frame it receives satisfies the EthVmCore invariants; the runner passes back a `ChildOutcome` built from a frame with `ChildSettled`. The supplied `.call/.create` types guarantee only `depth < STACK_DEPTH_LIMIT` and room in the parent stack for the result (`hs`). The private CALL producer also proves the output window (§7). CREATE and CREATE2 additionally check balance and nonce and withhold the actual grant before suspension (§7). The CALL-family handlers supply their local requests. To call `resumeAfterCall`, the runner also supplies the copied-window proof. EthVmRunner §2.6 owns the handoff. Whole producer refinement and runner integration remain open.
+- **Seams:** supplies `Handler`, `StepResult`, the request carriers, `call`, `callcode`, `delegatecall`, `staticcall`, `create`, `create2`, `childFrame`, `childCtxOfCall`, `childCtxOfCreate`, `resumeAfterCall`, `resumeAfterCreate` and `resolveDelegatedCodeAddress`. The standalone Q107 handler and `step` are supplied. Consumes EthVmCore's frame, meter and memory contracts, EthState's lookup/overlay laws (through `VmM m`), `KeccakQuery` (KECCAK; CREATE and CREATE2 addresses through EthCodec's `…Q` forms), RLP (CREATE address). Relies on: the frame it receives satisfies the EthVmCore invariants; the runner passes back a `ChildOutcome` built from a frame with `ChildSettled`. The supplied `.call/.create` types guarantee only `depth < STACK_DEPTH_LIMIT` and room in the parent stack for the result (`hs`). The private CALL producer also proves coverage of the output window (§7). CREATE and CREATE2 additionally check balance and nonce and withhold the actual grant before suspension (§7). The CALL-family handlers supply their local requests. To call `resumeAfterCall`, the runner also supplies the copied-window proof. EthVmRunner §2.6 owns the handoff. Whole producer refinement and runner integration remain open.
 
 ## 9. Open decisions
 
