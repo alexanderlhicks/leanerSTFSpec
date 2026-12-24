@@ -235,6 +235,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthCurve`](modules/EthCurve.md)
 
+- **BLS12-381 compressed points (R9).** The compression diagnostic carrier
+  is supplied in §§3–5. The executable decoder and key validator remain open.
+
 - **ECDSA operations.** Sections 3–5 supply the signature error carrier,
   direct secp256k1 recovery, and raw P-256 predicate and verification
   with bounded controls. Full mathematical correspondence, public concrete
@@ -333,8 +336,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   is not a measurement and predates the Montgomery backend
   (`EthField` §6); no pairing has been timed on `Wide8`/`W12`. EIP-2537, EIP-197 and point-evaluation fixtures may dominate
   conformance runtime (the number of pairings in the corpus has not been counted).
-- **KZG G1 validation (R6).** The two wire widths and canonical infinity bytes are supplied.
-  The validators, decoded commitment and proof types, and caller checks remain open.
+- **KZG G1 validation (R6).** The two wire widths, canonical infinity bytes
+  and validation diagnostic carrier are supplied. The validators, decoded
+  commitment and proof types, and caller checks remain open.
 - **Setup certificate and assumptions** (R7, Q42). The private reference certificate is
   supplied. The complete pinned-decoder comparison is out of tree. The repository does not
   commit it. Prove ordinate uniqueness in the corresponding quadratic field model. Materialize

@@ -364,6 +364,13 @@ verification to `InvalidSignatureError` (`crypto/elliptic_curve.py:123–131`).
 R10 and R11 govern the supplied direct recovery and verification operations.
 The callers own the mappings of either result.
 
+### Supplied BLS12-381 compression error carrier
+
+`Curve/CompressError.lean` supplies the four R9 diagnostics through the
+Curve facade. They name the compression-flag, infinity, canonical-coordinate
+and curve-equation failures in locked py-ecc
+`bls/point_compression.py:80–117` [V].
+
 ## 4. Tests
 
 - **Effective cofactor constants.** `Conformance/Curve/BlsEffectiveCofactorsControls.lean`
@@ -412,6 +419,10 @@ The callers own the mappings of either result.
   x denominator, an extra G1-style z factor, absent or repeated clearing
   and swapped output lanes. The standalone G2 entry uses the named bridge.
   EthPrecompiles §4 records the byte and meter controls for that caller.
+
+- **BLS12-381 compression diagnostics.** `Conformance/Pairing/KzgErrorControls.lean`
+  exercises all four constructors through the Curve facade and the KZG
+  diagnostic payload.
 
 - **Signature error carrier.** `Conformance/Curve/SignatureErrorControls.lean`
   imports the Curve facade. Four guards exercise the distinct nullary
@@ -637,7 +648,7 @@ def Bls12381.clearCofactorG2 (P : Bls12381.G2Proj) : Bls12381.G2Proj
 -- Supplied effective cofactor constants (R8), STFSpec/Curve/BlsEffectiveCofactors.lean.
 def Bls12381.hEffG1 Bls12381.hEffG2 : Nat
 
--- BLS12-381 ZCash compressed codec (R9)
+-- BLS12-381 ZCash compressed codec (R9). The error carrier is supplied.
 inductive CompressError | noCFlag | badInfinity | xNotCanonical | notOnCurve
 def Bls12381.G1.decompress : ByteArray → Except CompressError Bls12381.G1Proj  -- 48 bytes
 def Bls12381.G2.decompress : ByteArray → Except CompressError Bls12381.G2Proj  -- 96 bytes
@@ -1019,6 +1030,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   decide the recovery/verification basis.
 
 ## 10. Gaps
+
+- **BLS12-381 compressed points (R9).** The compression diagnostic carrier
+  is supplied in §§3–5. The executable decoder and key validator remain open.
 
 - **ECDSA operations.** Sections 3–5 supply the signature error carrier,
   direct secp256k1 recovery, and raw P-256 predicate and verification
