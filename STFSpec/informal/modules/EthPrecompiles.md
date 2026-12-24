@@ -405,6 +405,17 @@ On payment it returns the complete charged meter and the caller's bytes. On shor
 returns the nominal Core out-of-gas halt. The grouped §5 binders stay in place, and this
 entry makes no Keccak query. Section 7 describes the private exact laws.
 
+### Certified table assembly
+
+EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/mapping.py:59–78`
+at `59c1473d` supplies the 18 address-to-entry associations.
+`STFSpec/Precompiles/Table.lean` supplies the private `assembleTable` over
+the named actions and their Core meter certificates. It consumes the
+address declarations in `Addresses.lean` and constructs the existing
+`PrecompileTable` fields. The module supplies the exact named lookup and
+complete address-domain laws. Selecting each concrete provider and
+certifying its full action remain separate work.
+
 ## 4. Tests
 
 **Address identifier controls.**
@@ -662,6 +673,15 @@ including all 8,235 fixture output bytes. The archive comparison uses the
 wrapper's calldata, grant and post-state observations for success, returned
 length, debit and output digest. It does not replay the guest or validate
 table routing.
+
+### Certified table assembly controls
+
+The private controls in `STFSpec/Precompiles/Table.lean` select all 18
+installed addresses with independently tagged test actions. Each check
+compares the complete returned byte buffer, all six meter fields and the
+ordered action trace. The address set lists exactly the chart, in order.
+Lookups outside that chart return no action, including addresses with
+larger high bytes and the same low byte as an installed key.
 
 ## 5. Interface
 
@@ -1073,6 +1093,26 @@ owned by EthHash. PointEvaluation integration and all complete precompile adapte
 
 See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [REVIEW](../REVIEW.md) for implementation gates. This is a conditional informal argument, not a completed Lean proof.
 
+### Certified table assembly
+
+**Claim.** With one supplied certified action per named precompile,
+`assembleTable` installs exactly the pinned address chart and returns the
+original selected action. Its Core meter-law field forwards that action's
+certificate.
+
+**Premises.** Each entry carries a `SatisfiesM` witness for each input and
+entry meter. The table assembly uses only the existing `Monad` premise.
+
+**Argument.** The full unsigned address selects the chart slot. The named
+lookup equations give every reached action. The same slots describe the
+ordered address facts used to build the pre-warming set. On each successful
+lookup, the certificate comes from that exact supplied entry.
+
+**Open obligations.** Produce certificates over each full concrete
+precompile action and install them under the selected fork schedule.
+The supplied-entry proof covers neither the standalone providers'
+semantics nor the configured guest.
+
 ## 8. Composition
 
 - **Depends on:** `EthVmCore`, `EthPairing`, `EthHash`
@@ -1121,6 +1161,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   position is uncleared `mapToCurve*` and one clearing in `mapFp*` (EthCurve R8).
 
 ## 10. Gaps
+
+- **Certified table assembly:** The private assembler and its exact domain,
+  lookup and meter-witness forwarding are supplied (§§3, 4 and 7). The
+  configured table still needs the concrete provider installations and their
+  proofs.
 
 - **Supplied slices:** §§3–5 and §7 describe the two Kzg operations and their
   complete byte-result law, and the standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY,
