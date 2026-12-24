@@ -6,6 +6,7 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 # BLS12-381 compression errors
 
 Library `EthCurve`. The diagnostic carrier for the compressed point codec in EthCurve R9.
+Spec guidance: `STFSpec/informal/modules/EthCurve.md` R9.
 -/
 
 namespace STFSpec.Curve
