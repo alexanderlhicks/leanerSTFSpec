@@ -1467,8 +1467,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Core settlement assertion boundary:** EthVmCore §3/§5/§7 supplies the raw
   ChildSettled predicate and constructive Decidable instance. EthVmInstructions §7
   supplies the committed-spill clause at child entry. The local terminal
-  producer is supplied. The supplied-fetch scheduler uses the reached
-  CALL snapshot and the two CREATE snapshots, transports entry zero committed
+  producer is supplied. The supplied-fetch scheduler uses the reached CALL
+  snapshot and the two CREATE snapshots, transports the entry's zero committed
   spill, and passes the proof-carrying settled result to resume. Prove the
   settlement-coordinate and F10 copied-window premises for the concrete
   fetch. The opening bound of `returned_le_grant` and the general child-return
