@@ -78,8 +78,10 @@ private theorem foldBlockTransactions_map {m : Type → Type} [Monad m] [LawfulM
       rw [map_bind, ← agrees, bind_map_left]
       congr 1
       funext reached
-      exact foldBlockTransactions_map transactions project process erased agrees (index + 1) reached
-  · rw [foldBlockTransactions, foldBlockTransactions, dite_eq_right hasNext, dite_eq_right hasNext, map_pure]
+      exact foldBlockTransactions_map transactions project process erased agrees (index + 1)
+        reached
+  · rw [foldBlockTransactions, foldBlockTransactions, dite_eq_right hasNext, dite_eq_right hasNext,
+      map_pure]
 termination_by transactions.size - index
 
 /-- On `Id`, if `index` is at least the size of `transactions`, then the checked run of the
@@ -386,6 +388,9 @@ private def processUncheckedSystemTransactionWith {m : Type → Type} [Monad m] 
         let next := (incorporateTxIntoBlock observed).1
         pure (.ok (.ok (finish output next builder))))
 
+/-- Run `processUncheckedSystemTransactionWith` and return the call output with the unchanged
+block output, the merged block state and the updated builder. EELS
+`src/ethereum/forks/amsterdam/fork.py:724–780` at the pin. -/
 private def processUncheckedSystemTransaction {m : Type → Type} [Monad m] (config : BlockConfig m)
     (env : BlockEnvironment) (acc : BlockAcc m) (target : Address) (data : ByteArray)
     (execute : RunnerEnv m → BlockEnvironment → TransactionEnvironment → AddrSet → VmWorld m →
@@ -667,6 +672,7 @@ private def finishBodyThrough {m : Type → Type} [Monad m] (cfg : BlockConfig m
     fun reached evidence ↦
       processGeneralPurposeRequestsThrough cfg env reached evidence execute
 
+/-- A body accumulator with the Q144 produced-receipt certificate for its receipt values. -/
 private abbrev ReceiptAccumulator (m : Type → Type) :=
   { acc : BlockAcc m // ProducedReceiptValues acc.1.receiptValues }
 
@@ -679,6 +685,8 @@ private def processReceiptSystemTransaction {m : Type → Type} [Monad m] (cfg :
   processUncheckedSystemTransactionWith cfg env acc.val target data execute
     fun output state builder ↦ (output, ⟨(acc.val.1, state, builder), acc.property⟩)
 
+/-- Erasing the certificate from the certified system call gives
+`processUncheckedSystemTransaction` on the underlying accumulator. -/
 private theorem processReceiptSystemTransaction_map {m : Type → Type} [Monad m] [LawfulMonad m]
     (cfg : BlockConfig m) (env : BlockEnvironment) (acc : ReceiptAccumulator m)
     (target : Address) (data : ByteArray)
@@ -713,10 +721,12 @@ private theorem receiptBodyPrefix_map {m : Type → Type} [Monad m] [LawfulMonad
     (agrees : ∀ current tx index, Subtype.val <$> process current tx index =
       erased current.val tx index) :
     Subtype.val <$> applyBodyPrefix cfg.system env transactions acc
-        (fun current target data ↦ processReceiptSystemTransaction cfg env current target data execute)
+        (fun current target data ↦
+          processReceiptSystemTransaction cfg env current target data execute)
         process =
       applyBodyPrefix cfg.system env transactions acc.val
-        (fun current target data ↦ processUncheckedSystemTransaction cfg env current target data execute)
+        (fun current target data ↦
+          processUncheckedSystemTransaction cfg env current target data execute)
         erased := by
   unfold applyBodyPrefix
   rw [map_bind, ← runBodySystemPrelude_map cfg.system env Subtype.val

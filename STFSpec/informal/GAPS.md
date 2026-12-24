@@ -1739,8 +1739,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   system operations, the lazy transaction scan starting at zero, and the
   withdrawal, request and BAL suffix (§§3–4 and 7). Bind this composition
   to the prepared accumulator at BAL index zero, the production R-PT action
-  and the configured checked runner. Standalone and guest integration remain
-  open.
+  and the configured checked runner. Standalone and guest integration
+  remain open.
 - **Withdrawal batch** (R-AB step 5) supplies the private ordered credits,
   complete encoded values, BAL update and incorporation (§§3–4 and 7).
   The private suffix sets `n + 1` at the checked width and attaches the
