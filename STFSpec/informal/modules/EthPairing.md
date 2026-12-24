@@ -112,6 +112,12 @@ where EELS raises, `.ok false` where the pairing check fails.
 | `crypto/kzg.py::verify_kzg_proof` | 127 | `Kzg.verifyKzgProof : ByteArray → ByteArray → ByteArray → ByteArray → Except KzgError Bool` | R5 |
 | `crypto/kzg.py::verify_kzg_proof_impl` | 152 | `Kzg.verifyKzgProofImpl : KZGCommitment → Bls12381.Fr → Bls12381.Fr → KZGProof → Bool` | |
 
+[`KzgError.lean`](../../Pairing/KzgError.lean) supplies the five diagnostics
+through the Pairing facade. The fields retain the length label and
+the Curve codec diagnostic. Pinned EELS checks the four widths, then
+validates the commitment, two scalars and proof in that order
+(`crypto/kzg.py:77–112,127–149`).
+
 The three G1 wire constants are closed definitions in
 [`KzgG1Constants.lean`](../../Pairing/KzgG1Constants.lean). They take no inputs and have no
 effects or failure paths. They do not perform R6 validation.
@@ -156,6 +162,9 @@ EthPrecompiles owns `VERSIONED_HASH_VERSION_KZG` (`:54`) in `STFSpec.Precompiles
   - edge: empty list; pairs with infinity on either side; all pairs infinity; KZG with
     commitment `= proof = ∞`, `y = 0`, any `z` (the zero polynomial; must be `true`);
     `z = r − 1`, `y = 0`;
+  - KZG diagnostic carrier (R5/R6): `KzgErrorControls` checks the five
+    variants through the Pairing facade, preserving arbitrary length labels
+    and each nested Curve diagnostic.
   - G1 wire constants (R6): `KzgG1ConstantsControls` checks both prescribed widths and
     the complete 48-byte infinity encoding through the public facade;
   - fixed setup bytes (R7): `KzgSetupBytesControls` checks the exact width and all pinned bytes
@@ -194,6 +203,7 @@ def bytesPerCommitment bytesPerProof : Nat               -- 48
 def g1PointAtInfinity : ByteArray                        -- 0xc0 ‖ 0^47
 def setupG2Monomial1Bytes : ByteArray                    -- 96 bytes, from EELS hex
 def tauG2 : Bls12381.G2Proj                              -- R7
+-- Supplied R5/R6 error carrier.
 inductive KzgError | badLength (what : String) | invalidG1 (e : CompressError) | notInSubgroup
                    | infinityNotCanonical | fieldElementTooLarge
 structure KZGCommitment where                            -- validated
@@ -346,8 +356,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   is not a measurement and predates the Montgomery backend
   (`EthField` §6); no pairing has been timed on `Wide8`/`W12`. EIP-2537, EIP-197 and point-evaluation fixtures may dominate
   conformance runtime (the number of pairings in the corpus has not been counted).
-- **KZG G1 validation (R6).** The two wire widths and canonical infinity bytes are supplied.
-  The validators, decoded commitment and proof types, and caller checks remain open.
+- **KZG G1 validation (R6).** The two wire widths, canonical infinity bytes
+  and validation diagnostic carrier are supplied. The validators, decoded
+  commitment and proof types, and caller checks remain open.
 - **Setup certificate and assumptions** (R7, Q42). The private reference certificate is
   supplied. The complete pinned-decoder comparison is out of tree. The repository does not
   commit it. Prove ordinate uniqueness in the corresponding quadratic field model. Materialize

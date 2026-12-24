@@ -535,6 +535,7 @@ import STFSpec.Conformance.Fork.AmsterdamSystemAddrsGuards
 import STFSpec.Conformance.Precompiles.AddressControls
 import STFSpec.Conformance.Precompiles.KzgVersionedHashCallerProofs
 import STFSpec.Conformance.Precompiles.KzgVersionedHashGuards
+import STFSpec.Conformance.Pairing.KzgErrorControls
 import STFSpec.Conformance.Pairing.KzgG1ConstantsControls
 import STFSpec.Conformance.Pairing.KzgSetupBytesControls
 import STFSpec.Conformance.Precompiles.PointEvaluationConstantsControls
