@@ -1314,47 +1314,67 @@ private def testContinuation (cfg : VmConfig) (selected : Option Address) (disab
     (d.reached, d.branch.erase, ready.map Subtype.val, observedWrite world testCaller,
       observedWrite world testTarget), trace)
 
+/-- Control helper: the transferred amount 3 is nonzero. -/
 private theorem amountNonzero : U256.ofNat 3 ≠ U256.zero := by
   intro same
   have observed := congrArg U256.toNat same
   rw [U256.toNat_zero, U256.toNat_ofNat_of_lt (by decide : 3 < 2 ^ 256)] at observed
   contradiction
 
+/-- Control helper: checked subtraction of 3 from 2 underflows. -/
 private theorem shortSub : (U256.ofNat 2).checkedSub (U256.ofNat 3) = none := by
   rw [U256.checkedSub_eq_none_iff, U256.toNat_ofNat_of_lt (by decide : 2 < 2 ^ 256),
     U256.toNat_ofNat_of_lt (by decide : 3 < 2 ^ 256)]
   decide
 
+/-- Control helper: the debit update of `moveEther`, restated because the State
+definition is private. Underflow fails with `balanceUnderflow`. -/
 private def traceDebit (amount : U256) (account : Account) : Except StateError Account :=
   match account.balance.checkedSub amount with
   | some balance => .ok { account with balance }
   | none => .error .balanceUnderflow
 
+/-- Control helper: the credit update of `moveEther`, restated because the State
+definition is private. Overflow fails with `balanceOverflow`. -/
 private def traceCredit (amount : U256) (account : Account) : Except StateError Account :=
   match account.balance.checkedAdd amount with
   | some balance => .ok { account with balance }
   | none => .error .balanceOverflow
 
+/-- Control helper: the write step of `modifyState`, restated because the State
+definition is private. It writes the account and destroys it when it is present
+and empty. -/
 private def traceWriteAction (a : Address) (value : Account) : StateM Probe Unit := do
   setAccount a (some value)
   if ← accountExistsAndIsEmpty a then destroyAccount a
 
+/-- Control helper: the traced account with nonce 0, `balance` and the empty code
+hash. -/
 private def traceAccount (balance : Nat) : Account :=
   ⟨0, U256.ofNat balance, HashConsts.literals.emptyCodeHash⟩
 
+/-- Control helper: `t` with `a` inserted into the account-read set. -/
 private def markAccount (t : TxState Probe) (a : Address) : TxState Probe :=
   {t with obs.accountReads := t.obs.accountReads.insert a}
 
+/-- Control helper: reading the caller from the traced world returns its account,
+keeps both read insertions of a transaction miss and appends `callerRead`. -/
 private theorem traceReadCaller (balance : Nat) (trace : List (List UInt8 × MeterFields)) :
     (((getAccount testCaller).run (tracedWorld balance).tx).run).run trace =
-      (.ok (traceAccount balance, markAccount (markAccount (tracedWorld balance).tx testCaller) testCaller),
+      (.ok (traceAccount balance,
+          markAccount (markAccount (tracedWorld balance).tx testCaller) testCaller),
         trace ++ [callerRead]) := rfl
 
+/-- Control helper: a `StateM Probe` action given by its raw function runs as that
+function. -/
 private theorem traceStateRunMk {α : Type}
     (action : TxState Probe → Probe (Except StateError (α × TxState Probe))) (t : TxState Probe) :
     ((show StateM Probe α from fun input ↦ ExceptT.mk (action input)).run t).run = action t := rfl
 
-private theorem traceModifyRun (a : Address) (update : Account → Except StateError Account) (t : TxState Probe) :
+/-- Control helper: the complete run of `modifyState` at `Probe`, with its write
+step stated through `traceWriteAction`. -/
+private theorem traceModifyRun (a : Address) (update : Account → Except StateError Account)
+    (t : TxState Probe) :
     ((modifyState a update).run t).run = (do
       match ← ((getAccount a).run t).run with
       | .error error => pure (.error error)
@@ -1370,12 +1390,15 @@ private theorem traceModifyRun (a : Address) (update : Account → Except StateE
   · rfl
   · cases update account <;> rfl
 
+/-- Control helper: the complete run of `accountExistsAndIsEmpty` at `Probe` through
+one `getAccountOptional` read. -/
 private theorem traceCheckRun (a : Address) (t : TxState Probe) :
     ((accountExistsAndIsEmpty a).run t).run = (do
       match ← ((getAccountOptional a).run t).run with
       | .error error => pure (.error error)
       | .ok (none, next) => pure (.ok (false, next))
-      | .ok (some account, next) => pure (.ok (decide (account = emptyAccount next.block.consts), next))) := by
+      | .ok (some account, next) =>
+        pure (.ok (decide (account = emptyAccount next.block.consts), next))) := by
   change (Bind.bind (((getAccountOptional a).run t).run) _) = _
   congr 1
   funext result
@@ -1383,63 +1406,84 @@ private theorem traceCheckRun (a : Address) (t : TxState Probe) :
   · rfl
   · cases account <;> rfl
 
-private theorem stateBindProbe {α β : Type} (head : StateM Probe α) (next : α → StateM Probe β)
-    (tracker : TxState Probe) (trace : List (List UInt8 × MeterFields)) :
-    ((head >>= next).run tracker).run.run trace =
-      match (head.run tracker).run.run trace with
+/-- Control helper: the run of a bind in a state and exception transformer over `Probe`,
+such as `StateM Probe` or `VmM Probe`. A head failure keeps the head trace. A head success
+runs the continuation from the head state and trace. -/
+private theorem bindProbe {σ ε α β : Type} (head : StateT σ (ExceptT ε Probe) α)
+    (next : α → StateT σ (ExceptT ε Probe) β) (start : σ)
+    (trace : List (List UInt8 × MeterFields)) :
+    ((head >>= next).run start).run.run trace =
+      match (head.run start).run.run trace with
       | (.error failure, reached) => (.error failure, reached)
       | (.ok (value, after), reached) => ((next value).run after).run.run reached := by
   rw [StateT.run_bind, ExceptT.run_bind, StateT.run_bind]
-  generalize equation : (head.run tracker).run.run trace = visible
+  generalize equation : (head.run start).run.run trace = visible
   obtain ⟨answer, reached⟩ := visible
   rcases answer with failure | ⟨value, after⟩ <;> rfl
 
+/-- Control helper: `t` after `setAccount a (some value)`, with the write and its
+order record. -/
 private def traceWrite (t : TxState Probe) (a : Address) (value : Account) : TxState Probe :=
   {t with
     rev.accountWrites := t.rev.accountWrites.insert a (some value)
     rev.accountOrder := t.rev.accountOrder.record a}
 
+/-- Control helper: after `traceWrite`, the emptiness check reads the written value
+without a provider call, compares it with the empty account and marks `a`. -/
 private theorem checkTraceWrite (t : TxState Probe) (a : Address) (value : Account)
     (trace : List (List UInt8 × MeterFields)) :
     (((accountExistsAndIsEmpty a).run (traceWrite t a value)).run).run trace =
-      (.ok (decide (value = emptyAccount t.block.consts), markAccount (traceWrite t a value) a), trace) := by
+      (.ok (decide (value = emptyAccount t.block.consts),
+        markAccount (traceWrite t a value) a), trace) := by
   have found : (traceWrite t a value).rev.accountWrites[a]? = some (some value) := by
     change (t.rev.accountWrites.insert a (some value))[a]? = _
     simp
   rw [traceCheckRun, getAccountOptional_of_tx _ _ _ found]
   rfl
 
+/-- Control helper: `traceWriteAction` with a nonempty value keeps the write, marks
+`a` and leaves the trace unchanged. -/
 private theorem keepTraceWrite (t : TxState Probe) (a : Address) (value : Account)
     (nonempty : value ≠ emptyAccount t.block.consts) (trace : List (List UInt8 × MeterFields)) :
     (((traceWriteAction a value).run t).run).run trace =
       (.ok ((), markAccount (traceWrite t a value) a), trace) := by
   unfold traceWriteAction
-  rw [stateBindProbe]
+  rw [bindProbe]
   have wrote : (((setAccount a (some value)).run t).run).run trace =
       (.ok ((), traceWrite t a value), trace) := rfl
   rw [wrote]
   change (((do
-      if ← accountExistsAndIsEmpty a then destroyAccount a : StateM Probe Unit).run (traceWrite t a value)).run).run trace = _
-  rw [stateBindProbe, checkTraceWrite, decide_eq_false_iff_not.mpr nonempty]
+      if ← accountExistsAndIsEmpty a then destroyAccount a : StateM Probe Unit).run
+      (traceWrite t a value)).run).run trace = _
+  rw [bindProbe, checkTraceWrite, decide_eq_false_iff_not.mpr nonempty]
   rfl
 
+/-- Control helper: `U256.ofNat n` observes `n` below `2 ^ 256`. -/
 private theorem smallWord {n : Nat} (h : n < 2 ^ 256) : (U256.ofNat n).toNat = n :=
   U256.toNat_ofNat_of_lt h
 
+/-- Control helper: a traced account with a positive balance below `2 ^ 256` is not
+the empty account. -/
 private theorem writtenNonempty {n : Nat} (h : 0 < n) (fits : n < 2 ^ 256) (consts : HashConsts) :
     traceAccount n ≠ emptyAccount consts := by
   intro same
-  have observed := congrArg (fun account : Account => account.balance.toNat) same
+  have observed := congrArg (fun account : Account ↦ account.balance.toNat) same
   change (U256.ofNat n).toNat = U256.zero.toNat at observed
   rw [smallWord fits, U256.toNat_zero] at observed
   omega
 
+/-- Control helper: the transaction state after the caller read from the traced
+world. -/
 private def traceCallerAfterRead (balance : Nat) : TxState Probe :=
   markAccount (markAccount (tracedWorld balance).tx testCaller) testCaller
 
+/-- Control helper: the transaction state after the debit of 3 from caller balance
+30. The caller holds 27 and is marked by the emptiness check. -/
 private def traceDebitAfter : TxState Probe :=
   markAccount (traceWrite (traceCallerAfterRead 30) testCaller (traceAccount 27)) testCaller
 
+/-- Control helper: the debit of 3 at caller balance 30 reaches `traceDebitAfter`
+after the caller read. -/
 private theorem traceDebitPaid : (((modifyState testCaller (traceDebit (U256.ofNat 3))).run
       (tracedWorld 30).tx).run).run [] = (.ok ((), traceDebitAfter), [callerRead]) := by
   have paid : (U256.ofNat 30).checkedSub (U256.ofNat 3) = some (U256.ofNat 27) := by
@@ -1463,6 +1507,8 @@ private theorem traceDebitPaid : (((modifyState testCaller (traceDebit (U256.ofN
   rw [debit]
   exact keepTraceWrite _ _ _ (writtenNonempty (by decide) (by decide) _) _
 
+/-- Control helper: the debit of 3 at caller balance 2 fails with
+`balanceUnderflow` after the caller read. -/
 private theorem traceDebitShort : (((modifyState testCaller (traceDebit (U256.ofNat 3))).run
     (tracedWorld 2).tx).run).run [] = (.error .balanceUnderflow, [callerRead]) := by
   have debit : traceDebit (U256.ofNat 3) (traceAccount 2) =
@@ -1479,17 +1525,27 @@ private theorem traceDebitShort : (((modifyState testCaller (traceDebit (U256.of
         (traceCallerAfterRead 2)).run).run [callerRead]) = _
   rw [debit]
 
+/-- Control helper: the transaction state after the target read from
+`traceDebitAfter`. -/
 private def traceRecipientAfterRead : TxState Probe :=
   markAccount (markAccount traceDebitAfter testTarget) testTarget
 
-private theorem traceReadTarget : (((getAccount testTarget).run traceDebitAfter).run).run [callerRead] =
-    (.ok (traceAccount 15, traceRecipientAfterRead), [callerRead, targetRead]) := rfl
+/-- Control helper: reading the target from `traceDebitAfter` returns balance 15 and
+appends `targetRead`. -/
+private theorem traceReadTarget :
+    (((getAccount testTarget).run traceDebitAfter).run).run [callerRead] =
+      (.ok (traceAccount 15, traceRecipientAfterRead), [callerRead, targetRead]) := rfl
 
+/-- Control helper: the transaction state after the credit of 3 to the target. The
+target holds 18 and is marked by the emptiness check. -/
 private def traceCreditAfter : TxState Probe :=
   markAccount (traceWrite traceRecipientAfterRead testTarget (traceAccount 18)) testTarget
 
+/-- Control helper: the credit of 3 from `traceDebitAfter` reaches `traceCreditAfter`
+after the target read. -/
 private theorem traceCreditPaid : (((modifyState testTarget (traceCredit (U256.ofNat 3))).run
-      traceDebitAfter).run).run [callerRead] = (.ok ((), traceCreditAfter), [callerRead, targetRead]) := by
+      traceDebitAfter).run).run [callerRead] =
+      (.ok ((), traceCreditAfter), [callerRead, targetRead]) := by
   have paid : (U256.ofNat 15).checkedAdd (U256.ofNat 3) = some (U256.ofNat 18) := by
     apply (U256.checkedAdd_eq_some_iff _ _ _).mpr
     rw [smallWord (by decide : 15 < 2 ^ 256), smallWord (by decide : 3 < 2 ^ 256),
@@ -1511,19 +1567,27 @@ private theorem traceCreditPaid : (((modifyState testTarget (traceCredit (U256.o
   rw [credit]
   exact keepTraceWrite _ _ _ (writtenNonempty (by decide) (by decide) _) _
 
-private theorem moveProbePaid : (((moveEther testCaller testTarget (U256.ofNat 3)).run (tracedWorld 30).tx).run).run [] =
-    (.ok ((), traceCreditAfter), [callerRead, targetRead]) := by
-  change (((modifyState testCaller (traceDebit (U256.ofNat 3)) >>= fun _ =>
+/-- Control helper: `moveEther` of 3 at caller balance 30 reaches `traceCreditAfter`
+and reads the caller, then the target. -/
+private theorem moveProbePaid :
+    (((moveEther testCaller testTarget (U256.ofNat 3)).run (tracedWorld 30).tx).run).run [] =
+      (.ok ((), traceCreditAfter), [callerRead, targetRead]) := by
+  change (((modifyState testCaller (traceDebit (U256.ofNat 3)) >>= fun _ ↦
     modifyState testTarget (traceCredit (U256.ofNat 3))).run (tracedWorld 30).tx).run).run [] = _
-  rw [stateBindProbe, traceDebitPaid]
+  rw [bindProbe, traceDebitPaid]
   exact traceCreditPaid
 
-private theorem moveProbeShort : (((moveEther testCaller testTarget (U256.ofNat 3)).run (tracedWorld 2).tx).run).run [] =
-    (.error .balanceUnderflow, [callerRead]) := by
-  change (((modifyState testCaller (traceDebit (U256.ofNat 3)) >>= fun _ =>
+/-- Control helper: `moveEther` of 3 at caller balance 2 fails with
+`balanceUnderflow` after the caller read only. -/
+private theorem moveProbeShort :
+    (((moveEther testCaller testTarget (U256.ofNat 3)).run (tracedWorld 2).tx).run).run [] =
+      (.error .balanceUnderflow, [callerRead]) := by
+  change (((modifyState testCaller (traceDebit (U256.ofNat 3)) >>= fun _ ↦
     modifyState testTarget (traceCredit (U256.ofNat 3))).run (tracedWorld 2).tx).run).run [] = _
-  rw [stateBindProbe, traceDebitShort]
+  rw [bindProbe, traceDebitShort]
 
+/-- Control helper: `traceCreditAfter` holds caller balance 27 and target balance
+18. -/
 private theorem traceWriteObservations : observedWrite ⟨traceCreditAfter⟩ testCaller = some 27 ∧
     observedWrite ⟨traceCreditAfter⟩ testTarget = some 18 := by
   constructor
@@ -1532,10 +1596,15 @@ private theorem traceWriteObservations : observedWrite ⟨traceCreditAfter⟩ te
   · change some (U256.ofNat 18).toNat = _
     rw [smallWord (by decide : 18 < 2 ^ 256)]
 
+/-- Control helper: a `VmM Probe` action given by its raw function runs as that
+function. -/
 private theorem traceVmRunMk {α : Type}
     (action : VmWorld Probe → Probe (Except VmFault (α × VmWorld Probe))) (w : VmWorld Probe) :
     ((show VmM Probe α from fun input ↦ ExceptT.mk (action input)).run w).run = action w := rfl
 
+/-- Control helper: the complete run of `prepareMessageTransfer` when the transfer is
+selected. The lifted `moveEther` runs once, and only a success between distinct
+addresses logs. The result keeps the entry snapshot. -/
 private theorem traceTransferRun (ctx : FrameCtx) (f : Frame) (w : VmWorld Probe)
     (selected : (ctx.shouldTransferValue && decide (ctx.value ≠ U256.zero)) = true) :
     ((prepareMessageTransfer ctx f).run w).run = (do
@@ -1553,57 +1622,83 @@ private theorem traceTransferRun (ctx : FrameCtx) (f : Frame) (w : VmWorld Probe
   funext result
   rcases result with error | ⟨⟨⟩, reached⟩ <;> rfl
 
-private theorem traceTransferSelected (cfg : VmConfig) (selected : Option Address) (disabled : Bool) :
+/-- Control helper: the test context selects the value transfer. -/
+private theorem traceTransferSelected (cfg : VmConfig) (selected : Option Address)
+    (disabled : Bool) :
     ((testContext cfg selected disabled).shouldTransferValue &&
       decide ((testContext cfg selected disabled).value ≠ U256.zero)) = true := by
   change (true && decide (U256.ofNat 3 ≠ U256.zero)) = true
   rw [decide_eq_true_eq.mpr amountNonzero]
   rfl
 
+/-- Control helper: `f` with the transfer log of 3 from the caller to the target. -/
 private def traceLogged (f : Frame) : Frame :=
-  emitTransferLog f testSystem (tracedWorld 30).tx.block.consts.transferTopic testCaller testTarget (U256.ofNat 3)
+  emitTransferLog f testSystem (tracedWorld 30).tx.block.consts.transferTopic
+    testCaller testTarget (U256.ofNat 3)
 
+/-- Control helper: the lifted transfer at caller balance 30 reaches
+`traceCreditAfter` after both reads. -/
 private theorem tracedLiftPaid :
-    (((liftState (moveEther testCaller testTarget (U256.ofNat 3))).run (tracedWorld 30)).run).run [] =
+    (((liftState (moveEther testCaller testTarget (U256.ofNat 3))).run
+        (tracedWorld 30)).run).run [] =
       (.ok ((), ⟨traceCreditAfter⟩), [callerRead, targetRead]) := by
   rw [liftState_run, StateT.run_bind, moveProbePaid]
   rfl
 
+/-- Control helper: the lifted transfer at caller balance 2 fails with
+`.state .balanceUnderflow` after the caller read. -/
 private theorem tracedLiftShort :
-    (((liftState (moveEther testCaller testTarget (U256.ofNat 3))).run (tracedWorld 2)).run).run [] =
+    (((liftState (moveEther testCaller testTarget (U256.ofNat 3))).run
+        (tracedWorld 2)).run).run [] =
       (.error (.state .balanceUnderflow), [callerRead]) := by
   rw [liftState_run, StateT.run_bind, moveProbeShort]
   rfl
 
-private theorem traceTransferPaid (cfg : VmConfig) (selected : Option Address) (disabled : Bool) (f : Frame) :
-    (((prepareMessageTransfer (testContext cfg selected disabled) f).run (tracedWorld 30)).run).run [] =
-      (.ok ((traceLogged f, copyTxState (tracedWorld 30).tx), ⟨traceCreditAfter⟩), [callerRead, targetRead]) := by
+/-- Control helper: the message transfer at caller balance 30 returns the logged
+frame and the entry snapshot after both reads. -/
+private theorem traceTransferPaid (cfg : VmConfig) (selected : Option Address) (disabled : Bool)
+    (f : Frame) :
+    (((prepareMessageTransfer (testContext cfg selected disabled) f).run
+        (tracedWorld 30)).run).run [] =
+      (.ok ((traceLogged f, copyTxState (tracedWorld 30).tx), ⟨traceCreditAfter⟩),
+        [callerRead, targetRead]) := by
   rw [traceTransferRun _ _ _ (traceTransferSelected cfg selected disabled), StateT.run_bind]
   have reached := tracedLiftPaid
   change (((liftState (moveEther (testContext cfg selected disabled).caller
-    (testContext cfg selected disabled).currentTarget (testContext cfg selected disabled).value)).run
+    (testContext cfg selected disabled).currentTarget
+    (testContext cfg selected disabled).value)).run
     (tracedWorld 30)).run).run [] = _ at reached
   rw [reached]
   rfl
 
-private theorem traceTransferShort (cfg : VmConfig) (selected : Option Address) (disabled : Bool) (f : Frame) :
-    (((prepareMessageTransfer (testContext cfg selected disabled) f).run (tracedWorld 2)).run).run [] =
+/-- Control helper: the message transfer at caller balance 2 fails with
+`.state .balanceUnderflow` after the caller read. -/
+private theorem traceTransferShort (cfg : VmConfig) (selected : Option Address) (disabled : Bool)
+    (f : Frame) :
+    (((prepareMessageTransfer (testContext cfg selected disabled) f).run
+        (tracedWorld 2)).run).run [] =
       (.error (.state .balanceUnderflow), [callerRead]) := by
   rw [traceTransferRun _ _ _ (traceTransferSelected cfg selected disabled), StateT.run_bind]
   have reached := tracedLiftShort
   change (((liftState (moveEther (testContext cfg selected disabled).caller
-    (testContext cfg selected disabled).currentTarget (testContext cfg selected disabled).value)).run
+    (testContext cfg selected disabled).currentTarget
+    (testContext cfg selected disabled).value)).run
     (tracedWorld 2)).run).run [] = _ at reached
   rw [reached]
   rfl
 
+/-- Control helper: the transfer log keeps the meter. -/
 private theorem traceLoggedMeter (f : Frame) : (traceLogged f).gasMeter = f.gasMeter := by
   unfold traceLogged
   rw [emitTransferLog_of_ne_zero _ _ _ _ _ _ amountNonzero]
 
+/-- Control helper: the prepared message with the logged frame, the entry snapshot at
+caller balance 30 and the meter evidence. -/
 private def tracePrepared (f : Frame) : PreparedMessage f :=
   ⟨traceLogged f, copyTxState (tracedWorld 30).tx, traceLoggedMeter f⟩
 
+/-- Control helper: `certifyPreparation` on the logged frame and the entry snapshot
+is `tracePrepared`. -/
 private theorem traceCertifyPreparation (f : Frame) :
     certifyPreparation f (traceLogged f) (copyTxState (tracedWorld 30).tx) = tracePrepared f := by
   have erased := certifyPreparation_erases f (traceLogged f) (copyTxState (tracedWorld 30).tx)
@@ -1617,67 +1712,76 @@ private theorem traceCertifyPreparation (f : Frame) :
     subst snapshot
     rfl
 
-private theorem traceCertifiedPaid (cfg : VmConfig) (selected : Option Address) (disabled : Bool) (f : Frame) :
+/-- Control helper: the certified preparation at caller balance 30 returns
+`tracePrepared` after both reads. -/
+private theorem traceCertifiedPaid (cfg : VmConfig) (selected : Option Address) (disabled : Bool)
+    (f : Frame) :
     (((prepareCertified (testContext cfg selected disabled) f).run (tracedWorld 30)).run).run [] =
       (.ok (tracePrepared f, ⟨traceCreditAfter⟩), [callerRead, targetRead]) := by
   unfold prepareCertified
   rw [traceVmRunMk, StateT.run_bind, traceTransferPaid]
-  change (Except.ok (certifyPreparation f (traceLogged f) (copyTxState (tracedWorld 30).tx), (⟨traceCreditAfter⟩ : VmWorld Probe)),
-    [callerRead, targetRead]) = _
+  change (Except.ok (certifyPreparation f (traceLogged f) (copyTxState (tracedWorld 30).tx),
+    (⟨traceCreditAfter⟩ : VmWorld Probe)), [callerRead, targetRead]) = _
   rw [traceCertifyPreparation]
 
-private theorem traceCertifiedShort (cfg : VmConfig) (selected : Option Address) (disabled : Bool) (f : Frame) :
+/-- Control helper: the certified preparation at caller balance 2 fails with
+`.state .balanceUnderflow` after the caller read. -/
+private theorem traceCertifiedShort (cfg : VmConfig) (selected : Option Address)
+    (disabled : Bool) (f : Frame) :
     (((prepareCertified (testContext cfg selected disabled) f).run (tracedWorld 2)).run).run [] =
       (.error (.state .balanceUnderflow), [callerRead]) := by
   unfold prepareCertified
   rw [traceVmRunMk, StateT.run_bind, traceTransferShort]
   rfl
 
-private theorem vmBindProbe {α β : Type} (head : VmM Probe α) (next : α → VmM Probe β)
-    (world : VmWorld Probe) (trace : List (List UInt8 × MeterFields)) :
-    ((head >>= next).run world).run.run trace =
-      match (head.run world).run.run trace with
-      | (.error failure, reached) => (.error failure, reached)
-      | (.ok (value, after), reached) => ((next value).run after).run.run reached := by
-  rw [StateT.run_bind, ExceptT.run_bind, StateT.run_bind]
-  generalize equation : (head.run world).run.run trace = visible
-  obtain ⟨answer, reached⟩ := visible
-  rcases answer with failure | ⟨value, after⟩ <;> rfl
-
-private theorem traceMeteredShort (env : RunnerEnv Probe) (cfg : VmConfig) (selected : Option Address)
-    (disabled : Bool) (f : Frame) :
-    (((prepareMeteredDispatch env (testContext cfg selected disabled) f).run (tracedWorld 2)).run).run [] =
+/-- Control helper: the metered dispatch at caller balance 2 fails with
+`.state .balanceUnderflow` after the caller read, before selection. -/
+private theorem traceMeteredShort (env : RunnerEnv Probe) (cfg : VmConfig)
+    (selected : Option Address) (disabled : Bool) (f : Frame) :
+    (((prepareMeteredDispatch env (testContext cfg selected disabled) f).run
+        (tracedWorld 2)).run).run [] =
       (.error (.state .balanceUnderflow), [callerRead]) := by
   unfold prepareMeteredDispatch
-  rw [vmBindProbe, traceCertifiedShort]
+  rw [bindProbe, traceCertifiedShort]
 
-private theorem traceMeteredPaid (env : RunnerEnv Probe) (cfg : VmConfig) (selected : Option Address)
-    (disabled : Bool) (f : Frame) :
-    (((prepareMeteredDispatch env (testContext cfg selected disabled) f).run (tracedWorld 30)).run).run [] =
-      let (reply, trace) := (((dispatchPrepared env (testContext cfg selected disabled) (traceLogged f)
-        (copyTxState (tracedWorld 30).tx)).run ⟨traceCreditAfter⟩).run).run [callerRead, targetRead]
-      (reply.map fun (branch, world) => (⟨traceLogged f, traceLoggedMeter f, branch⟩, world), trace) := by
+/-- Control helper: the metered dispatch at caller balance 30 runs `dispatchPrepared`
+on the logged frame and the entry snapshot after both reads. The result wraps the branch
+with the logged frame and its meter evidence. -/
+private theorem traceMeteredPaid (env : RunnerEnv Probe) (cfg : VmConfig)
+    (selected : Option Address) (disabled : Bool) (f : Frame) :
+    (((prepareMeteredDispatch env (testContext cfg selected disabled) f).run
+        (tracedWorld 30)).run).run [] =
+      let (reply, trace) := (((dispatchPrepared env (testContext cfg selected disabled)
+        (traceLogged f) (copyTxState (tracedWorld 30).tx)).run
+        ⟨traceCreditAfter⟩).run).run [callerRead, targetRead]
+      (reply.map fun (branch, world) ↦ (⟨traceLogged f, traceLoggedMeter f, branch⟩, world),
+        trace) := by
   unfold prepareMeteredDispatch
-  rw [vmBindProbe, traceCertifiedPaid]
+  rw [bindProbe, traceCertifiedPaid]
   change (((dispatchPrepared env (testContext cfg selected disabled) (traceLogged f)
-      (copyTxState (tracedWorld 30).tx) >>= fun branch => pure (MeteredDispatch.mk (traceLogged f) (traceLoggedMeter f) branch)).run
+      (copyTxState (tracedWorld 30).tx) >>= fun branch ↦
+        pure (MeteredDispatch.mk (traceLogged f) (traceLoggedMeter f) branch)).run
       ⟨traceCreditAfter⟩).run).run [callerRead, targetRead] = _
-  rw [vmBindProbe]
+  rw [bindProbe]
   generalize made : (((dispatchPrepared env (testContext cfg selected disabled) (traceLogged f)
-      (copyTxState (tracedWorld 30).tx)).run ⟨traceCreditAfter⟩).run).run [callerRead, targetRead] = result
+      (copyTxState (tracedWorld 30).tx)).run
+      ⟨traceCreditAfter⟩).run).run [callerRead, targetRead] = result
   rcases result with ⟨failure | ⟨branch, post⟩, trace⟩ <;> rfl
 
+/-- Control helper: `pure` at `Id` returns its value. -/
 private theorem traceIdPure {α : Type} (value : α) : (pure value : Id α) = value := rfl
 
+/-- Control helper: the test table has no entry for `testMissing`. -/
 private theorem traceMissing : testTable.lookup testMissing = none := rfl
+
+/-- Control helper: the test table maps `testTarget` to `testAction`. -/
 private theorem traceHit : testTable.lookup testTarget = some testAction := rfl
 
 private theorem ordinary_continuation_controls (cfg : VmConfig) :
     let expected := (.ok (loggedOpening 9, .loop (copyTxState (tracedWorld 30).tx), none,
       some 27, some 18), [callerRead, targetRead])
     testContinuation cfg none true 9 30 = expected ∧
-      testContinuation cfg (some testMissing) true 9 30 = expected :=
-  by
+      testContinuation cfg (some testMissing) true 9 30 = expected := by
   constructor
   · dsimp only [testContinuation]
     rw [traceMeteredPaid, absent_code _ _ _ _ rfl]
@@ -1796,7 +1900,8 @@ private theorem enabled_top_projection_control (cfg : VmConfig) :
   dsimp only [testTopProjection]
   rw [traceMeteredPaid]
   let reached := loggedTopOpening 20 5
-  let returned : FrameResult := ⟨{reached with gasMeter.gasLeft := 11}, Bytes.ofList [3, 0x19, 0, 0xa0], none⟩
+  let returned : FrameResult := ⟨{reached with gasMeter.gasLeft := 11},
+    Bytes.ofList [3, 0x19, 0, 0xa0], none⟩
   have baseline : returned.frame.gasMeter.stateGasBaseline ≤ 48 := by
     change 37 ≤ 48
     decide
@@ -1806,8 +1911,9 @@ private theorem enabled_top_projection_control (cfg : VmConfig) :
   have fits : returned.frame.gasMeter.refundCounter.toNat < 2 ^ 256 := by
     change 5 < 2 ^ 256
     decide
-  change (Except.ok (reached, RawBranch.ran returned, some (projectTopLevelOutput returned 48 baseline),
-    some 27, some 18), [callerRead, targetRead, ([0xa0, 0, 0x19], 20, 31, 37, 5, 7, 11)]) = _
+  change (Except.ok (reached, RawBranch.ran returned,
+    some (projectTopLevelOutput returned 48 baseline), some 27, some 18),
+    [callerRead, targetRead, ([0xa0, 0, 0x19], 20, 31, 37, 5, 7, 11)]) = _
   rw [projectTopLevelOutput_ok returned 48 baseline nonneg fits]
   rfl
 
@@ -1834,8 +1940,9 @@ private theorem denied_top_projection_control (cfg : VmConfig) :
   have fits : returned.frame.gasMeter.refundCounter.toNat < 2 ^ 256 := by
     change 0 < 2 ^ 256
     decide
-  change (Except.ok (reached, RawBranch.ran returned, some (projectTopLevelOutput returned 48 baseline),
-    none, none), [callerRead, targetRead, ([0xa0, 0, 0x19], 8, 31, 37, 5, 7, 11)]) = _
+  change (Except.ok (reached, RawBranch.ran returned,
+    some (projectTopLevelOutput returned 48 baseline), none, none),
+    [callerRead, targetRead, ([0xa0, 0, 0x19], 8, 31, 37, 5, 7, 11)]) = _
   rw [projectTopLevelOutput_ok returned 48 baseline nonneg fits]
   rfl
 
