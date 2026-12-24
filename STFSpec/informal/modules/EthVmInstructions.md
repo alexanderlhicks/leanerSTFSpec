@@ -1053,6 +1053,10 @@ share `error.isSome = true` while retaining their distinct complete payloads.
 | `src/ethereum/forks/amsterdam/vm/instructions/system.py:781–882` | `STFSpec.Vm.Instructions.delegatecall` in `STFSpec/Vm/Instructions/Call.lean` | Six pops. Quote and read the selected code, pay the combined execution debit, drain and expand, then check depth. Forward the inherited caller and value without transfer. | Shared private early-exit equations, complete State and request controls and archived reached cases (§§4 and 7). |
 | `src/ethereum/forks/amsterdam/vm/instructions/system.py:884–985` | `STFSpec.Vm.Instructions.staticcall` in `STFSpec/Vm/Instructions/Call.lean` | Six pops. Quote and read the selected code, pay the combined execution debit, drain and expand, then check depth. Forward a static child with zero value. | Shared private early-exit equations, complete State and request controls and archived reached cases (§§4 and 7). |
 
+The same private stages can retain the output window proved by the memory
+quote on each admitted request. Section 7 gives complete action erasure
+to the four public handlers.
+
 ### Supplied CALL-family resume
 
 | EELS source at `59c1473d` | Lean declaration | Domain and effects | Laws and tests |
@@ -2569,6 +2573,22 @@ Preflight denial returns the actual grant and reservoir, clears
 return data, pushes zero and advances once. Admission retains PC and
 uses the covered input slice, exact output words and the opcode-specific
 fields of §2.6. Q108 is applied when constructing the child context.
+
+**Supplied CALL output-window certificate (F10).**
+The shared memory quote proves coverage for both requested windows.
+The paid routes retain coverage of the output window in the expanded
+parent memory. On an admitted child request, preflight passes that proof
+with the actual suspended parent and request. The private
+`copiedWindowFits` law gives the F10 premise for the prefix of any returned
+child output, including an empty prefix. It uses the request's length as
+an upper bound for the copied length.
+
+The private `callAction_erases` and `linkedAction_erases` laws compare
+complete actions under `LawfulMonad`. Mapping away the witness gives
+the same public result, outer fault, provider effects and reached world
+for CALL and the three linked opcodes. Both projections use the same
+charges, reads and preflight. Preserving this proof through the actual
+opcode fetch and consuming it at resume remain open.
 
 **Supplied TSTORE contract.** The handler uses `Monad m` alone. A static
 halt retains the original frame and world. The first underflow retains
@@ -4752,7 +4772,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Depends on:** `EthVmCore`, `EthHash`, `EthCodec`
 - **Used by:** `EthVmRunner` (calls `step`, `childCtxOf*`, `childFrame`, the resume operations and `resolveDelegatedCodeAddress`); `EthBlock` (uses `isValidDelegation`).
-- **Seams:** supplies `Handler`, `StepResult`, the request carriers, `call`, `callcode`, `delegatecall`, `staticcall`, `create`, `create2`, `childFrame`, `childCtxOfCall`, `childCtxOfCreate`, `resumeAfterCall`, `resumeAfterCreate` and `resolveDelegatedCodeAddress`. The standalone Q107 handler and `step` are supplied. Consumes EthVmCore's frame, meter and memory contracts, EthState's lookup/overlay laws (through `VmM m`), `KeccakQuery` (KECCAK; CREATE and CREATE2 addresses through EthCodec's `…Q` forms), RLP (CREATE address). Relies on: the frame it receives satisfies the EthVmCore invariants; the runner passes back a `ChildOutcome` built from a frame with `ChildSettled`. The supplied `.call/.create` types guarantee only `depth < STACK_DEPTH_LIMIT` and room in the parent stack for the result (`hs`). CREATE and CREATE2 additionally check balance and nonce and withhold the actual grant before suspension (§7). The CALL-family handlers supply their local requests. To call `resumeAfterCall`, the runner also supplies the copied-window proof. EthVmRunner §2.6 owns the handoff. Whole producer refinement and runner integration remain open.
+- **Seams:** supplies `Handler`, `StepResult`, the request carriers, `call`, `callcode`, `delegatecall`, `staticcall`, `create`, `create2`, `childFrame`, `childCtxOfCall`, `childCtxOfCreate`, `resumeAfterCall`, `resumeAfterCreate` and `resolveDelegatedCodeAddress`. The standalone Q107 handler and `step` are supplied. Consumes EthVmCore's frame, meter and memory contracts, EthState's lookup/overlay laws (through `VmM m`), `KeccakQuery` (KECCAK; CREATE and CREATE2 addresses through EthCodec's `…Q` forms), RLP (CREATE address). Relies on: the frame it receives satisfies the EthVmCore invariants; the runner passes back a `ChildOutcome` built from a frame with `ChildSettled`. The supplied `.call/.create` types guarantee only `depth < STACK_DEPTH_LIMIT` and room in the parent stack for the result (`hs`). The private CALL producer also proves the output window (§7). CREATE and CREATE2 additionally check balance and nonce and withhold the actual grant before suspension (§7). The CALL-family handlers supply their local requests. To call `resumeAfterCall`, the runner also supplies the copied-window proof. EthVmRunner §2.6 owns the handoff. Whole producer refinement and runner integration remain open.
 
 ## 9. Open decisions
 
@@ -4825,8 +4845,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   and `CallRequest` types and their facade controls. Child-outcome producers
   remain open.
 - **Standalone CALL-family handlers supplied.** Sections 3, 4 and 7 own
-  the local actions, private early-exit equations and bounded source controls. Runner integration,
-  whole source and trace refinement, nested execution, settlement, the
+  the local actions, private early-exit equations and bounded source controls.
+  The private proof-aware actions retain the output window and erase to the
+  public handlers. The opcode fetch must carry this witness to the runner.
+  Whole source and trace refinement, nested execution, settlement, the
   composed gas and resource proofs, and the guest gates remain open.
 - **CALL-family resume supplied.** Sections 3, 4 and 7 own the operation,
   local laws and controls. The runner must still transport the reached

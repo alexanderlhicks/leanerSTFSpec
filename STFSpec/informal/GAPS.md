@@ -1195,8 +1195,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   and `CallRequest` types and their facade controls. Child-outcome producers
   remain open.
 - **Standalone CALL-family handlers supplied.** Sections 3, 4 and 7 own
-  the local actions, private early-exit equations and bounded source controls. Runner integration,
-  whole source and trace refinement, nested execution, settlement, the
+  the local actions, private early-exit equations and bounded source controls.
+  The private proof-aware actions retain the output window and erase to the
+  public handlers. The opcode fetch must carry this witness to the runner.
+  Whole source and trace refinement, nested execution, settlement, the
   composed gas and resource proofs, and the guest gates remain open.
 - **CALL-family resume supplied.** Sections 3, 4 and 7 own the operation,
   local laws and controls. The runner must still transport the reached
