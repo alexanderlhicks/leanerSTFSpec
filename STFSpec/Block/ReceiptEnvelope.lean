@@ -488,20 +488,14 @@ private theorem scanCertifiedReceipts_produced (depositContract : Address) (even
       | ok bytes =>
         exact ih bytes laterFits (fun wire mem ↦ covered wire (List.mem_cons_of_mem _ mem))
 
-/-- The complete certified array result equals the chronological fold over
-the produced receipts, including the first reached extraction error. -/
+/-- The complete certified scan agrees with the chronological fold for any
+supplied ordered witness of encodable receipts, including the first reached error. -/
 private theorem parseDepositArray_produced (depositContract : Address) (eventTopic : Hash32)
-    (wires : Array ByteArray) (produced : ProducedReceiptValues wires) :
-    ∃ entries : List (Transaction × Receipt),
-      wires.toList = entries.map receiptValueOf ∧
-      (∀ entry ∈ entries, Rlp.Encodable (RlpEncode.toRlp entry.2)) ∧
-      parseDepositArray depositContract eventTopic wires produced =
-        scanOriginalReceipts depositContract eventTopic entries ByteArray.empty := by
-  have evidence : ∃ entries : List (Transaction × Receipt),
-      wires.toList = entries.map receiptValueOf ∧
-      ∀ entry ∈ entries, Rlp.Encodable (RlpEncode.toRlp entry.2) := produced
-  obtain ⟨entries, ordered, encodable⟩ := evidence
-  refine ⟨entries, ordered, encodable, ?_⟩
+    (wires : Array ByteArray) (produced : ProducedReceiptValues wires)
+    (entries : List (Transaction × Receipt)) (ordered : wires.toList = entries.map receiptValueOf)
+    (encodable : ∀ entry ∈ entries, Rlp.Encodable (RlpEncode.toRlp entry.2)) :
+    parseDepositArray depositContract eventTopic wires produced =
+      scanOriginalReceipts depositContract eventTopic entries ByteArray.empty := by
   rw [parseDepositArray_eq, parseDepositList]
   have covered : ∀ wire ∈ entries.map receiptValueOf,
       ∃ receipt, decodeReceiptValue wire = some receipt := fun wire mem ↦
@@ -530,11 +524,12 @@ private theorem parseDepositRequests_produced {m : Type → Type} [Monad m] (cfg
       parseDepositRequests cfg out produced =
         (scanOriginalReceipts cfg.system.depositContract cfg.depositEventSignatureHash
           entries ByteArray.empty).mapError BlockError.deposit := by
-  obtain ⟨entries, ordered, encodable, exactScan⟩ :=
-    parseDepositArray_produced cfg.system.depositContract cfg.depositEventSignatureHash
-      out.receiptValues produced
+  have evidence : ∃ entries : List (Transaction × Receipt),
+      out.receiptValues.toList = entries.map receiptValueOf ∧
+      ∀ entry ∈ entries, Rlp.Encodable (RlpEncode.toRlp entry.2) := produced
+  obtain ⟨entries, ordered, encodable⟩ := evidence
   refine ⟨entries, ordered, encodable, ?_⟩
   unfold parseDepositRequests
-  rw [exactScan]
+  rw [parseDepositArray_produced _ _ _ produced entries ordered encodable]
 
 end STFSpec.Block

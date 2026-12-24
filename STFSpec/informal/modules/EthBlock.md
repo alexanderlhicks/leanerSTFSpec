@@ -2744,12 +2744,14 @@ ordinal and processes that receipt's logs in order before advancing. Each
 matching log contributes all bytes from `extractDepositData`. The first
 reached extraction error ends the scan through `DepositError`. Empty input
 returns empty bytes. The private `parseDepositArray_produced` law equates
-the entire result to the chronological fold over the certificate's
-transaction and receipt witness, including the first reached failure.
+the entire result to the chronological fold over any supplied ordered
+transaction and receipt witness with exact stored wires and assembled Q47,
+including the first reached extraction failure.
 `parseDepositRequests` reads `cfg.system.depositContract` and
 `cfg.depositEventSignatureHash` and maps that same error through
-`BlockError.deposit`. The private `parseDepositRequests_produced` law
-gives the complete chronological result in the Block channel.
+`BlockError.deposit`. The private `parseDepositRequests_produced` law takes
+its witness from the supplied certificate and uses the array law for the
+complete chronological result in the Block channel.
 The actual producer proof and source relation from recorded ordinal keys
 to trie values remain open. EELS `blocks.py:394–436`,
 `fork.py:1072–1084`, `requests.py:274–304`.
@@ -3918,10 +3920,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **EEST exception labels.** Mapping `blockchain_tests` `expectException` strings to constructors (for example the legacy `gasPrice < baseFee`, which EELS raises as `InvalidBlock`, and `txDecode`) is warning-only; validity is decisive (DECISIONS Q9).
 - **`TransactionTypeContractCreationError`** is believed unreachable after RLP decoding [I]. It needs an EthCodec lemma (`Address` cannot decode from the empty string).
 - **Deposit receipt scan (Q144).** The produced-value predicate,
-  configured parser and complete chronological result law are supplied
-  (§§5 and 7). Prove and transport the assembled certificate from R-AB
-  and R-PT. The private request stage calls the parser before the four
-  checked system calls.
+  configured parser and complete result law for the supplied ordered
+  receipt witness are supplied (§§5 and 7). Prove and transport the
+  assembled certificate from R-AB and R-PT. The private request stage
+  calls the parser before the four checked system calls.
 - **Body prefix** (R-AB steps 1–3) supplies the two ordered system calls
   and the scan starting at zero, with the system and transaction actions
   supplied by the caller (§§3–4 and 7). The private unchecked system
