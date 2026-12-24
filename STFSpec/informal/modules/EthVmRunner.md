@@ -621,8 +621,10 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   and empty success. Enabled success and denial use one provider call
   after both account reads, with the original input and all six meter
   fields. Denial restores the saved writes and keeps the local frame log.
-  An underfunded transfer stops after the sender read. Two disabled
-  frames distinguish the F11 postcondition from the return-grant bound.
+  An underfunded transfer stops after the sender read. The balance and
+  read-order proofs use equations of the public State actions and the U256
+  observer laws. Two disabled frames distinguish the F11 postcondition
+  from the return-grant bound.
 
 - **Private selected top output (R-TOP-3).** The same module checks every
   output field on disabled success and enabled success and halt. The
@@ -633,8 +635,9 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   An ordinary miss keeps its reached frame and snapshot and produces no
   selected output, even with a negative opening refund. Separate raw
   controls distinguish both selected refund faults from this absence
-  and check negative signed usage. They do not establish which raw
-  meters actual top preparation can produce.
+  and check negative signed usage. The fitting-refund controls use
+  `projectTopLevelOutput_ok` for the complete selected output. The
+  raw cases leave the reachability of their meters to top preparation.
 
 - **Signed STOP transaction.** `GoldenStopTransactionControls.lean` checks the
   Amsterdam EEST `test_existing_account_no_refund` transaction through sender
