@@ -43,9 +43,9 @@ open STFSpec.Vm.Runner
 index. A decoder failure throws `BlockError.txDecode` with the index and the decoder
 error. After the last entry, return the accumulator.
 EELS `src/ethereum/forks/amsterdam/fork.py:827–828`. -/
-private def foldBlockTransactions {m : Type → Type} [Monad m] (transactions : Array BlockTx)
-    (process : BlockAcc m → Transaction → Nat → BlockM m (BlockAcc m))
-    (index : Nat) (acc : BlockAcc m) : BlockM m (BlockAcc m) :=
+private def foldBlockTransactions {m : Type → Type} [Monad m] {α : Type}
+    (transactions : Array BlockTx) (process : α → Transaction → Nat → BlockM m α)
+    (index : Nat) (acc : α) : BlockM m α :=
   if hasNext : index < transactions.size then
     match decodeTransaction transactions[index] with
     | .error fault => throw (.txDecode index fault)
@@ -53,6 +53,35 @@ private def foldBlockTransactions {m : Type → Type} [Monad m] (transactions : 
       let reached ← process acc tx index
       foldBlockTransactions transactions process (index + 1) reached
   else pure acc
+termination_by transactions.size - index
+
+/-- Project any additional accumulator facts through the same transaction scan.
+The projection must agree on each supplied processor action. -/
+private theorem foldBlockTransactions_map {m : Type → Type} [Monad m] [LawfulMonad m]
+    {α β : Type} (transactions : Array BlockTx) (project : α → β)
+    (process : α → Transaction → Nat → BlockM m α)
+    (erased : β → Transaction → Nat → BlockM m β)
+    (agrees : ∀ acc tx index, project <$> process acc tx index = erased (project acc) tx index)
+    (index : Nat) (acc : α) :
+    project <$> foldBlockTransactions transactions process index acc =
+      foldBlockTransactions transactions erased index (project acc) := by
+  by_cases hasNext : index < transactions.size
+  · rw [foldBlockTransactions, foldBlockTransactions, dite_eq_left hasNext, dite_eq_left hasNext]
+    cases decodeTransaction transactions[index] with
+    | error fault =>
+      change project <$> (throw (BlockError.txDecode index fault) : BlockM m α) =
+        (throw (BlockError.txDecode index fault) : BlockM m β)
+      apply ExceptT.ext
+      simp only [ExceptT.run_map, ExceptT.run_throw, map_pure, Except.map]
+    | ok tx =>
+      dsimp only
+      rw [map_bind, ← agrees, bind_map_left]
+      congr 1
+      funext reached
+      exact foldBlockTransactions_map transactions project process erased agrees (index + 1)
+        reached
+  · rw [foldBlockTransactions, foldBlockTransactions, dite_eq_right hasNext, dite_eq_right hasNext,
+      map_pure]
 termination_by transactions.size - index
 
 /-- On `Id`, if `index` is at least the size of `transactions`, then the checked run of the
@@ -188,10 +217,10 @@ history storage address with the last entry of `blockHashes`, the parent hash, a
 If `blockHashes` is empty, the second action does not run, and the prelude throws
 `BlockError.missingParentHash`. Discard both transaction outputs and return the reached
 accumulator. EELS `src/ethereum/forks/amsterdam/fork.py:815–825`. -/
-private def runBodySystemPrelude {m : Type → Type} [Monad m] (system : SystemAddrs)
-    (env : BlockEnvironment) (acc : BlockAcc m)
-    (runSystem : BlockAcc m → Address → ByteArray → BlockM m (TransactionOutput × BlockAcc m)) :
-    BlockM m (BlockAcc m) := do
+private def runBodySystemPrelude {m : Type → Type} [Monad m] {α : Type} (system : SystemAddrs)
+    (env : BlockEnvironment) (acc : α)
+    (runSystem : α → Address → ByteArray → BlockM m (TransactionOutput × α)) :
+    BlockM m α := do
   let (_, afterBeacon) ←
     runSystem acc system.beaconRoots env.parentBeaconBlockRoot.toBytes.toByteArray
   match env.blockHashes.back? with
@@ -200,6 +229,34 @@ private def runBodySystemPrelude {m : Type → Type} [Monad m] (system : SystemA
     let (_, afterHistory) ←
       runSystem afterBeacon system.historyStorage parent.toBytes.toByteArray
     pure afterHistory
+
+/-- Project the reached system accumulator through both calls. -/
+private theorem runBodySystemPrelude_map {m : Type → Type} [Monad m] [LawfulMonad m]
+    {α β : Type} (system : SystemAddrs) (env : BlockEnvironment) (project : α → β)
+    (runSystem : α → Address → ByteArray → BlockM m (TransactionOutput × α))
+    (erased : β → Address → ByteArray → BlockM m (TransactionOutput × β))
+    (agrees : ∀ acc target data,
+      (fun result ↦ (result.1, project result.2)) <$> runSystem acc target data =
+        erased (project acc) target data)
+    (acc : α) :
+    project <$> runBodySystemPrelude system env acc runSystem =
+      runBodySystemPrelude system env (project acc) erased := by
+  unfold runBodySystemPrelude
+  rw [map_bind, ← agrees, bind_map_left]
+  congr 1
+  funext result
+  rcases result with ⟨output, afterBeacon⟩
+  dsimp only
+  cases env.blockHashes.back? with
+  | none =>
+    apply ExceptT.ext
+    simp only [ExceptT.run_map, ExceptT.run_throw, map_pure, Except.map]
+  | some parent =>
+    dsimp only
+    rw [map_bind, ← agrees, bind_map_left]
+    congr 1
+    funext result
+    simp only [map_pure]
 
 /-- On `Id`, the checked run of the prelude is this case split. An internal failure or a
 block error of the beacon roots action ends the run. Otherwise an empty `blockHashes` gives
@@ -248,11 +305,11 @@ private theorem runBodySystemPrelude_run (system : SystemAddrs) (env : BlockEnvi
 /-- Run the system prelude, then scan the transactions from index 0 with
 `processTransaction` on the reached accumulator. This prefix ends after the transaction
 loop. EELS `src/ethereum/forks/amsterdam/fork.py:815–828`. -/
-private def applyBodyPrefix {m : Type → Type} [Monad m] (system : SystemAddrs)
-    (env : BlockEnvironment) (transactions : Array BlockTx) (acc : BlockAcc m)
-    (runSystem : BlockAcc m → Address → ByteArray → BlockM m (TransactionOutput × BlockAcc m))
-    (processTransaction : BlockAcc m → Transaction → Nat → BlockM m (BlockAcc m)) :
-    BlockM m (BlockAcc m) := do
+private def applyBodyPrefix {m : Type → Type} [Monad m] {α : Type} (system : SystemAddrs)
+    (env : BlockEnvironment) (transactions : Array BlockTx) (acc : α)
+    (runSystem : α → Address → ByteArray → BlockM m (TransactionOutput × α))
+    (processTransaction : α → Transaction → Nat → BlockM m α) :
+    BlockM m α := do
   let reached ← runBodySystemPrelude system env acc runSystem
   foldBlockTransactions transactions processTransaction 0 reached
 
@@ -308,15 +365,16 @@ transaction state on the block state of `acc`. An internal failure of `execute` 
 through, and a VM fault becomes `BlockError.ofVmFault`. On success, the definition updates
 the BAL builder of `acc` from the reached transaction state, and an update error becomes
 `BlockError.ofBalUpdateError`. Then `incorporateTxIntoBlock` merges the observed transaction
-into the block state. The result is the call output with the unchanged block output, the
-merged block state and the updated builder. EELS
+into the block state. Pass the call output, merged block state and updated builder to
+`finish`. EELS
 `src/ethereum/forks/amsterdam/fork.py:724–780` and
 `src/ethereum/forks/amsterdam/state_tracker.py:804–858` at the pin. -/
-private def processUncheckedSystemTransaction {m : Type → Type} [Monad m] (config : BlockConfig m)
+private def processUncheckedSystemTransactionWith {m : Type → Type} [Monad m] {α : Type}
+    (config : BlockConfig m)
     (env : BlockEnvironment) (acc : BlockAcc m) (target : Address) (data : ByteArray)
     (execute : RunnerEnv m → BlockEnvironment → TransactionEnvironment → AddrSet → VmWorld m →
-      m (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld m))) :
-    BlockM m (TransactionOutput × BlockAcc m) :=
+      m (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld m)))
+    (finish : TransactionOutput → BlockState m → BalBuilder → α) : BlockM m α :=
   ExceptT.mk (ExceptT.mk do
     let tx := TxState.new acc.2.1
     let context := systemTransactionEnvironment config env target data
@@ -328,7 +386,18 @@ private def processUncheckedSystemTransaction {m : Type → Type} [Monad m] (con
       | .error fault => pure (.ok (.error (BlockError.ofBalUpdateError fault)))
       | .ok (builder, observed) =>
         let next := (incorporateTxIntoBlock observed).1
-        pure (.ok (.ok (output, acc.1, next, builder))))
+        pure (.ok (.ok (finish output next builder))))
+
+/-- Run `processUncheckedSystemTransactionWith` and return the call output with the unchanged
+block output, the merged block state and the updated builder. EELS
+`src/ethereum/forks/amsterdam/fork.py:724–780` at the pin. -/
+private def processUncheckedSystemTransaction {m : Type → Type} [Monad m] (config : BlockConfig m)
+    (env : BlockEnvironment) (acc : BlockAcc m) (target : Address) (data : ByteArray)
+    (execute : RunnerEnv m → BlockEnvironment → TransactionEnvironment → AddrSet → VmWorld m →
+      m (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld m))) :
+    BlockM m (TransactionOutput × BlockAcc m) :=
+  processUncheckedSystemTransactionWith config env acc target data execute
+    fun output state builder ↦ (output, acc.1, state, builder)
 
 /-- The checked run of `processUncheckedSystemTransaction` calls `execute` on
 `systemTransactionEnvironment`, the empty address set and a world over `TxState.new acc.2.1`.
@@ -602,6 +671,88 @@ private def finishBodyThrough {m : Type → Type} [Monad m] (cfg : BlockConfig m
   finishBodyWith cfg env acc receipts scale withdrawals count indexFits positive
     fun reached evidence ↦
       processGeneralPurposeRequestsThrough cfg env reached evidence execute
+
+/-- A body accumulator with the Q144 produced-receipt certificate for its receipt values. -/
+private abbrev ReceiptAccumulator (m : Type → Type) :=
+  { acc : BlockAcc m // ProducedReceiptValues acc.1.receiptValues }
+
+/-- Run an unchecked system call and carry the unchanged receipt certificate. -/
+private def processReceiptSystemTransaction {m : Type → Type} [Monad m] (cfg : BlockConfig m)
+    (env : BlockEnvironment) (acc : ReceiptAccumulator m) (target : Address) (data : ByteArray)
+    (execute : RunnerEnv m → BlockEnvironment → TransactionEnvironment → AddrSet →
+      VmWorld m → m (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld m))) :
+    BlockM m (TransactionOutput × ReceiptAccumulator m) :=
+  processUncheckedSystemTransactionWith cfg env acc.val target data execute
+    fun output state builder ↦ (output, ⟨(acc.val.1, state, builder), acc.property⟩)
+
+/-- Erasing the certificate from the certified system call gives
+`processUncheckedSystemTransaction` on the underlying accumulator. -/
+private theorem processReceiptSystemTransaction_map {m : Type → Type} [Monad m] [LawfulMonad m]
+    (cfg : BlockConfig m) (env : BlockEnvironment) (acc : ReceiptAccumulator m)
+    (target : Address) (data : ByteArray)
+    (execute : RunnerEnv m → BlockEnvironment → TransactionEnvironment → AddrSet →
+      VmWorld m → m (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld m))) :
+    (fun result ↦ (result.1, result.2.val)) <$>
+        processReceiptSystemTransaction cfg env acc target data execute =
+      processUncheckedSystemTransaction cfg env acc.val target data execute := by
+  apply ExceptT.ext
+  apply ExceptT.ext
+  simp only [processReceiptSystemTransaction, processUncheckedSystemTransaction,
+    processUncheckedSystemTransactionWith, ExceptT.run_map, ExceptT.run_mk, map_bind]
+  congr 1
+  funext result
+  rcases result with internal | ⟨fault | ⟨⟨output, paid⟩, reached⟩⟩
+  · simp only [map_pure, Except.map]
+  · simp only [map_pure, Except.map]
+  · simp only [map_bind]
+    congr 1
+    funext updated
+    rcases updated with fault | ⟨builder, observed⟩ <;> simp only [map_pure, Except.map]
+
+/-- Erasing the receipt proof gives the same complete body prefix when the
+supplied transaction actions agree on their projected accumulators. -/
+private theorem receiptBodyPrefix_map {m : Type → Type} [Monad m] [LawfulMonad m]
+    (cfg : BlockConfig m) (env : BlockEnvironment) (acc : ReceiptAccumulator m)
+    (transactions : Array BlockTx)
+    (execute : RunnerEnv m → BlockEnvironment → TransactionEnvironment → AddrSet →
+      VmWorld m → m (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld m)))
+    (process : ReceiptAccumulator m → Transaction → Nat → BlockM m (ReceiptAccumulator m))
+    (erased : BlockAcc m → Transaction → Nat → BlockM m (BlockAcc m))
+    (agrees : ∀ current tx index, Subtype.val <$> process current tx index =
+      erased current.val tx index) :
+    Subtype.val <$> applyBodyPrefix cfg.system env transactions acc
+        (fun current target data ↦
+          processReceiptSystemTransaction cfg env current target data execute)
+        process =
+      applyBodyPrefix cfg.system env transactions acc.val
+        (fun current target data ↦
+          processUncheckedSystemTransaction cfg env current target data execute)
+        erased := by
+  unfold applyBodyPrefix
+  rw [map_bind, ← runBodySystemPrelude_map cfg.system env Subtype.val
+    (agrees := fun current target data ↦
+      processReceiptSystemTransaction_map cfg env current target data execute), bind_map_left]
+  congr 1
+  funext reached
+  exact foldBlockTransactions_map transactions Subtype.val process erased agrees 0 reached
+
+/-- Run the system prelude, then decode and process the transactions in order.
+The supplied transaction processor carries the receipt certificate at each success.
+Use the reached certificate to complete the withdrawals, requests and BAL.
+EELS `src/ethereum/forks/amsterdam/fork.py:815–850` at the pin. -/
+private def applyReceiptBodyThrough {m : Type → Type} [Monad m] (cfg : BlockConfig m)
+    (env : BlockEnvironment) (acc : ReceiptAccumulator m)
+    (transactions : Array BlockTx) (scale : WithdrawalScale) (withdrawals : Array Withdrawal)
+    (indexFits : transactions.size + 1 < 2 ^ 32) (positive : 0 < cfg.gas.blockAccessListItem)
+    (execute : RunnerEnv m → BlockEnvironment → TransactionEnvironment → AddrSet →
+      VmWorld m → m (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld m)))
+    (process : ReceiptAccumulator m → Transaction → Nat → BlockM m (ReceiptAccumulator m)) :
+    BlockM m (BlockAcc m) := do
+  let reached ← applyBodyPrefix cfg.system env transactions acc
+    (fun current target data ↦ processReceiptSystemTransaction cfg env current target data execute)
+    process
+  finishBodyThrough cfg env reached.val reached.property scale withdrawals transactions.size
+    indexFits positive execute
 
 /-- The selected final access index represents the exact successor ordinal. -/
 private theorem finalBodyIndex_exact (count : Nat) (fits : count + 1 < 2 ^ 32) :

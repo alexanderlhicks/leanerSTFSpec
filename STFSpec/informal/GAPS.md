@@ -1735,17 +1735,15 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **`TransactionTypeContractCreationError`** is believed unreachable after RLP decoding [I]. It needs an EthCodec lemma (`Address` cannot decode from the empty string).
 - **Deposit receipt scan (Q144).** The produced-value predicate,
   configured parser and complete result law for the supplied ordered
-  receipt witness are supplied (§§5 and 7). Prove and transport the
-  assembled certificate from R-AB and R-PT. The private request stage
-  calls the parser before the four checked system calls.
-- **Body prefix** (R-AB steps 1–3) supplies the two ordered system calls
-  and the scan starting at zero, with the system and transaction actions
-  supplied by the caller (§§3–4 and 7). The private unchecked system
-  action supplies the system environment and ordered incorporation around a
-  supplied checked runner. The actual body must use the prepared accumulator
-  at BAL index zero, bind the system action to the runner, and supply the user
-  transaction action. Continue with the post-execution stages only on success.
-  Standalone and guest integration remain open.
+  receipt witness are supplied (§§5 and 7). The private body transports the
+  certificate from the supplied R-PT action to the request parser. The
+  actual R-PT producer still needs to supply that certificate.
+- **Certified body composition** (R-AB) binds the two ordered unchecked
+  system operations, the lazy transaction scan starting at zero, and the
+  withdrawal, request and BAL suffix (§§3–4 and 7). Bind this composition
+  to the prepared accumulator at BAL index zero, the production R-PT action
+  and the configured checked runner. Standalone and guest integration
+  remain open.
 - **Withdrawal batch** (R-AB step 5) supplies the private ordered credits,
   complete encoded values, BAL update and incorporation (§§3–4 and 7).
   The private suffix sets `n + 1` at the checked width and attaches the
