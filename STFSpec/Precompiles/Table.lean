@@ -17,10 +17,14 @@ namespace STFSpec.Precompiles
 
 open STFSpec.Base STFSpec.Vm.Core
 
+/-- A precompile action with a `SatisfiesM (MeterOk entry)` witness for every input and entry
+meter. -/
 private structure CertifiedEntry (m : Type → Type) [Monad m] where
   run : PrecompileFn m
   meter : ∀ input entry, SatisfiesM (MeterOk entry) (run input entry)
 
+/-- One certified entry for each of the 18 Amsterdam precompiles, in address order.
+EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/mapping.py:59–78` at `59c1473d`. -/
 private structure CertifiedProviders (m : Type → Type) [Monad m] where
   ecrecover : CertifiedEntry m
   sha256 : CertifiedEntry m
@@ -41,10 +45,12 @@ private structure CertifiedProviders (m : Type → Type) [Monad m] where
   bls12MapFp2ToG2 : CertifiedEntry m
   p256verify : CertifiedEntry m
 
+/-- The unsigned values of the 18 precompile addresses, in ascending order. -/
 private def slots : List Nat :=
   [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09,
    0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x100]
 
+/-- The 18 named precompile addresses, in the order of `slots`. -/
 private def namedAddresses : List Address :=
   [ecrecoverAddress, sha256Address, ripemd160Address, identityAddress, modexpAddress,
     altBn128AddAddress, altBn128MulAddress, altBn128PairingCheckAddress, blake2fAddress,
@@ -52,8 +58,10 @@ private def namedAddresses : List Address :=
     bls12G2MsmAddress, bls12PairingAddress, bls12MapFpToG1Address, bls12MapFp2ToG2Address,
     p256verifyAddress]
 
+/-- The named addresses are the slots converted by `Address.ofNat`. -/
 private theorem namedAddresses_eq : namedAddresses = slots.map Address.ofNat := rfl
 
+/-- The certified entry at an unsigned address value, or `none` outside `slots`. -/
 private def select {m : Type → Type} [Monad m] (p : CertifiedProviders m)
     (slot : Nat) : Option (CertifiedEntry m) :=
   match slot with
@@ -77,15 +85,18 @@ private def select {m : Type → Type} [Monad m] (p : CertifiedProviders m)
   | 0x100 => some p.p256verify
   | _ => none
 
+/-- `select` returns an entry exactly at the values in `slots`. -/
 private theorem select_domain {m : Type → Type} [Monad m] (p : CertifiedProviders m) (slot : Nat) :
     (select p slot).isSome ↔ slot ∈ slots := by
   unfold select
   split <;> simp_all [slots]
 
+/-- Every slot is below `2 ^ 160`. -/
 private theorem slot_bound (slot : Nat) (member : slot ∈ slots) : slot < 2 ^ 160 := by
   simp only [slots, List.mem_cons, List.not_mem_nil, or_false] at member
   omega
 
+/-- An address is named exactly when its unsigned value is a slot. -/
 private theorem address_domain (address : Address) :
     address ∈ namedAddresses ↔ address.toNat ∈ slots := by
   rw [namedAddresses_eq]
@@ -98,9 +109,11 @@ private theorem address_domain (address : Address) :
   · intro member
     exact List.mem_map.mpr ⟨address.toNat, member, Address.ofNat_toNat address⟩
 
+/-- The address set that contains exactly the listed addresses. -/
 private def addressSet (values : List Address) : AddrSet :=
-  values.foldr (fun address reached => reached.insert address) ∅
+  values.foldr (fun address reached ↦ reached.insert address) ∅
 
+/-- Membership in `addressSet values` is membership in `values`. -/
 private theorem addressSet_domain (address : Address) (values : List Address) :
     address ∈ addressSet values ↔ address ∈ values := by
   induction values with
@@ -110,6 +123,8 @@ private theorem addressSet_domain (address : Address) (values : List Address) :
     simp only [Std.ExtTreeSet.mem_insert, List.mem_cons, ih]
     rw [Std.LawfulEqOrd.compare_eq_iff_eq, eq_comm (a := key)]
 
+/-- The table that selects an entry by the full unsigned address value and returns its action.
+Its domain is the set of named addresses, and its meter law is the selected entry's witness. -/
 private def assembleTable {m : Type → Type} [Monad m] (p : CertifiedProviders m) :
     PrecompileTable m where
   lookup address := (select p address.toNat).map CertifiedEntry.run
@@ -120,10 +135,12 @@ private def assembleTable {m : Type → Type} [Monad m] (p : CertifiedProviders 
     cases chosen : select p address.toNat with
     | none => simp [chosen] at lookup
     | some provider =>
-      have same : provider.run = f := Option.some.inj (by simpa only [chosen, Option.map_some] using lookup)
+      have same : provider.run = f :=
+        Option.some.inj (by simpa only [chosen, Option.map_some] using lookup)
       subst f
       exact provider.meter input entry
 
+/-- Each named address looks up the action of its own provider. -/
 private theorem namedLookups {m : Type → Type} [Monad m] (p : CertifiedProviders m) :
     let lookup := (assembleTable p).lookup
     lookup ecrecoverAddress = some p.ecrecover.run ∧
@@ -147,11 +164,15 @@ private theorem namedLookups {m : Type → Type} [Monad m] (p : CertifiedProvide
   dsimp only
   repeat' first | apply And.intro | rfl
 
+/-- The table has no entry at `0x010000`, whose only nonzero byte lies above the two lowest
+bytes. -/
 private theorem excludesOtherHighBytes {m : Type → Type} [Monad m] (p : CertifiedProviders m) :
     (assembleTable p).lookup (Address.ofNat 0x010000) = none := rfl
 
 section Controls
 
+/-- A test entry that prepends `name` to the trace and returns its input with the entry meter
+unchanged. Its witness factors the action through a subtype that carries the `MeterOk` proof. -/
 private def recordEntry (name : UInt8) : CertifiedEntry (StateM (List UInt8)) :=
   let certified := fun input entry ↦ do
     modify (name :: ·)
@@ -160,12 +181,15 @@ private def recordEntry (name : UInt8) : CertifiedEntry (StateM (List UInt8)) :=
   ⟨fun input entry ↦ Subtype.val <$> certified input entry,
     fun input entry ↦ ⟨certified input entry, rfl⟩⟩
 
+/-- The assembled table over test entries tagged 1 to 18 in address order. -/
 private def probeTable : PrecompileTable (StateM (List UInt8)) :=
   assembleTable ⟨recordEntry 1, recordEntry 2, recordEntry 3, recordEntry 4,
     recordEntry 5, recordEntry 6, recordEntry 7, recordEntry 8, recordEntry 9,
     recordEntry 10, recordEntry 11, recordEntry 12, recordEntry 13, recordEntry 14,
     recordEntry 15, recordEntry 16, recordEntry 17, recordEntry 18⟩
 
+/-- Whether the `probeTable` entry at `address` returns the probe input with all six meter fields
+unchanged and prepends `name` to the trace `[0xfe]`. -/
 private def probeEntry (address : Address) (name : UInt8) : Bool :=
   let input := Bytes.ofList [0x00, 0x7f, 0x80, 0xff]
   let entry : GasMeter := ⟨7, 42, 300, -9, 2, 1⟩
@@ -180,8 +204,8 @@ private def probeEntry (address : Address) (name : UInt8) : Bool :=
       meter.gasLeft == 7 && meter.stateGasLeft == 42 && meter.stateGasBaseline == 300 &&
       meter.refundCounter == -9 && meter.stateGasSpilled == 2 && meter.stateGasCommittedSpill == 1
 
-#guard (namedAddresses.zip ((List.range 18).map fun i ↦ UInt8.ofNat (i + 1))).all fun (address, name) ↦
-  probeEntry address name
+#guard (namedAddresses.zip ((List.range 18).map fun i ↦ UInt8.ofNat (i + 1))).all
+  fun (address, name) ↦ probeEntry address name
 
 #guard probeTable.addresses.toList == namedAddresses
 

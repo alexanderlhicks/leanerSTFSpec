@@ -679,8 +679,8 @@ table routing.
 The private controls in `STFSpec/Precompiles/Table.lean` select all 18
 installed addresses with independently tagged test actions. Each check
 compares the complete returned byte buffer, all six meter fields and the
-ordered action trace. The address set has the exact ordered chart and
-lookups outside that chart return no action, including addresses with
+ordered action trace. The address set lists exactly the chart, in order.
+Lookups outside that chart return no action, including addresses with
 larger high bytes and the same low byte as an installed key.
 
 ## 5. Interface
@@ -1103,11 +1103,10 @@ certificate.
 **Premises.** Each entry carries a `SatisfiesM` witness for each input and
 entry meter. The table assembly uses only the existing `Monad` premise.
 
-**Argument.** The full unsigned address selects the chart slot.
-The named lookup equations give every reached action. The same slots
-describe the ordered address facts used to build the pre-warming set.
-On each successful lookup, the certificate comes from that exact
-supplied entry.
+**Argument.** The full unsigned address selects the chart slot. The named
+lookup equations give every reached action. The same slots describe the
+ordered address facts used to build the pre-warming set. On each successful
+lookup, the certificate comes from that exact supplied entry.
 
 **Open obligations.** Produce certificates over each full concrete
 precompile action and install them under the selected fork schedule.
@@ -1163,9 +1162,10 @@ semantics nor the configured guest.
 
 ## 10. Gaps
 
-- The private assembler and its exact domain, lookup and meter-witness
-  forwarding are supplied (§§3, 4 and 7). The configured table still
-  needs the concrete provider installations and their proofs.
+- **Certified table assembly:** The private assembler and its exact domain,
+  lookup and meter-witness forwarding are supplied (§§3, 4 and 7). The
+  configured table still needs the concrete provider installations and their
+  proofs.
 
 - **Supplied slices:** §§3–5 and §7 describe the two Kzg operations and their
   complete byte-result law, and the standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY,

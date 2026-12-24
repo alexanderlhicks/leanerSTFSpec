@@ -1364,9 +1364,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthPrecompiles`](modules/EthPrecompiles.md)
 
-- The private assembler and its exact domain, lookup and meter-witness
-  forwarding are supplied (§§3, 4 and 7). The configured table still
-  needs the concrete provider installations and their proofs.
+- **Certified table assembly:** The private assembler and its exact domain,
+  lookup and meter-witness forwarding are supplied (§§3, 4 and 7). The
+  configured table still needs the concrete provider installations and their
+  proofs.
 
 - **Supplied slices:** §§3–5 and §7 describe the two Kzg operations and their
   complete byte-result law, and the standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY,
