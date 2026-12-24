@@ -3005,18 +3005,28 @@ private inductive CertifiedOpcode (ctx : FrameCtx) (opening : Frame) where
 private abbrev CertifiedOpcodeFetch (m : Type → Type) [Monad m] :=
   (ctx : FrameCtx) → (opening : Frame) → VmM m (CertifiedOpcode ctx opening)
 
+/-- The certificate a step result carries. The reached or held frame keeps the settlement
+coordinates of `opening`. A CALL suspension also carries the copied window for every child
+output. -/
 private def OpcodeCoordinates {ctx : FrameCtx} (opening : Frame) : StepResult ctx → Prop
   | .continue reached | .stop reached _ | .revert reached _ | .halt reached _
   | .create reached _ _ _ => SettlementCoordinates opening reached
   | .call held request _ _ =>
     SettlementCoordinates opening held ∧ ∀ output, CopiedWindow held request output
 
+/-- Supplied instruction producer. For an opcode, a context and a frame, one `VmM` action
+returns a step result with its `OpcodeCoordinates` certificate. -/
 private abbrev CertifiedInstruction (m : Type → Type) [Monad m] :=
   Ops → (ctx : FrameCtx) → (opening : Frame) →
     VmM m {result : StepResult ctx // OpcodeCoordinates opening result}
 
+/-- Repackage a certified step result as a `CertifiedOpcode`. A continuing step becomes
+`next`. STOP and REVERT become terminal results with their output, and REVERT also carries
+the revert error. A halt becomes a terminal result with empty output and the halt error.
+CALL and CREATE become suspensions. -/
 private def certifyOpcode {ctx : FrameCtx} {opening : Frame}
-    (packed : {result : StepResult ctx // OpcodeCoordinates opening result}) : CertifiedOpcode ctx opening := by
+    (packed : {result : StepResult ctx // OpcodeCoordinates opening result}) :
+    CertifiedOpcode ctx opening := by
   rcases packed with ⟨result, kept⟩
   cases result with
   | «continue» reached => exact .next reached kept
@@ -3026,7 +3036,9 @@ private def certifyOpcode {ctx : FrameCtx} {opening : Frame}
   | call held request depth room => exact .call held request depth room kept.2 kept.1
   | create held request depth room => exact .create held request depth room kept
 
-private def eraseOpcode {ctx : FrameCtx} {opening : Frame} : CertifiedOpcode ctx opening → StepResult ctx
+/-- Forget the certificates of a `CertifiedOpcode` and return the plain step result. -/
+private def eraseOpcode {ctx : FrameCtx} {opening : Frame} :
+    CertifiedOpcode ctx opening → StepResult ctx
   | .next frame _ => .continue frame
   | .terminal result =>
     match result.val.error with
@@ -3036,6 +3048,7 @@ private def eraseOpcode {ctx : FrameCtx} {opening : Frame} : CertifiedOpcode ctx
   | .call held request depth room _ _ => .call held request depth room
   | .create held request depth room _ => .create held request depth room
 
+/-- Erasing a repackaged step result returns the original step result. -/
 private theorem certifyOpcode_erases {ctx : FrameCtx} {opening : Frame}
     (packed : {result : StepResult ctx // OpcodeCoordinates opening result}) :
     eraseOpcode (certifyOpcode packed) = packed.val := by
@@ -3048,19 +3061,23 @@ private def fetchCertifiedOpcode {m : Type → Type} [Monad m]
   if available : opening.pc < ctx.code.size then
     let byte := ctx.code[opening.pc]'available
     match Ops.ofByte? byte with
-    | none => pure (.terminal ⟨⟨opening, Bytes.empty, some (.halt (.invalidOpcode byte))⟩, ⟨rfl, rfl⟩⟩)
+    | none =>
+      pure (.terminal ⟨⟨opening, Bytes.empty, some (.halt (.invalidOpcode byte))⟩, ⟨rfl, rfl⟩⟩)
     | some op => certifyOpcode <$> instruction op ctx opening
   else pure (.terminal ⟨⟨opening, Bytes.empty, none⟩, ⟨rfl, rfl⟩⟩)
 
 /-- Erasing a checked fetch gives the same transformer action as `step`. -/
-private theorem fetchCertifiedOpcode_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
-    (instruction : CertifiedInstruction m)
-    (erases : ∀ op ctx opening, Subtype.val <$> instruction op ctx opening = opImplementation op ctx opening)
+private theorem fetchCertifiedOpcode_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m] (instruction : CertifiedInstruction m)
+    (erases : ∀ op ctx opening,
+      Subtype.val <$> instruction op ctx opening = opImplementation op ctx opening)
     (ctx : FrameCtx) (opening : Frame) :
     eraseOpcode <$> fetchCertifiedOpcode instruction ctx opening = step ctx opening := by
   by_cases available : opening.pc < ctx.code.size
   · cases decoded : Ops.ofByte? (ctx.code[opening.pc]'available) with
-    | none => simp only [fetchCertifiedOpcode, step, dite_eq_left available, decoded, map_pure, eraseOpcode]
+    | none =>
+      simp only [fetchCertifiedOpcode, step, dite_eq_left available, decoded, map_pure,
+        eraseOpcode]
     | some op =>
       simp only [fetchCertifiedOpcode, step, dite_eq_left available, decoded, Functor.map_map]
       rw [← erases op ctx opening]
@@ -3220,15 +3237,20 @@ private def schedulerTrace (ctx : FrameCtx) (frame : Frame) : VmM Probe Unit :=
     ((), trace ++ [([(UInt8.ofNat ctx.depth), (UInt8.ofNat frame.pc)],
       meterFields frame.gasMeter)]))
 
+/-- Control helper: record the fetch and stop with the opcode byte as the output. -/
 private def fetchProbe : CertifiedInstruction Probe := fun op ctx opening ↦ do
   schedulerTrace ctx opening
   pure ⟨.stop opening (Bytes.ofList [STFSpec.Vm.Instructions.Ops.toByte op]), ⟨rfl, rfl⟩⟩
 
+/-- Control helper: run `fetchCertifiedOpcode fetchProbe` at PC 0 of `testFrame 19` on `code`.
+Return the invalid opcode byte, the output and the meter fields of an erased STOP or
+invalid-opcode halt, with the recorded trace. Any other result returns no observation. -/
 private def observeFetch (code : Bytes) :
     Option (Option UInt8 × List UInt8 × MeterFields) × List (List UInt8 × MeterFields) :=
   let ctx := { schedulerContext with code := code }
   let opening := { testFrame 19 with pc := 0 }
-  let (result, trace) := (((fetchCertifiedOpcode fetchProbe ctx opening).run (testInitial 20)).run).run []
+  let (result, trace) :=
+    (((fetchCertifiedOpcode fetchProbe ctx opening).run (testInitial 20)).run).run []
   let observed := match result with
     | .error _ => none
     | .ok (result, _) =>
