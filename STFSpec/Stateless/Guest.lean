@@ -213,6 +213,8 @@ private theorem prepareGuestInput_decodeFailed {m : Type → Type} [Monad m] [Ke
 
 open STFSpec.Vm.Runner (CheckedResult InternalError)
 
+/-- A payload action on the prepared guest input. Its checked result is an internal error, a
+typed `StatelessError` rejection or a success value of type `α`. -/
 private abbrev ExecutePreparedGuest (m : Type → Type) (α : Type) :=
   PreparedGuestInput → m (CheckedResult StatelessError α)
 
@@ -220,7 +222,8 @@ private abbrev ExecutePreparedGuest (m : Type → Type) (α : Type) :=
 Keep internal errors in the F14 channel. EELS
 `src/ethereum/forks/amsterdam/stateless.py:288–302` at the pin. -/
 private def classifyGuestThrough {m : Type → Type} {α : Type} [Monad m] [KeccakQuery m]
-    (execute : ExecutePreparedGuest m α) (wire : ByteArray) : m (Except InternalError GuestOutcome) := do
+    (execute : ExecutePreparedGuest m α) (wire : ByteArray) :
+    m (Except InternalError GuestOutcome) := do
   match ← prepareGuestInput wire with
   | .error rejected => pure (.ok rejected)
   | .ok prepared =>
@@ -232,7 +235,7 @@ private def classifyGuestThrough {m : Type → Type} {α : Type} [Monad m] [Kecc
 `src/ethereum/forks/amsterdam/stateless_guest.py:53–64` at the pin. -/
 private def runGuestCheckedThrough {m : Type → Type} {α : Type} [Monad m] [KeccakQuery m]
     (execute : ExecutePreparedGuest m α) (wire : ByteArray) : m (Except InternalError ByteArray) :=
-  Except.map (fun outcome => serializeStatelessOutput outcome.toResult) <$>
+  Except.map (fun outcome ↦ serializeStatelessOutput outcome.toResult) <$>
     classifyGuestThrough execute wire
 
 /-- Preparation and the reached payload callback are bound once in order.
@@ -255,7 +258,7 @@ private theorem classifyGuestThrough_eq {m : Type → Type} {α : Type} [Monad m
   | error rejected => rfl
   | ok prepared =>
     dsimp only
-    apply congrArg (fun next => execute prepared >>= next)
+    apply congrArg (fun next ↦ execute prepared >>= next)
     funext reply
     rcases reply with internal | ⟨problem | result⟩ <;> rfl
 
@@ -281,7 +284,7 @@ private theorem classifyGuestThrough_typedRejected {m : Type → Type} {α : Typ
 private theorem runGuestCheckedThrough_eq {m : Type → Type} {α : Type} [Monad m] [KeccakQuery m]
     (execute : ExecutePreparedGuest m α) (wire : ByteArray) :
     runGuestCheckedThrough execute wire =
-      Except.map (fun outcome => serializeStatelessOutput outcome.toResult) <$>
+      Except.map (fun outcome ↦ serializeStatelessOutput outcome.toResult) <$>
         classifyGuestThrough execute wire :=
   rfl
 
@@ -298,21 +301,28 @@ private theorem runGuestCheckedThrough_internal {m : Type → Type} {α : Type}
 /-- The empty input reaches O1 and serializes the zero sentinel. -/
 private theorem runGuestCheckedThrough_empty {m : Type → Type} {α : Type}
     [Monad m] [LawfulMonad m] [KeccakQuery m] (execute : ExecutePreparedGuest m α) :
-    runGuestCheckedThrough execute ByteArray.empty = pure (.ok (serializeStatelessOutput zeroSentinel)) := by
+    runGuestCheckedThrough execute ByteArray.empty =
+      pure (.ok (serializeStatelessOutput zeroSentinel)) := by
   rw [runGuestCheckedThrough_eq,
-    classifyGuestThrough_rejected execute _ _ (prepareGuestInput_decodeFailed _ .missingSchemaId rfl),
+    classifyGuestThrough_rejected execute _ _
+      (prepareGuestInput_decodeFailed _ .missingSchemaId rfl),
     map_pure]
   rfl
 
 section GuestProjectionControls
 
+/-- The traced control monad. Its state lists the recorded events, newest first: `true` for a
+hash query and `false` for a payload call. -/
 private abbrev GuestEntryProbe := StateM (List Bool)
 
+/-- Each hash query records `true` and returns the zero hash. -/
 private local instance : KeccakQuery GuestEntryProbe where
   keccak _ := do
     modify (true :: ·)
     pure (Hash32.ofBytes32 (FixedBytes.ofNat 0))
 
+/-- A payload action that records `false` and returns the internal error `fuelExhausted 91`.
+The empty-wire control checks that the guest does not call it. -/
 private def markUnexpectedExecution : ExecutePreparedGuest GuestEntryProbe Unit := fun _ ↦ do
   modify (false :: ·)
   pure (.error (.fuelExhausted 91))
@@ -321,7 +331,8 @@ private def markUnexpectedExecution : ExecutePreparedGuest GuestEntryProbe Unit 
   let (result, trace) := (runGuestCheckedThrough markUnexpectedExecution ByteArray.empty).run []
   match result with
   | .error _ => false
-  | .ok bytes => trace.isEmpty && bytes.size == 43 && bytes == serializeStatelessOutput zeroSentinel
+  | .ok bytes =>
+    trace.isEmpty && bytes.size == 43 && bytes == serializeStatelessOutput zeroSentinel
 
 end GuestProjectionControls
 
