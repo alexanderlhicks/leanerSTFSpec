@@ -192,6 +192,11 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
   address entry when the storage stage fails. Their expected values come from
   the reached stages and observations of pinned EELS.
 
+- **Recorded-root control (W7).** A first storage read records an absent
+  account. A code read contributes no address, a second account read records
+  its root, and repeated storage reads preserve the first root. The control
+  also checks an unvisited address has no entry.
+
 - **F6 implementation controls to add.** Check fresh-backend isolation, reuse of
   an equal read root across addresses and read kinds, and a failed acquisition
   retried before any key hash. Check that a successful acquisition stays recorded
@@ -534,8 +539,17 @@ The historical storage baseline repeats work that the source shares by root
   and ordered request/reply list, and the reached cache stays sound. A hit
   can omit acquisition queries. Whole runtime composition remains open. W6
   replay acquisitions stay fresh, and its prerequisite and original-account
-  reads still use W3. W7 owns the address-history premise. Q55 owns the
-  generic query-effect comparison.
+  reads still use W3. Q55 owns the generic query-effect comparison.
+- [C] **Recorded roots of a read program (W7).** For each address,
+  `recordedReadProgramRoots` gives the reached cache entry. If the fresh
+  run visited the address in an account or storage request and the fresh
+  account read records a root, the cached run records that root. In all
+  other cases the previous entry remains. From an empty cache,
+  `recordedReadProgramRootsFromEmpty` gives the fresh account result's
+  optional root at visited addresses and no entry elsewhere. A code request
+  contributes no address. The proof uses fixed-context cache soundness and
+  compares ordered read programs. The actual block still owes the
+  connection between reached reads and explicit account writes.
 - [C] **Order laws.** Prove the reached F7 comparison for step 3 under W8 and establish step-1 independence. Slot iteration uses the diff's stored order within the nonzero and zero groups.
 
 ### Informal correctness argument
@@ -590,7 +604,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Generic action lifetime (Q55).** Prove sequencing at reached W2 decoder calls, successful-result ownership and lifetime, first-failure behavior and
   the adapter. Stable Id results do not prove generic stateful or failing-query
   equivalence.
-- **History condition** (W7) depends on an `EthState` invariant whose formal statement for a pure provider is not settled.
+- **History condition (W7).** The finite read-program law identifies all
+  recorded roots. Relate the actual block's read history to that program
+  and prove that every reached explicit account write has a recorded root
+  wherever finalization needs the fallback.
 - **Read-memo integration and refinement (F6).** The private provider binds
   W3–W5 and takes a supplied root action. Connect it to the reached runtime
   execution with the selected W6 action. Prove the complete ordered

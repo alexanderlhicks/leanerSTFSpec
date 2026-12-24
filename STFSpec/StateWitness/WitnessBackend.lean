@@ -782,6 +782,170 @@ private theorem exactReadObservations_fromEmpty {α : Type} (ctx : ReadContext)
       ProviderReadCache.Sound ctx parent reached.2 :=
   exactReadProgram_fromEmpty ctx parent codes root (withReadObservations program)
 
+private def recordedStorageRoot (cache : ProviderReadCache) (address : Address) : Option Hash32 :=
+  (ProviderReadCache.addresses cache)[address]?
+
+private def freshStorageRoot (ctx : ReadContext) (parent : Hash32) (address : Address) : Option Hash32 :=
+  (freshAccountRead ctx parent address).2[address]?
+
+/-- Account lookup updates the queried address when the fresh read records a root. -/
+private theorem accountReadRecordedRoots (ctx : ReadContext) (parent : Hash32) (codes : CodeDB) (root : RootProvider)
+    (address : Address) (cache : ProviderReadCache) (sound : ProviderReadCache.Sound ctx parent cache) (key : Address) :
+    let provider := cachedProvider ctx parent codes root
+    recordedStorageRoot ((provider.getAccount? address).run cache).2 key =
+      if key = address then (freshStorageRoot ctx parent key).or (recordedStorageRoot cache key) else recordedStorageRoot cache key := by
+  dsimp only
+  rw [cachedProvider_getAccount_run]
+  let addresses := ProviderReadCache.addresses cache
+  let tries := ProviderReadCache.tries cache
+  have selected := readAccount_result ctx parent address addresses tries sound.2
+  have other : ∀ key, key ≠ address →
+      ((readAccount ctx parent address addresses).run tries).1.2[key]? = addresses[key]? := by
+    intro selectedKey different
+    rw [readAccount_run]
+    generalize (readTriePath ctx parent address.toBytes.toByteArray).run tries = reached
+    obtain ⟨path, acquired⟩ := reached
+    exact finishAccount_keepsBinding _ _ _ _ _ _ different
+  change recordedStorageRoot (let ((answer, roots), trieMemo) := (readAccount ctx parent address addresses).run tries
+    (answer, ProviderReadCache.mk roots trieMemo)).2 key = _
+  generalize (readAccount ctx parent address addresses).run tries = reached at selected other ⊢
+  obtain ⟨⟨answer, reachedAddresses⟩, reachedTries⟩ := reached
+  by_cases same : key = address
+  · subst key
+    rw [ite_eq_left rfl]
+    exact selected.2
+  · rw [ite_eq_right same]
+    exact other key same
+
+/-- Storage lookup records the same account root. On a hit, cache soundness
+identifies the recorded root with the fresh account read. -/
+private theorem storageReadRecordedRoots (ctx : ReadContext) (parent : Hash32) (codes : CodeDB) (root : RootProvider)
+    (address : Address) (slot : Bytes32) (cache : ProviderReadCache) (sound : ProviderReadCache.Sound ctx parent cache) (key : Address) :
+    let provider := cachedProvider ctx parent codes root
+    recordedStorageRoot ((provider.getStorage address slot).run cache).2 key =
+      if key = address then (freshStorageRoot ctx parent key).or (recordedStorageRoot cache key) else recordedStorageRoot cache key := by
+  dsimp only
+  have account := accountReadRecordedRoots ctx parent codes root address cache sound key
+  dsimp only at account
+  rw [cachedProvider_getAccount_run] at account
+  rw [cachedProvider_getStorage_run]
+  let addresses := ProviderReadCache.addresses cache
+  let tries := ProviderReadCache.tries cache
+  change recordedStorageRoot (let ((answer, roots), trieMemo) := (readStorage ctx parent address slot addresses).run tries
+    (answer, ProviderReadCache.mk roots trieMemo)).2 key = _
+  unfold readStorage
+  cases recorded : addresses[address]? with
+  | none =>
+    simp only [StateT.run_bind]
+    change recordedStorageRoot _ key = _
+    change recordedStorageRoot (let ((answer, roots), trieMemo) := (readAccount ctx parent address addresses).run tries
+      (answer, ProviderReadCache.mk roots trieMemo)).2 key = _ at account
+    generalize (readAccount ctx parent address addresses).run tries = reached at account ⊢
+    obtain ⟨⟨answer, reachedAddresses⟩, reachedTries⟩ := reached
+    cases answer with
+    | error problem => exact account
+    | ok value =>
+      generalize (readStorageAtRoot ctx
+        (reachedAddresses[address]?.getD (ReadContext.consts ctx).emptyTrieRoot) slot).run reachedTries = storage
+      cases storage
+      exact account
+  | some storageRoot =>
+    simp only [StateT.run_bind, StateT.run_pure]
+    generalize (readStorageAtRoot ctx storageRoot slot).run tries = storage
+    cases storage
+    by_cases same : key = address
+    · subst key
+      rw [ite_eq_left rfl]
+      have fresh : freshStorageRoot ctx parent address = some storageRoot := sound.1 address storageRoot recorded
+      change recordedStorageRoot cache address = (freshStorageRoot ctx parent address).or (recordedStorageRoot cache address)
+      rw [fresh]
+      exact recorded
+    · rw [ite_eq_right same]
+      rfl
+
+/-- Account and storage addresses visited by the fresh run, in request order. -/
+private def visitedAddresses {α : Type} (ctx : ReadContext) (parent : Hash32) (codes : CodeDB) :
+    ReadProgram α → List Address
+  | .done _ => []
+  | .account address next =>
+    address :: visitedAddresses ctx parent codes (next (freshAccountRead ctx parent address).1)
+  | .storage address slot next =>
+    address :: visitedAddresses ctx parent codes (next (coldStorage ctx parent address slot))
+  | .code digest next =>
+    visitedAddresses ctx parent codes (next (codes.getCode (ReadContext.consts ctx) digest))
+
+private theorem recordedRootAfterVisit (key visited : Address) (later : List Address) (base fresh : Option Hash32) :
+    let updated := if key = visited then fresh.or base else base
+    (if key ∈ later then fresh.or updated else updated) =
+      if key ∈ visited :: later then fresh.or base else base := by
+  by_cases same : key = visited <;> by_cases subsequent : key ∈ later <;>
+    cases fresh <;> simp [same, subsequent]
+
+/-- A read program preserves each old binding unless a visited account or storage
+request supplies a fresh binding for that address. -/
+private theorem recordedReadProgramRoots {α : Type} (ctx : ReadContext) (parent : Hash32) (codes : CodeDB) (root : RootProvider)
+    (program : ReadProgram α) (cache : ProviderReadCache) (sound : ProviderReadCache.Sound ctx parent cache) (key : Address) :
+    let reached := (runCached ctx parent codes root program).run cache
+    recordedStorageRoot reached.2 key =
+      if key ∈ visitedAddresses ctx parent codes program then
+        (freshStorageRoot ctx parent key).or (recordedStorageRoot cache key) else recordedStorageRoot cache key := by
+  induction program generalizing cache with
+  | done value =>
+    change recordedStorageRoot cache key = _
+    simp [visitedAddresses]
+  | account address next ih =>
+    let step := ((cachedProvider ctx parent codes root).getAccount? address).run cache
+    have answer : step.1 = (freshAccountRead ctx parent address).1 :=
+      providerAccount_result ctx parent codes root address cache sound
+    have keeps : ProviderReadCache.Sound ctx parent step.2 :=
+      providerAccount_sound ctx parent codes root address cache sound
+    have updates := accountReadRecordedRoots ctx parent codes root address cache sound key
+    dsimp only at updates
+    change recordedStorageRoot step.2 key = _ at updates
+    simp only [runCached, StateT.run_bind, visitedAddresses]
+    change recordedStorageRoot ((runCached ctx parent codes root (next step.1)).run step.2).2 key = _
+    rw [ih step.1 step.2 keeps, updates]
+    exact (recordedRootAfterVisit key address (visitedAddresses ctx parent codes (next step.1)) (recordedStorageRoot cache key)
+      (freshStorageRoot ctx parent key)).trans (congrArg (fun reply =>
+        if key ∈ address :: visitedAddresses ctx parent codes (next reply) then
+          (freshStorageRoot ctx parent key).or (recordedStorageRoot cache key) else recordedStorageRoot cache key) answer)
+  | storage address slot next ih =>
+    let step := ((cachedProvider ctx parent codes root).getStorage address slot).run cache
+    have answer : step.1 = coldStorage ctx parent address slot :=
+      providerStorage_result ctx parent codes root address slot cache sound
+    have keeps : ProviderReadCache.Sound ctx parent step.2 :=
+      providerStorage_sound ctx parent codes root address slot cache sound
+    have updates := storageReadRecordedRoots ctx parent codes root address slot cache sound key
+    dsimp only at updates
+    change recordedStorageRoot step.2 key = _ at updates
+    simp only [runCached, StateT.run_bind, visitedAddresses]
+    change recordedStorageRoot ((runCached ctx parent codes root (next step.1)).run step.2).2 key = _
+    rw [ih step.1 step.2 keeps, updates]
+    exact (recordedRootAfterVisit key address (visitedAddresses ctx parent codes (next step.1)) (recordedStorageRoot cache key)
+      (freshStorageRoot ctx parent key)).trans (congrArg (fun reply =>
+        if key ∈ address :: visitedAddresses ctx parent codes (next reply) then
+          (freshStorageRoot ctx parent key).or (recordedStorageRoot cache key) else recordedStorageRoot cache key) answer)
+  | code digest next ih =>
+    simp only [runCached, StateT.run_bind, cachedProvider_getCode_run, visitedAddresses]
+    exact ih _ cache sound
+
+/-- From the empty cache, only visited addresses can have a recorded root. For a
+visited address the table agrees with the fresh account read, including failure. -/
+private theorem recordedReadProgramRootsFromEmpty {α : Type} (ctx : ReadContext) (parent : Hash32) (codes : CodeDB)
+    (root : RootProvider) (program : ReadProgram α) (key : Address) :
+    let reached := (runCached ctx parent codes root program).run ProviderReadCache.empty
+    recordedStorageRoot reached.2 key =
+      if key ∈ visitedAddresses ctx parent codes program then freshStorageRoot ctx parent key else none := by
+  have observed := recordedReadProgramRoots ctx parent codes root program ProviderReadCache.empty
+    (providerReadCache_empty_sound ctx parent) key
+  dsimp only at observed ⊢
+  rw [observed]
+  have noRecord : recordedStorageRoot ProviderReadCache.empty key = none :=
+    (ProviderReadCache.empty_sound ctx).1 key
+  rw [noRecord]
+  split <;> simp
+
+
 /-- Control: an absent account, then a zero storage word, then the empty code. The traced
 cached run returns the three ordered replies and records one root and one trie. -/
 private def emptyReadProgramControl : Bool :=
@@ -839,8 +1003,29 @@ private def failedReadProgramControl : Bool :=
       reached.tries.isEmpty
   | _ => false
 
+/-- Control: the first storage read records an absent account. Its repeated reads
+keep that root. The unvisited address has no entry. -/
+private def repeatedReadRecordsControl : Bool :=
+  let consts := HashConsts.query (m := Id)
+  let ctx : ReadContext := ⟨consts, ⟨∅⟩⟩
+  let first := Address.ofNat 23
+  let second := Address.ofNat 24
+  let unvisited := Address.ofNat 25
+  let slot : Bytes32 := FixedBytes.ofNat 7
+  let parent := consts.emptyTrieRoot
+  let codes : CodeDB := ⟨∅⟩
+  let program : ReadProgram Unit := .storage first slot fun _ ↦
+    .code consts.emptyCodeHash fun _ ↦
+      .account second fun _ ↦ .storage first slot fun _ ↦ .done ()
+  let reached := (runCached ctx parent codes (fun _ ↦ pure (.ok parent)) program).run ProviderReadCache.empty
+  visitedAddresses ctx parent codes program == [first, second, first] &&
+    recordedStorageRoot reached.2 first == some parent &&
+    recordedStorageRoot reached.2 second == some parent &&
+    (recordedStorageRoot reached.2 unvisited).isNone
+
 #guard emptyReadProgramControl
 #guard failedReadProgramControl
+#guard repeatedReadRecordsControl
 
 /-! W6 steps 1 and 2. B1 supplies storage order, Q145 owns the account
 prerequisite and Q146 owns the fresh replay acquisitions.
