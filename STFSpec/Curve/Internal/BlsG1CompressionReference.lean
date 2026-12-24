@@ -23,8 +23,12 @@ namespace STFSpec.Curve.Internal.BlsG1CompressionReference
 
 open STFSpec.Base STFSpec.Field
 
+/-- The BLS12-381 base-field modulus, with its decided lower bound and no square-root
+exponent hint. -/
 private local instance : FieldModulus Bls12381.q := ⟨by decide, none⟩
+/-- Canonical natural-reference residues modulo the BLS12-381 base-field prime. -/
 private abbrev Fq := PrimeFieldRef Bls12381.q
+/-- Numerals in `Fq` reduce through `PrimeFieldRef.ofNat`. -/
 private local instance (n : Nat) : OfNat Fq n := ⟨PrimeFieldRef.ofNat n⟩
 
 /-- Decode flags and recover the ordinate selected by its upper-half bit.
@@ -47,6 +51,7 @@ private def decompress (bytes : FixedBytes 48) : Except CompressError (Proj Fq) 
         let y := if (2 * y.toNat) / Bls12381.q == aFlag.toNat then y else -y
         pure ⟨x, y, 1⟩
 
+/-- The BLS12-381 G1 curve `y² = x³ + 4` over `Fq`. -/
 private def curve : Weierstrass Fq := ⟨0, 4⟩
 
 /-- Admit a successfully decoded finite subgroup point.
@@ -56,6 +61,8 @@ private def keyValidate (bytes : FixedBytes 48) : Bool :=
   | .error _ => false
   | .ok point => !point.isInfinity && point.inSubgroup curve Bls12381.r
 
+/-- `keyValidate` accepts exactly a successfully decoded point that is finite and in the
+order-`r` subgroup. -/
 private theorem keyValidate_iff (bytes : FixedBytes 48) :
     keyValidate bytes = true ↔ ∃ point, decompress bytes = .ok point ∧
       point.isInfinity = false ∧ point.inSubgroup curve Bls12381.r = true := by
@@ -81,9 +88,12 @@ private theorem keyValidate_iff (bytes : FixedBytes 48) :
 
 open BlsMapConstants (join192)
 
+/-- Control helper: the 48-byte word `firstByte * 256 ^ 47 + tail`. `firstByte` supplies the
+three flag bits, and a payload below `2 ^ 381` fills the low 381 bits. -/
 private def controlWire (firstByte tail : Nat) : FixedBytes 48 :=
   FixedBytes.ofNat (firstByte * 256 ^ (47 : Nat) + tail)
 
+/-- Control helper: decoding fails with `expected` and the key is rejected. -/
 private def matchesError (bytes : FixedBytes 48) (expected : CompressError) : Bool :=
   let same := match decompress bytes, expected with
     | .error .noCFlag, .noCFlag | .error .badInfinity, .badInfinity
@@ -91,6 +101,8 @@ private def matchesError (bytes : FixedBytes 48) (expected : CompressError) : Bo
     | _, _ => false
   same && !keyValidate bytes
 
+/-- Control helper: decoding returns the projective triple `expected` and key validation
+returns `validKey`. -/
 private def matchesPoint (bytes : FixedBytes 48) (expected : Nat × Nat × Nat)
     (validKey : Bool) : Bool :=
   match decompress bytes with
