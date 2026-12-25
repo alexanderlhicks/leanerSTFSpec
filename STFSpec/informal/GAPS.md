@@ -1383,9 +1383,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   action, private configured quote and local laws are supplied (§§2.3 and 7),
   alongside the three fixed pricing helpers and their minimum law. The separate
   public `powMod` of EthField R7 remains open. The 18 address
-  identifiers and three PointEvaluation constants are supplied (§§3–5).
-  The PointEvaluation action remains open, as do normal forms, active-set
-  selection, table installation, runner settlement and guest integration.
+  identifiers, three PointEvaluation constants and the admitted-input and
+  success-output wire helpers are supplied (§§3–5). The PointEvaluation action
+  still needs the raw length check, payment, versioned-hash comparison and
+  verifier. Normal forms, active-set
+  selection, table installation, runner settlement and guest integration remain open.
   The 917-source and 926 interpreted/native Kzg
   comparisons and the standalone controls leave the host, security and resource
   gates open.
