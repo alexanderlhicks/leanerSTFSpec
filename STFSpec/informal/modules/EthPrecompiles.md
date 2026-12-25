@@ -346,7 +346,7 @@ a shared lower owner for the tag remains open.
 | `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::FIELD_ELEMENTS_PER_BLOB` | 27 | `PointEvaluation.fieldElementsPerBlob : Nat` | Supplied, exactly `4096`. |
 | `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::BLS_MODULUS` | 28 | `PointEvaluation.blsModulus : Nat` | Supplied as an alias of `STFSpec.Field.Bls12381.r`. |
 | `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::VERSIONED_HASH_VERSION_KZG` | 29 | `PointEvaluation.versionedHashVersionKzg : UInt8` | Supplied as an alias of `Kzg.versionedHashVersionKzg`. |
-| `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::point_evaluation` | 32–72 | Private `splitInput` and `successOutput` in `STFSpec/Precompiles/PointEvaluationWire.lean` | The caller supplies the 192-byte length proof. The five exact packed windows (`:43–54`) and the complete 64-byte success output (`:67–72`) are discharged. The `pointEvaluation` action remains open. |
+| `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::point_evaluation` | 32–72 | Private `splitInput` and `successOutput` in `STFSpec/Precompiles/PointEvaluationWire.lean` | The caller supplies the 192-byte length proof. The five exact packed windows (`:47–51`) and the complete 64-byte success output (`:69–72`) are discharged. The `pointEvaluation` action remains open. |
 | `crypto/kzg.py::VersionedHash` | 48 | `Base.VersionedHash` (existing Hash32) | semantic domain reused; no new declaration |
 | `crypto/kzg.py::VERSIONED_HASH_VERSION_KZG` | 54 | `Kzg.versionedHashVersionKzg : UInt8 := 0x01` | implemented; fixed global wire tag |
 | `crypto/kzg.py::kzg_commitment_to_versioned_hash` | 65 | `Kzg.commitmentToVersionedHash : ByteArray → Base.VersionedHash` | implemented in Precompiles/KzgVersionedHash.lean; pure SHA provider |
@@ -1192,11 +1192,10 @@ semantics nor the configured guest.
   identifiers, three PointEvaluation constants and the admitted-input and
   success-output wire helpers are supplied (§§3–5). The PointEvaluation action
   still needs the raw length check, payment, versioned-hash comparison and
-  verifier. Normal forms, active-set
-  selection, table installation, runner settlement and guest integration remain open.
-  The 917-source and 926 interpreted/native Kzg
-  comparisons and the standalone controls leave the host, security and resource
-  gates open.
+  verifier. Normal forms, active-set selection, table installation, runner
+  settlement and guest integration remain open. The 917-source and 926
+  interpreted/native Kzg comparisons and the standalone controls leave the host,
+  security and resource gates open.
 
 - **Standalone BLS12-381 MSM composition (Q136):** The standalone
   entries and complete source-fold equations are supplied (§§3–7).

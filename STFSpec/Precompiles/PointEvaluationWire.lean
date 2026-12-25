@@ -17,8 +17,10 @@ namespace STFSpec.Precompiles.PointEvaluation
 
 open STFSpec.Base
 
+/-- Packed bytes whose size is exactly `width`. -/
 private abbrev WireField (width : Nat) := {bytes : Bytes // bytes.size = width}
 
+/-- The five input fields in source order, at widths 32, 32, 32, 48 and 48. -/
 private structure InputFields where
   versionedHash : WireField 32
   z : WireField 32
@@ -26,12 +28,13 @@ private structure InputFields where
   commitment : WireField 48
   proof : WireField 48
 
+/-- Copy the bytes from `start` up to `stop`, with the width proof for `stop - start`. -/
 private def exactField (data : Bytes) (start stop : Nat) (fits : stop ≤ data.size) :
     WireField (stop - start) :=
   ⟨data.extract start stop, by rw [Bytes.size_extract, Nat.min_eq_left fits]⟩
 
 /-- Read the five fields after the caller establishes the input width.
-EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/point_evaluation.py:43–54`. -/
+EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/point_evaluation.py:47–51`. -/
 private def splitInput (data : Bytes) (length : data.size = 192) : InputFields where
   versionedHash := exactField data 0 32 (by omega)
   z := exactField data 32 64 (by omega)
@@ -50,16 +53,19 @@ private theorem splitInput_toList (data : Bytes) (length : data.size = 192) :
   simp [splitInput, exactField, Bytes.toList_extract]
 
 /-- Encode the blob field count and scalar modulus as two big-endian words.
-EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/point_evaluation.py:67–72`. -/
+EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/point_evaluation.py:69–72`. -/
 private def successOutput : Bytes :=
   (FixedBytes.ofNat fieldElementsPerBlob : FixedBytes 32).toBytes ++
     (FixedBytes.ofNat blsModulus : FixedBytes 32).toBytes
 
+/-- The first 32 bytes are the big-endian bytes of `fieldElementsPerBlob`, and the last 32
+are those of `blsModulus`. -/
 private theorem successOutput_eq : successOutput =
     Bytes.generate 32 (fun i ↦ UInt8.ofNat (fieldElementsPerBlob >>> (8 * (31 - i)))) ++
       Bytes.generate 32 (fun i ↦ UInt8.ofNat (blsModulus >>> (8 * (31 - i)))) := by
   simp only [successOutput, FixedBytes.toBytes_ofNat]
 
+/-- The success output has 64 bytes. -/
 private theorem successOutput_size : successOutput.size = 64 := by
   simp only [successOutput, Bytes.size_append, FixedBytes.size_toBytes]
 
