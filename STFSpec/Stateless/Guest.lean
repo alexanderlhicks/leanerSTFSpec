@@ -347,9 +347,10 @@ private local instance : KeccakQuery WitnessPreparationProbe where
 
 private def preparationHash (value : Nat) : Hash32 := Hash32.ofBytes32 (FixedBytes.ofNat value)
 
-private def preparationParent (number : Nat) : ParentHeader :=
+private def preparationParent (number : Nat)
+    (parentHash : Hash32 := preparationHash 0) : ParentHeader :=
   .bpo5
-    { parentHash := preparationHash 0, ommersHash := preparationHash 0
+    { parentHash, ommersHash := preparationHash 0
       coinbase := Address.ofNat 0, stateRoot := preparationHash number
       transactionsRoot := preparationHash 0, receiptRoot := preparationHash 0
       bloom := FixedBytes.ofNat 0, difficulty := 0, number
@@ -403,6 +404,39 @@ private def selectedPreparationMatches : Bool :=
   match (prepareAfterHeaders (m := WitnessPreparationProbe) (.ok (#[], #[]))
       (U64.ofNat 17) preparationWitness).run [] with
   | (.error .missingParentHeader, []) => true
+  | _ => false
+
+
+private def firstPreparationWire : ByteArray :=
+  Rlp.encodeOf (preparationParent 41)
+
+private def secondPreparationWire : ByteArray :=
+  Rlp.encodeOf (preparationParent 42 (keccak256 firstPreparationWire))
+
+#guard
+  let headers := #[firstPreparationWire, secondPreparationWire]
+  let witness := {preparationWitness with headers}
+  let (result, trace) := (prepareWitnessContext (m := WitnessPreparationProbe) (U64.ofNat 17) witness).run []
+  match result with
+  | .error _ => false
+  | .ok (context, prepared) =>
+    let expected := headers.toList ++ preparationConstants ++ witness.state.toList ++ witness.codes.toList
+    trace.reverse == expected && context.chainId == U64.ofNat 17 &&
+      context.blockHashes == headers.map keccak256 && context.parentHeader.number == 42 &&
+      prepared.stateRoot == preparationHash 42
+
+#guard
+  let headers := #[firstPreparationWire, Rlp.encodeOf (preparationParent 42)]
+  let witness := {preparationWitness with headers}
+  match (prepareWitnessContext (m := WitnessPreparationProbe) (U64.ofNat 17) witness).run [] with
+  | (.error (.headers (.notContiguous index)), trace) => index == 1 && trace.reverse == headers.toList
+  | _ => false
+
+#guard
+  let headers := #[firstPreparationWire, Rlp.encodeOf (preparationParent 42), truncatedNode]
+  let witness := {preparationWitness with headers}
+  match (prepareWitnessContext (m := WitnessPreparationProbe) (U64.ofNat 17) witness).run [] with
+  | (.error (.headers (.undecodable index _ _)), trace) => index == 2 && trace.isEmpty
   | _ => false
 
 end WitnessPreparationControls
