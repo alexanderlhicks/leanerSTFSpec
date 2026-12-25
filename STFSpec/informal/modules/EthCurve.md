@@ -371,6 +371,18 @@ Curve facade. They name the compression-flag, infinity, canonical-coordinate
 and curve-equation failures in locked py-ecc
 `bls/point_compression.py:80–117` [V].
 
+### Supplied private compressed G1 reference
+
+`Curve/Internal/BlsG1CompressionReference.lean` implements the R9 G1 decoder
+and key validator on exact 48-byte words over canonical `PrimeFieldRef`
+residues. All its declarations stay private, so the Curve facade exposes no
+operation from it. Source paths below are in locked py-ecc 8.0.0.
+
+| Source | Lean declaration | Complete local behavior |
+|---|---|---|
+| `bls/point_compression.py:43–55,80–117` | `decompress` | Require the compression flag. Compare the infinity flag with a zero x, and reject a sign bit at infinity. Reject x at or above q. Recover y as `(x³ + 4)^((q + 1)/4)`, reject a failed square check and select y or its negation by the upper-half bit. |
+| `bls/ciphersuites.py:113–125` and `bls/g2_primitives.py:34–35,54–56` | `keyValidate` | Accept exactly a decoded finite point in the order-r subgroup. `keyValidate_iff` states this condition. |
+
 ## 4. Tests
 
 - **Effective cofactor constants.** `Conformance/Curve/BlsEffectiveCofactorsControls.lean`
@@ -423,6 +435,14 @@ and curve-equation failures in locked py-ecc
 - **BLS12-381 compression diagnostics.** `Conformance/Pairing/KzgErrorControls.lean`
   exercises all four constructors through the Curve facade and the KZG
   diagnostic payload.
+
+- **Private compressed G1 reference (R9).** The owner module checks every
+  flag triple at payloads 0 and 1, the canonical coordinate boundary at
+  q − 1, q, q + 1 and 2³⁸¹ − 1, the square-check failure, both finite
+  ordinate signs at x = 4 and all three output coordinates. Key
+  validation is false on every decoder error, on canonical infinity and on
+  the two finite points outside the subgroup. It is true on both signs of
+  the generator and of its double.
 
 - **Signature error carrier.** `Conformance/Curve/SignatureErrorControls.lean`
   imports the Curve facade. Four guards exercise the distinct nullary
@@ -1031,8 +1051,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 ## 10. Gaps
 
-- **BLS12-381 compressed points (R9).** The compression diagnostic carrier
-  is supplied in §§3–5. The executable decoder and key validator remain open.
+- **BLS12-381 compressed points (R9).** The supplied compression diagnostics
+  and the private G1 reference cover decoding and key validation on exact
+  48-byte inputs over natural-reference residues. The public `ByteArray`
+  decoder and key validator, concrete backend correspondence, general G2
+  decoding and executable KZG integration remain open.
 
 - **ECDSA operations.** Sections 3–5 supply the signature error carrier,
   direct secp256k1 recovery, and raw P-256 predicate and verification

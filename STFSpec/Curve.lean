@@ -6,6 +6,7 @@ import STFSpec.Curve.Point
 import STFSpec.Curve.Internal.MsmKernel
 import STFSpec.Curve.Internal.BlsMapConstants
 import STFSpec.Curve.Internal.BlsG1MapReference
+import STFSpec.Curve.Internal.BlsG1CompressionReference
 import STFSpec.Curve.Internal.BlsG2MapReference
 import STFSpec.Curve.CompressError
 import STFSpec.Curve.SignatureError
@@ -21,7 +22,7 @@ Curve groups (secp256k1, P-256, BN254, BLS12-381), ECDSA recover/verify, map-to-
 Library `EthCurve`. Its allowed dependencies are listed in `scripts/boundaries.toml`
 (see `STFSpec/informal/ARCHITECTURE.md` §3). It supplies the raw coefficient,
 point, signature and compression error carriers, secp256k1 recovery, P-256
-verification, the BLS12-381 effective cofactor constants and private G1 and G2
-map references.
+verification, the BLS12-381 effective cofactor constants, private G1 and G2
+map references, and a private compressed G1 reference.
 Spec guidance: `STFSpec/informal/modules/EthCurve.md`.
 -/
