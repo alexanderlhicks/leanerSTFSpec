@@ -62,9 +62,11 @@ pairing).
 1. assert the four byte lengths `48, 32, 32, 48` (`:139–142`); always true from
    `point_evaluation`, which slices a 192-byte input (`point_evaluation.py:44–51`) [V];
 2. validate the commitment (`bytes_to_kzg_commitment`, `:88–93`), then `z` and `y`
-   (`bytes_to_bls_field`, `:96–104`, owned by `EthField`), then the proof (`:107–112`); argument
-   evaluation order is commitment, z, y, proof, and **all failures are `AssertionError`s**, which
-   the caller maps to one error (`point_evaluation.py:59–62`), so the order is unobservable;
+   (`bytes_to_bls_field`, `:96–104`), then the proof (`:107–112`). `EthField` owns the untyped
+   decode `PrimeFieldRef.ofBytesBE?`, and EthPairing supplies the private 32-byte KZG adapter
+   (§3, "Supplied private KZG scalar reference"). Argument evaluation order is commitment, z,
+   y, proof, and **all failures are `AssertionError`s**, which the caller maps to one error
+   (`point_evaluation.py:59–62`), so the order is unobservable;
 3. compute (`verify_kzg_proof_impl`, `:152–176`)
    `X − z := [τ]G2 + [(r − z) mod r]G2`, `P − y := C + [(r − y) mod r]G1`, and return
    `FE(ML(−G2, P − y) · ML(X − z, π)) = 1`, i.e. `e(C − [y]G1, −G2) · e(π, [τ − z]G2) = 1`.
@@ -145,6 +147,20 @@ EthPrecompiles owns `VERSIONED_HASH_VERSION_KZG` (`:54`) in `STFSpec.Precompiles
 - `py_ecc.bls.G2ProofOfPossession.KeyValidate`, `g2_primitives.{pubkey_to_G1, signature_to_G2}`
   (via `EthCurve` R9).
 
+### Supplied private KZG scalar reference
+
+`Pairing/Internal/KzgScalarReference.lean` implements the R5 scalar step on
+exact 32-byte words. All its declarations stay private, so the Pairing facade
+exposes no operation from it. `EthField` owns the untyped decode
+`PrimeFieldRef.ofBytesBE?` on a `ByteArray` (`EthField` §3). This module
+supplies the typed 32-byte adapter. It applies the same admission,
+`PrimeFieldRef.ofNat?`, to the value of the word and maps `none` to
+`fieldElementTooLarge`.
+
+| Source | Lean declaration | Complete local behavior |
+|---|---|---|
+| `crypto/kzg.py:96–104` | `bytesToBlsField` | Read the word as an unsigned big-endian value. Accept a value below r as the scalar with that value, and return `fieldElementTooLarge` otherwise. `bytesToBlsField_eq_ok_iff` states this condition. |
+
 ## 4. Tests
 
 - **EEST fixture areas:** `byzantium/eip197_ec_pairing` (11 files: `ecpairing/{valid,invalid,fail,gas}`,
@@ -165,6 +181,10 @@ EthPrecompiles owns `VERSIONED_HASH_VERSION_KZG` (`:54`) in `STFSpec.Precompiles
   - KZG diagnostic carrier (R5/R6): `KzgErrorControls` checks the five
     variants through the Pairing facade, preserving arbitrary length labels
     and each nested Curve diagnostic.
+  - private scalar reference (R5): the owner module checks the complete value
+    at 0, 1, `0x0102` read from explicit bytes, 2²⁴⁸, the 32-byte word
+    `0x5400…ee`, r − 2 and r − 1. It checks `fieldElementTooLarge` at r,
+    r + 1, 2²⁵⁵ and 2²⁵⁶ − 1.
   - G1 wire constants (R6): `KzgG1ConstantsControls` checks both prescribed widths and
     the complete 48-byte infinity encoding through the public facade;
   - fixed setup bytes (R7): `KzgSetupBytesControls` checks the exact width and all pinned bytes

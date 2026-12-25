@@ -13,23 +13,28 @@ import STFSpec.Pairing.KzgError
 Read one scalar from an exact 32-byte word in the R5 validation sequence.
 
 Library `EthPairing`.
-Spec guidance: `STFSpec/informal/modules/EthPairing.md` (R5).
+Spec guidance: `STFSpec/informal/modules/EthPairing.md` (R5, §3 and §4).
 -/
 
 namespace STFSpec.Pairing.Kzg.Internal
 
 open STFSpec.Base STFSpec.Field
 
+/-- The scalar modulus `r`, with a decided lower bound and no square-root exponent hint. -/
 private local instance : FieldModulus Bls12381.r := ⟨by decide, none⟩
 
 /-- Read the unsigned big-endian scalar and reject values at or above `r`.
-EELS `src/ethereum/crypto/kzg.py:96–104`. -/
+EELS `src/ethereum/crypto/kzg.py:96–104`. EthField owns the untyped decode
+`PrimeFieldRef.ofBytesBE?` on a `ByteArray`. This adapter applies the same admission,
+`PrimeFieldRef.ofNat?`, to the value of the typed 32-byte word and maps `none` to
+`fieldElementTooLarge`. -/
 private def bytesToBlsField (bytes : FixedBytes 32) :
     Except KzgError (PrimeFieldRef Bls12381.r) :=
   match PrimeFieldRef.ofNat? bytes.toNat with
   | some scalar => .ok scalar
   | none => .error .fieldElementTooLarge
 
+/-- The read succeeds exactly below `r`, and the scalar keeps the word's value. -/
 private theorem bytesToBlsField_eq_ok_iff (bytes : FixedBytes 32)
     (scalar : PrimeFieldRef Bls12381.r) :
     bytesToBlsField bytes = .ok scalar ↔
@@ -40,11 +45,13 @@ private theorem bytesToBlsField_eq_ok_iff (bytes : FixedBytes 32)
 
 /-! ### Owner-private controls -/
 
+/-- Control helper: decide that `bytes` reads as the scalar with value `expected`. -/
 private def matchesValue (bytes : FixedBytes 32) (expected : Nat) : Bool :=
   match bytesToBlsField bytes with
   | .ok scalar => scalar.toNat == expected
   | .error _ => false
 
+/-- Control helper: decide that `FixedBytes.ofNat word` fails with `fieldElementTooLarge`. -/
 private def rejects (word : Nat) : Bool :=
   match bytesToBlsField (FixedBytes.ofNat word) with
   | .error .fieldElementTooLarge => true
