@@ -1399,9 +1399,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   security and resource gates open.
 
 - **BN254 ECPAIRING:** The private charge before width, packed pair windows,
-  ordered fold and Boolean word encoding are supplied (§§3–5 and 7). The
-  complete standalone action still needs concrete point readers, subgroup
-  and pairing laws, and table installation.
+  ordered fold, concrete G2 reader and subgroup test, and Boolean word encoding
+  are supplied
+  (§§3–5 and 7). The complete standalone action still needs a concrete
+  ECPAIRING G1 reader and subgroup check, pairing laws, and table installation.
 
 - **Standalone BLS12-381 MSM composition (Q136):** The standalone
   entries and complete source-fold equations are supplied (§§3–7).
