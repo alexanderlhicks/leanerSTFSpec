@@ -235,8 +235,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 ### [`EthCurve`](modules/EthCurve.md)
 
-- **BLS12-381 compressed points (R9).** The compression diagnostic carrier
-  is supplied in §§3–5. The executable decoder and key validator remain open.
+- **BLS12-381 compressed points (R9).** The supplied compression diagnostics
+  and the private G1 reference cover decoding and key validation on exact
+  48-byte inputs over natural-reference residues. The public `ByteArray`
+  decoder and key validator, concrete backend correspondence, general G2
+  decoding and executable KZG integration remain open.
 
 - **ECDSA operations.** Sections 3–5 supply the signature error carrier,
   direct secp256k1 recovery, and raw P-256 predicate and verification
@@ -1470,8 +1473,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   supplies the checked pair in R-TOP-2 and returns the successful preparation
   unchanged. The private checked router passes the reached creation and call
   inputs to the supplied frame executor. It returns the entry or prepared paid
-  set with the projected result. Bind the concrete certified fetch and prove
-  the pinned ordinary and system caller projections with the reached reads
+  set with the projected result. The private fetch adapter supplies the byte
+  and result routing. Bind the concrete instruction proofs and prove the
+  pinned ordinary and system caller projections with the reached reads
   and restored State. Q137 specifies the returned set at the call boundary.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the

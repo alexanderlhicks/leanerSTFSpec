@@ -1009,10 +1009,10 @@ structure Envelope where
 | `Envelope` | record of `Nat` | itself | none | immutable | — |
 
 Q84 support takes exactly 20/32 digit steps from complete bounded numeric observers.
-It builds no intermediate byte sequence; bignum shifts, callbacks and boxing may
-allocate. HashSet/HashMap expected costs additionally require suitable distributions
-and the caller's ownership discipline (ARCHITECTURE §5.0). No bound on aggregate
-construction, collisions, resizing, retention or cleanup is discharged here.
+The pinned native Lean compiler specializes the fold for both widths, with direct
+byte-step calls and an unboxed accumulator. Bignum shifts can allocate. Expected
+HashSet and HashMap costs depend on key distribution and the caller's ownership
+discipline (ARCHITECTURE §5.0). C1 measurement scope is recorded in REVIEW §7.5.
 
 **Representation note (D2).** `BitVec` provides numeric comparison; conversions
 still need cost measurements at the consumed widths. The representation must keep

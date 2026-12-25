@@ -462,10 +462,16 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 
 | Pinned EELS source | Lean declaration | Domain, effects and ordered failures |
 |---|---|---|
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:438–448` | Private `fetchCertifiedOpcode` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Read the byte at the opening PC. At end of code return the stopped frame with empty output. At an invalid byte halt with its exact byte. A recognized opcode runs its supplied certified instruction once and transports the result, reached world and local proofs to the scheduler. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:339–392,414–469` and `src/ethereum/forks/amsterdam/vm/instructions/system.py:133–185,402–462` | Private `runExplicitBudgetFrame`, `runExplicitBudgetCall` and `runExplicitBudgetCreation` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Run a supplied certified fetch with an explicit budget. A continuing frame and a resumed parent use the remaining parent fuel. The reached ordinary child fetch starts with a fresh budget from its entry meter. CALL uses the selected precompile result or ordinary message settlement. CREATE uses the prepared init frame, inner settlement and outer deposit or rollback before parent resume. The fetch certifies preservation of baseline and committed spill and provides the reached CALL copied-window proof. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:261–321,339–392,414–469` | Private `explicitBudgetTopExecution` and `explicitBudgetTop` in the same module | Supply frame execution to the checked top router. Calculate its first budget from the reached opening meter and forward its terminal baseline equality to the projector. The checked router retains its existing preparation, settlement and failure routing. |
 
 ## 4. Tests
+
+- **Certified fetch adapter.** Same-file controls exercise end of code, an
+  invalid byte and a selected opcode. They check the terminal output and meter,
+  the exact invalid byte and the producer trace. End of code and the invalid
+  byte have an empty producer trace. The selected opcode records one call.
 
 - **Private scheduler.** Same-file controls supply terminal, next and CALL
   actions and record the depth, PC and six meter fields for each fetch.
@@ -615,8 +621,10 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   and empty success. Enabled success and denial use one provider call
   after both account reads, with the original input and all six meter
   fields. Denial restores the saved writes and keeps the local frame log.
-  An underfunded transfer stops after the sender read. Two disabled
-  frames distinguish the F11 postcondition from the return-grant bound.
+  An underfunded transfer stops after the sender read. The balance and
+  read-order proofs use equations of the public State actions and the U256
+  observer laws. Two disabled frames distinguish the F11 postcondition
+  from the return-grant bound.
 
 - **Private selected top output (R-TOP-3).** The same module checks every
   output field on disabled success and enabled success and halt. The
@@ -627,8 +635,9 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   An ordinary miss keeps its reached frame and snapshot and produces no
   selected output, even with a negative opening refund. Separate raw
   controls distinguish both selected refund faults from this absence
-  and check negative signed usage. They do not establish which raw
-  meters actual top preparation can produce.
+  and check negative signed usage. The fitting-refund controls use
+  `projectTopLevelOutput_ok` for the complete selected output. The
+  raw cases leave the reachability of their meters to top preparation.
 
 - **Signed STOP transaction.** `GoldenStopTransactionControls.lean` checks the
   Amsterdam EEST `test_existing_account_no_refund` transaction through sender
@@ -1057,6 +1066,15 @@ inner snapshot for settlement and the outer snapshot for deposit and rollback.
 Internal failures and VM faults end the action in their existing channels. The
 private supplied-fetch scheduler below can serve as the recursive provider. The
 concrete fetch, public checked entry and trace binding remain open.
+
+**Private certified fetch adapter (supplied).** A supplied instruction action
+returns the existing `StepResult` and a proof that its reached meter retains
+the opening baseline and committed spill. CALL also provides the F10 copied
+window proof for every child output. `fetchCertifiedOpcode` handles end of
+code and invalid bytes locally and translates the six result constructors
+to the scheduler carrier. Under `LawfulMonad`, the whole action erases to
+`step` when each supplied producer erases to `opImplementation`. Concrete
+instruction producers remain open.
 
 **Private scheduler for a certified fetch (supplied).** The fetch certifies
 that each terminal, continuing or held frame retains its opening baseline and
@@ -1552,8 +1570,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   supplies the checked pair in R-TOP-2 and returns the successful preparation
   unchanged. The private checked router passes the reached creation and call
   inputs to the supplied frame executor. It returns the entry or prepared paid
-  set with the projected result. Bind the concrete certified fetch and prove
-  the pinned ordinary and system caller projections with the reached reads
+  set with the projected result. The private fetch adapter supplies the byte
+  and result routing. Bind the concrete instruction proofs and prove the
+  pinned ordinary and system caller projections with the reached reads
   and restored State. Q137 specifies the returned set at the call boundary.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the

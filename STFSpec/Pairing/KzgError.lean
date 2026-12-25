@@ -8,6 +8,7 @@ import STFSpec.Curve.CompressError
 # KZG validation errors
 
 Library `EthPairing`. The diagnostics for the byte validators in EthPairing R5 and R6.
+Spec guidance: `STFSpec/informal/modules/EthPairing.md` R5 and R6.
 -/
 
 namespace STFSpec.Pairing.Kzg

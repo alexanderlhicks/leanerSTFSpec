@@ -441,7 +441,7 @@ private def observationHashByte (width value i : Nat) : UInt8 :=
 private def observationHashStep (acc : UInt64) (byte : UInt8) : UInt64 :=
   (acc ^^^ byte.toUInt64) * 1099511628211
 
-private def observationHashFold (step : Nat → UInt64 → UInt64) :
+@[specialize] private def observationHashFold (step : Nat → UInt64 → UInt64) :
     Nat → Nat → UInt64 → UInt64
   | 0, _, acc => acc
   | remaining + 1, i, acc => observationHashFold step remaining (i + 1) (step i acc)
@@ -463,8 +463,8 @@ def tableHashReference (x : Bytes32) : UInt64 :=
   ((List.range 32).map (observationHashByte 32 x.toNat)).foldl
     observationHashStep 14695981039346656037
 
-/-- Structural streaming table support, without an intermediate byte list or buffer.
-Nat shifts, callbacks and UInt64 boxing may allocate. -/
+/-- Stream the digits through the specialized fold with an unboxed accumulator in
+the pinned native build. Nat shifts can allocate. -/
 def tableHash (x : Bytes32) : UInt64 :=
   observationHashFold (fun i acc ↦ observationHashStep acc (observationHashByte 32 x.toNat i))
     32 0 14695981039346656037
@@ -613,8 +613,8 @@ def tableHashReference (x : Address) : UInt64 :=
   ((List.range 20).map (observationHashByte 20 x.toNat)).foldl
     observationHashStep 14695981039346656037
 
-/-- Structural streaming table support, without an intermediate byte list or buffer.
-Nat shifts, callbacks and UInt64 boxing may allocate. -/
+/-- Stream the digits through the specialized fold with an unboxed accumulator in
+the pinned native build. Nat shifts can allocate. -/
 def tableHash (x : Address) : UInt64 :=
   observationHashFold (fun i acc ↦ observationHashStep acc (observationHashByte 20 x.toNat i))
     20 0 14695981039346656037
