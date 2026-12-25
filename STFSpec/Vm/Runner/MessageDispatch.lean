@@ -6673,4 +6673,377 @@ private def checkStackTailDelegation : Bool := Id.run do
 
 end CertifiedStackTail
 
+section CertifiedContextWords
+
+open STFSpec.Vm.Instructions (Ops Handler opImplementation address origin caller callvalue coinbase timestamp
+  prevRandao chainId slotNumber
+  address_run_oog address_run_overflow address_run_success
+  origin_run_oog origin_run_overflow origin_run_success
+  caller_run_oog caller_run_overflow caller_run_success
+  callvalue_run_oog callvalue_run_overflow callvalue_run_success
+  coinbase_run_oog coinbase_run_overflow coinbase_run_success
+  timestamp_run_oog timestamp_run_overflow timestamp_run_success
+  prevRandao_run_oog prevRandao_run_overflow prevRandao_run_success
+  chainId_run_oog chainId_run_overflow chainId_run_success
+  slotNumber_run_oog slotNumber_run_overflow slotNumber_run_success)
+
+private inductive ContextWordOp where
+  | address | origin | caller | callvalue | coinbase | timestamp | prevRandao | chainId | slotNumber
+
+private def contextWordOp : Ops → Option ContextWordOp
+  | .address => some .address
+  | .origin => some .origin
+  | .caller => some .caller
+  | .callvalue => some .callvalue
+  | .coinbase => some .coinbase
+  | .timestamp => some .timestamp
+  | .prevrandao => some .prevRandao
+  | .chainid => some .chainId
+  | .slotnum => some .slotNumber
+  | _ => none
+
+private def contextWordPrice (ctx : FrameCtx) : ContextWordOp → Nat
+  | .address => ctx.config.costs.opcodeAddress
+  | .origin => ctx.config.costs.opcodeOrigin
+  | .caller => ctx.config.costs.opcodeCaller
+  | .callvalue => ctx.config.costs.opcodeCallValue
+  | .coinbase => ctx.config.costs.opcodeCoinbase
+  | .timestamp => ctx.config.costs.opcodeTimestamp
+  | .prevRandao => ctx.config.costs.opcodePrevRandao
+  | .chainId => ctx.config.costs.opcodeChainId
+  | .slotNumber => ctx.config.costs.opcodeSlotNum
+
+private def contextWordValue (ctx : FrameCtx) : ContextWordOp → U256
+  | .address => ctx.currentTarget.toU256
+  | .origin => ctx.txEnv.origin.toU256
+  | .caller => ctx.caller.toU256
+  | .callvalue => ctx.value
+  | .coinbase => ctx.blockEnv.coinbase.toU256
+  | .timestamp => ctx.blockEnv.time
+  | .prevRandao => U256.ofBeBytes32 ctx.blockEnv.prevRandao
+  | .chainId => U256.ofNat ctx.blockEnv.chainId.toNat
+  | .slotNumber => U256.ofNat ctx.blockEnv.slotNumber.toNat
+
+private def contextWordHandler {m : Type → Type} [Monad m] : ContextWordOp → Handler m
+  | .address => address
+  | .origin => origin
+  | .caller => caller
+  | .callvalue => callvalue
+  | .coinbase => coinbase
+  | .timestamp => timestamp
+  | .prevRandao => prevRandao
+  | .chainId => chainId
+  | .slotNumber => slotNumber
+
+/-- Charge the selected execution price, then check capacity and push one context word. -/
+private def certifyContextWord (ctx : FrameCtx) (opening : Frame) (selected : ContextWordOp) :
+    {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  match charged : chargeGas opening.gasMeter (contextWordPrice ctx selected) with
+  | .error fault => ⟨.halt opening fault, ⟨rfl, rfl⟩⟩
+  | .ok meter =>
+    have same := (certifiedPushCharge _ _ _ charged).2
+    have baseline := congrArg GasMeter.stateGasBaseline same
+    have committed := congrArg GasMeter.stateGasCommittedSpill same
+    let paid := { opening with gasMeter := meter }
+    if full : opening.stack.size = 1024 then
+      ⟨.halt paid .stackOverflow, ⟨baseline, committed⟩⟩
+    else
+      let word := contextWordValue ctx selected
+      match pushed : opening.stack.push word with
+      | .error fault => False.elim (full ((Stack.push_eq_error_iff opening.stack word fault).mp pushed).1)
+      | .ok stack => ⟨.continue { paid with pc := opening.pc + 1, stack }, ⟨baseline, committed⟩⟩
+
+private theorem certifyContextWord_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening : Frame) (selected : ContextWordOp) :
+    Subtype.val <$> (pure (certifyContextWord ctx opening selected) : VmM m _) =
+      contextWordHandler selected ctx opening := by
+  rw [map_pure]
+  funext world
+  change pure (.ok ((certifyContextWord ctx opening selected).val, world)) =
+    ((contextWordHandler selected ctx opening).run world).run
+  unfold certifyContextWord
+  split
+  · rename_i fault charged
+    obtain ⟨short, rfl⟩ := (chargeGas_eq_error_iff _ _ _).mp charged
+    cases selected with
+    | address => exact (address_run_oog ctx opening world short).symm
+    | origin => exact (origin_run_oog ctx opening world short).symm
+    | caller => exact (caller_run_oog ctx opening world short).symm
+    | callvalue => exact (callvalue_run_oog ctx opening world short).symm
+    | coinbase => exact (coinbase_run_oog ctx opening world short).symm
+    | timestamp => exact (timestamp_run_oog ctx opening world short).symm
+    | prevRandao => exact (prevRandao_run_oog ctx opening world short).symm
+    | chainId => exact (chainId_run_oog ctx opening world short).symm
+    | slotNumber => exact (slotNumber_run_oog ctx opening world short).symm
+  · rename_i meter charged
+    obtain ⟨enough, same⟩ := certifiedPushCharge _ _ _ charged
+    subst meter
+    by_cases full : opening.stack.size = 1024
+    · simp only [dite_eq_left full]
+      cases selected with
+      | address => exact (address_run_overflow ctx opening world enough full).symm
+      | origin => exact (origin_run_overflow ctx opening world enough full).symm
+      | caller => exact (caller_run_overflow ctx opening world enough full).symm
+      | callvalue => exact (callvalue_run_overflow ctx opening world enough full).symm
+      | coinbase => exact (coinbase_run_overflow ctx opening world enough full).symm
+      | timestamp => exact (timestamp_run_overflow ctx opening world enough full).symm
+      | prevRandao => exact (prevRandao_run_overflow ctx opening world enough full).symm
+      | chainId => exact (chainId_run_overflow ctx opening world enough full).symm
+      | slotNumber => exact (slotNumber_run_overflow ctx opening world enough full).symm
+    · have bounded := Stack.size_le opening.stack
+      have space : opening.stack.size < 1024 := by omega
+      let paid := { opening.gasMeter with gasLeft := opening.gasMeter.gasLeft - contextWordPrice ctx selected }
+      have success : ∃ stack : Stack,
+          opening.stack.push (contextWordValue ctx selected) = .ok stack ∧
+          stack.toList = contextWordValue ctx selected :: opening.stack.toList ∧
+          ((contextWordHandler selected ctx opening).run world).run =
+            pure (.ok (StepResult.continue { opening with stack, pc := opening.pc + 1, gasMeter := paid },
+              world)) := by
+        cases selected with
+        | address => exact address_run_success ctx opening world enough space
+        | origin => exact origin_run_success ctx opening world enough space
+        | caller => exact caller_run_success ctx opening world enough space
+        | callvalue => exact callvalue_run_success ctx opening world enough space
+        | coinbase => exact coinbase_run_success ctx opening world enough space
+        | timestamp => exact timestamp_run_success ctx opening world enough space
+        | prevRandao => exact prevRandao_run_success ctx opening world enough space
+        | chainId => exact chainId_run_success ctx opening world enough space
+        | slotNumber => exact slotNumber_run_success ctx opening world enough space
+      obtain ⟨_, pushed, _, reached⟩ := success
+      rw [reached]
+      simp only [dite_eq_right full]
+      split
+      · rename_i fault rejected
+        rw [pushed] at rejected
+        contradiction
+      · rename_i stack written
+        have same := Except.ok.inj (written.symm.trans pushed)
+        subst stack
+        rfl
+
+private theorem contextWordOp_action {m : Type → Type} [Monad m] [KeccakQuery m]
+    (op : Ops) (selected : ContextWordOp) (ctx : FrameCtx) (opening : Frame)
+    (found : contextWordOp op = some selected) :
+    opImplementation (m := m) op ctx opening = contextWordHandler selected ctx opening := by
+  cases op <;> simp only [contextWordOp] at found <;> cases found <;> rfl
+
+/-- Add the nine context word handlers to the existing owner-local overrides. -/
+private def contextWordOverrides {m : Type → Type} [Monad m] : PartialCertifiedInstruction m :=
+  fun op ctx opening ↦
+    match contextWordOp op with
+    | some selected => some (pure (certifyContextWord ctx opening selected))
+    | none => stackTailOverrides op ctx opening
+
+private theorem contextWordOverrideDomain {m : Type → Type} [Monad m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    (contextWordOverrides (m := m) op ctx opening).isSome =
+      ((stackTailOverrides (m := m) op ctx opening).isSome ||
+        [0x30, 0x32, 0x33, 0x34, 0x41, 0x42, 0x44, 0x46, 0x4b].contains op.toByte) := by
+  cases op <;> rfl
+
+private theorem contextWordOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame)
+    (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
+    (found : contextWordOverrides op ctx opening = some action) :
+    Subtype.val <$> action = opImplementation op ctx opening := by
+  cases selected : contextWordOp op with
+  | none =>
+    exact stackTailOverrides_erases op ctx opening action
+      (by simpa only [contextWordOverrides, selected] using found)
+  | some chosen =>
+    simp only [contextWordOverrides, selected, Option.some.injEq] at found
+    rw [← found, certifyContextWord_erases, contextWordOp_action op chosen ctx opening selected]
+
+private theorem contextWordFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m)
+    (otherwise : ∀ op ctx opening, contextWordOverrides (m := m) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> fetchCertifiedOpcode
+      (overrideCertifiedInstruction contextWordOverrides fallback) ctx opening = step ctx opening :=
+  fetchCertifiedOpcode_erases _
+    (overrideCertifiedInstruction_erases contextWordOverrides fallback contextWordOverrides_erases otherwise)
+    ctx opening
+
+private theorem contextWordFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
+    (fallback : CertifiedInstruction (StateM σ))
+    (otherwise : ∀ op ctx opening, contextWordOverrides (m := StateM σ) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
+    (((step ctx opening).run world).run).run cache =
+      let (reply, reachedCache) := ((((fetchCertifiedOpcode
+        (overrideCertifiedInstruction contextWordOverrides fallback) ctx opening).run world).run).run cache)
+      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld), reachedCache) := by
+  have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) ↦
+    (((action.run world).run).run cache)) (contextWordFetchErases fallback otherwise ctx opening)
+  simp only [StateT.run_map, ExceptT.run_map] at run
+  exact run.symm
+
+
+private local instance : KeccakQuery Probe where
+  keccak _ := pure HashConsts.literals.emptyCodeHash
+
+private def contextWordTestContext (byte : UInt8) (blank custom : Bool) : FrameCtx :=
+  let base := pushTestContext [0x00, 0x5b, 0x7f, byte]
+  let choose (n : Nat) := if blank then 0 else n
+  let costs := { base.config.costs with
+    opcodeAddress := if custom then 3 else 2
+    opcodeOrigin := if custom then 5 else 2
+    opcodeCaller := if custom then 7 else 2
+    opcodeCallValue := if custom then 11 else 2
+    opcodeCoinbase := if custom then 13 else 2
+    opcodeTimestamp := if custom then 17 else 2
+    opcodePrevRandao := if custom then 19 else 2
+    opcodeChainId := if custom then 23 else 2
+    opcodeSlotNum := if custom then 29 else 2
+    opcodePop := 4 }
+  { base with
+    config.costs := costs
+    currentTarget := Address.ofNat (choose (2^159 + 0x1af))
+    caller := Address.ofNat (choose (2^160 - 0x42))
+    value := U256.ofNat (choose (2^256 - 3))
+    txEnv.origin := Address.ofNat (choose 0x0203040b)
+    txEnv.value := U256.ofNat 97
+    blockEnv.coinbase := Address.ofNat (choose (2^152 + 0xb3))
+    blockEnv.time := U256.ofNat (choose (2^255 + 0x812))
+    blockEnv.prevRandao := FixedBytes.ofNat (choose (2^248 + 2^97 + 0x10))
+    blockEnv.chainId := U64.ofNat (choose (2^63 + 5))
+    blockEnv.slotNumber := U64.ofNat (choose (2^64 - 1))
+    blockEnv.number := 117
+    blockEnv.blockGasLimit := 900 }
+
+private def contextTestWords (depth : Nat) : List Nat :=
+  (List.range depth).map (· + 19)
+
+private def checkContextWordFetch (byte : UInt8) (gas depth : Nat) (blank custom : Bool)
+    (tag reachedPc remaining : Nat) (wanted : List Nat) : Bool := Id.run do
+  let ctx := contextWordTestContext byte blank custom
+  let opening := { jumpTestFrame gas (pushTestStack (contextTestWords depth)) with
+    pc := 3, gasMeter := ⟨gas, 31, 37, -3, 7, 11⟩ }
+  let target := { jumpTestFrame remaining (pushTestStack wanted) with
+    pc := reachedPc, gasMeter := ⟨remaining, 31, 37, -3, 7, 11⟩ }
+  let world := testInitial 20
+  let cache := [([0xff], meterFields opening.gasMeter)]
+  let certified := fetchCertifiedOpcode
+    (overrideCertifiedInstruction contextWordOverrides (overrideProbe true))
+  let (reply, reachedCache) := (((certified ctx opening).run world).run).run cache
+  let (raw, rawCache) := (((step ctx opening).run world).run).run cache
+  match reply, raw with
+  | .ok (selected, after), .ok (result, rawWorld) =>
+    let expected := some (tag, jumpTestFrameModel target)
+    fixedStackTestModel (eraseOpcode selected) == expected &&
+      fixedStackTestModel result == expected &&
+      jumpTestWorldModel after == jumpTestWorldModel world &&
+      jumpTestWorldModel rawWorld == jumpTestWorldModel world &&
+      reachedCache == cache && rawCache == cache
+  | _, _ => false
+
+#guard checkContextWordFetch 0x30 2 0 false false 0 4 0
+  (0x80000000000000000000000000000000000001af :: contextTestWords 0)
+#guard checkContextWordFetch 0x30 11 3 false false 0 4 9
+  (0x80000000000000000000000000000000000001af :: contextTestWords 3)
+#guard checkContextWordFetch 0x30 2 1023 false false 0 4 0
+  (0x80000000000000000000000000000000000001af :: contextTestWords 1023)
+#guard checkContextWordFetch 0x30 8 1024 false false 3 3 6 (contextTestWords 1024)
+#guard checkContextWordFetch 0x30 1 1024 false false 1 3 1 (contextTestWords 1024)
+#guard checkContextWordFetch 0x30 2 1 true false 0 4 0 (0x0 :: contextTestWords 1)
+#guard checkContextWordFetch 0x32 2 0 false false 0 4 0 (0x203040b :: contextTestWords 0)
+#guard checkContextWordFetch 0x32 11 3 false false 0 4 9 (0x203040b :: contextTestWords 3)
+#guard checkContextWordFetch 0x32 2 1023 false false 0 4 0 (0x203040b :: contextTestWords 1023)
+#guard checkContextWordFetch 0x32 8 1024 false false 3 3 6 (contextTestWords 1024)
+#guard checkContextWordFetch 0x32 1 1024 false false 1 3 1 (contextTestWords 1024)
+#guard checkContextWordFetch 0x32 2 1 true false 0 4 0 (0x0 :: contextTestWords 1)
+#guard checkContextWordFetch 0x33 2 0 false false 0 4 0
+  (0xffffffffffffffffffffffffffffffffffffffbe :: contextTestWords 0)
+#guard checkContextWordFetch 0x33 11 3 false false 0 4 9
+  (0xffffffffffffffffffffffffffffffffffffffbe :: contextTestWords 3)
+#guard checkContextWordFetch 0x33 2 1023 false false 0 4 0
+  (0xffffffffffffffffffffffffffffffffffffffbe :: contextTestWords 1023)
+#guard checkContextWordFetch 0x33 8 1024 false false 3 3 6 (contextTestWords 1024)
+#guard checkContextWordFetch 0x33 1 1024 false false 1 3 1 (contextTestWords 1024)
+#guard checkContextWordFetch 0x33 2 1 true false 0 4 0 (0x0 :: contextTestWords 1)
+#guard checkContextWordFetch 0x34 2 0 false false 0 4 0
+  (0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffd :: contextTestWords 0)
+#guard checkContextWordFetch 0x34 11 3 false false 0 4 9
+  (0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffd :: contextTestWords 3)
+#guard checkContextWordFetch 0x34 2 1023 false false 0 4 0
+  (0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffd :: contextTestWords 1023)
+#guard checkContextWordFetch 0x34 8 1024 false false 3 3 6 (contextTestWords 1024)
+#guard checkContextWordFetch 0x34 1 1024 false false 1 3 1 (contextTestWords 1024)
+#guard checkContextWordFetch 0x34 2 1 true false 0 4 0 (0x0 :: contextTestWords 1)
+#guard checkContextWordFetch 0x41 2 0 false false 0 4 0
+  (0x1000000000000000000000000000000000000b3 :: contextTestWords 0)
+#guard checkContextWordFetch 0x41 11 3 false false 0 4 9
+  (0x1000000000000000000000000000000000000b3 :: contextTestWords 3)
+#guard checkContextWordFetch 0x41 2 1023 false false 0 4 0
+  (0x1000000000000000000000000000000000000b3 :: contextTestWords 1023)
+#guard checkContextWordFetch 0x41 8 1024 false false 3 3 6 (contextTestWords 1024)
+#guard checkContextWordFetch 0x41 1 1024 false false 1 3 1 (contextTestWords 1024)
+#guard checkContextWordFetch 0x41 2 1 true false 0 4 0 (0x0 :: contextTestWords 1)
+#guard checkContextWordFetch 0x42 2 0 false false 0 4 0
+  (0x8000000000000000000000000000000000000000000000000000000000000812 :: contextTestWords 0)
+#guard checkContextWordFetch 0x42 11 3 false false 0 4 9
+  (0x8000000000000000000000000000000000000000000000000000000000000812 :: contextTestWords 3)
+#guard checkContextWordFetch 0x42 2 1023 false false 0 4 0
+  (0x8000000000000000000000000000000000000000000000000000000000000812 :: contextTestWords 1023)
+#guard checkContextWordFetch 0x42 8 1024 false false 3 3 6 (contextTestWords 1024)
+#guard checkContextWordFetch 0x42 1 1024 false false 1 3 1 (contextTestWords 1024)
+#guard checkContextWordFetch 0x42 2 1 true false 0 4 0 (0x0 :: contextTestWords 1)
+#guard checkContextWordFetch 0x44 2 0 false false 0 4 0
+  (0x100000000000000000000000000000000000002000000000000000000000010 :: contextTestWords 0)
+#guard checkContextWordFetch 0x44 11 3 false false 0 4 9
+  (0x100000000000000000000000000000000000002000000000000000000000010 :: contextTestWords 3)
+#guard checkContextWordFetch 0x44 2 1023 false false 0 4 0
+  (0x100000000000000000000000000000000000002000000000000000000000010 :: contextTestWords 1023)
+#guard checkContextWordFetch 0x44 8 1024 false false 3 3 6 (contextTestWords 1024)
+#guard checkContextWordFetch 0x44 1 1024 false false 1 3 1 (contextTestWords 1024)
+#guard checkContextWordFetch 0x44 2 1 true false 0 4 0 (0x0 :: contextTestWords 1)
+#guard checkContextWordFetch 0x46 2 0 false false 0 4 0 (0x8000000000000005 :: contextTestWords 0)
+#guard checkContextWordFetch 0x46 11 3 false false 0 4 9 (0x8000000000000005 :: contextTestWords 3)
+#guard checkContextWordFetch 0x46 2 1023 false false 0 4 0 (0x8000000000000005 :: contextTestWords 1023)
+#guard checkContextWordFetch 0x46 8 1024 false false 3 3 6 (contextTestWords 1024)
+#guard checkContextWordFetch 0x46 1 1024 false false 1 3 1 (contextTestWords 1024)
+#guard checkContextWordFetch 0x46 2 1 true false 0 4 0 (0x0 :: contextTestWords 1)
+#guard checkContextWordFetch 0x4b 2 0 false false 0 4 0 (0xffffffffffffffff :: contextTestWords 0)
+#guard checkContextWordFetch 0x4b 11 3 false false 0 4 9 (0xffffffffffffffff :: contextTestWords 3)
+#guard checkContextWordFetch 0x4b 2 1023 false false 0 4 0 (0xffffffffffffffff :: contextTestWords 1023)
+#guard checkContextWordFetch 0x4b 8 1024 false false 3 3 6 (contextTestWords 1024)
+#guard checkContextWordFetch 0x4b 1 1024 false false 1 3 1 (contextTestWords 1024)
+#guard checkContextWordFetch 0x4b 2 1 true false 0 4 0 (0x0 :: contextTestWords 1)
+
+#guard checkContextWordFetch 0x30 3 2 false true 0 4 0 ((2^159 + 0x1af) :: contextTestWords 2)
+#guard checkContextWordFetch 0x32 5 2 false true 0 4 0 (0x0203040b :: contextTestWords 2)
+#guard checkContextWordFetch 0x33 7 2 false true 0 4 0 ((2^160 - 0x42) :: contextTestWords 2)
+#guard checkContextWordFetch 0x34 11 2 false true 0 4 0 ((2^256 - 3) :: contextTestWords 2)
+#guard checkContextWordFetch 0x41 13 2 false true 0 4 0 ((2^152 + 0xb3) :: contextTestWords 2)
+#guard checkContextWordFetch 0x42 17 2 false true 0 4 0 ((2^255 + 0x812) :: contextTestWords 2)
+#guard checkContextWordFetch 0x44 19 2 false true 0 4 0 ((2^248 + 2^97 + 0x10) :: contextTestWords 2)
+#guard checkContextWordFetch 0x46 23 2 false true 0 4 0 ((2^63 + 5) :: contextTestWords 2)
+#guard checkContextWordFetch 0x4b 29 2 false true 0 4 0 ((2^64 - 1) :: contextTestWords 2)
+#guard checkContextWordFetch 0x46 23 1024 false true 3 3 0 (contextTestWords 1024)
+#guard checkContextWordFetch 0x4b 28 1024 false true 1 3 28 (contextTestWords 1024)
+#guard checkContextWordFetch 0x50 4 2 false true 0 4 0 [20]
+
+private def checkContextWordDelegation (byte : UInt8) : Bool := Id.run do
+  let ctx := contextWordTestContext byte false true
+  let opening := { jumpTestFrame 19 Stack.empty with pc := 3, gasMeter := ⟨19, 31, 37, -3, 7, 11⟩ }
+  let initial := testInitial 20
+  let run (fault : Bool) :=
+    fetchCertifiedOpcode (overrideCertifiedInstruction contextWordOverrides (overrideProbe fault))
+  let cache := [([0xff], meterFields opening.gasMeter)]
+  let reached := cache ++ [([0, 3], meterFields opening.gasMeter)]
+  let (success, successCache) := ((((run false) ctx opening).run initial).run).run cache
+  let (failure, failureCache) := ((((run true) ctx opening).run initial).run).run cache
+  match success, failure with
+  | .ok (selected, after), .error (.u256Overflow .refundCounter) =>
+    jumpTestStepModel (eraseOpcode selected) == some (4, jumpTestFrameModel opening, [byte]) &&
+      jumpTestWorldModel after == jumpTestWorldModel initial &&
+      successCache == reached && failureCache == reached
+  | _, _ => false
+
+#guard checkContextWordDelegation 0x43
+#guard checkContextWordDelegation 0x45
+
+end CertifiedContextWords
+
 end STFSpec.Vm.Runner.Internal
