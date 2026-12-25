@@ -6132,4 +6132,545 @@ private def checkWordComparisonFetch (byte : UInt8) (gas : Nat) (words : List Na
   0 2 0 (115792089237316195423570985008687907853269984665640564039457584007913129639935 :: List.replicate 1023 41)
 
 end CertifiedWordComparisons
+
+section CertifiedStackTail
+
+open STFSpec.Vm.Instructions (Ops Handler opImplementation pop dupn swapn exchange
+  pop_run_empty pop_run_oog pop_run_success
+  dupn_run_oog dupn_run_invalid dupn_run_underflow dupn_run_overflow dupn_run_success
+  swapn_run_oog swapn_run_invalid swapn_run_underflow swapn_run_success
+  exchange_run_oog exchange_run_invalid exchange_run_underflow exchange_run_success)
+
+/-- Check the entry stack before taking the top word. Charge only after the pop. -/
+private def certifyPop (ctx : FrameCtx) (opening : Frame) :
+    {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  if empty : opening.stack.size = 0 then
+    ⟨.halt opening .stackUnderflow, ⟨rfl, rfl⟩⟩
+  else
+    match popped : opening.stack.pop with
+    | .error fault => False.elim (wordPopNotError opening.stack fault empty popped)
+    | .ok (_, stack) =>
+      match charged : chargeGas opening.gasMeter ctx.config.costs.opcodePop with
+      | .error fault => ⟨.halt { opening with stack } fault, ⟨rfl, rfl⟩⟩
+      | .ok paid =>
+        have same := (certifiedPushCharge _ _ _ charged).2
+        have baseline := congrArg GasMeter.stateGasBaseline same
+        have committed := congrArg GasMeter.stateGasCommittedSpill same
+        ⟨.continue { opening with pc := opening.pc + 1, stack, gasMeter := paid }, ⟨baseline, committed⟩⟩
+
+private theorem certifyPop_val (ctx : FrameCtx) (opening : Frame) :
+    (certifyPop ctx opening).val =
+      match opening.stack.pop with
+      | .error fault => .halt opening fault
+      | .ok (_, stack) =>
+        match chargeGas opening.gasMeter ctx.config.costs.opcodePop with
+        | .error fault => .halt { opening with stack } fault
+        | .ok meter => .continue { opening with pc := opening.pc + 1, stack, gasMeter := meter } := by
+  unfold certifyPop
+  split
+  · rename_i empty
+    rw [wordStackEmpty opening.stack empty]
+  · rename_i nonempty
+    split
+    · rename_i fault popped
+      exact False.elim (wordPopNotError opening.stack fault nonempty popped)
+    · rename_i word stack popped
+      simp only [popped]
+      split
+      · rename_i fault charged
+        rw [charged]
+      · rename_i meter charged
+        conv => rhs; rw [charged]
+
+private theorem certifyPop_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> (pure (certifyPop ctx opening) : VmM m _) = pop ctx opening := by
+  rw [map_pure]
+  funext world
+  change pure (.ok ((certifyPop ctx opening).val, world)) = ((pop ctx opening).run world).run
+  rw [certifyPop_val]
+  cases shape : opening.stack.toList with
+  | nil =>
+    rw [pop_run_empty ctx opening world shape]
+    rw [(Stack.pop_eq_error_iff opening.stack .stackUnderflow).2 ⟨shape, rfl⟩]
+  | cons word tail =>
+    by_cases enough : ctx.config.costs.opcodePop ≤ opening.gasMeter.gasLeft
+    · obtain ⟨stack, popped, _, result⟩ := pop_run_success ctx opening world word tail shape enough
+      rw [result]
+      simp only [popped, chargeGas_of_le _ _ enough]
+    · have short := Nat.lt_of_not_ge enough
+      obtain ⟨stack, popped, _, result⟩ := pop_run_oog ctx opening world word tail shape short
+      rw [result]
+      simp only [popped, (chargeGas_eq_error_iff _ _ _).mpr ⟨short, rfl⟩]
+
+private inductive ImmediateStackOp where
+  | dupn | swapn | exchange
+
+private def immediateStackOp : Ops → Option ImmediateStackOp
+  | .dupn => some .dupn
+  | .swapn => some .swapn
+  | .exchange => some .exchange
+  | _ => none
+
+private def immediateStackPrice (ctx : FrameCtx) : ImmediateStackOp → Nat
+  | .dupn => ctx.config.costs.opcodeDupn
+  | .swapn => ctx.config.costs.opcodeSwapn
+  | .exchange => ctx.config.costs.opcodeExchange
+
+private def immediateStackHandler {m : Type → Type} [Monad m] : ImmediateStackOp → Handler m
+  | .dupn => dupn
+  | .swapn => swapn
+  | .exchange => exchange
+
+private theorem immediatePeekNotNone (stack : Stack) (index : Nat) (fits : index < stack.size)
+    (missing : stack.peek? index = none) : False := by
+  rw [Stack.peek?_eq_getElem?, List.getElem?_eq_none_iff, ← Stack.size_eq_length_toList] at missing
+  omega
+
+private theorem immediateSwapNotNone (stack : Stack) (i j : Nat) (fits : max i j < stack.size)
+    (missing : stack.swap? i j = none) : False := by
+  rw [Stack.swap?_eq_none_iff] at missing
+  rw [Nat.max_lt] at fits
+  omega
+
+private def certifyImmediateDup (ctx : FrameCtx) (opening paid : Frame)
+    (kept : SettlementCoordinates opening paid) (index : Nat) :
+    {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  if fits : index < paid.stack.size then
+    if full : paid.stack.size = 1024 then
+      ⟨.halt paid .stackOverflow, kept⟩
+    else
+      match read : paid.stack.peek? index with
+      | none => False.elim (immediatePeekNotNone paid.stack index fits read)
+      | some word =>
+        match pushed : paid.stack.push word with
+        | .error fault => False.elim (full ((Stack.push_eq_error_iff paid.stack word fault).mp pushed).1)
+        | .ok stack => ⟨.continue { paid with pc := paid.pc + 2, stack }, ⟨kept.baseline, kept.committed⟩⟩
+  else
+    ⟨.halt paid .stackUnderflow, kept⟩
+
+private def certifyImmediateSwap (ctx : FrameCtx) (opening paid : Frame)
+    (kept : SettlementCoordinates opening paid) (i j : Nat) :
+    {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  if fits : max i j < paid.stack.size then
+    match swapped : paid.stack.swap? i j with
+    | none => False.elim (immediateSwapNotNone paid.stack i j fits swapped)
+    | some stack => ⟨.continue { paid with pc := paid.pc + 2, stack }, ⟨kept.baseline, kept.committed⟩⟩
+  else
+    ⟨.halt paid .stackUnderflow, kept⟩
+
+/-- An optional byte lookup followed by zero padding implements the exact Q91 Nat window of width one. -/
+private def certifyPaidImmediate (ctx : FrameCtx) (opening paid : Frame)
+    (kept : SettlementCoordinates opening paid) :
+    ImmediateStackOp → {result : StepResult ctx // OpcodeCoordinates opening result}
+  | .dupn =>
+    match decodeSingle ((ctx.code[paid.pc + 1]?).getD 0) with
+    | .error fault => ⟨.halt paid fault, kept⟩
+    | .ok depth => certifyImmediateDup ctx opening paid kept (depth - 1)
+  | .swapn =>
+    match decodeSingle ((ctx.code[paid.pc + 1]?).getD 0) with
+    | .error fault => ⟨.halt paid fault, kept⟩
+    | .ok depth => certifyImmediateSwap ctx opening paid kept 0 depth
+  | .exchange =>
+    match decodePair ((ctx.code[paid.pc + 1]?).getD 0) with
+    | .error fault => ⟨.halt paid fault, kept⟩
+    | .ok (i, j) => certifyImmediateSwap ctx opening paid kept i j
+
+private def certifyImmediateStack (ctx : FrameCtx) (opening : Frame) (selected : ImmediateStackOp) :
+    {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  match charged : chargeGas opening.gasMeter (immediateStackPrice ctx selected) with
+  | .error fault => ⟨.halt opening fault, ⟨rfl, rfl⟩⟩
+  | .ok meter =>
+    have same := (certifiedPushCharge _ _ _ charged).2
+    have baseline := congrArg GasMeter.stateGasBaseline same
+    have committed := congrArg GasMeter.stateGasCommittedSpill same
+    certifyPaidImmediate ctx opening { opening with gasMeter := meter }
+      ⟨baseline, committed⟩ selected
+
+private theorem certifyImmediateStack_paid (ctx : FrameCtx) (opening : Frame) (selected : ImmediateStackOp)
+    (enough : immediateStackPrice ctx selected ≤ opening.gasMeter.gasLeft) :
+    (certifyImmediateStack ctx opening selected).val =
+      (certifyPaidImmediate ctx opening { opening with gasMeter := { opening.gasMeter with
+        gasLeft := opening.gasMeter.gasLeft - immediateStackPrice ctx selected } } ⟨rfl, rfl⟩ selected).val := by
+  unfold certifyImmediateStack
+  split
+  · rename_i fault charged
+    have short := ((chargeGas_eq_error_iff _ _ _).mp charged).1
+    omega
+  · rename_i meter charged
+    have same := (certifiedPushCharge _ _ _ charged).2
+    subst meter
+    rfl
+
+private theorem decodeSingleImmediateFault (byte : UInt8) (fault : ExceptionalHalt)
+    (bad : decodeSingle byte = .error fault) : fault = .invalidParameter := by
+  rw [decodeSingle_eq] at bad
+  split at bad
+  · cases bad
+    rfl
+  · contradiction
+
+private theorem decodePairImmediateFault (byte : UInt8) (fault : ExceptionalHalt)
+    (bad : decodePair byte = .error fault) : fault = .invalidParameter := by
+  rw [decodePair_eq] at bad
+  split at bad
+  · cases bad
+    rfl
+  · contradiction
+
+private theorem certifyImmediateStack_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening : Frame) (selected : ImmediateStackOp) :
+    Subtype.val <$> (pure (certifyImmediateStack ctx opening selected) : VmM m _) =
+      immediateStackHandler selected ctx opening := by
+  rw [map_pure]
+  funext world
+  change pure (.ok ((certifyImmediateStack ctx opening selected).val, world)) =
+    (((immediateStackHandler selected ctx opening).run world).run)
+  by_cases enough : immediateStackPrice ctx selected ≤ opening.gasMeter.gasLeft
+  · rw [certifyImmediateStack_paid ctx opening selected enough]
+    cases selected with
+    | dupn =>
+      simp only [immediateStackPrice, immediateStackHandler] at enough ⊢
+      cases decoded : decodeSingle ((ctx.code[opening.pc + 1]?).getD 0) with
+      | error fault =>
+        have same := decodeSingleImmediateFault _ _ decoded
+        subst fault
+        rw [dupn_run_invalid ctx opening world enough decoded]
+        simp only [certifyPaidImmediate, decoded]
+      | ok depth =>
+        have positive := (decodeSingle_bounds _ _ decoded).1
+        by_cases short : opening.stack.size < depth
+        · have missing : ¬ depth - 1 < opening.stack.size := by omega
+          rw [dupn_run_underflow ctx opening world depth enough decoded short]
+          simp only [certifyPaidImmediate, decoded, certifyImmediateDup, dite_eq_right missing]
+        · have fits : depth - 1 < opening.stack.size := by omega
+          by_cases full : opening.stack.size = 1024
+          · rw [dupn_run_overflow ctx opening world depth enough decoded full]
+            simp only [certifyPaidImmediate, decoded, certifyImmediateDup, dite_eq_left fits, dite_eq_left full]
+          · have bytesBound := opening.stack.size_le
+            have space : opening.stack.size < 1024 := by omega
+            obtain ⟨word, stack, peeked, pushed, _, reached⟩ :=
+              dupn_run_success ctx opening world depth enough decoded (Nat.le_of_not_gt short) space
+            rw [reached]
+            simp only [certifyPaidImmediate, decoded, certifyImmediateDup, dite_eq_left fits, dite_eq_right full]
+            split
+            · rename_i missing
+              rw [peeked] at missing
+              contradiction
+            · rename_i actual read
+              have same := Option.some.inj (read.symm.trans peeked)
+              subst actual
+              split
+              · rename_i fault failed
+                rw [pushed] at failed
+                contradiction
+              · rename_i actual updated
+                have same := Except.ok.inj (updated.symm.trans pushed)
+                subst actual
+                rfl
+    | swapn =>
+      simp only [immediateStackPrice, immediateStackHandler] at enough ⊢
+      cases decoded : decodeSingle ((ctx.code[opening.pc + 1]?).getD 0) with
+      | error fault =>
+        have same := decodeSingleImmediateFault _ _ decoded
+        subst fault
+        rw [swapn_run_invalid ctx opening world enough decoded]
+        simp only [certifyPaidImmediate, decoded]
+      | ok depth =>
+        by_cases fits : depth < opening.stack.size
+        · obtain ⟨stack, _, _, swapped, _, _, _, reached⟩ :=
+            swapn_run_success ctx opening world depth enough decoded fits
+          rw [reached]
+          simp only [certifyPaidImmediate, decoded, certifyImmediateSwap, Nat.zero_max, dite_eq_left fits]
+          split
+          · rename_i failed
+            rw [swapped] at failed
+            contradiction
+          · rename_i actual updated
+            have same := Option.some.inj (updated.symm.trans swapped)
+            subst actual
+            rfl
+        · rw [swapn_run_underflow ctx opening world depth enough decoded (Nat.le_of_not_gt fits)]
+          simp only [certifyPaidImmediate, decoded, certifyImmediateSwap, Nat.zero_max, dite_eq_right fits]
+    | exchange =>
+      simp only [immediateStackPrice, immediateStackHandler] at enough ⊢
+      cases decoded : decodePair ((ctx.code[opening.pc + 1]?).getD 0) with
+      | error fault =>
+        have same := decodePairImmediateFault _ _ decoded
+        subst fault
+        rw [exchange_run_invalid ctx opening world enough decoded]
+        simp only [certifyPaidImmediate, decoded]
+      | ok pair =>
+        obtain ⟨i, j⟩ := pair
+        have ordered := (decodePair_bounds _ _ _ decoded).2.2.1
+        have rightmost : max i j = j := Nat.max_eq_right (Nat.le_of_lt ordered)
+        by_cases fits : j < opening.stack.size
+        · obtain ⟨stack, _, _, swapped, _, _, _, reached⟩ :=
+            exchange_run_success ctx opening world i j enough decoded fits
+          rw [reached]
+          simp only [certifyPaidImmediate, decoded, certifyImmediateSwap, rightmost, dite_eq_left fits]
+          split
+          · rename_i failed
+            rw [swapped] at failed
+            contradiction
+          · rename_i actual updated
+            have same := Option.some.inj (updated.symm.trans swapped)
+            subst actual
+            rfl
+        · rw [exchange_run_underflow ctx opening world i j enough decoded (Nat.le_of_not_gt fits)]
+          simp only [certifyPaidImmediate, decoded, certifyImmediateSwap, rightmost, dite_eq_right fits]
+  · have short := Nat.lt_of_not_ge enough
+    have denied : (certifyImmediateStack ctx opening selected).val = .halt opening .outOfGas := by
+      unfold certifyImmediateStack
+      split
+      · rename_i fault charged
+        have same := ((chargeGas_eq_error_iff _ _ _).mp charged).2
+        subst fault
+        rfl
+      · rename_i meter charged
+        have affordable := (certifiedPushCharge _ _ _ charged).1
+        omega
+    rw [denied]
+    cases selected with
+    | dupn => exact (dupn_run_oog ctx opening world short).symm
+    | swapn => exact (swapn_run_oog ctx opening world short).symm
+    | exchange => exact (exchange_run_oog ctx opening world short).symm
+
+private def stackTailOverrides {m : Type → Type} [Monad m] : PartialCertifiedInstruction m
+  | .pop, ctx, opening => some (pure (certifyPop ctx opening))
+  | op, ctx, opening =>
+    match immediateStackOp op with
+    | some selected => some (pure (certifyImmediateStack ctx opening selected))
+    | none => wordComparisonOverrides op ctx opening
+
+private theorem stackTailOverrideDomain {m : Type → Type} [Monad m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    (stackTailOverrides (m := m) op ctx opening).isSome =
+      ((wordComparisonOverrides (m := m) op ctx opening).isSome ||
+        (decide (op.toByte = 0x50) ||
+          (decide (0xe6 ≤ op.toByte.toNat) && decide (op.toByte.toNat ≤ 0xe8)))) := by
+  cases op <;> rfl
+
+private theorem stackTailOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame)
+    (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
+    (found : stackTailOverrides op ctx opening = some action) :
+    Subtype.val <$> action = opImplementation op ctx opening := by
+  cases op <;>
+    first
+    | exact wordComparisonOverrides_erases _ ctx opening action found
+    | simp only [stackTailOverrides, Option.some.injEq] at found
+      rw [← found, certifyPop_erases]
+      rfl
+    | simp only [stackTailOverrides, immediateStackOp, Option.some.injEq] at found
+      rw [← found, certifyImmediateStack_erases]
+      rfl
+
+private theorem stackTailFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m)
+    (otherwise : ∀ op ctx opening, stackTailOverrides (m := m) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> fetchCertifiedOpcode
+      (overrideCertifiedInstruction stackTailOverrides fallback) ctx opening = step ctx opening :=
+  fetchCertifiedOpcode_erases _
+    (overrideCertifiedInstruction_erases stackTailOverrides fallback stackTailOverrides_erases otherwise)
+    ctx opening
+
+private theorem stackTailFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
+    (fallback : CertifiedInstruction (StateM σ))
+    (otherwise : ∀ op ctx opening, stackTailOverrides (m := StateM σ) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
+    (((step ctx opening).run world).run).run cache =
+      let (reply, reachedCache) :=
+        ((((fetchCertifiedOpcode (overrideCertifiedInstruction stackTailOverrides fallback) ctx opening).run world).run).run cache)
+      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld), reachedCache) := by
+  have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) ↦
+    (((action.run world).run).run cache)) (stackTailFetchErases fallback otherwise ctx opening)
+  simp only [StateT.run_map, ExceptT.run_map] at run
+  exact run.symm
+
+private local instance : KeccakQuery Probe where
+  keccak _ := pure HashConsts.literals.emptyCodeHash
+
+private def stackTailTestModel {ctx : FrameCtx} (result : StepResult ctx) :=
+  match result with
+  | .halt frame .invalidParameter => some (4, jumpTestFrameModel frame)
+  | other => fixedStackTestModel other
+
+private def checkStackTail (wire : List UInt8) (pc gas : Nat) (words : List Nat)
+    (tag reachedPc remaining : Nat) (wanted : List Nat)
+    (popPrice : Nat := 2) (dupnPrice : Nat := 3) (swapnPrice : Nat := 3) (exchangePrice : Nat := 3) : Bool := Id.run do
+  let base := pushTestContext wire
+  let costs := { base.config.costs with
+    opcodePop := popPrice, opcodeDupn := dupnPrice, opcodeSwapn := swapnPrice,
+    opcodeExchange := exchangePrice, opcodeNot := 3 }
+  let ctx := { base with config.costs := costs }
+  let opening := { jumpTestFrame gas (pushTestStack words) with
+    pc, gasMeter := ⟨gas, 31, 37, -3, 7, 11⟩ }
+  let target := { jumpTestFrame remaining (pushTestStack wanted) with
+    pc := reachedPc, gasMeter := ⟨remaining, 31, 37, -3, 7, 11⟩ }
+  let world := testInitial 20
+  let cache := [([0xff], meterFields opening.gasMeter)]
+  let certified := fetchCertifiedOpcode (overrideCertifiedInstruction stackTailOverrides (overrideProbe true))
+  let (reply, reachedCache) := (((certified ctx opening).run world).run).run cache
+  let (raw, rawCache) := (((step ctx opening).run world).run).run cache
+  match reply, raw with
+  | .ok (selected, after), .ok (result, rawWorld) =>
+    let expected := some (tag, jumpTestFrameModel target)
+    stackTailTestModel (eraseOpcode selected) == expected &&
+      stackTailTestModel result == expected &&
+      jumpTestWorldModel after == jumpTestWorldModel world &&
+      jumpTestWorldModel rawWorld == jumpTestWorldModel world &&
+      reachedCache == cache && rawCache == cache
+  | _, _ => false
+
+#guard checkStackTail [0, 91, 127, 80] 3 0 []
+  2 3 0 []
+#guard checkStackTail [0, 91, 127, 80] 3 1 [115792089237316195423570985008687907853269984665640564039457584007913129639935, 8, 9]
+  1 3 1 [8, 9]
+#guard checkStackTail [0, 91, 127, 80] 3 2 [115792089237316195423570985008687907853269984665640564039457584007913129639935, 9]
+  0 4 0 [9]
+#guard checkStackTail [0, 91, 127, 80] 3 4 (List.range 1024)
+  0 4 2 ((List.range 1024).drop 1)
+#guard checkStackTail [0, 91, 127, 80] 3 2 [115792089237316195423570985008687907853269984665640564039457584007913129639935]
+  0 4 0 []
+#guard checkStackTail [0, 91, 127, 230, 90, 255] 3 3 (List.range 235)
+  0 5 0 (234 :: List.range 235)
+#guard checkStackTail [0, 91, 127, 230, 90, 255] 3 3 (List.range 234)
+  2 3 0 (List.range 234)
+#guard checkStackTail [0, 91, 127, 230, 91, 255] 3 3 []
+  4 3 0 []
+#guard checkStackTail [0, 91, 127, 230, 127, 255] 3 3 []
+  4 3 0 []
+#guard checkStackTail [0, 91, 127, 230, 128, 255] 3 3 (List.range 17)
+  0 5 0 (16 :: List.range 17)
+#guard checkStackTail [0, 91, 127, 230, 128, 255] 3 3 (List.range 16)
+  2 3 0 (List.range 16)
+#guard checkStackTail [0, 91, 127, 230, 255, 255] 3 3 (List.range 144)
+  0 5 0 (143 :: List.range 144)
+#guard checkStackTail [0, 91, 127, 230] 3 3 (List.range 145)
+  0 5 0 (144 :: List.range 145)
+#guard checkStackTail [0, 91, 127, 230] 3 3 (List.range 144)
+  2 3 0 (List.range 144)
+#guard checkStackTail [0, 91, 127, 230] 3 2 []
+  1 3 2 []
+#guard checkStackTail [0, 91, 127, 230, 127, 255] 3 2 []
+  1 3 2 []
+#guard checkStackTail [0, 91, 127, 230, 127, 255] 3 3 (List.range 1024)
+  4 3 0 (List.range 1024)
+#guard checkStackTail [0, 91, 127, 230, 128, 255] 3 3 (List.range 1024)
+  3 3 0 (List.range 1024)
+#guard checkStackTail [0, 91, 127, 230, 128, 255] 3 4 (List.range 1023)
+  0 5 1 (16 :: List.range 1023)
+#guard checkStackTail [0, 91, 127, 231, 90, 255] 3 3 (List.range 236)
+  0 5 0 (((List.range 236).set 0 235).set 235 0)
+#guard checkStackTail [0, 91, 127, 231, 90, 255] 3 3 (List.range 235)
+  2 3 0 (List.range 235)
+#guard checkStackTail [0, 91, 127, 231, 91, 255] 3 3 []
+  4 3 0 []
+#guard checkStackTail [0, 91, 127, 231, 127, 255] 3 3 []
+  4 3 0 []
+#guard checkStackTail [0, 91, 127, 231, 128, 255] 3 3 (List.range 18)
+  0 5 0 (((List.range 18).set 0 17).set 17 0)
+#guard checkStackTail [0, 91, 127, 231, 128, 255] 3 3 (List.range 17)
+  2 3 0 (List.range 17)
+#guard checkStackTail [0, 91, 127, 231, 255, 255] 3 3 (List.range 145)
+  0 5 0 (((List.range 145).set 0 144).set 144 0)
+#guard checkStackTail [0, 91, 127, 231] 3 3 (List.range 146)
+  0 5 0 (((List.range 146).set 0 145).set 145 0)
+#guard checkStackTail [0, 91, 127, 231] 3 3 (List.range 145)
+  2 3 0 (List.range 145)
+#guard checkStackTail [0, 91, 127, 231] 3 2 []
+  1 3 2 []
+#guard checkStackTail [0, 91, 127, 231, 127, 255] 3 2 []
+  1 3 2 []
+#guard checkStackTail [0, 91, 127, 231, 127, 255] 3 3 (List.range 1024)
+  4 3 0 (List.range 1024)
+#guard checkStackTail [0, 91, 127, 231, 128, 255] 3 3 (List.range 1024)
+  0 5 0 (((List.range 1024).set 0 17).set 17 0)
+#guard checkStackTail [0, 91, 127, 231, 128, 255] 3 4 (List.range 1023)
+  0 5 1 (((List.range 1023).set 0 17).set 17 0)
+#guard checkStackTail [0, 91, 127, 232, 81, 255] 3 3 (List.range 16)
+  0 5 0 (((List.range 16).set 14 15).set 15 14)
+#guard checkStackTail [0, 91, 127, 232, 81, 255] 3 3 (List.range 15)
+  2 3 0 (List.range 15)
+#guard checkStackTail [0, 91, 127, 232, 82, 255] 3 3 []
+  4 3 0 []
+#guard checkStackTail [0, 91, 127, 232, 127, 255] 3 3 []
+  4 3 0 []
+#guard checkStackTail [0, 91, 127, 232, 128, 255] 3 3 (List.range 17)
+  0 5 0 (((List.range 17).set 1 16).set 16 1)
+#guard checkStackTail [0, 91, 127, 232, 128, 255] 3 3 (List.range 16)
+  2 3 0 (List.range 16)
+#guard checkStackTail [0, 91, 127, 232, 255, 255] 3 3 (List.range 23)
+  0 5 0 (((List.range 23).set 1 22).set 22 1)
+#guard checkStackTail [0, 91, 127, 232] 3 3 (List.range 17)
+  0 5 0 (((List.range 17).set 9 16).set 16 9)
+#guard checkStackTail [0, 91, 127, 232] 3 3 (List.range 16)
+  2 3 0 (List.range 16)
+#guard checkStackTail [0, 91, 127, 232] 3 2 []
+  1 3 2 []
+#guard checkStackTail [0, 91, 127, 232, 127, 255] 3 2 []
+  1 3 2 []
+#guard checkStackTail [0, 91, 127, 232, 127, 255] 3 3 (List.range 1024)
+  4 3 0 (List.range 1024)
+#guard checkStackTail [0, 91, 127, 232, 128, 255] 3 3 (List.range 1024)
+  0 5 0 (((List.range 1024).set 1 16).set 16 1)
+#guard checkStackTail [0, 91, 127, 232, 128, 255] 3 4 (List.range 1023)
+  0 5 1 (((List.range 1023).set 1 16).set 16 1)
+
+#guard checkStackTail [0x00, 0x50] 1 0 [9, 8] 0 2 0 [8] (popPrice := 0)
+#guard checkStackTail [0x00, 0xe6, 0x5b] 1 6 [] 1 1 6 [] (dupnPrice := 7)
+#guard checkStackTail [0x00, 0xe7, 0x80] 1 9 (List.range 18) 0 3 0
+  (((List.range 18).set 0 17).set 17 0) (swapnPrice := 9)
+#guard checkStackTail [0x00, 0xe8, 0x52] 1 5 [] 4 1 0 [] (exchangePrice := 5)
+#guard checkStackTail [0x00, 0x19] 1 3 [0, 8] 0 2 0 [(2^256)-1, 8]
+
+private def checkLargeStackImmediate (op : ImmediateStackOp) (words wanted : List Nat) : Bool := Id.run do
+  let base := pushTestContext [0x7f]
+  let costs := { base.config.costs with opcodeDupn := 3, opcodeSwapn := 3, opcodeExchange := 3 }
+  let ctx := { base with config.costs := costs }
+  let opening := { jumpTestFrame 3 (pushTestStack words) with
+    pc := (2^256)-1, gasMeter := ⟨3, 31, 37, -3, 7, 11⟩ }
+  let target := { jumpTestFrame 0 (pushTestStack wanted) with
+    pc := 2^256+1, gasMeter := ⟨0, 31, 37, -3, 7, 11⟩ }
+  let world := testInitial 20
+  let cache := [([0xff], meterFields opening.gasMeter)]
+  let chosen := (certifyImmediateStack ctx opening op).val
+  let (raw, reachedCache) := (((immediateStackHandler op ctx opening).run world).run).run cache
+  match raw with
+  | .ok (result, after) =>
+    let expected := some (0, jumpTestFrameModel target)
+    stackTailTestModel chosen == expected &&
+      stackTailTestModel result == expected &&
+      jumpTestWorldModel after == jumpTestWorldModel world && reachedCache == cache
+  | .error _ => false
+
+#guard checkLargeStackImmediate .dupn (List.range 145) (144 :: List.range 145)
+#guard checkLargeStackImmediate .swapn (List.range 146) (((List.range 146).set 0 145).set 145 0)
+#guard checkLargeStackImmediate .exchange (List.range 17) (((List.range 17).set 9 16).set 16 9)
+
+private def checkStackTailDelegation : Bool := Id.run do
+  let ctx := jumpTestContext 0x3b
+  let opening := { jumpTestFrame 19 Stack.empty with gasMeter := ⟨19, 31, 37, -3, 7, 11⟩ }
+  let initial := testInitial 20
+  let run (fault : Bool) :=
+    fetchCertifiedOpcode (overrideCertifiedInstruction stackTailOverrides (overrideProbe fault))
+  let cache := [([0xff], meterFields opening.gasMeter)]
+  let reached := cache ++ [([0, 0], meterFields opening.gasMeter)]
+  let (success, successCache) := ((((run false) ctx opening).run initial).run).run cache
+  let (failure, failureCache) := ((((run true) ctx opening).run initial).run).run cache
+  match success, failure with
+  | .ok (selected, after), .error (.u256Overflow .refundCounter) =>
+    jumpTestStepModel (eraseOpcode selected) == some (4, jumpTestFrameModel opening, [0x3b]) &&
+      jumpTestWorldModel after == jumpTestWorldModel initial &&
+      successCache == reached && failureCache == reached
+  | _, _ => false
+
+#guard checkStackTailDelegation
+
+end CertifiedStackTail
+
 end STFSpec.Vm.Runner.Internal
