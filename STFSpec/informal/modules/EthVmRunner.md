@@ -470,6 +470,8 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 | `src/ethereum/forks/amsterdam/vm/instructions/arithmetic.py:25–229` at `59c1473d` | Private `basicArithmeticOverrides` and `certifiedBasicArithmetic` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Bytes `0x01`–`0x07` select ADD, MUL, SUB, DIV, SDIV, MOD and SMOD. Pop both words in source order before charging the selected tariff. A stack fault or shortage retains the completed pops. On payment, apply the selected word operation, push the result and advance by one byte. The first popped word is the left operand. Division or remainder by zero yields zero. SDIV truncates toward zero and wraps the signed minimum divided by −1. SMOD uses the dividend sign. Other bytes retain the existing selection path. |
 | `src/ethereum/forks/amsterdam/vm/instructions/arithmetic.py:232–291` at `59c1473d` | Private `modularArithmeticOverrides` and `certifiedModularArithmetic` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Bytes `0x08` and `0x09` select ADDMOD and MULMOD. Pop three words before charging the selected tariff. Use the third word as modulus, returning zero when it is zero. Reduce the unbounded sum or product by the modulus before the push. On success advance the PC by one. |
 | `src/ethereum/forks/amsterdam/vm/instructions/arithmetic.py:294–328,331–371` at `59c1473d` | Private `expSignextendOverrides`, `certifiedExp` and `certifiedBasicArithmetic` in `STFSpec/Vm/Runner/MessageDispatch.lean` | EXP pops the base and exponent before charging the configured base price plus the configured per-byte price times the reached exponent byte width. SIGNEXTEND pops the byte index and word before its fixed charge. Both retain completed pops on failure and advance the PC by one on a successful push. |
+| `src/ethereum/forks/amsterdam/vm/instructions/comparison.py:21–177` at `59c1473d` | Private `wordComparisonOverrides` and `certifyWordComparison` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Bytes `0x10`–`0x15` select unsigned and signed comparisons, equality and ISZERO. Pop the selected operands before payment, using the first popped word on the left. Push the Boolean as a word after payment, then advance PC by one. |
+| `src/ethereum/forks/amsterdam/vm/instructions/bitwise.py:21–274` at `59c1473d` | Private `wordComparisonOverrides` and `certifyWordComparison` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Bytes `0x16`–`0x1e` select AND, OR, XOR, NOT, BYTE, SHL, SHR, SAR and CLZ. Pop before payment and retain completed pops on failure. The first operand supplies the index or count for BYTE and shifts. A paid push precedes PC advance. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:339–392,414–469` and `src/ethereum/forks/amsterdam/vm/instructions/system.py:133–185,402–462` | Private `runExplicitBudgetFrame`, `runExplicitBudgetCall` and `runExplicitBudgetCreation` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Run a supplied certified fetch with an explicit budget. A continuing frame and a resumed parent use the remaining parent fuel. The reached ordinary child fetch starts with a fresh budget from its entry meter. CALL uses the selected precompile result or ordinary message settlement. CREATE uses the prepared init frame, inner settlement and outer deposit or rollback before parent resume. The fetch certifies preservation of baseline and committed spill and provides the reached CALL copied-window proof. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:261–321,339–392,414–469` | Private `explicitBudgetTopExecution` and `explicitBudgetTop` in the same module | Supply frame execution to the checked top router. Calculate its first budget from the reached opening meter and forward its terminal baseline equality to the projector. The checked router retains its existing preparation, settlement and failure routing. |
 
@@ -527,6 +529,12 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   SIGNEXTEND byte indices at and above the word width. They compare frame
   observations, selected world fields and complete outer state. Supplied
   tariffs and earlier opcode overrides have separate controls.
+
+- **Comparison and bitwise producers.** Same-file controls exercise all
+  fifteen bytes with different configured tariffs. They cover partial
+  pops, denied payment, oversize byte and shift counts, signed ordering
+  and right shift, CLZ on zero and the full-stack unary path. The controls
+  compare frame observations, selected world fields and complete outer state.
 
 - **Private scheduler.** Same-file controls supply terminal, next and CALL
   actions and record the depth, PC and six meter fields for each fetch.
@@ -1181,6 +1189,14 @@ execution charge from the reached second operand. SIGNEXTEND reuses the
 fixed-price worker. The private fetch law identifies the complete raw reply and
 reached external state, with the supplied fallback premise.
 
+**Private comparison and bitwise producers (supplied).** The binary worker
+checks emptiness before each pop. The unary worker checks emptiness before
+its pop. Both use the room left by the pops for the result, preserve the
+opening settlement coordinates and agree with the corresponding reference paths.
+The corresponding run laws of EthVmInstructions identify the complete raw
+actions. With the supplied fallback premise, the private fetch erasure law
+preserves the reached raw reply, world and external StateM state.
+
 **Private scheduler for a certified fetch (supplied).** The fetch certifies
 that each terminal, continuing or held frame retains its opening baseline and
 committed spill. A CALL suspension also carries strict depth, stack room and a
@@ -1677,9 +1693,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   inputs to the supplied frame executor. It returns the entry or prepared paid
   set with the projected result. The private fetch adapter supplies the byte
   and result routing. STOP, JUMPDEST, JUMP, JUMPI, PUSH0–PUSH32 and fixed
-  DUP and SWAP and the eleven arithmetic opcodes have concrete proofs
-  under a supplied producer for the other opcodes. Bind the remaining instruction proofs and prove the pinned ordinary and system caller
-  projections with the reached reads and restored State. Q137 specifies the
+  DUP and SWAP, the eleven arithmetic opcodes and the fifteen comparison and
+  bitwise opcodes have concrete proofs under a supplied producer for the
+  other opcodes. Bind the remaining instruction proofs and prove the pinned
+  ordinary and system caller projections with the reached reads and restored
+  State. Q137 specifies the
   returned set at the call boundary.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
