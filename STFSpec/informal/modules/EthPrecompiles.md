@@ -1,6 +1,6 @@
 # `EthPrecompiles`: the Amsterdam precompiled contracts
 
-*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY, BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD, G2ADD, G1MSM, G2MSM, MAP_FP_TO_G1, MAP_FP2_TO_G2 and MODEXP entries and the KZG versioned-hash helper are supplied. The address identifiers, the PointEvaluation constants and private route with a supplied verifier, and private BLS map staging are supplied. Date: 2026-12-25. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY, BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD, G2ADD, G1MSM, G2MSM, MAP_FP_TO_G1, MAP_FP2_TO_G2 and MODEXP entries and the KZG versioned-hash helper are supplied. The address identifiers, the PointEvaluation constants, private wire helpers and private route with a supplied verifier, and private BLS map staging are supplied. Date: 2026-12-25. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F3, F8, F9, F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D4, D5, D6, D7, D12, D14, D15, D17, D18, D21 · questions: B8/Q43, B13/Q40–Q42, Q19, Q46, Q73, Q83, Q135, Q136.*
 
 Tags: **[V]** verified by reading the pinned source (or running the pinned dependency);
@@ -398,8 +398,9 @@ public Base/Hash/Kzg contracts. The three PointEvaluation constants live in
 `STFSpec/Precompiles/PointEvaluationConstants.lean`. They take no inputs and have
 no effects or failure branches. `STFSpec/Precompiles/PointEvaluationWire.lean`
 supplies the private route with a verifier argument. The route uses the selected
-`VmConfig` tariff and carries the `MeterOk` certificate. Concrete KZG proof
-verification, table installation, frame composition and security remain open.
+`VmConfig` tariff. Its worker carries the `MeterOk` certificate, and
+`routeSatisfies` gives the Q83 witness. Concrete KZG proof verification, table
+installation, frame composition and security remain open.
 
 The standalone IDENTITY entry uses Core's `chargeGas` with
 `cfg.costs.precompileIdentityBase + cfg.costs.precompileIdentityPerWord * (ceil32 data.size / 32)`.
@@ -441,14 +442,15 @@ check all 64 bytes of the actual private `successOutput` against the pinned
 success output. The checks exercise the wire helpers on admitted input.
 
 **PointEvaluation paid-route controls.**
-Same-module guards exercise the selected-price worker with controlled pure verifier
-results. They cover width rejection with zero gas, shortage before a hash mismatch,
-a paid mismatch, verifier false and typed error, and success with the exact callback
-arguments, six meter fields and 64 output bytes. The success bytes use the literal
-wire check above. The tests use prices 50,000 and three. The private configuration
-entry passes `cfg.costs.precompilePointEvaluation` to this worker. The separate
-pinned comparison with a controlled verifier matches all eight projected results
-in normal and optimized Python modes.
+Same-module guards exercise the selected-price worker with controlled pure
+verifier results. They cover width rejection with zero gas, shortage before a
+hash mismatch, a paid mismatch, verifier false and typed error, and success with
+the exact callback arguments, six meter fields and 64 output bytes. The success
+bytes use the literal wire check above. The tests use prices 50,000 and three.
+The private configuration entry passes `cfg.costs.precompilePointEvaluation` to
+this worker. An out-of-tree pinned comparison with a controlled verifier matches
+all eight projected results in normal and optimized Python modes. The
+repository does not commit it.
 
 The direct P256VERIFY controls in `Conformance/Precompiles/P256VerifyControls.lean`
 check the nominal halt, all six paid meter fields and every output
@@ -811,11 +813,12 @@ five packed fields with erased width proofs, in the order and at the widths of
 domain. `successOutput_eq` gives each byte of the two 32-byte big-endian
 words using the existing constants, and `successOutput_size` gives size 64.
 The helpers and their laws are private to `STFSpec/Precompiles/PointEvaluationWire.lean`.
-The private `route` takes a pure verifier of four `ByteArray` inputs in commitment,
-`z`, `y`, proof order, returning `Except ε Bool` for the supplied error type `ε`. It retains the existing
-`VmConfig` and `PrecompileFn m` carriers and establishes the length proof at the
-raw check (§2.3). Its worker receives the configured price and constructs a result
-carrying `MeterOk`. The route erases that proof through `map` in the supplied monad.
+The private `route` takes a pure verifier of four `ByteArray` inputs in
+commitment, `z`, `y`, proof order, returning `Except ε Bool` for the supplied
+error type `ε`. It retains the existing `VmConfig` and `PrecompileFn m`
+carriers and establishes the length proof at the raw check (§2.3). Its worker
+receives the configured price and constructs a result carrying `MeterOk`. The
+route erases that proof through `map` in the supplied monad.
 
 For Kzg these are the complete authored public declarations together with the §7
 byte-result law. The helper is pure and does not use the precompile monad, configuration
@@ -1132,7 +1135,9 @@ supplies the verifier and the evidence relating its result to the source verifie
 **Open obligations.** The raw KZG byte equation is discharged; its SHA premises are
 owned by EthHash. Concrete PointEvaluation verifier selection and integration
 remain open, alongside the remaining precompile adapter, error and pricing
-proofs. Pairings' algebraic proofs remain conditional. Tests of valid outputs do not establish rejection order or justify replacing a cryptographic algorithm by any function satisfying a weaker abstract property.
+proofs. Pairings' algebraic proofs remain conditional. Tests of valid outputs do
+not establish rejection order or justify replacing a cryptographic algorithm by
+any function satisfying a weaker abstract property.
 
 See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [REVIEW](../REVIEW.md) for implementation gates. This is a conditional informal argument, not a completed Lean proof.
 
