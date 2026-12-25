@@ -147,25 +147,82 @@ private theorem g2InSubgroup_eq (point : G2) :
     g2InSubgroup point = (Proj.mulNat g2Twist point Bn254.r).isInfinity :=
   rfl
 
-private def g2Word (data : WireField 128) (start : Nat) : Bytes :=
+private def coordinateWord {width : Nat} (data : WireField width) (start : Nat) : Bytes :=
   data.val.extract start (start + 32)
 
-private theorem g2Word_bytes (data : WireField 128) (start : Nat) :
-    (g2Word data start).toList = (data.val.toList.drop start).take 32 := by
-  simp [g2Word, Bytes.toList_extract]
+private theorem coordinateWord_bytes {width : Nat} (data : WireField width) (start : Nat) :
+    (coordinateWord data start).toList = (data.val.toList.drop start).take 32 := by
+  simp [coordinateWord, Bytes.toList_extract]
 
-private theorem g2Word_size (data : WireField 128) (start : Nat) (fits : start + 32 ≤ 128) :
-    (g2Word data start).size = 32 := by
-  rw [g2Word, Bytes.size_extract, data.property, Nat.min_eq_left fits, Nat.add_sub_cancel_left]
+private theorem coordinateWord_size {width : Nat} (data : WireField width) (start : Nat) (fits : start + 32 ≤ width) :
+    (coordinateWord data start).size = 32 := by
+  rw [coordinateWord, Bytes.size_extract, data.property, Nat.min_eq_left fits, Nat.add_sub_cancel_left]
 
-private def g2Read (data : WireField 128) (start : Nat) : Option Fq :=
-  PrimeFieldRef.ofBytesBE? (g2Word data start).toByteArray
+private def readCoordinate {width : Nat} (data : WireField width) (start : Nat) : Option Fq :=
+  PrimeFieldRef.ofBytesBE? (coordinateWord data start).toByteArray
 
-private theorem g2Read_eq_some_iff (data : WireField 128) (start : Nat) (coordinate : Fq) :
-    g2Read data start = some coordinate ↔
-      Uint.ofBeBytes (g2Word data start) < Bn254.q ∧
-      coordinate.toNat = Uint.ofBeBytes (g2Word data start) := by
-  simp only [g2Read, PrimeFieldRef.ofBytesBE?_eq_some_iff, Bytes.ofByteArray_toByteArray]
+private theorem readCoordinate_eq_some_iff {width : Nat} (data : WireField width) (start : Nat) (coordinate : Fq) :
+    readCoordinate data start = some coordinate ↔
+      Uint.ofBeBytes (coordinateWord data start) < Bn254.q ∧
+      coordinate.toNat = Uint.ofBeBytes (coordinateWord data start) := by
+  simp only [readCoordinate, PrimeFieldRef.ofBytesBE?_eq_some_iff, Bytes.ofByteArray_toByteArray]
+
+private abbrev G1 := Proj Fq
+
+private def g1Curve : Weierstrass Fq := ⟨0, 3⟩
+
+private def wireG1Point (x y : Fq) : G1 :=
+  ⟨x, y, if x = 0 ∧ y = 0 then 0 else 1⟩
+
+private def g1Candidate (data : WireField 64) : Option G1 := do
+  let x ← readCoordinate data 0
+  let y ← readCoordinate data 32
+  pure (wireG1Point x y)
+
+/-- Read the two canonical G1 coordinates from the admitted pair field.
+EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/alt_bn128.py:40–83,223`. -/
+private def bytesToG1 (data : WireField 64) : Except ExceptionalHalt G1 :=
+  match g1Candidate data with
+  | none => .error .invalidParameter
+  | some point =>
+    if point.isOnCurve g1Curve then .ok point else .error .invalidParameter
+
+private theorem bytesToG1_eq_ok_iff (data : WireField 64) (point : G1) :
+    bytesToG1 data = .ok point ↔
+      g1Candidate data = some point ∧ Proj.isOnCurve g1Curve point = true := by
+  cases candidate : g1Candidate data with
+  | none =>
+    rw [bytesToG1, candidate]
+    constructor
+    · intro same
+      cases same
+    · rintro ⟨same, _⟩
+      cases same
+  | some decoded =>
+    rw [bytesToG1, candidate]
+    change (if Proj.isOnCurve g1Curve decoded then (.ok decoded : Except ExceptionalHalt G1)
+      else .error .invalidParameter) = .ok point ↔ _
+    constructor
+    · intro same
+      by_cases valid : Proj.isOnCurve g1Curve decoded = true
+      · rw [ite_eq_left valid] at same
+        have equal : decoded = point := Except.ok.inj same
+        exact ⟨congrArg some equal, equal ▸ valid⟩
+      · rw [ite_eq_right valid] at same
+        cases same
+    · rintro ⟨equal, valid⟩
+      have same := Option.some.inj equal
+      cases same
+      rw [ite_eq_left valid]
+
+/-- Test the decoded point at the G1 subgroup stage.
+EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/alt_bn128.py:227–228`. -/
+private def g1InSubgroup (point : G1) : Bool :=
+  point.inSubgroup g1Curve Bn254.r
+
+private theorem g1InSubgroup_eq (point : G1) :
+    g1InSubgroup point = (Proj.mulNat g1Curve point Bn254.r).isInfinity :=
+  rfl
 
 private def wireG2Point (xIm xRe yIm yRe : Fq) : G2 :=
   let x : Fq2 := ⟨xRe, xIm⟩
@@ -183,16 +240,16 @@ private theorem wireG2Point_coordinates (xIm xRe yIm yRe : Fq) :
 private theorem wireG2Point_allZero : wireG2Point 0 0 0 0 = (⟨0, 0, 0⟩ : G2) := rfl
 
 private def g2Candidate (data : WireField 128) : Option G2 := do
-  let xIm ← g2Read data 0
-  let xRe ← g2Read data 32
-  let yIm ← g2Read data 64
-  let yRe ← g2Read data 96
+  let xIm ← readCoordinate data 0
+  let xRe ← readCoordinate data 32
+  let yIm ← readCoordinate data 64
+  let yRe ← readCoordinate data 96
   pure (wireG2Point xIm xRe yIm yRe)
 
 private theorem g2Candidate_eq_some_iff (data : WireField 128) (point : G2) :
     g2Candidate data = some point ↔ ∃ xIm xRe yIm yRe : Fq,
-      g2Read data 0 = some xIm ∧ g2Read data 32 = some xRe ∧
-      g2Read data 64 = some yIm ∧ g2Read data 96 = some yRe ∧
+      readCoordinate data 0 = some xIm ∧ readCoordinate data 32 = some xRe ∧
+      readCoordinate data 64 = some yIm ∧ readCoordinate data 96 = some yRe ∧
       wireG2Point xIm xRe yIm yRe = point := by
   simp only [g2Candidate, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
     Option.some.injEq]
@@ -266,25 +323,25 @@ private theorem bytesToG2_eq_error_iff (data : WireField 128) :
 private theorem bytesToG2_read_graph (data : WireField 128) (point : G2) :
     bytesToG2 data = .ok point ↔
       (∃ xIm xRe yIm yRe : Fq,
-        (Uint.ofBeBytes (g2Word data 0) < Bn254.q ∧
-          xIm.toNat = Uint.ofBeBytes (g2Word data 0)) ∧
-        (Uint.ofBeBytes (g2Word data 32) < Bn254.q ∧
-          xRe.toNat = Uint.ofBeBytes (g2Word data 32)) ∧
-        (Uint.ofBeBytes (g2Word data 64) < Bn254.q ∧
-          yIm.toNat = Uint.ofBeBytes (g2Word data 64)) ∧
-        (Uint.ofBeBytes (g2Word data 96) < Bn254.q ∧
-          yRe.toNat = Uint.ofBeBytes (g2Word data 96)) ∧
+        (Uint.ofBeBytes (coordinateWord data 0) < Bn254.q ∧
+          xIm.toNat = Uint.ofBeBytes (coordinateWord data 0)) ∧
+        (Uint.ofBeBytes (coordinateWord data 32) < Bn254.q ∧
+          xRe.toNat = Uint.ofBeBytes (coordinateWord data 32)) ∧
+        (Uint.ofBeBytes (coordinateWord data 64) < Bn254.q ∧
+          yIm.toNat = Uint.ofBeBytes (coordinateWord data 64)) ∧
+        (Uint.ofBeBytes (coordinateWord data 96) < Bn254.q ∧
+          yRe.toNat = Uint.ofBeBytes (coordinateWord data 96)) ∧
         wireG2Point xIm xRe yIm yRe = point) ∧ Proj.isOnCurve g2Twist point = true := by
   rw [bytesToG2_eq_ok_iff, g2Candidate_eq_some_iff]
   constructor
   · rintro ⟨⟨xIm, xRe, yIm, yRe, h0, h1, h2, h3, equal⟩, valid⟩
-    exact ⟨⟨xIm, xRe, yIm, yRe, (g2Read_eq_some_iff _ _ _).1 h0,
-      (g2Read_eq_some_iff _ _ _).1 h1, (g2Read_eq_some_iff _ _ _).1 h2,
-      (g2Read_eq_some_iff _ _ _).1 h3, equal⟩, valid⟩
+    exact ⟨⟨xIm, xRe, yIm, yRe, (readCoordinate_eq_some_iff _ _ _).1 h0,
+      (readCoordinate_eq_some_iff _ _ _).1 h1, (readCoordinate_eq_some_iff _ _ _).1 h2,
+      (readCoordinate_eq_some_iff _ _ _).1 h3, equal⟩, valid⟩
   · rintro ⟨⟨xIm, xRe, yIm, yRe, h0, h1, h2, h3, equal⟩, valid⟩
-    exact ⟨⟨xIm, xRe, yIm, yRe, (g2Read_eq_some_iff _ _ _).2 h0,
-      (g2Read_eq_some_iff _ _ _).2 h1, (g2Read_eq_some_iff _ _ _).2 h2,
-      (g2Read_eq_some_iff _ _ _).2 h3, equal⟩, valid⟩
+    exact ⟨⟨xIm, xRe, yIm, yRe, (readCoordinate_eq_some_iff _ _ _).2 h0,
+      (readCoordinate_eq_some_iff _ _ _).2 h1, (readCoordinate_eq_some_iff _ _ _).2 h2,
+      (readCoordinate_eq_some_iff _ _ _).2 h3, equal⟩, valid⟩
 
 /-! ## Ordered pairing fold -/
 
@@ -557,10 +614,33 @@ private def testPoint (rejectSecond : Bool) : Providers Unit UInt8 UInt8 (List (
   | _ => false
 
 
+private def testCoordinate (value : Nat) : Bytes :=
+  (U256.ofNat value).toBeBytes32.toBytes
+
+private def g1TestWire (x y : Nat) : WireField 64 :=
+  ⟨testCoordinate x ++ testCoordinate y, by
+    simp only [testCoordinate, Bytes.size_append, FixedBytes.size_toBytes]⟩
+
 private def g2TestWire (xIm xRe yIm yRe : Nat) : WireField 128 :=
-  let word (value : Nat) := (U256.ofNat value).toBeBytes32.toBytes
-  ⟨word xIm ++ word xRe ++ word yIm ++ word yRe, by
-    simp only [word, Bytes.size_append, FixedBytes.size_toBytes]⟩
+  ⟨testCoordinate xIm ++ testCoordinate xRe ++ testCoordinate yIm ++ testCoordinate yRe, by
+    simp only [testCoordinate, Bytes.size_append, FixedBytes.size_toBytes]⟩
+
+private def g1TestAccepts (wire : WireField 64) (coordinates : List Nat) : Bool :=
+  match bytesToG1 wire with
+  | .error _ => false
+  | .ok point =>
+    [point.x.toNat, point.y.toNat, point.z.toNat] == coordinates && g1InSubgroup point
+
+private def g1TestRejects (wire : WireField 64) : Bool :=
+  match bytesToG1 wire with
+  | .error .invalidParameter => true
+  | _ => false
+
+#guard g1TestAccepts (g1TestWire 0 0) [0, 0, 0]
+#guard g1TestAccepts (g1TestWire 1 2) [1, 2, 1]
+#guard g1TestRejects (g1TestWire Bn254.q 2)
+#guard g1TestRejects (g1TestWire 1 Bn254.q)
+#guard g1TestRejects (g1TestWire 2 1)
 
 private def g2TestCoordinates (point : G2) : List Nat :=
   [point.x.c0.toNat, point.x.c1.toNat, point.y.c0.toNat, point.y.c1.toNat,
@@ -620,29 +700,33 @@ private def g2TestOutsideSubgroup : WireField 128 :=
    0x033123665850406fc2428227bbb3509fc71c911cf41623de1605cd3e0a281b90,
    0x1e2c7f9d6a525b6af5dad683c5e6408661da29780860c3209b2dddcad5a88795, 1, 0]
 
-private def g2TestProviders : Providers ExceptionalHalt Unit G2 (List (List Nat)) where
-  decodeG1 := fun _ ↦ .ok ()
+private def pointTestProviders : Providers ExceptionalHalt G1 G2 (List (List Nat)) where
+  decodeG1 := bytesToG1
   decodeG2 := bytesToG2
-  subgroupG1 := fun _ ↦ true
+  subgroupG1 := g1InSubgroup
   subgroupG2 := g2InSubgroup
   one := []
   accumulate points point _ := points ++ [g2TestCoordinates point]
   equalsOne := fun _ ↦ true
 
+private def testPairs (p : WireField 64) (q : WireField 128)
+    (nextP : WireField 64) (nextQ : WireField 128) : Admitted :=
+  ⟨p.val ++ q.val ++ nextP.val ++ nextQ.val, by
+    simp only [Bytes.size_append, p.property, q.property, nextP.property, nextQ.property]⟩
+
 private def g2TestPairs (first second : WireField 128) : Admitted :=
-  let g1 := Bytes.generate 64 (fun _ ↦ 0)
-  ⟨g1 ++ first.val ++ g1 ++ second.val, by
-    simp only [g1, Bytes.size_append, Bytes.size_generate, first.property, second.property]⟩
+  let infinity := g1TestWire 0 0
+  testPairs infinity first infinity second
 
 #guard
   let input := g2TestPairs (g2TestWire 0 0 0 0) g2TestGenerator
-  match foldPairs g2TestProviders input with
+  match foldPairs pointTestProviders input with
   | .ok points => points == [[0, 0, 0, 0, 0, 0], g2TestGeneratorCoordinates]
   | .error _ => false
 
 #guard
   let input := g2TestPairs g2TestGenerator (g2TestWire Bn254.q 0 0 0)
-  let (result, visits) := observedFold g2TestProviders input (List.finRange (count input)) []
+  let (result, visits) := observedFold pointTestProviders input (List.finRange (count input)) []
   match result with
   | .error .outOfGas => decide (visits =
       [(0, .g1), (0, .g2), (0, .subgroupG1), (0, .subgroupG2), (0, .pairing), (1, .g1), (1, .g2)])
@@ -650,11 +734,19 @@ private def g2TestPairs (first second : WireField 128) : Admitted :=
 
 #guard
   let input := g2TestPairs g2TestGenerator g2TestOutsideSubgroup
-  let (result, visits) := observedFold g2TestProviders input (List.finRange (count input)) []
+  let (result, visits) := observedFold pointTestProviders input (List.finRange (count input)) []
   match result with
   | .error .outOfGas => decide (visits =
       [(0, .g1), (0, .g2), (0, .subgroupG1), (0, .subgroupG2), (0, .pairing),
        (1, .g1), (1, .g2), (1, .subgroupG1), (1, .subgroupG2)])
+  | _ => false
+
+#guard
+  let input := testPairs (g1TestWire 1 2) g2TestGenerator (g1TestWire Bn254.q 2) g2TestGenerator
+  let (result, visits) := observedFold pointTestProviders input (List.finRange (count input)) []
+  match result with
+  | .error .outOfGas => decide (visits =
+      [(0, .g1), (0, .g2), (0, .subgroupG1), (0, .subgroupG2), (0, .pairing), (1, .g1)])
   | _ => false
 
 end STFSpec.Precompiles.Bn254PairingWire
