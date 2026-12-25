@@ -534,6 +534,70 @@ private theorem routeEmpty {ε P Q Product : Type} (p : Providers ε P Q Product
     rw [Bytes.size_empty, Nat.zero_div]
   simp only [observedRoute, admitted, zero, ite_true, price, quoteEmpty]
 
+/-- Successful preparation preserves the entry meter except for its exact execution debit. -/
+private theorem paymentMeter (cfg : VmConfig) (data : Bytes) (entry paid : GasMeter)
+    (input : Admitted) (output : Bytes)
+    (reached : prepare cfg data entry = .ok (paid, input)) :
+    MeterOk entry (.ok paid output) := by
+  let base := cfg.costs.precompileEcPairingBase
+  let perPoint := cfg.costs.precompileEcPairingPerPoint
+  let price := quote base perPoint data.size
+  change prepareWithPrices base perPoint data entry = _ at reached
+  by_cases enough : price ≤ entry.gasLeft
+  · by_cases width : data.size % 192 = 0
+    · have signed := preparePaid base perPoint data entry enough width
+      have meter : {entry with gasLeft := entry.gasLeft - price} = paid :=
+        (Prod.mk.inj (Except.ok.inj (signed.symm.trans reached))).1
+      rw [← meter]
+      exact ⟨Nat.sub_le _ _, by cases entry <;> rfl⟩
+    · rw [preparePaidWrongWidth base perPoint data entry enough width] at reached
+      cases reached
+  · rw [prepareDenied base perPoint data entry (Nat.lt_of_not_ge enough)] at reached
+    cases reached
+
+/-- The paid route preserves `MeterOk` for every supplied provider and reached result. -/
+private theorem routeMeterOk {ε P Q Product : Type} (providers : Providers ε P Q Product)
+    (cfg : VmConfig) (data : Bytes) (entry : GasMeter) :
+    MeterOk entry (route providers cfg data entry) := by
+  rw [route]
+  generalize prepared : prepare cfg data entry = admission
+  cases admission with
+  | error halt => exact True.intro
+  | ok pairPaid =>
+    obtain ⟨paid, input⟩ := pairPaid
+    change MeterOk entry (if count input = 0 then
+      .ok paid (pairingOutput true)
+      else complete paid providers.equalsOne (foldPairs providers input))
+    by_cases empty : count input = 0
+    · rw [ite_eq_left empty]
+      exact paymentMeter cfg data entry paid input _ prepared
+    · rw [ite_eq_right empty, complete.eq_def]
+      cases foldPairs providers input with
+      | error failure => exact True.intro
+      | ok product => exact paymentMeter cfg data entry paid input _ prepared
+
+private def certifiedPairingResult {ε P Q Product : Type}
+    (providers : Providers ε P Q Product) (cfg : VmConfig) (data : Bytes) (entry : GasMeter) :
+    {result : PrecompileResult // MeterOk entry result} :=
+  ⟨route providers cfg data entry, routeMeterOk providers cfg data entry⟩
+
+/-- The selected action projects its certified pure result in any monad. -/
+private def certifiedPairingAction {m : Type → Type} [Monad m] {ε P Q Product : Type}
+    (providers : Providers ε P Q Product) (cfg : VmConfig) : PrecompileFn m :=
+  fun data entry ↦ Subtype.val <$> (pure (certifiedPairingResult providers cfg data entry) : m _)
+
+/-- The exact projected action factors through the shared meter predicate. -/
+private theorem certifiedPairingSatisfies {m : Type → Type} [Monad m] {ε P Q Product : Type}
+    (providers : Providers ε P Q Product) (cfg : VmConfig) (data : Bytes) (entry : GasMeter) :
+    SatisfiesM (MeterOk entry) (certifiedPairingAction (m := m) providers cfg data entry) :=
+  ⟨pure (certifiedPairingResult providers cfg data entry), rfl⟩
+
+/-- A lawful monad projects the same complete paid result as the raw route. -/
+private theorem certifiedPairingAction_eq_pure {m : Type → Type} [Monad m] [LawfulMonad m] {ε P Q Product : Type}
+    (providers : Providers ε P Q Product) (cfg : VmConfig) (data : Bytes) (entry : GasMeter) :
+    certifiedPairingAction (m := m) providers cfg data entry = pure (route providers cfg data entry) := by
+  simp only [certifiedPairingAction, map_pure, certifiedPairingResult]
+
 /-! ## Controls -/
 
 private def entry (gas : Nat) : GasMeter := ⟨gas, 13, 17, -19, 23, 29⟩
