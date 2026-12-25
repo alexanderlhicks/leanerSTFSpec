@@ -1209,7 +1209,12 @@ preimages. Empty databases make no query. A failed node query stops before
 code work, and a failed code query retains the earlier node and code
 observations. The probe does not construct a witness backend.
 
-**Post-header F20 controls (R5).** Out-of-tree controls supply the R4 result.
+**Post-header F20 controls (R5).** Same-module guards supply the checked R4
+result. They select the last BPO5 header or reject an empty header array.
+On success they check ordered F20, node and code queries, including repeated
+preimages, plus retention of a truncated RLP preimage in the raw node database.
+The empty header array makes no query. Out-of-tree controls also supply the R4
+result.
 They check zero queries for header rejection and an empty header array.
 Both selected parent variants retain the chain ID and complete hash array.
 The oracle supplies different answers at repeated preimages. Each run
