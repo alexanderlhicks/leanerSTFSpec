@@ -4344,4 +4344,212 @@ private def checkJumpDelegation : Bool := Id.run do
 
 end CertifiedJumpOverrides
 
+section CertifiedPushOverrides
+
+open STFSpec.Vm.Instructions (Ops opImplementation pushN pushN_run_oog pushN_run_overflow pushN_run_success)
+
+/-- The selected immediate width for PUSH0 through PUSH32. -/
+private def opcodePushWidth (op : Ops) : Option (Fin 33) :=
+  let byte := op.toByte.toNat
+  if inRange : 0x5f ≤ byte ∧ byte ≤ 0x7f then
+    some ⟨byte - 0x5f, by omega⟩
+  else none
+
+private theorem opcodePushWidth_action {m : Type → Type} [Monad m] [KeccakQuery m]
+    (op : Ops) (width : Fin 33) (ctx : FrameCtx) (opening : Frame)
+    (selected : opcodePushWidth op = some width) : opImplementation (m := m) op ctx opening = pushN width ctx opening := by
+  cases op <;>
+    first
+    | contradiction
+    | change some _ = some width at selected
+      have same := Option.some.inj selected
+      subst width
+      rfl
+
+private def certifiedPushPrice (ctx : FrameCtx) (width : Fin 33) : Nat :=
+  if width.val = 0 then ctx.config.costs.opcodePush0 else ctx.config.costs.opcodePush
+
+private def certifiedPushWord (ctx : FrameCtx) (opening : Frame) (width : Fin 33) : U256 :=
+  U256.ofNat (Uint.ofBeBytes (ctx.code.extractPadded (opening.pc + 1) width.val))
+
+private theorem certifiedPushCharge (meter paid : GasMeter) (price : Nat)
+    (charged : chargeGas meter price = .ok paid) :
+    price ≤ meter.gasLeft ∧ paid = { meter with gasLeft := meter.gasLeft - price } := by
+  by_cases enough : price ≤ meter.gasLeft
+  · exact ⟨enough, Except.ok.inj (charged.symm.trans (chargeGas_of_le _ _ enough))⟩
+  · have denied := (chargeGas_eq_error_iff meter price .outOfGas).mpr ⟨Nat.lt_of_not_ge enough, rfl⟩
+    rw [denied] at charged
+    cases charged
+
+/-- Pay before checking stack capacity and reading the padded immediate at the next Nat PC. -/
+private def certifiedPush (ctx : FrameCtx) (opening : Frame) (width : Fin 33) :
+    {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  match charged : chargeGas opening.gasMeter (certifiedPushPrice ctx width) with
+  | .error fault => ⟨.halt opening fault, ⟨rfl, rfl⟩⟩
+  | .ok meter =>
+    have same := (certifiedPushCharge _ _ _ charged).2
+    have baseline := congrArg GasMeter.stateGasBaseline same
+    have committed := congrArg GasMeter.stateGasCommittedSpill same
+    let paid := { opening with gasMeter := meter }
+    if opening.stack.size = 1024 then
+      ⟨.halt paid .stackOverflow, ⟨baseline, committed⟩⟩
+    else
+      match opening.stack.push (certifiedPushWord ctx opening width) with
+      | .error fault => ⟨.halt paid fault, ⟨baseline, committed⟩⟩
+      | .ok stack => ⟨.continue { paid with pc := opening.pc + 1 + width.val, stack }, ⟨baseline, committed⟩⟩
+
+private theorem certifiedPush_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening : Frame) (width : Fin 33) :
+    Subtype.val <$> (pure (certifiedPush ctx opening width) : VmM m _) = pushN width ctx opening := by
+  rw [map_pure]
+  funext world
+  change pure (Except.ok ((certifiedPush ctx opening width).val, world)) = ((pushN width ctx opening).run world).run
+  unfold certifiedPush
+  split
+  · rename_i fault charged
+    obtain ⟨short, rfl⟩ := (chargeGas_eq_error_iff _ _ _).mp charged
+    exact (pushN_run_oog width ctx opening world short).symm
+  · rename_i meter charged
+    obtain ⟨enough, same⟩ := certifiedPushCharge _ _ _ charged
+    subst meter
+    by_cases full : opening.stack.size = 1024
+    · rw [pushN_run_overflow width ctx opening world full enough]
+      simp only [ite_eq_left full, certifiedPushPrice]
+    · have bounded := Stack.size_le opening.stack
+      have space : opening.stack.size < 1024 := by omega
+      obtain ⟨stack, pushed, _, reached⟩ := pushN_run_success width ctx opening world space enough
+      have push : opening.stack.push (certifiedPushWord ctx opening width) = .ok stack := pushed
+      rw [reached]
+      simp only [ite_eq_right full, push, certifiedPushPrice]
+
+/-- Extend the four control-flow overrides with one width-indexed PUSH producer. -/
+private def pushOpcodeOverrides {m : Type → Type} [Monad m] : PartialCertifiedInstruction m :=
+  fun op ctx opening ↦
+    match opcodePushWidth op with
+    | some width => some (pure (certifiedPush ctx opening width))
+    | none => jumpOpcodeOverrides op ctx opening
+
+private theorem pushOpcodeOverrideDomain {m : Type → Type} [Monad m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    (pushOpcodeOverrides (m := m) op ctx opening).isSome =
+      ((jumpOpcodeOverrides (m := m) op ctx opening).isSome ||
+        (decide (0x5f ≤ op.toByte.toNat) && decide (op.toByte.toNat ≤ 0x7f))) := by
+  cases op <;> rfl
+
+private theorem pushOpcodeOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame)
+    (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
+    (found : pushOpcodeOverrides op ctx opening = some action) :
+    Subtype.val <$> action = opImplementation op ctx opening := by
+  cases selected : opcodePushWidth op with
+  | none =>
+    exact jumpOpcodeOverrides_erases op ctx opening action (by simpa only [pushOpcodeOverrides, selected] using found)
+  | some width =>
+    simp only [pushOpcodeOverrides, selected, Option.some.injEq] at found
+    rw [← found, certifiedPush_erases, opcodePushWidth_action op width ctx opening selected]
+
+private theorem pushOpcodeFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m)
+    (otherwise : ∀ op ctx opening, pushOpcodeOverrides (m := m) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> fetchCertifiedOpcode
+      (overrideCertifiedInstruction pushOpcodeOverrides fallback) ctx opening = step ctx opening :=
+  fetchCertifiedOpcode_erases _
+    (overrideCertifiedInstruction_erases pushOpcodeOverrides fallback pushOpcodeOverrides_erases otherwise) ctx opening
+
+private theorem pushOpcodeFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
+    (fallback : CertifiedInstruction (StateM σ))
+    (otherwise : ∀ op ctx opening, pushOpcodeOverrides (m := StateM σ) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
+    (((step ctx opening).run world).run).run cache =
+      let (reply, reachedCache) :=
+        ((((fetchCertifiedOpcode (overrideCertifiedInstruction pushOpcodeOverrides fallback) ctx opening).run world).run).run cache)
+      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld), reachedCache) := by
+  have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) ↦
+    (((action.run world).run).run cache)) (pushOpcodeFetchErases fallback otherwise ctx opening)
+  simp only [StateT.run_map, ExceptT.run_map] at run
+  exact run.symm
+
+private local instance : KeccakQuery Probe where
+  keccak _ := pure HashConsts.literals.emptyCodeHash
+
+private def pushTestContext (wire : List UInt8) : FrameCtx :=
+  let code := Bytes.ofList wire
+  let config := { schedulerContext.config with costs.opcodePush0 := 5, costs.opcodePush := 9, costs.opcodeJump := 7 }
+  { schedulerContext with code, jumpdests := validJumpDestinations code, config }
+
+private def pushTestModel {ctx : FrameCtx} (result : StepResult ctx) :=
+  match result with
+  | .continue frame => some (0, jumpTestFrameModel frame, [])
+  | .halt frame .outOfGas => some (1, jumpTestFrameModel frame, [])
+  | .halt frame .stackOverflow => some (2, jumpTestFrameModel frame, [])
+  | .stop frame output => some (3, jumpTestFrameModel frame, output.toList)
+  | _ => none
+
+private def pushTestStack (words : List Nat) : Stack :=
+  (jumpTestStack words).getD Stack.empty
+
+private def pushTestFullStack : Stack :=
+  pushTestStack (List.replicate 1024 19)
+
+private def checkPushFetch (wire : List UInt8) (pc gas : Nat) (stack : Stack)
+    (tag reachedPc left : Nat) (expectedStack : Stack) : Bool := Id.run do
+  let ctx := pushTestContext wire
+  let opening := { jumpTestFrame gas stack with pc }
+  let target := { jumpTestFrame left expectedStack with pc := reachedPc }
+  let world := testInitial 20
+  let cache := [([0xff], meterFields opening.gasMeter)]
+  let certified := fetchCertifiedOpcode (overrideCertifiedInstruction pushOpcodeOverrides (overrideProbe true))
+  let (reply, reachedCache) := (((certified ctx opening).run world).run).run cache
+  let (raw, rawCache) := (((step ctx opening).run world).run).run cache
+  match reply, raw with
+  | .ok (selected, after), .ok (result, rawWorld) =>
+    let want := some (tag, jumpTestFrameModel target, [])
+    pushTestModel (eraseOpcode selected) == want && pushTestModel result == want &&
+      jumpTestWorldModel after == jumpTestWorldModel world && jumpTestWorldModel rawWorld == jumpTestWorldModel world &&
+      reachedCache == cache && rawCache == cache
+  | _, _ => false
+
+#guard checkPushFetch [0x5f, 0xff] 0 5 Stack.empty 0 1 0 (pushTestStack [0])
+#guard (List.range 32).all fun offset ↦
+  checkPushFetch [UInt8.ofNat (0x60 + offset), 0x80] 0 10 Stack.empty 0 (offset + 2) 1
+    (pushTestStack [128 * 256 ^ offset])
+#guard checkPushFetch [0x00, 0x61, 0xab] 1 10 (pushTestStack [11]) 0 4 1 (pushTestStack [0xab00, 11])
+#guard checkPushFetch [0x5f] 0 4 pushTestFullStack 1 0 4 pushTestFullStack
+#guard checkPushFetch [0x5f] 0 5 pushTestFullStack 2 0 0 pushTestFullStack
+#guard checkPushFetch [0x7f, 0x80] 0 8 pushTestFullStack 1 0 8 pushTestFullStack
+#guard checkPushFetch [0x7f, 0x80] 0 9 pushTestFullStack 2 0 0 pushTestFullStack
+#guard checkPushFetch [0x56, 0x5b] 0 8 (pushTestStack [1]) 0 1 1 Stack.empty
+
+private def checkPushLargePc : Bool :=
+  let pc := 2 ^ 300
+  let ctx := pushTestContext [0x7f, 0x80]
+  let opening := { jumpTestFrame 10 Stack.empty with pc }
+  let reached := { jumpTestFrame 1 (pushTestStack [0]) with pc := pc + 33 }
+  let result := (certifiedPush ctx opening 32).val
+  pushTestModel result == some (0, jumpTestFrameModel reached, [])
+
+#guard checkPushLargePc
+
+private def checkPushFallback : Bool := Id.run do
+  let ctx := pushTestContext [0x80]
+  let opening := jumpTestFrame 19 Stack.empty
+  let initial := testInitial 20
+  let run (fault : Bool) := fetchCertifiedOpcode (overrideCertifiedInstruction pushOpcodeOverrides (overrideProbe fault))
+  let cache := [([0xff], meterFields opening.gasMeter)]
+  let reached := cache ++ [([0, 0], meterFields opening.gasMeter)]
+  let (success, successCache) := ((((run false) ctx opening).run initial).run).run cache
+  let (failure, failureCache) := ((((run true) ctx opening).run initial).run).run cache
+  match success, failure with
+  | .ok (selected, after), .error (.u256Overflow .refundCounter) =>
+    pushTestModel (eraseOpcode selected) == some (3, jumpTestFrameModel opening, [0x80]) &&
+      jumpTestWorldModel after == jumpTestWorldModel initial && successCache == reached && failureCache == reached
+  | _, _ => false
+
+#guard checkPushFallback
+
+end CertifiedPushOverrides
+
 end STFSpec.Vm.Runner.Internal

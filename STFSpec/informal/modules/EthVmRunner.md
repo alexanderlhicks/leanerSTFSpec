@@ -1,6 +1,6 @@
 # `EthVmRunner`: message-call and create execution, child frames, precompile dispatch, termination
 
-*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, raw precompile adapter, local Q138 precompile adapter, private message selection and nested creation stages, top-level value-transfer charge, authorization fold, top-level frame preparation with the shared Q132 price, local checked preparation rollback (Q137), checked post-dispatch output projection (R-TOP-3), private top dispatch, private ordinary segment, private top message settlement, private ordinary top-message continuation, private authorization commit, reached checked opening baseline, private top-level creation stages, generic checked opening, private checked top routing and private supplied-fetch scheduling and private STOP, JUMPDEST, JUMP and JUMPI producers supplied. Date: 2026-12-25. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, raw precompile adapter, local Q138 precompile adapter, private message selection and nested creation stages, top-level value-transfer charge, authorization fold, top-level frame preparation with the shared Q132 price, local checked preparation rollback (Q137), checked post-dispatch output projection (R-TOP-3), private top dispatch, private ordinary segment, private top message settlement, private ordinary top-message continuation, private authorization commit, reached checked opening baseline, private top-level creation stages, generic checked opening, private checked top routing and private supplied-fetch scheduling and private STOP, JUMPDEST, JUMP, JUMPI and PUSH0–PUSH32 producers supplied. Date: 2026-12-25. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F3, F8, F10, F11, F12, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D13, D14, D17, D22, D23, D24, D26 · questions: B11/Q28, B12/Q4, B14, F11, Q6/Q20, Q83, Q91, Q108, Q121, Q129, Q137, Q138.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference not yet checked by proof or execution. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -464,7 +464,8 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 |---|---|---|
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:438–448` | Private `fetchCertifiedOpcode` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Read the byte at the opening PC. At end of code return the stopped frame with empty output. At an invalid byte halt with its exact byte. A recognized opcode runs its supplied certified instruction once and transports the result, reached world and local proofs to the scheduler. |
 | `src/ethereum/forks/amsterdam/vm/instructions/control_flow.py:22–42,149–171` | Private `firstOpcodeOverrides` and `overrideCertifiedInstruction` in `STFSpec/Vm/Runner/MessageDispatch.lean` | The decoded STOP action advances the PC and stops with empty output. JUMPDEST charges the selected tariff and advances only on payment. These two rows are also selected by `jumpOpcodeOverrides`. |
-| `src/ethereum/forks/amsterdam/vm/instructions/control_flow.py:45–67,70–98` at `59c1473d` | Private `jumpOpcodeOverrides` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Pop the destination and, for JUMPI, the condition before charging execution gas. A missing operand or shortage retains the completed pops. A paid JUMPI with zero condition advances to the next byte. A paid taken branch checks the destination map, retaining the charged meter on invalid destination. For recognized opcodes outside the four local rows the caller supplies the certified action. |
+| `src/ethereum/forks/amsterdam/vm/instructions/control_flow.py:45–67,70–98` at `59c1473d` | Private `jumpOpcodeOverrides` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Pop the destination and, for JUMPI, the condition before charging execution gas. A missing operand or shortage retains the completed pops. A paid JUMPI with zero condition advances to the next byte. A paid taken branch checks the destination map, retaining the charged meter on invalid destination. These two rows are also selected by `pushOpcodeOverrides`. |
+| `src/ethereum/forks/amsterdam/vm/instructions/stack.py:49–79` at `59c1473d` | Private `pushOpcodeOverrides` and `certifiedPush` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Bytes `0x5f`–`0x7f` select widths 0–32. Charge the corresponding tariff. Shortage keeps the entry frame. Paid overflow keeps the entry stack and PC with the charged meter. With stack space, push the big-endian word from the Q91 padded window at Nat offset `pc + 1` and advance by one plus the width. The caller supplies the certified action for other recognized opcodes outside the local selectors. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:339–392,414–469` and `src/ethereum/forks/amsterdam/vm/instructions/system.py:133–185,402–462` | Private `runExplicitBudgetFrame`, `runExplicitBudgetCall` and `runExplicitBudgetCreation` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Run a supplied certified fetch with an explicit budget. A continuing frame and a resumed parent use the remaining parent fuel. The reached ordinary child fetch starts with a fresh budget from its entry meter. CALL uses the selected precompile result or ordinary message settlement. CREATE uses the prepared init frame, inner settlement and outer deposit or rollback before parent resume. The fetch certifies preservation of baseline and committed spill and provides the reached CALL copied-window proof. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:261–321,339–392,414–469` | Private `explicitBudgetTopExecution` and `explicitBudgetTop` in the same module | Supply frame execution to the checked top router. Calculate its first budget from the reached opening meter and forward its terminal baseline equality to the projector. The checked router retains its existing preparation, settlement and failure routing. |
 
@@ -488,6 +489,14 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   destination, zero-condition fallthrough and taken valid destination. A
   PUSH data byte containing JUMPDEST is invalid as a destination. The
   delegated success and typed fault each record one caller action.
+
+- **PUSH0–PUSH32 producers.** Same-file controls exercise all 33 widths.
+  They check PUSH0 with a following byte, right padding for each nonzero
+  width, a nonzero PC with an existing operand, and a raw Nat PC above
+  the U256 range. Full-stack cases exercise gas shortage and paid
+  overflow at both width extremes. Controls check the frame observations,
+  world observations and outer state. An inherited JUMP and delegated
+  success and fault exercise selection outside the PUSH range.
 
 - **Private scheduler.** Same-file controls supply terminal, next and CALL
   actions and record the depth, PC and six meter fields for each fetch.
@@ -1106,6 +1115,17 @@ erasure for each added instruction. With the delegated producer laws,
 `jumpOpcodeFetchErases` and its `StateM` specialization preserve the raw
 `step` result, typed VM fault, reached world and reached outer state.
 
+**Private PUSH0–PUSH32 producers (supplied).** A single private width
+selector and producer extend the existing control-flow selector. The
+EthVmInstructions PUSH run laws establish shortage, paid overflow and
+successful continuation for every width. The reached frame retains the
+opening baseline and committed spill. With the delegated producer laws,
+`pushOpcodeFetchErases` and its `StateM` specialization preserve the raw
+`step` reply and reached outer state. The reply retains the reached world
+on success and the typed VM fault on error.
+The whole action agrees with the raw Nat-window instruction, and Q91
+governs the fitting-start premise for source correspondence.
+
 **Private scheduler for a certified fetch (supplied).** The fetch certifies
 that each terminal, continuing or held frame retains its opening baseline and
 committed spill. A CALL suspension also carries strict depth, stack room and a
@@ -1601,10 +1621,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   unchanged. The private checked router passes the reached creation and call
   inputs to the supplied frame executor. It returns the entry or prepared paid
   set with the projected result. The private fetch adapter supplies the byte
-  and result routing. STOP, JUMPDEST, JUMP and JUMPI have concrete proofs under
-  a supplied producer for the other opcodes. Bind those remaining instruction
-  proofs and prove the pinned ordinary and system caller projections with the reached reads
-  and restored State. Q137 specifies the returned set at the call boundary.
+  and result routing. STOP, JUMPDEST, JUMP, JUMPI and PUSH0–PUSH32 have
+  concrete proofs under a supplied producer for the other opcodes. Bind those
+  remaining instruction proofs and prove the pinned ordinary and system caller
+  projections with the reached reads and restored State. Q137 specifies the
+  returned set at the call boundary.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
   exact reached outer fault at Id and the empty-list bypass. Checked forwarding
