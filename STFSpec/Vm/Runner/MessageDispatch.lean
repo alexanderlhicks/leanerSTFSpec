@@ -3894,4 +3894,174 @@ private def schedulerParentTrace : List UInt8 × MeterFields :=
 
 end ExplicitBudgetSchedulerControls
 
+section CertifiedOpcodeOverrides
+
+open STFSpec.Vm.Instructions (Ops opImplementation jumpdest_run_oog jumpdest_run_success)
+
+private abbrev PartialCertifiedInstruction (m : Type → Type) [Monad m] :=
+  Ops → (ctx : FrameCtx) → (opening : Frame) →
+    Option (VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
+
+private def overrideCertifiedInstruction {m : Type → Type} [Monad m]
+    (override : PartialCertifiedInstruction m) (fallback : CertifiedInstruction m) :
+    CertifiedInstruction m := fun op ctx opening ↦
+  match override op ctx opening with
+  | some action => action
+  | none => fallback op ctx opening
+
+private theorem overrideCertifiedInstruction_erases {m : Type → Type}
+    [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (override : PartialCertifiedInstruction m) (fallback : CertifiedInstruction m)
+    (selected : ∀ op ctx opening action, override op ctx opening = some action →
+      Subtype.val <$> action = opImplementation op ctx opening)
+    (otherwise : ∀ op ctx opening, override op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> overrideCertifiedInstruction override fallback op ctx opening =
+      opImplementation op ctx opening := by
+  cases found : override op ctx opening with
+  | none => simpa only [overrideCertifiedInstruction, found] using (otherwise op ctx opening found)
+  | some action =>
+    simpa only [overrideCertifiedInstruction, found] using (selected op ctx opening action found)
+
+private def firstOpcodeOverrides {m : Type → Type} [Monad m] : PartialCertifiedInstruction m
+  | .stop, _, opening => some (pure ⟨.stop { opening with pc := opening.pc + 1 } Bytes.empty, ⟨rfl, rfl⟩⟩)
+  | .jumpdest, ctx, opening => some (
+      if ctx.config.costs.opcodeJumpDest ≤ opening.gasMeter.gasLeft then
+        let meter := { opening.gasMeter with gasLeft := opening.gasMeter.gasLeft - ctx.config.costs.opcodeJumpDest }
+        pure ⟨.continue { opening with pc := opening.pc + 1, gasMeter := meter }, ⟨rfl, rfl⟩⟩
+      else pure ⟨.halt opening .outOfGas, ⟨rfl, rfl⟩⟩)
+  | _, _, _ => none
+
+private theorem firstOpcodeOverrideDomain {m : Type → Type} [Monad m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    (firstOpcodeOverrides (m := m) op ctx opening).isSome = (op.toByte == 0x00 || op.toByte == 0x5b) := by
+  cases op <;> rfl
+
+private theorem firstOpcodeOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame)
+    (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
+    (found : firstOpcodeOverrides op ctx opening = some action) :
+    Subtype.val <$> action = opImplementation op ctx opening := by
+  cases op <;> simp only [firstOpcodeOverrides, Option.some.injEq, reduceCtorEq] at found
+  case stop =>
+    rw [← found, map_pure]
+    rfl
+  case jumpdest =>
+    rw [← found]
+    by_cases enough : ctx.config.costs.opcodeJumpDest ≤ opening.gasMeter.gasLeft
+    · rw [ite_eq_left enough, map_pure]
+      funext world
+      exact (jumpdest_run_success ctx opening world enough).symm
+    · rw [ite_eq_right enough, map_pure]
+      funext world
+      exact (jumpdest_run_oog ctx opening world (Nat.lt_of_not_ge enough)).symm
+
+private theorem firstOpcodeFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m)
+    (otherwise : ∀ op ctx opening, firstOpcodeOverrides (m := m) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> fetchCertifiedOpcode
+      (overrideCertifiedInstruction firstOpcodeOverrides fallback) ctx opening = step ctx opening :=
+  fetchCertifiedOpcode_erases _
+    (overrideCertifiedInstruction_erases firstOpcodeOverrides fallback firstOpcodeOverrides_erases otherwise) ctx opening
+
+private theorem firstOpcodeFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
+    (fallback : CertifiedInstruction (StateM σ))
+    (otherwise : ∀ op ctx opening, firstOpcodeOverrides (m := StateM σ) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
+    (((step ctx opening).run world).run).run cache =
+      let (reply, reachedCache) :=
+        ((((fetchCertifiedOpcode (overrideCertifiedInstruction firstOpcodeOverrides fallback) ctx opening).run world).run).run cache)
+      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld), reachedCache) := by
+  have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) ↦
+    (((action.run world).run).run cache)) (firstOpcodeFetchErases fallback otherwise ctx opening)
+  simp only [StateT.run_map, ExceptT.run_map] at run
+  exact run.symm
+
+private theorem jumpdestStateMProgress {σ : Type}
+    (ctx : FrameCtx) (opening reached : Frame) (world after : VmWorld (StateM σ)) (cache outside : σ)
+    (positive : 0 < ctx.config.costs.opcodeJumpDest)
+    (observed : (((STFSpec.Vm.Instructions.jumpdest ctx opening).run world).run).run cache =
+      (.ok (.continue reached, after), outside)) :
+    reached.gasMeter.phi < opening.gasMeter.phi := by
+  by_cases enough : ctx.config.costs.opcodeJumpDest ≤ opening.gasMeter.gasLeft
+  · rw [jumpdest_run_success ctx opening world enough] at observed
+    let paid := { opening.gasMeter with gasLeft := opening.gasMeter.gasLeft - ctx.config.costs.opcodeJumpDest }
+    let next : Frame := { opening with pc := opening.pc + 1, gasMeter := paid }
+    change (Except.ok (StepResult.continue (ctx := ctx) next, world), cache) = _ at observed
+    have same := (Prod.mk.inj (Except.ok.inj (Prod.mk.inj observed).1)).1
+    have frameEq := StepResult.continue.inj same
+    rw [← frameEq]
+    change paid.phi < opening.gasMeter.phi
+    have charged := chargeGas_phi opening.gasMeter ctx.config.costs.opcodeJumpDest paid
+      (chargeGas_of_le _ _ enough)
+    omega
+  · rw [jumpdest_run_oog ctx opening world (Nat.lt_of_not_ge enough)] at observed
+    change (Except.ok (StepResult.halt (ctx := ctx) opening .outOfGas, world), cache) = _ at observed
+    cases observed
+
+private local instance : KeccakQuery Probe where
+  keccak _ := pure HashConsts.literals.emptyCodeHash
+
+private def overrideProbe (fault : Bool) : CertifiedInstruction Probe := fun op ctx opening ↦ do
+  if fault then
+    schedulerTrace ctx opening
+    throw (.u256Overflow .refundCounter)
+  else fetchProbe op ctx opening
+
+private def observeOverrides (code : Bytes) (gas : Nat) (fault : Bool) :
+    Option (Nat × Nat × Nat × List UInt8) × List (List UInt8 × MeterFields) :=
+  let cfg := { schedulerContext.config with costs.opcodeJumpDest := 2 }
+  let ctx := { schedulerContext with config := cfg, code }
+  let opening := { testFrame gas with pc := 0 }
+  let fetch := fetchCertifiedOpcode (overrideCertifiedInstruction firstOpcodeOverrides (overrideProbe fault))
+  let (reply, trace) := (((fetch ctx opening).run (testInitial 20)).run).run []
+  let observed := match reply with
+    | .error (.u256Overflow .refundCounter) => some (4, 0, 0, [])
+    | .error _ => none
+    | .ok (result, _) =>
+      match eraseOpcode result with
+      | .stop frame output => some (0, frame.pc, frame.gasMeter.gasLeft, output.toList)
+      | .continue frame => some (1, frame.pc, frame.gasMeter.gasLeft, [])
+      | .halt frame (.invalidOpcode byte) => some (2, frame.pc, frame.gasMeter.gasLeft, [byte])
+      | .halt frame .outOfGas => some (3, frame.pc, frame.gasMeter.gasLeft, [])
+      | _ => none
+  (observed, trace)
+
+#guard observeOverrides Bytes.empty 2 false == (some (0, 0, 2, []), [])
+#guard observeOverrides (Bytes.ofList [0x00]) 2 false == (some (0, 1, 2, []), [])
+#guard observeOverrides (Bytes.ofList [0x5b]) 2 false == (some (1, 1, 0, []), [])
+#guard observeOverrides (Bytes.ofList [0x5b]) 1 false == (some (3, 0, 1, []), [])
+#guard observeOverrides (Bytes.ofList [0x0c]) 2 false == (some (2, 0, 2, [0x0c]), [])
+#guard observeOverrides (Bytes.ofList [0x3b]) 2 false ==
+  (some (0, 0, 2, [0x3b]), [([0, 0], (2, 31, 37, -3, 7, 11))])
+#guard observeOverrides (Bytes.ofList [0x3b]) 2 true ==
+  (some (4, 0, 0, []), [([0, 0], (2, 31, 37, -3, 7, 11))])
+
+private def observeOverrideScheduler (code : Bytes) (budget : BudgetPolicy) (fuel : Nat) (fault : Bool) :
+    Option (Nat × Nat × Nat) × List (List UInt8 × MeterFields) :=
+  let cfg := { schedulerContext.config with costs.opcodeJumpDest := 2 }
+  let ctx := { schedulerContext with config := cfg, code }
+  let opening := { testFrame 19 with pc := 0 }
+  let fetch := fetchCertifiedOpcode (overrideCertifiedInstruction firstOpcodeOverrides (overrideProbe fault))
+  let (reply, trace) := (runVmChecked (runExplicitBudgetFrame fetch schedulerEnv budget ctx opening fuel).run
+    (testInitial 20)).run []
+  let observed := match reply with
+    | .error (.fuelExhausted depth) => some (0, depth, 0)
+    | .ok (.error (.u256Overflow .refundCounter)) => some (1, 0, 0)
+    | .ok (.ok (terminal, _)) => some (2, terminal.val.frame.pc, terminal.val.frame.gasMeter.gasLeft)
+    | _ => none
+  (observed, trace)
+
+#guard observeOverrideScheduler (Bytes.ofList [0x5b, 0x00]) (constBudget 0) 2 false == (some (2, 2, 17), [])
+#guard observeOverrideScheduler (Bytes.ofList [0x5b, 0x00]) (constBudget 99) 1 false == (some (0, 0, 0), [])
+#guard observeOverrideScheduler (Bytes.ofList [0x3b]) (constBudget 0) 1 true ==
+  (some (1, 0, 0), [([0, 0], (19, 31, 37, -3, 7, 11))])
+#guard observeOverrideScheduler (Bytes.ofList [0x3b]) (constBudget 99) 0 true == (some (0, 0, 0), [])
+
+end CertifiedOpcodeOverrides
+
 end STFSpec.Vm.Runner.Internal
