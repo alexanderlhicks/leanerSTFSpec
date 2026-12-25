@@ -1,6 +1,6 @@
 # `EthPrecompiles`: the Amsterdam precompiled contracts
 
-*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY, BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD, G2ADD, G1MSM, G2MSM, MAP_FP_TO_G1, MAP_FP2_TO_G2 and MODEXP entries and the KZG versioned-hash helper are supplied. The address identifiers, three PointEvaluation constants and private BLS map staging are supplied. Date: 2026-12-16. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY, BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD, G2ADD, G1MSM, G2MSM, MAP_FP_TO_G1, MAP_FP2_TO_G2 and MODEXP entries and the KZG versioned-hash helper are supplied. The address identifiers, the PointEvaluation constants and private wire helpers, and private BLS map staging are supplied. Date: 2026-12-24. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F3, F8, F9, F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D4, D5, D6, D7, D12, D14, D15, D17, D18, D21 · questions: B8/Q43, B13/Q40–Q42, Q19, Q46, Q73, Q83, Q135, Q136.*
 
 Tags: **[V]** verified by reading the pinned source (or running the pinned dependency);
@@ -346,7 +346,7 @@ a shared lower owner for the tag remains open.
 | `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::FIELD_ELEMENTS_PER_BLOB` | 27 | `PointEvaluation.fieldElementsPerBlob : Nat` | Supplied, exactly `4096`. |
 | `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::BLS_MODULUS` | 28 | `PointEvaluation.blsModulus : Nat` | Supplied as an alias of `STFSpec.Field.Bls12381.r`. |
 | `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::VERSIONED_HASH_VERSION_KZG` | 29 | `PointEvaluation.versionedHashVersionKzg : UInt8` | Supplied as an alias of `Kzg.versionedHashVersionKzg`. |
-| `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::point_evaluation` | 32 | `pointEvaluation : Precompile` | |
+| `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::point_evaluation` | 32–72 | Private `splitInput` and `successOutput` in `STFSpec/Precompiles/PointEvaluationWire.lean` | The caller supplies the 192-byte length proof. The five exact packed windows (`:47–51`) and the complete 64-byte success output (`:69–72`) are discharged. The `pointEvaluation` action remains open. |
 | `crypto/kzg.py::VersionedHash` | 48 | `Base.VersionedHash` (existing Hash32) | semantic domain reused; no new declaration |
 | `crypto/kzg.py::VERSIONED_HASH_VERSION_KZG` | 54 | `Kzg.versionedHashVersionKzg : UInt8 := 0x01` | implemented; fixed global wire tag |
 | `crypto/kzg.py::kzg_commitment_to_versioned_hash` | 65 | `Kzg.commitmentToVersionedHash : ByteArray → Base.VersionedHash` | implemented in Precompiles/KzgVersionedHash.lean; pure SHA provider |
@@ -431,6 +431,12 @@ observations at `59c1473d` in normal and optimized Python modes agree on all
 three values. A private client serializes both natural constants as ordered
 32-byte big-endian words and checks all 64 bytes. They match the returned words
 of a direct pinned success case, with no Lean precompile action under test.
+
+**PointEvaluation wire controls.**
+Same-module guards in `STFSpec/Precompiles/PointEvaluationWire.lean` check every
+byte of the five fields on the 192-byte sequence `0` through `191`. They also
+check all 64 bytes of the actual private `successOutput` against the pinned
+success output. The checks exercise the wire helpers on admitted input.
 
 The direct P256VERIFY controls in `Conformance/Precompiles/P256VerifyControls.lean`
 check the nominal halt, all six paid meter fields and every output
@@ -786,6 +792,14 @@ end Kzg
 (ARCHITECTURE §8). The EIP-2537 pairing literals (`bls12_381_pairing.py:46`), the MSM discount
 tables, the maximum discounts and the multiplier are `GasCosts` fields too (DECISIONS B8, F9), with
 their Amsterdam values in `EthFork`.
+
+`splitInput` takes packed `Bytes` and a proof that its size is 192. It returns
+five packed fields with erased width proofs, in the order and at the widths of
+§2.3. `splitInput_toList` gives the complete byte list of every field on that
+domain. `successOutput_eq` gives each byte of the two 32-byte big-endian
+words using the existing constants, and `successOutput_size` gives size 64.
+The helpers and their laws are private to `STFSpec/Precompiles/PointEvaluationWire.lean`.
+The future action establishes the input proof at the raw length check (§2.3).
 
 For Kzg these are the complete authored public declarations together with the §7
 byte-result law. The helper is pure and does not use the precompile monad, configuration
@@ -1175,12 +1189,13 @@ semantics nor the configured guest.
   action, private configured quote and local laws are supplied (§§2.3 and 7),
   alongside the three fixed pricing helpers and their minimum law. The separate
   public `powMod` of EthField R7 remains open. The 18 address
-  identifiers and three PointEvaluation constants are supplied (§§3–5).
-  The PointEvaluation action remains open, as do normal forms, active-set
-  selection, table installation, runner settlement and guest integration.
-  The 917-source and 926 interpreted/native Kzg
-  comparisons and the standalone controls leave the host, security and resource
-  gates open.
+  identifiers, three PointEvaluation constants and the admitted-input and
+  success-output wire helpers are supplied (§§3–5). The PointEvaluation action
+  still needs the raw length check, payment, versioned-hash comparison and
+  verifier. Normal forms, active-set selection, table installation, runner
+  settlement and guest integration remain open. The 917-source and 926
+  interpreted/native Kzg comparisons and the standalone controls leave the host,
+  security and resource gates open.
 
 - **Standalone BLS12-381 MSM composition (Q136):** The standalone
   entries and complete source-fold equations are supplied (§§3–7).

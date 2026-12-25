@@ -13,6 +13,7 @@ import STFSpec.Precompiles.Modexp
 import STFSpec.Precompiles.ModexpPricing
 import STFSpec.Precompiles.P256Verify
 import STFSpec.Precompiles.PointEvaluationConstants
+import STFSpec.Precompiles.PointEvaluationWire
 import STFSpec.Precompiles.Ripemd160
 import STFSpec.Precompiles.Sha256
 import STFSpec.Precompiles.Table
