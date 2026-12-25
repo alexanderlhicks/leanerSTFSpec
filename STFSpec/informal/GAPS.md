@@ -1476,8 +1476,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   inputs to the supplied frame executor. It returns the entry or prepared paid
   set with the projected result. The private fetch adapter supplies the byte
   and result routing. STOP, JUMPDEST, JUMP, JUMPI, PUSH0–PUSH32 and fixed
-  DUP and SWAP have concrete proofs under a supplied producer for the other opcodes. Bind those
-  remaining instruction proofs and prove the pinned ordinary and system caller
+  DUP and SWAP and seven binary arithmetic opcodes have concrete proofs
+  under a supplied producer for the other opcodes. Bind the remaining instruction proofs and prove the pinned ordinary and system caller
   projections with the reached reads and restored State. Q137 specifies the
   returned set at the call boundary.
 
