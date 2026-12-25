@@ -1088,6 +1088,13 @@ tags remain open under Q88. The private `admitted_node_budget` proof covers
 all accepted inputs, including empty or repeated witness members. The complete
 wire controls exercise both cases.
 
+**Registered request-root controls.** `InputSszWireControls.lean` uses
+`decodeAdmittedInput` and the actual `NewPayloadRequest` schema to compare all
+32 R3 root bytes with pinned EELS. The controls reuse the empty input, a
+33-byte block access list, and the five request arrays of lengths one through
+five. A fourth wire carries the same request with a different witness and
+chain ID and checks the same root after admission.
+
 **R3 byte admission controls.** The out-of-tree interface controls and
 a separate projection-law client check 14 pinned controls. Two exercise
 the same early typed decode errors with no reached continuation, and
