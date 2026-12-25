@@ -5110,4 +5110,424 @@ private def checkBasicArithmeticDelegation : Bool := Id.run do
 
 end CertifiedBasicArithmetic
 
+
+section CertifiedModularArithmetic
+
+open STFSpec.Vm.Instructions (Ops Handler opImplementation addmod mulmod)
+
+private inductive ModularArithmeticOp where
+  | addmod | mulmod
+
+private def modularArithmeticOp : Ops → Option ModularArithmeticOp
+  | .addmod => some .addmod
+  | .mulmod => some .mulmod
+  | _ => none
+
+private def modularArithmeticPrice (ctx : FrameCtx) : ModularArithmeticOp → Nat
+  | .addmod => ctx.config.costs.opcodeAddmod
+  | .mulmod => ctx.config.costs.opcodeMulmod
+
+private def modularArithmeticWord : ModularArithmeticOp → U256 → U256 → U256 → U256
+  | .addmod => U256.addmod
+  | .mulmod => U256.mulmod
+
+private def modularArithmeticHandler {m : Type → Type} [Monad m] : ModularArithmeticOp → Handler m
+  | .addmod => addmod
+  | .mulmod => mulmod
+
+private theorem modularArithmeticOp_action {m : Type → Type} [Monad m] [KeccakQuery m]
+    (op : Ops) (selected : ModularArithmeticOp) (ctx : FrameCtx) (opening : Frame)
+    (found : modularArithmeticOp op = some selected) :
+    opImplementation (m := m) op ctx opening = modularArithmeticHandler selected ctx opening := by
+  cases op <;>
+    first
+    | contradiction
+    | change some _ = some selected at found
+      have same := Option.some.inj found
+      subst selected
+      rfl
+
+private def certifiedModularArithmetic (ctx : FrameCtx) (opening : Frame) (price : Nat)
+    (word : U256 → U256 → U256 → U256) : {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  match opening.stack.pop with
+  | .error fault => ⟨.halt opening fault, ⟨rfl, rfl⟩⟩
+  | .ok (first, rest) =>
+    let chosen := certifiedBasicArithmetic ctx { opening with stack := rest } price (word first)
+    ⟨chosen.val, by
+      have kept := chosen.property
+      generalize chosen.val = result at kept ⊢
+      cases result <;> simp only [OpcodeCoordinates] at kept ⊢
+      all_goals
+        first
+        | exact ⟨kept.baseline, kept.committed⟩
+        | exact ⟨⟨kept.1.baseline, kept.1.committed⟩, kept.2⟩⟩
+
+private theorem certifiedModularArithmetic_val (ctx : FrameCtx) (opening : Frame) (price : Nat)
+    (word : U256 → U256 → U256 → U256) :
+    (certifiedModularArithmetic ctx opening price word).val =
+      match opening.stack.pop with
+      | .error fault => .halt opening fault
+      | .ok (first, rest) => basicArithmeticReference ctx { opening with stack := rest } price (word first) := by
+  cases popped : opening.stack.pop with
+  | error fault => simp only [certifiedModularArithmetic, popped]
+  | ok pair =>
+    obtain ⟨first, rest⟩ := pair
+    simp only [certifiedModularArithmetic, popped, certifiedBasicArithmetic_val]
+
+private theorem certifiedModularArithmetic_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening : Frame) (selected : ModularArithmeticOp) :
+    Subtype.val <$> (pure (certifiedModularArithmetic ctx opening (modularArithmeticPrice ctx selected)
+      (modularArithmeticWord selected)) : VmM m _) = modularArithmeticHandler selected ctx opening := by
+  rw [map_pure, certifiedModularArithmetic_val]
+  cases selected <;> rfl
+
+private def modularArithmeticOverrides {m : Type → Type} [Monad m] : PartialCertifiedInstruction m :=
+  fun op ctx opening ↦
+    match modularArithmeticOp op with
+    | some selected => some (pure (certifiedModularArithmetic ctx opening (modularArithmeticPrice ctx selected)
+        (modularArithmeticWord selected)))
+    | none => basicArithmeticOverrides op ctx opening
+
+private theorem modularArithmeticOverrideDomain {m : Type → Type} [Monad m] (op : Ops) (ctx : FrameCtx)
+    (opening : Frame) : (modularArithmeticOverrides (m := m) op ctx opening).isSome =
+      ((basicArithmeticOverrides (m := m) op ctx opening).isSome ||
+        (decide (op.toByte = 0x08) || decide (op.toByte = 0x09))) := by
+  cases op <;> rfl
+
+private theorem modularArithmeticOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame)
+    (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
+    (found : modularArithmeticOverrides op ctx opening = some action) :
+    Subtype.val <$> action = opImplementation op ctx opening := by
+  cases selected : modularArithmeticOp op with
+  | none =>
+    exact basicArithmeticOverrides_erases op ctx opening action
+      (by simpa only [modularArithmeticOverrides, selected] using found)
+  | some chosen =>
+    simp only [modularArithmeticOverrides, selected, Option.some.injEq] at found
+    rw [← found, certifiedModularArithmetic_erases, modularArithmeticOp_action op chosen ctx opening selected]
+
+private theorem modularArithmeticFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m)
+    (otherwise : ∀ op ctx opening, modularArithmeticOverrides (m := m) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> fetchCertifiedOpcode
+      (overrideCertifiedInstruction modularArithmeticOverrides fallback) ctx opening = step ctx opening :=
+  fetchCertifiedOpcode_erases _
+    (overrideCertifiedInstruction_erases modularArithmeticOverrides fallback modularArithmeticOverrides_erases otherwise) ctx opening
+
+private theorem modularArithmeticFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
+    (fallback : CertifiedInstruction (StateM σ))
+    (otherwise : ∀ op ctx opening, modularArithmeticOverrides (m := StateM σ) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
+    (((step ctx opening).run world).run).run cache =
+      let (reply, reachedCache) :=
+        ((((fetchCertifiedOpcode (overrideCertifiedInstruction modularArithmeticOverrides fallback) ctx opening).run world).run).run cache)
+      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld), reachedCache) := by
+  have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) ↦
+    (((action.run world).run).run cache)) (modularArithmeticFetchErases fallback otherwise ctx opening)
+  simp only [StateT.run_map, ExceptT.run_map] at run
+  exact run.symm
+
+private local instance : KeccakQuery Probe where
+  keccak _ := pure HashConsts.literals.emptyCodeHash
+
+private def checkModularFetch (byte : UInt8) (gas : Nat) (words : List Nat)
+    (tag reachedPc remaining : Nat) (wanted : List Nat) : Bool := Id.run do
+  let base := pushTestContext [0x00, byte]
+  let costs := { base.config.costs with opcodeAddmod := 8, opcodeMulmod := 8, opcodeSdiv := 5 }
+  let ctx := { base with config.costs := costs }
+  let opening := { jumpTestFrame gas (pushTestStack words) with
+    pc := 1
+    gasMeter := ⟨gas, 31, 37, -3, 7, 11⟩ }
+  let target := { jumpTestFrame remaining (pushTestStack wanted) with
+    pc := reachedPc
+    gasMeter := ⟨remaining, 31, 37, -3, 7, 11⟩ }
+  let world := testInitial 20
+  let cache := [([0xff], meterFields opening.gasMeter)]
+  let certified := fetchCertifiedOpcode (overrideCertifiedInstruction modularArithmeticOverrides (overrideProbe true))
+  let (reply, reachedCache) := (((certified ctx opening).run world).run).run cache
+  let (raw, rawCache) := (((step ctx opening).run world).run).run cache
+  match reply, raw with
+  | .ok (selected, after), .ok (result, rawWorld) =>
+    let expected := some (tag, jumpTestFrameModel target)
+    fixedStackTestModel (eraseOpcode selected) == expected &&
+      fixedStackTestModel result == expected &&
+      jumpTestWorldModel after == jumpTestWorldModel world &&
+      jumpTestWorldModel rawWorld == jumpTestWorldModel world &&
+      reachedCache == cache && rawCache == cache
+  | _, _ => false
+
+#guard checkModularFetch 0x05 5 [9, 2, 1] 0 2 0 [4, 1]
+#guard checkModularFetch 0x08 0 [] 2 1 0 []
+#guard checkModularFetch 0x09 0 [1] 2 1 0 []
+#guard checkModularFetch 0x08 0 [1, 2] 2 1 0 []
+#guard checkModularFetch 0x09 7 [1, 2, 3, 9] 1 1 7 [9]
+#guard checkModularFetch 0x08 8 [14, 17, 7, 9] 0 2 0 [3, 9]
+#guard checkModularFetch 0x09 8 [14, 17, 9, 8] 0 2 0 [4, 8]
+#guard checkModularFetch 0x08 8 [2, 7, 0, 9] 0 2 0 [0, 9]
+#guard checkModularFetch 0x09 8 [2, 7, 0, 9] 0 2 0 [0, 9]
+#guard checkModularFetch 0x08 10 [(2^256)-1, 1, 3, 9] 0 2 2 [1, 9]
+#guard checkModularFetch 0x09 10 [2^255, 2, 3, 9] 0 2 2 [1, 9]
+#guard checkModularFetch 0x09 8 (3 :: 4 :: 7 :: List.replicate 1021 9) 0 2 0
+  (5 :: List.replicate 1021 9)
+
+end CertifiedModularArithmetic
+
+
+section CertifiedExpSignextend
+
+open STFSpec.Vm.Instructions (Ops opImplementation exp signextend)
+
+private def expOpcodePrice (ctx : FrameCtx) (exponent : U256) : Nat :=
+  ctx.config.costs.opcodeExpBase + ctx.config.costs.opcodeExpPerByte *
+    ((U256.bitLength exponent + 7) / 8)
+
+private def certifiedExp (ctx : FrameCtx) (opening : Frame) :
+    {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  match opening.stack.pop with
+  | .error fault => ⟨.halt opening fault, ⟨rfl, rfl⟩⟩
+  | .ok (base, first) =>
+    match first.pop with
+    | .error fault => ⟨.halt { opening with stack := first } fault, ⟨rfl, rfl⟩⟩
+    | .ok (exponent, second) =>
+      match charged : chargeGas opening.gasMeter (expOpcodePrice ctx exponent) with
+      | .error fault => ⟨.halt { opening with stack := second } fault, ⟨rfl, rfl⟩⟩
+      | .ok meter =>
+        have same := (certifiedPushCharge _ _ _ charged).2
+        have baseline := congrArg GasMeter.stateGasBaseline same
+        have committed := congrArg GasMeter.stateGasCommittedSpill same
+        match second.push (U256.exp base exponent) with
+        | .error fault => ⟨.halt { opening with stack := second, gasMeter := meter } fault, ⟨baseline, committed⟩⟩
+        | .ok stack =>
+          ⟨.continue { opening with pc := opening.pc + 1, stack, gasMeter := meter }, ⟨baseline, committed⟩⟩
+
+private def expOpcodeReference (ctx : FrameCtx) (opening : Frame) : StepResult ctx :=
+  match opening.stack.pop with
+  | .error fault => .halt opening fault
+  | .ok (base, first) =>
+    match first.pop with
+    | .error fault => .halt { opening with stack := first } fault
+    | .ok (exponent, second) =>
+      match chargeGas opening.gasMeter (expOpcodePrice ctx exponent) with
+      | .error fault => .halt { opening with stack := second } fault
+      | .ok meter =>
+        match second.push (U256.exp base exponent) with
+        | .error fault => .halt { opening with stack := second, gasMeter := meter } fault
+        | .ok stack => .continue { opening with pc := opening.pc + 1, stack, gasMeter := meter }
+
+private theorem certifiedExp_val (ctx : FrameCtx) (opening : Frame) :
+    (certifiedExp ctx opening).val = expOpcodeReference ctx opening := by
+  unfold certifiedExp expOpcodeReference
+  split
+  · rfl
+  · split
+    · rfl
+    · split
+      · rename_i fault charged
+        rw [charged]
+      · rename_i meter charged
+        conv => rhs; rw [charged]
+        split <;> rfl
+
+private theorem certifiedExp_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> (pure (certifiedExp ctx opening) : VmM m _) = exp ctx opening := by
+  rw [map_pure, certifiedExp_val]
+  rfl
+
+private theorem certifiedSignextend_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> (pure (certifiedBasicArithmetic ctx opening ctx.config.costs.opcodeSignextend
+      U256.signextend) : VmM m _) = signextend ctx opening := by
+  rw [map_pure, certifiedBasicArithmetic_val]
+  rfl
+
+private def expSignextendOverrides {m : Type → Type} [Monad m] : PartialCertifiedInstruction m :=
+  fun op ctx opening ↦
+    match op with
+    | .exp => some (pure (certifiedExp ctx opening))
+    | .signextend => some (pure (certifiedBasicArithmetic ctx opening ctx.config.costs.opcodeSignextend U256.signextend))
+    | _ => modularArithmeticOverrides op ctx opening
+
+private theorem expSignextendOverrideDomain {m : Type → Type} [Monad m] (op : Ops) (ctx : FrameCtx)
+    (opening : Frame) : (expSignextendOverrides (m := m) op ctx opening).isSome =
+      ((modularArithmeticOverrides (m := m) op ctx opening).isSome ||
+        (decide (op.toByte = 0x0a) || decide (op.toByte = 0x0b))) := by
+  cases op <;> rfl
+
+private theorem expSignextendOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame)
+    (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
+    (found : expSignextendOverrides op ctx opening = some action) :
+    Subtype.val <$> action = opImplementation op ctx opening := by
+  cases op <;>
+    first
+    | exact modularArithmeticOverrides_erases _ ctx opening action found
+    | simp only [expSignextendOverrides, Option.some.injEq] at found
+      rw [← found, certifiedExp_erases]
+      rfl
+    | simp only [expSignextendOverrides, Option.some.injEq] at found
+      rw [← found, certifiedSignextend_erases]
+      rfl
+
+private theorem expSignextendFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m)
+    (otherwise : ∀ op ctx opening, expSignextendOverrides (m := m) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> fetchCertifiedOpcode
+      (overrideCertifiedInstruction expSignextendOverrides fallback) ctx opening = step ctx opening :=
+  fetchCertifiedOpcode_erases _
+    (overrideCertifiedInstruction_erases expSignextendOverrides fallback expSignextendOverrides_erases otherwise)
+    ctx opening
+
+private theorem expSignextendFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
+    (fallback : CertifiedInstruction (StateM σ))
+    (otherwise : ∀ op ctx opening, expSignextendOverrides (m := StateM σ) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
+    (((step ctx opening).run world).run).run cache =
+      let (reply, reachedCache) :=
+        ((((fetchCertifiedOpcode (overrideCertifiedInstruction expSignextendOverrides fallback) ctx opening).run world).run).run cache)
+      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld), reachedCache) := by
+  have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) ↦
+    (((action.run world).run).run cache)) (expSignextendFetchErases fallback otherwise ctx opening)
+  simp only [StateT.run_map, ExceptT.run_map] at run
+  exact run.symm
+
+end CertifiedExpSignextend
+
+section ExpSignextendControls
+
+private local instance : KeccakQuery Probe where
+  keccak _ := pure HashConsts.literals.emptyCodeHash
+
+private def checkExpSignextendFetch (byte : UInt8) (gas : Nat) (words : List Nat)
+    (tag reachedPc remaining : Nat) (wanted : List Nat)
+    (expBase : Nat := 10) (expPerByte : Nat := 50) (signPrice : Nat := 5) : Bool := Id.run do
+  let base := pushTestContext [0x00, byte]
+  let costs := { base.config.costs with
+    opcodeExpBase := expBase
+    opcodeExpPerByte := expPerByte
+    opcodeSignextend := signPrice
+    opcodeAddmod := 8 }
+  let ctx := { base with config.costs := costs }
+  let opening := { jumpTestFrame gas (pushTestStack words) with
+    pc := 1
+    gasMeter := ⟨gas, 31, 37, -3, 7, 11⟩ }
+  let target := { jumpTestFrame remaining (pushTestStack wanted) with
+    pc := reachedPc
+    gasMeter := ⟨remaining, 31, 37, -3, 7, 11⟩ }
+  let world := testInitial 20
+  let cache := [([0xff], meterFields opening.gasMeter)]
+  let certified := fetchCertifiedOpcode (overrideCertifiedInstruction expSignextendOverrides (overrideProbe true))
+  let (reply, reachedCache) := (((certified ctx opening).run world).run).run cache
+  let (raw, rawCache) := (((step ctx opening).run world).run).run cache
+  match reply, raw with
+  | .ok (selected, after), .ok (result, rawWorld) =>
+    let expected := some (tag, jumpTestFrameModel target)
+    fixedStackTestModel (eraseOpcode selected) == expected &&
+      fixedStackTestModel result == expected &&
+      jumpTestWorldModel after == jumpTestWorldModel world &&
+      jumpTestWorldModel rawWorld == jumpTestWorldModel world &&
+      reachedCache == cache && rawCache == cache
+  | _, _ => false
+
+#guard checkExpSignextendFetch 0x0a 0 []
+  2 1 0 []
+#guard checkExpSignextendFetch 0x0a 0 [115792089237316195423570985008687907853269984665640564039457584007913129639935]
+  2 1 0 []
+#guard checkExpSignextendFetch 0x0a 10 [0, 0, 19]
+  0 2 0 [1, 19]
+#guard checkExpSignextendFetch 0x0a 9 [3, 0, 29]
+  1 1 9 [29]
+#guard checkExpSignextendFetch 0x0a 60 [2, 3, 37]
+  0 2 0 [8, 37]
+#guard checkExpSignextendFetch 0x0a 60 [3, 2, 41]
+  0 2 0 [9, 41]
+#guard checkExpSignextendFetch 0x0a 60 [115792089237316195423570985008687907853269984665640564039457584007913129639935, 1, 43]
+  0 2 0 [115792089237316195423570985008687907853269984665640564039457584007913129639935, 43]
+#guard checkExpSignextendFetch 0x0a 60 [3, 255, 47]
+  0 2 0 [30105856329313121259034165984855370080505235931950749611910678530185834636971, 47]
+#guard checkExpSignextendFetch 0x0a 109 [3, 256, 53]
+  1 1 109 [53]
+#guard checkExpSignextendFetch 0x0a 110 [3, 256, 59]
+  0 2 0 [90317568987939363777102497954566110241515707795852248835732035590557503910913, 59]
+#guard checkExpSignextendFetch 0x0a 110 [5, 65535, 61]
+  0 2 0 [101448396624284501697466181121101502924929079613850203749377643055836590296269, 61]
+#guard checkExpSignextendFetch 0x0a 160 [5, 65536, 67]
+  0 2 0 [44073626172157726793046965570755883211565459406688762589057879247530432921601, 67]
+#guard checkExpSignextendFetch 0x0a 1560 [3, 452312848583266388373324160190187140051835877600158453279131187530910662655, 71]
+  0 2 0 [75385474763877731395554026698364523341972646266693075546521864588485110442667, 71]
+#guard checkExpSignextendFetch 0x0a 1610 [3, 452312848583266388373324160190187140051835877600158453279131187530910662656, 73]
+  0 2 0 [110364335054316998763091095086405662172647954134438662600108009757542201688065, 73]
+#guard checkExpSignextendFetch 0x0a 1609 [3, 57896044618658097711785492504343953926634992332820282019728792003956564819968, 79]
+  1 1 1609 [79]
+#guard checkExpSignextendFetch 0x0a 1610 [3, 57896044618658097711785492504343953926634992332820282019728792003956564819968, 83]
+  0 2 0 [1, 83]
+#guard checkExpSignextendFetch 0x0a 1612 [115792089237316195423570985008687907853269984665640564039457584007913129639935, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 89]
+  0 2 2 [115792089237316195423570985008687907853269984665640564039457584007913129639935, 89]
+#guard checkExpSignextendFetch 0x0a 60 ([5, 1] ++ List.replicate 1022 13)
+  0 2 0 ([5] ++ List.replicate 1022 13)
+#guard checkExpSignextendFetch 0x0b 0 []
+  2 1 0 []
+#guard checkExpSignextendFetch 0x0b 0 [115792089237316195423570985008687907853269984665640564039457584007913129639935]
+  2 1 0 []
+#guard checkExpSignextendFetch 0x0b 5 [0, 57896044618658097711785492504343953926634992332820282019728792003956564820095, 5]
+  0 2 0 [127, 5]
+#guard checkExpSignextendFetch 0x0b 5 [0, 128, 7]
+  0 2 0 [115792089237316195423570985008687907853269984665640564039457584007913129639808, 7]
+#guard checkExpSignextendFetch 0x0b 5 [0, 255, 11]
+  0 2 0 [115792089237316195423570985008687907853269984665640564039457584007913129639935, 11]
+#guard checkExpSignextendFetch 0x0b 5 [1, 16809983, 13]
+  0 2 0 [32767, 13]
+#guard checkExpSignextendFetch 0x0b 5 [1, 32768, 17]
+  0 2 0 [115792089237316195423570985008687907853269984665640564039457584007913129607168, 17]
+#guard checkExpSignextendFetch 0x0b 5 [30, 226156424291633194186662080095093570025917938800079226639565593765455331327, 19]
+  0 2 0 [226156424291633194186662080095093570025917938800079226639565593765455331327, 19]
+#guard checkExpSignextendFetch 0x0b 5 [30, 226156424291633194186662080095093570025917938800079226639565593765455331328, 23]
+  0 2 0 [115565932813024562229384322928592814283244066726840484812818018414147674308608, 23]
+#guard checkExpSignextendFetch 0x0b 5 [31, 57896044618658097711785492504343953926634992332820282019728792003956564820039, 29]
+  0 2 0 [57896044618658097711785492504343953926634992332820282019728792003956564820039, 29]
+#guard checkExpSignextendFetch 0x0b 5 [32, 57896044618658097711785492504343953926634992332820282019728792003956564820041, 31]
+  0 2 0 [57896044618658097711785492504343953926634992332820282019728792003956564820041, 31]
+#guard checkExpSignextendFetch 0x0b 5 [115792089237316195423570985008687907853269984665640564039457584007913129639935, 57896044618658097711785492504343953926634992332820282019728792003956564820047, 37]
+  0 2 0 [57896044618658097711785492504343953926634992332820282019728792003956564820047, 37]
+#guard checkExpSignextendFetch 0x0b 4 [115792089237316195423570985008687907853269984665640564039457584007913129639935, 128, 41]
+  1 1 4 [41]
+#guard checkExpSignextendFetch 0x0b 5 [0, 0, 43]
+  0 2 0 [0, 43]
+#guard checkExpSignextendFetch 0x0b 7 ([0, 128] ++ List.replicate 1022 17)
+  0 2 2 ([115792089237316195423570985008687907853269984665640564039457584007913129639808] ++ List.replicate 1022 17)
+
+#guard checkExpSignextendFetch 0x0a 13 [2, 256, 9] 0 2 0 [0, 9] (expBase := 7) (expPerByte := 3)
+#guard checkExpSignextendFetch 0x0a 12 [2, 256, 9] 1 1 12 [9] (expBase := 7) (expPerByte := 3)
+#guard checkExpSignextendFetch 0x0a 0 [2, 8, 9] 0 2 0 [256, 9] (expBase := 0) (expPerByte := 0)
+#guard checkExpSignextendFetch 0x0b 6 [32, 3, 9] 1 1 6 [9] (signPrice := 7)
+#guard checkExpSignextendFetch 0x08 8 [14, 17, 7, 9] 0 2 0 [3, 9]
+
+private def checkExpSignextendDelegation : Bool := Id.run do
+  let ctx := jumpTestContext 0x3b
+  let opening := { jumpTestFrame 19 Stack.empty with gasMeter := ⟨19, 31, 37, -3, 7, 11⟩ }
+  let initial := testInitial 20
+  let run (fault : Bool) :=
+    fetchCertifiedOpcode (overrideCertifiedInstruction expSignextendOverrides (overrideProbe fault))
+  let cache := [([0xff], meterFields opening.gasMeter)]
+  let reached := cache ++ [([0, 0], meterFields opening.gasMeter)]
+  let (success, successCache) := ((((run false) ctx opening).run initial).run).run cache
+  let (failure, failureCache) := ((((run true) ctx opening).run initial).run).run cache
+  match success, failure with
+  | .ok (selected, after), .error (.u256Overflow .refundCounter) =>
+    jumpTestStepModel (eraseOpcode selected) == some (4, jumpTestFrameModel opening, [0x3b]) &&
+      jumpTestWorldModel after == jumpTestWorldModel initial &&
+      successCache == reached && failureCache == reached
+  | _, _ => false
+
+#guard checkExpSignextendDelegation
+
+end ExpSignextendControls
+
 end STFSpec.Vm.Runner.Internal
