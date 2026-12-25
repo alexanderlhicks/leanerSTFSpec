@@ -441,4 +441,109 @@ private def secondPreparationWire : ByteArray :=
 
 end WitnessPreparationControls
 
+
+section AdmittedProjectionControls
+
+private abbrev AdmittedProbe := StateM (List ByteArray × List Bool)
+
+private local instance : KeccakQuery AdmittedProbe where
+  keccak input := do
+    modify fun (queries, payloads) ↦ (input :: queries, payloads)
+    pure (keccak256 input)
+
+/-- Pinned host bytes up to the start of the SSZ header list. Long zero fields use
+`Array.replicate`. -/
+private def admittedInputPrefix : ByteArray :=
+  ByteArray.mk #[0x15, 0x01, 0x10, 0x00, 0x00, 0x00, 0x6f, 0x02, 0x00, 0x00, 0x08, 0x07, 0x06, 0x05,
+    0x04, 0x03, 0x02, 0x01, 0x2c, 0x00, 0x00, 0x00, 0x4b, 0x02] ++
+  ByteArray.mk (Array.replicate 34 0) ++
+  ByteArray.mk #[0x4b, 0x02] ++
+  ByteArray.mk (Array.replicate 406 0) ++
+  ByteArray.mk #[0x2b] ++
+  ByteArray.mk (Array.replicate 8 0) ++
+  ByteArray.mk #[0x12, 0x7a] ++
+  ByteArray.mk (Array.replicate 13 0) ++
+  ByteArray.mk #[0x19, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1c, 0x02, 0x00, 0x00, 0x07] ++
+  ByteArray.mk (Array.replicate 63 0) ++
+  ByteArray.mk #[0x1f, 0x02, 0x00, 0x00, 0x1f, 0x02] ++
+  ByteArray.mk (Array.replicate 18 0) ++
+  ByteArray.mk #[0x1f, 0x02, 0x00, 0x00, 0x11, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x11, 0x00,
+    0x80, 0x14, 0x00, 0x00, 0x00, 0x14, 0x00, 0x00, 0x00, 0x14, 0x00, 0x00, 0x00, 0x14,
+    0x00, 0x00, 0x00, 0x14, 0x00, 0x00, 0x00, 0x0c, 0x00, 0x00, 0x00, 0x1c, 0x00, 0x00,
+    0x00, 0x2e, 0x00, 0x00, 0x00, 0x0c, 0x00, 0x00, 0x00, 0x0d, 0x00, 0x00, 0x00, 0x0f,
+    0x00, 0x00, 0x00, 0xb8, 0xc1, 0x80, 0xb8, 0x0c, 0x00, 0x00, 0x00, 0x0f, 0x00, 0x00,
+    0x00, 0x0f, 0x00, 0x00, 0x00, 0x60, 0x01, 0x00, 0x60, 0x01, 0x00]
+
+private def admittedInputWire (last : ByteArray) : ByteArray :=
+  let first := firstPreparationWire
+  let next := 8 + first.size
+  let offsets := ByteArray.mk #[8, 0, 0, 0, UInt8.ofNat next, UInt8.ofNat (next / 256), 0, 0]
+  admittedInputPrefix ++ offsets ++ first ++ last
+
+private def admittedRoot : Hash32 :=
+  Hash32.ofBytes32 (FixedBytes.ofNat 0x71097900d1b71c9d6e1511d0668add7a418e4338e5e7761e95b412046f044531)
+
+private def admittedOutput (passed : UInt8) : ByteArray :=
+  admittedRoot.toBytes.toByteArray ++ ByteArray.mk #[passed, 8, 7, 6, 5, 4, 3, 2, 1, 1, 0x15]
+
+private def observeAdmitted (reply : CheckedResult StatelessError Unit) : ExecutePreparedGuest AdmittedProbe Unit :=
+  fun prepared ↦ do
+    let context := prepared.context
+    let payload := prepared.request.executionPayload
+    let contextMatches := prepared.root == admittedRoot &&
+      context.chainId == U64.ofNat 0x0102030405060708 &&
+      context.parentHeader.number == 42 &&
+      context.blockHashes == #[keccak256 firstPreparationWire, keccak256 secondPreparationWire] &&
+      prepared.witness.stateRoot == preparationHash 42 &&
+      prepared.witness.nodes.map.size == 2 && prepared.witness.codes.map.size == 2 &&
+      payload.blockNumber == U64.ofNat 43 && payload.extraData == ByteArray.mk #[0x11, 0, 0x80]
+    modify fun (queries, payloads) ↦ (queries, contextMatches :: payloads)
+    pure reply
+
+private def admittedQueries : List ByteArray :=
+  [firstPreparationWire, secondPreparationWire] ++ preparationConstants ++
+    preparationWitness.state.toList ++ preparationWitness.codes.toList
+
+#guard
+  let wire := admittedInputWire secondPreparationWire
+  let (result, (queries, calls)) := (runGuestCheckedThrough (observeAdmitted (.ok (.ok ()))) wire).run ([], [])
+  match result with
+  | .error _ => false
+  | .ok bytes =>
+    sha256 wire == FixedBytes.ofNat 0x966218dbc2f8c8265311e625355b1014a7e7bef152a5bd53ee4b31655fcfc905 &&
+    bytes == admittedOutput 1 && queries.reverse == admittedQueries && calls == [true]
+
+#guard
+  let wire := admittedInputWire secondPreparationWire
+  let reply : CheckedResult StatelessError Unit := .ok (.error (.payload .invalidBlockHash))
+  let (result, (queries, calls)) := (runGuestCheckedThrough (observeAdmitted reply) wire).run ([], [])
+  match result with
+  | .error _ => false
+  | .ok bytes => bytes == admittedOutput 0 && queries.reverse == admittedQueries && calls == [true]
+
+#guard
+  let wire := admittedInputWire truncatedNode
+  let (result, (queries, calls)) := (runGuestCheckedThrough (observeAdmitted (.ok (.ok ()))) wire).run ([], [])
+  match result with
+  | .error _ => false
+  | .ok bytes =>
+    sha256 wire == FixedBytes.ofNat 0x8ad704ee9c4afa0fc9b9769162f0a2b8ebb6bab2fc4e56ade14300af5304a932 &&
+    bytes == admittedOutput 0 && queries.isEmpty && calls.isEmpty
+
+#guard
+  let wire := admittedInputWire secondPreparationWire
+  let reply : CheckedResult StatelessError Unit := .error (.fuelExhausted 91)
+  match (runGuestCheckedThrough (observeAdmitted reply) wire).run ([], []) with
+  | (.error (.fuelExhausted 91), (queries, [true])) => queries.reverse == admittedQueries
+  | _ => false
+
+#guard
+  let wire := ByteArray.mk #[0x15]
+  let (result, (queries, calls)) := (runGuestCheckedThrough (observeAdmitted (.ok (.ok ()))) wire).run ([], [])
+  match result with
+  | .error _ => false
+  | .ok bytes => bytes.size == 43 && bytes.data.all (· == 0) && queries.isEmpty && calls.isEmpty
+
+end AdmittedProjectionControls
+
 end STFSpec.Stateless

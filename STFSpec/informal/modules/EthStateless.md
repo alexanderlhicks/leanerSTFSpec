@@ -1236,6 +1236,16 @@ queries. Scripted constants differ from the literal values. Oracle failures
 stop at the reached query during header hashing, constant acquisition, node
 or code construction. The repository does not commit these controls.
 
+**Admitted guest projection controls (R3–R5).** Same-module guards run
+schema-prefixed wires from the pinned host through the byte entry. They
+compare all 43 output bytes for a linked BPO5 history, a supplied payload
+rejection, a malformed header and a short schema prefix. The linked case
+reaches two header hashes, four F20 queries and six database queries before
+the supplied payload action. Header decoding and schema prefix rejection
+reach no query and no payload action. The F14 control returns the internal
+fuel error after the same preparation and payload trace. The payload action
+is supplied for these controls.
+
 **`core` `#guard` cases.**
 - Typical: a minimal valid input (one parent header, empty block, empty witness DB except the root node) → `(root, true, 1, 0x1501)`; the expected root computed independently.
 - Edge: header list of length 0 (O3a), 1, 256; a BPO5-shape parent header; payload with zero requests (all lists empty → `encodeExecutionRequests = #[]`); `extra_data` of 32 bytes.
