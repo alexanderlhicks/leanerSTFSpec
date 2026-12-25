@@ -747,7 +747,14 @@ The repository does not commit these controls.
 
 A `#guard` in `STFSpec/Stateless/PayloadHeader.lean` passes the maximum U64
 gas limit with an empty transaction array and checks the exact indexed
-rejection for an empty transaction wire. The whole-action erasure law
+rejection for an empty transaction wire. Three same-module guards check that
+a bad block hash precedes a competing unsupported envelope, and that a valid
+hash reaches an unindexed versioned-hash mismatch. The accepted max-U64 case
+checks the complete encoded header and ordered query preimage digests. It
+observes the supplied constants, context and pre-state at one block callback
+and retains the callback's typed block error.
+
+The whole-action erasure law
 `executePreparedPayloadGasWidth_erases` in the same file also covers both
 checked error layers and the effects of the preparation and supplied block
 action.

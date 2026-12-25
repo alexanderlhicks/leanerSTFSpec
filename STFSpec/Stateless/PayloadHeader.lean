@@ -709,4 +709,114 @@ private theorem executePreparedPayloadGasWidth_erases {m : Type → Type}
   | .ok block, .error (.emptyTransaction 0) => block.val.header.gasLimit == 2 ^ 64 - 1
   | _, _ => false
 
+section OrderedPayloadHandoffControls
+
+private abbrev HandoffProbe := StateM (List (Sum (FixedBytes 32) Bool))
+
+private local instance : KeccakQuery HandoffProbe where
+  keccak input := do
+    modify (Sum.inl (sha256 input) :: ·)
+    pure (keccak256 input)
+
+private def handoffHash (value : Nat) : Hash32 := Hash32.ofBytes32 (FixedBytes.ofNat value)
+
+private def handoffPayload : ExecutionPayload :=
+  { parentHash := handoffHash 0, feeRecipient := Address.ofNat 0, stateRoot := handoffHash 0
+    receiptsRoot := handoffHash 0, logsBloom := FixedBytes.ofNat 0, prevRandao := FixedBytes.ofNat 0
+    blockNumber := U64.ofNat 43, gasLimit := U64.ofNat 8000000, gasUsed := U64.ofNat 0
+    timestamp := U64.ofNat 25, extraData := ByteArray.mk #[0x11, 0, 0x80], baseFeePerGas := U256.ofNat 7
+    blockHash := handoffHash 0, transactions := #[], withdrawals := #[], blobGasUsed := U64.ofNat 0
+    excessBlobGas := U64.ofNat 0, blockAccessList := ByteArray.empty, slotNumber := U64.ofNat 17 }
+
+private def handoffWithdrawal : Withdrawal :=
+  ⟨U64.ofNat 3, U64.ofNat 9, Address.ofNat 7, U64.ofNat 0x01020304⟩
+
+private def handoffFirstHash : Hash32 :=
+  handoffHash 0x39e0002b3b97a2c5187910765ed5ab283163e38542fceaa7aa63f97bebf80643
+
+private def handoffHistory : Array Hash32 :=
+  #[handoffFirstHash, handoffHash 0xc92a6ef1fb9391da8c4e9d468677361ed687d93e6226bf97db585174e5dbd7f5]
+
+private def handoffContext : ChainContext :=
+  ⟨U64.ofNat 0x0102030405060708, handoffHistory, .bpo5
+    { parentHash := handoffFirstHash, ommersHash := handoffHash 0, coinbase := Address.ofNat 0
+      stateRoot := handoffHash 42, transactionsRoot := handoffHash 0, receiptRoot := handoffHash 0
+      bloom := FixedBytes.ofNat 0, difficulty := 0, number := 42, gasLimit := 0, gasUsed := 0
+      timestamp := U256.ofNat 0, extraData := Bytes.empty, prevRandao := FixedBytes.ofNat 0
+      nonce := FixedBytes.ofNat 0, baseFeePerGas := 0, withdrawalsRoot := handoffHash 0
+      blobGasUsed := U64.ofNat 0, excessBlobGas := U64.ofNat 0
+      parentBeaconBlockRoot := handoffHash 0, requestsHash := handoffHash 0 }⟩
+
+private def handoffRequest (payload : ExecutionPayload) (versionedHashes : Array Hash32 := #[]) :
+    NewPayloadRequest :=
+  ⟨payload, versionedHashes, handoffHash 0, ⟨#[], #[], #[], #[], #[]⟩⟩
+
+private def handoffConsts : HashConsts := {HashConsts.literals with transferTopic := handoffHash 73}
+
+private def handoffProvider : PreState HandoffProbe :=
+  ⟨fun address ↦ pure (.ok (if address == Address.ofNat 77 then
+    some ⟨29, U256.ofNat 37, handoffHash 61⟩ else none)),
+   fun _ _ ↦ pure (.ok U256.zero), fun _ ↦ pure (.ok ByteArray.empty),
+   fun _ ↦ pure (.ok (handoffHash 0))⟩
+
+/-- Observe the reached wide block and supplied arguments before returning a typed block error. -/
+private def observePayloadHandoff (consts : HashConsts) (block : Block)
+    (_ : block.header.gasLimit < 2 ^ 64) (pre : PreState HandoffProbe) (ctx : ChainContext) :
+    HandoffProbe (CheckedResult BlockError BlockDiff) := do
+  let account ← pre.getAccount? (Address.ofNat 77)
+  let receivedAccount := match account with
+    | .ok (some found) => found.nonce == 29 && found.balance == U256.ofNat 37 && found.codeHash == handoffHash 61
+    | _ => false
+  let receivedArguments := block.header.gasLimit == 2 ^ 64 - 1 &&
+    sha256 (Rlp.encodeOf block.header) == FixedBytes.ofNat 0xf98a0c65756ff289b0ea1a3ad9d13708a96a51ce487a1f8b42413d60e55c55db &&
+    block.transactions.isEmpty && block.ommers.isEmpty &&
+    block.withdrawals.map Rlp.encodeOf == #[Rlp.encodeOf handoffWithdrawal] &&
+    consts.emptyCodeHash == handoffConsts.emptyCodeHash && consts.emptyTrieRoot == handoffConsts.emptyTrieRoot &&
+    consts.emptyOmmerHash == handoffConsts.emptyOmmerHash && consts.transferTopic == handoffConsts.transferTopic &&
+    ctx.chainId == U64.ofNat 0x0102030405060708 && ctx.blockHashes == handoffHistory &&
+    sha256 (Rlp.encodeOf ctx.parentHeader) == FixedBytes.ofNat 0x4a3b22848425a32d19df6f9b23a6baa88432d5d89b6f1bf0d8b353872fb000e8 &&
+    receivedAccount
+  modify (Sum.inr receivedArguments :: ·)
+  pure (.ok (.error (.balGasLimitExceeded 29 31)))
+
+private def runPayloadHandoff (req : NewPayloadRequest) :=
+  (executePreparedPayloadGasWidth handoffConsts req handoffProvider handoffContext observePayloadHandoff).run []
+
+private def handoffQuery (digest : Nat) : Sum (FixedBytes 32) Bool := Sum.inl (FixedBytes.ofNat digest)
+
+private def handoffEmptyAccessList : Sum (FixedBytes 32) Bool :=
+  handoffQuery 0xe3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+
+#guard
+  let req := handoffRequest {handoffPayload with transactions := #[ByteArray.mk #[0x7f]]}
+  match checkVersionedHashes req, runPayloadHandoff req with
+  | .error (.invalidVersionedHashes (some (0, .unsupported 0x7f))), (.ok (.error (.payload .invalidBlockHash)), trace) =>
+    trace.reverse == [handoffQuery 0x673938dc3e33018d774b31291b83e031df301592579352a3baf12a0d0c4090f8,
+      handoffEmptyAccessList, handoffQuery 0x272f588f52763e420e51686444b1c2a1a932924f1c1f71ca5afb249c158b8631]
+  | _, _ => false
+
+#guard
+  let payload := {handoffPayload with
+    blockHash := handoffHash 0x7a6ff8219a293629326e2b8996618000035299f0da0abfe4e70b7b4f98e8f1f9}
+  let req := handoffRequest payload #[handoffHash (2 ^ 248)]
+  match runPayloadHandoff req with
+  | (.ok (.error (.payload (.invalidVersionedHashes none))), trace) =>
+    trace.reverse == [handoffEmptyAccessList,
+      handoffQuery 0xf69f1a2045cba7df19c75e0fbf7358f84160200e7d9e9224cb11a506cd74079e]
+  | _ => false
+
+#guard
+  let payload := {handoffPayload with
+    gasLimit := U64.ofNat (2 ^ 64 - 1), withdrawals := #[handoffWithdrawal]
+    blockHash := handoffHash 0x62f4864b55c6a7badbcd70bb669082af3ff66d42fe661f4b3552dad8fc6ebada}
+  let withdrawalQuery := handoffQuery 0x83b5c89f6b317d3a928cd8ec2290043e28a72214d105485bccb3f6b219f52f39
+  match runPayloadHandoff (handoffRequest payload) with
+  | (.ok (.error (.block (.balGasLimitExceeded 29 31))), trace) =>
+    trace.reverse == [withdrawalQuery, handoffEmptyAccessList,
+      handoffQuery 0xf98a0c65756ff289b0ea1a3ad9d13708a96a51ce487a1f8b42413d60e55c55db,
+      withdrawalQuery, handoffEmptyAccessList, Sum.inr true]
+  | _ => false
+
+end OrderedPayloadHandoffControls
+
 end STFSpec.Stateless
