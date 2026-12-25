@@ -10,8 +10,8 @@ import Std.Data.ExtTreeMap.Lemmas
 Library `ToVCVio` in `STFSpecSecurity`. Every actual finite map satisfying
 `NonemptyValues`, including the empty map, has a canonical resolved optional root
 with the same complete byte observations at every finite key.
-Construction proof support is private; the public law is Prop-only and supplies
-no runtime witness selector.
+A private executable constructor supplies the witness for the public existence law.
+The constructor and its proof of the complete lookup law stay in this module.
 Spec guidance: `STFSpec/informal/modules/ToVCVio.md` §§5/7.
 -/
 
@@ -146,11 +146,17 @@ private theorem slot_none (children : Fin 16 → Option FullTree) (i : Fin 16)
     apply hi
     apply List.mem_filter.mpr
     exact ⟨List.mem_ofFn.mpr ⟨i, rfl⟩, by simp [hc]⟩
-private theorem normalize_branch (cs : Fin 16 → Option FullTree) (t : Terminal)
+private def makeBranch (cs : Fin 16 → Option FullTree) (t : Terminal) : Option FullTree :=
+  match slots cs, t with
+  | [], none => none
+  | [], some v => some (.leaf (Nibbles.ofList []) v)
+  | [i], none => (cs i).map (prepend (Nibbles.ofList [i]))
+  | _, _ => some (.branch cs t)
+
+private theorem makeBranch_spec (cs : Fin 16 → Option FullTree) (t : Terminal)
     (hc : ∀ i tree, cs i = some tree → Canonical tree) :
-    ∃ root, CanonicalRoot root ∧
-      ∀ key, lookupRoot root key = lookup (.branch cs t) key := by
-  classical
+    CanonicalRoot (makeBranch cs t) ∧
+      ∀ key, lookupRoot (makeBranch cs t) key = lookup (.branch cs t) key := by
   have canonical_many (hm : 2 ≤ fullCount cs + terminalCount t) :
       Canonical (.branch cs t) := Canonical.branch cs t hc hm
   cases hs : slots cs with
@@ -158,13 +164,15 @@ private theorem normalize_branch (cs : Fin 16 → Option FullTree) (t : Terminal
     have hn (i : Fin 16) : cs i = none := slot_none cs i (by simp [hs])
     cases t with
     | none =>
-      refine ⟨none, True.intro, ?_⟩
+      simp only [makeBranch, hs]
+      refine ⟨True.intro, ?_⟩
       intro key
       cases key with
       | nil => rw [lookupRoot_none, lookup_branch_nil]
       | cons i rest => rw [lookupRoot_none, lookup_branch_cons, hn, lookupRoot_none]
     | some v =>
-      refine ⟨some (.leaf (Nibbles.ofList []) v), Canonical.leaf _ _, ?_⟩
+      simp only [makeBranch, hs]
+      refine ⟨Canonical.leaf _ _, ?_⟩
       intro key
       rw [lookupRoot_some, lookup_leaf, Nibbles.toList_ofList]
       cases key with
@@ -175,7 +183,8 @@ private theorem normalize_branch (cs : Fin 16 → Option FullTree) (t : Terminal
     | nil =>
       cases t with
       | some v =>
-        refine ⟨some (.branch cs (some v)), ?_, fun _ ↦ lookupRoot_some _ _⟩
+        simp only [makeBranch, hs]
+        refine ⟨?_, fun _ ↦ lookupRoot_some _ _⟩
         apply canonical_many
         rw [fullCount_slots, hs]
         simp [terminalCount]
@@ -183,8 +192,8 @@ private theorem normalize_branch (cs : Fin 16 → Option FullTree) (t : Terminal
         obtain ⟨tree, ht⟩ := slot_some cs i (by simp [hs])
         have hn (j : Fin 16) (hj : j ≠ i) : cs j = none :=
           slot_none cs j (by simp [hs, hj])
-        refine ⟨some (prepend (Nibbles.ofList [i]) tree),
-          prepend_canonical _ tree (hc i tree ht), ?_⟩
+        simp only [makeBranch, hs, ht, Option.map_some]
+        refine ⟨prepend_canonical _ tree (hc i tree ht), ?_⟩
         intro key
         rw [lookupRoot_some, lookup_prepend, Nibbles.toList_ofList]
         cases key with
@@ -196,50 +205,75 @@ private theorem normalize_branch (cs : Fin 16 → Option FullTree) (t : Terminal
             rw [ite_eq_left rfl, stripPrefix_nil, ht, lookupRoot_some]; rfl
           · rw [ite_eq_right (Ne.symm hj), hn j hj, lookupRoot_none]; rfl
     | cons j tail =>
-      refine ⟨some (.branch cs t), ?_, fun _ ↦ lookupRoot_some _ _⟩
-      apply canonical_many
-      rw [fullCount_slots, hs]
-      simp only [List.length_cons]
-      omega
-private theorem entries_realized (es : Entries) (hd : Distinct es) :
-    ∃ root, CanonicalRoot root ∧ Realizes root es := by
-  classical
+      have hb : Canonical (.branch cs t) := by
+        apply canonical_many
+        rw [fullCount_slots, hs]
+        simp only [List.length_cons]
+        omega
+      cases t <;> simp only [makeBranch, hs] <;> exact ⟨hb, fun _ ↦ lookupRoot_some _ _⟩
+
+private def buildEntries : (es : Entries) → Option FullTree
+  | [] => none
+  | e :: rest =>
+    let children := Vector.ofFn (fun digit : Fin 16 ↦ buildEntries (childEntries digit (e :: rest)))
+    makeBranch (fun digit ↦ children[digit.val]) (terminal (e :: rest))
+termination_by es => mass es
+decreasing_by exact mass_child_lt _ _ _
+
+private theorem buildEntries_cons (e : Entry) (rest : Entries) :
+    buildEntries (e :: rest) =
+      makeBranch (fun i ↦ buildEntries (childEntries i (e :: rest))) (terminal (e :: rest)) := by
+  rw [buildEntries]
+  change makeBranch
+      (fun i ↦ (Vector.ofFn fun digit : Fin 16 ↦ buildEntries (childEntries digit (e :: rest)))[i.val])
+      (terminal (e :: rest)) = _
+  congr 1
+  funext i
+  rw [Vector.getElem_ofFn]
+
+private theorem buildEntries_spec (es : Entries) (hd : Distinct es) :
+    CanonicalRoot (buildEntries es) ∧ Realizes (buildEntries es) es := by
   have all (n : Nat) : ∀ es : Entries, mass es = n → Distinct es →
-      ∃ root, CanonicalRoot root ∧ Realizes root es := by
+      CanonicalRoot (buildEntries es) ∧ Realizes (buildEntries es) es := by
     induction n using Nat.strongRecOn with
     | ind n ih =>
       intro entries hn distinct
       cases entries with
-      | nil => exact ⟨none, True.intro, by simp [Realizes, lookupRoot_none]⟩
+      | nil =>
+        rw [buildEntries]
+        exact ⟨True.intro, by simp [Realizes, lookupRoot_none]⟩
       | cons e rest =>
-        have childWitness (i : Fin 16) : ∃ root, CanonicalRoot root ∧
-            Realizes root (childEntries i (e :: rest)) := by
+        let children (i : Fin 16) : Option FullTree := buildEntries (childEntries i (e :: rest))
+        have child_proof (i : Fin 16) : CanonicalRoot (children i) ∧
+            Realizes (children i) (childEntries i (e :: rest)) := by
+          change CanonicalRoot (buildEntries (childEntries i (e :: rest))) ∧
+            Realizes (buildEntries (childEntries i (e :: rest))) (childEntries i (e :: rest))
           apply ih (mass (childEntries i (e :: rest)))
           · rw [← hn]
             exact mass_child_lt i e rest
           · exact rfl
           · exact distinct_child i (e :: rest) distinct
-        let children (i : Fin 16) : Option FullTree := Classical.choose (childWitness i)
-        have childrenCanonical (i : Fin 16) (tree : FullTree) (hc : children i = some tree) :
+        have children_canonical (i : Fin 16) (tree : FullTree) (found : children i = some tree) :
             Canonical tree := by
-          have hh := (Classical.choose_spec (childWitness i)).1
-          change CanonicalRoot (children i) at hh
-          rw [hc] at hh
-          exact hh
-        have childrenRealize (i : Fin 16) :
-            Realizes (children i) (childEntries i (e :: rest)) :=
-          (Classical.choose_spec (childWitness i)).2
-        obtain ⟨root, hc, he⟩ := normalize_branch children (terminal (e :: rest)) childrenCanonical
-        refine ⟨root, hc, ?_⟩
+          have h := (child_proof i).1
+          rw [found] at h
+          exact h
+        rw [buildEntries_cons]
+        change CanonicalRoot (makeBranch children (terminal (e :: rest))) ∧
+          Realizes (makeBranch children (terminal (e :: rest))) (e :: rest)
+        have spec := makeBranch_spec children (terminal (e :: rest)) children_canonical
+        refine ⟨spec.1, ?_⟩
         intro key value
-        rw [he]
+        rw [spec.2]
         cases key with
         | nil => rw [lookup_branch_nil]; exact terminal_some _ distinct value
         | cons i tail =>
           rw [lookup_branch_cons]
-          exact (childrenRealize i tail value).trans (mem_child i _ tail value)
+          exact ((child_proof i).2 tail value).trans (mem_child i _ tail value)
   exact all (mass es) es rfl hd
+
 /-! ### Actual finite-map and complete-byte observation bridge -/
+
 
 private def mapEntries (obj : Std.ExtTreeMap Nibbles ByteArray) (values : NonemptyValues obj) :
     Entries := obj.toList.attach.map fun e ↦
@@ -284,19 +318,20 @@ private theorem observe_projection (root : Option FullTree) (key : Nibbles) :
   | none => rw [observe_none, lookupRoot_none]; rfl
   | some tree => rw [observe_some, lookupRoot_some]
 
-/-- Every actual finite map satisfying `NonemptyValues`, including the empty map,
-has a canonical optional root with exact full byte observations at every finite key. -/
-theorem nonemptyValues_realized (obj : Std.ExtTreeMap Nibbles ByteArray)
-    (values : NonemptyValues obj) :
-    ∃ root : Option FullTree, CanonicalRoot root ∧
-      ∀ key : Nibbles, observe root key = obj[key]? := by
-  classical
-  obtain ⟨root, hc, hr⟩ :=
-    entries_realized (mapEntries obj values) (mapEntries_distinct obj values)
-  refine ⟨root, hc, ?_⟩
-  intro key
+/-- Construct the resolved reference root from the finite map and its erased value premise. -/
+private def buildRoot (obj : Std.ExtTreeMap Nibbles ByteArray) (values : NonemptyValues obj) : Option FullTree :=
+  buildEntries (mapEntries obj values)
+
+private theorem buildRoot_canonical (obj : Std.ExtTreeMap Nibbles ByteArray) (values : NonemptyValues obj) :
+    CanonicalRoot (buildRoot obj values) :=
+  (buildEntries_spec _ (mapEntries_distinct obj values)).1
+
+private theorem buildRoot_observe (obj : Std.ExtTreeMap Nibbles ByteArray) (values : NonemptyValues obj)
+    (key : Nibbles) : observe (buildRoot obj values) key = obj[key]? := by
+  have hr := (buildEntries_spec _ (mapEntries_distinct obj values)).2
+  change Realizes (buildRoot obj values) (mapEntries obj values) at hr
   rw [observe_projection]
-  cases hl : lookupRoot root key.toList with
+  cases hl : lookupRoot (buildRoot obj values) key.toList with
   | none =>
     cases hm : obj[key]? with
     | none => rfl
@@ -308,5 +343,96 @@ theorem nonemptyValues_realized (obj : Std.ExtTreeMap Nibbles ByteArray)
   | some v =>
     have hm := (mem_mapEntries obj values key v).mp ((hr key.toList v).mp hl)
     rw [hm]; rfl
+
+/-- Every actual finite map satisfying `NonemptyValues`, including the empty map,
+has a canonical optional root with exact full byte observations at every finite key. -/
+theorem nonemptyValues_realized (obj : Std.ExtTreeMap Nibbles ByteArray)
+    (values : NonemptyValues obj) :
+    ∃ root : Option FullTree, CanonicalRoot root ∧
+      ∀ key : Nibbles, observe root key = obj[key]? :=
+  ⟨buildRoot obj values, buildRoot_canonical obj values, buildRoot_observe obj values⟩
+
+section ConstructionControls
+
+private def fixtureValue (head : UInt8) (tail : List UInt8) : PresentValue :=
+  ⟨⟨(head :: tail).toArray⟩, by
+    intro equal
+    have lengthEq := congrArg ByteArray.size equal
+    simp [ByteArray.size] at lengthEq⟩
+
+private def observeBytes (root : Option FullTree) (key : List (Fin 16)) : Option (List UInt8) :=
+  (observe root (Nibbles.ofList key)).map (fun bytes ↦ bytes.data.toList)
+
+private def firstValue := fixtureValue 0 [0, 255, 0]
+private def secondValue := fixtureValue 255 [0, 2, 0]
+private def longFront : List (Fin 16) := List.replicate 137 15
+
+private def insertChecked (entries : Std.ExtTreeMap Nibbles ByteArray) (kv : Nibbles × PresentValue) :
+    Std.ExtTreeMap Nibbles ByteArray := entries.insert kv.1 kv.2.val
+
+private theorem insertChecked_values (entries : Std.ExtTreeMap Nibbles ByteArray) (kv : Nibbles × PresentValue)
+    (safe : NonemptyValues entries) : NonemptyValues (insertChecked entries kv) := by
+  intro key bytes hit
+  rw [insertChecked, Std.ExtTreeMap.getElem?_insert] at hit
+  split at hit
+  · cases hit
+    exact kv.2.property
+  · exact safe key bytes hit
+
+private def fromEntries (es : List (Nibbles × PresentValue)) : Std.ExtTreeMap Nibbles ByteArray :=
+  es.foldl insertChecked ∅
+
+private theorem fromEntries_values (es : List (Nibbles × PresentValue)) : NonemptyValues (fromEntries es) := by
+  apply List.foldlRecOn (motive := NonemptyValues)
+  · intro key value h
+    rw [Std.ExtTreeMap.getElem?_empty] at h
+    contradiction
+  · intro accum safe pair _
+    exact insertChecked_values accum pair safe
+
+private def buildFromEntries (es : List (Nibbles × PresentValue)) : Option FullTree :=
+  buildRoot (fromEntries es) (fromEntries_values es)
+
+private def entry (key : List (Fin 16)) (value : PresentValue) : Nibbles × PresentValue :=
+  (Nibbles.ofList key, value)
+
+private def atAllSlots : List (Nibbles × PresentValue) :=
+  entry longFront firstValue :: List.ofFn (fun digit : Fin 16 ↦ entry (longFront ++ [digit, 7]) secondValue)
+
+private def atNestedBranches : List (Nibbles × PresentValue) :=
+  [entry [] firstValue, entry [0] firstValue, entry [0, 9] secondValue, entry [0, 9, 15] firstValue,
+    entry [15, 9, 15] firstValue, entry [15, 9, 0] secondValue]
+
+#guard observeBytes (buildFromEntries []) [] == none
+#guard observeBytes (buildFromEntries [entry [0, 1, 0] firstValue]) [0, 1, 0] == some [0, 0, 255, 0]
+#guard observeBytes (buildFromEntries [entry [0, 1, 0] firstValue]) [0, 1] == none
+#guard observeBytes (buildFromEntries [entry [] firstValue, entry [] secondValue]) [] ==
+  some [255, 0, 2, 0]
+#guard observeBytes (buildFromEntries atAllSlots) longFront == some [0, 0, 255, 0]
+#guard let root := buildFromEntries atAllSlots
+  (List.ofFn (fun digit : Fin 16 ↦ digit)).all (fun digit ↦
+    observeBytes root (longFront ++ [digit, 7]) == some [255, 0, 2, 0])
+#guard let root := buildFromEntries atAllSlots
+  (List.ofFn (fun digit : Fin 16 ↦ digit)).all (fun digit ↦
+    observeBytes root (longFront ++ [digit]) == none)
+#guard observeBytes (buildFromEntries atAllSlots) (0 :: longFront.tail) == none
+#guard observeBytes (buildFromEntries atNestedBranches) [] == some [0, 0, 255, 0]
+#guard observeBytes (buildFromEntries atNestedBranches) [0] == some [0, 0, 255, 0]
+#guard observeBytes (buildFromEntries atNestedBranches) [0, 9] == some [255, 0, 2, 0]
+#guard observeBytes (buildFromEntries atNestedBranches) [0, 9, 15] == some [0, 0, 255, 0]
+#guard observeBytes (buildFromEntries atNestedBranches) [15, 9] == none
+#guard observeBytes (buildFromEntries atNestedBranches) [15, 9, 0] == some [255, 0, 2, 0]
+#guard observeBytes (buildFromEntries atNestedBranches) [15, 9, 15] == some [0, 0, 255, 0]
+#guard observeBytes (buildFromEntries atNestedBranches) [15, 9, 15, 0] == none
+
+private def extensionShape (root : Option FullTree) : Bool :=
+  match root with
+  | some (.extension segment (.branch children t)) =>
+    segment.toList == longFront && fullCount children == 16 && t.isSome
+  | _ => false
+
+#guard extensionShape (buildFromEntries atAllSlots)
+
+end ConstructionControls
 
 end ToVCVio.Trie
