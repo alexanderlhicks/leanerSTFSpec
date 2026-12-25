@@ -4064,4 +4064,284 @@ private def observeOverrideScheduler (code : Bytes) (budget : BudgetPolicy) (fue
 
 end CertifiedOpcodeOverrides
 
+section CertifiedJumpOverrides
+
+open STFSpec.Vm.Instructions (Ops opImplementation jump jumpi jump_run_empty jump_run_oog jump_run_paid
+  jumpi_run_empty jumpi_run_missing_condition jumpi_run_oog jumpi_run_paid_zero jumpi_run_paid_nonzero)
+
+/-- Settle the execution charge after the operand pops and select the reached PC. -/
+private def certifiedJumpDestination (ctx : FrameCtx) (opening : Frame) (stack : Stack)
+    (cost : Nat) (destination : U256) (condition : Option U256) :
+    {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  match charged : chargeGas opening.gasMeter cost with
+  | .error fault => ⟨.halt { opening with stack } fault, ⟨rfl, rfl⟩⟩
+  | .ok meter =>
+    have same : meter = { opening.gasMeter with gasLeft := opening.gasMeter.gasLeft - cost } := by
+      by_cases enough : cost ≤ opening.gasMeter.gasLeft
+      · exact Except.ok.inj (charged.symm.trans (chargeGas_of_le _ _ enough))
+      · have denied := (chargeGas_eq_error_iff opening.gasMeter cost .outOfGas).mpr
+          ⟨Nat.lt_of_not_ge enough, rfl⟩
+        rw [denied] at charged
+        cases charged
+    have baseline := congrArg GasMeter.stateGasBaseline same
+    have committed := congrArg GasMeter.stateGasCommittedSpill same
+    let paid := { opening with stack, gasMeter := meter }
+    if condition.map U256.toNat = some 0 then
+      ⟨.continue { paid with pc := opening.pc + 1 }, ⟨baseline, committed⟩⟩
+    else if ctx.jumpdests.contains destination.toNat then
+      ⟨.continue { paid with pc := destination.toNat }, ⟨baseline, committed⟩⟩
+    else
+      ⟨.halt paid .invalidJumpDest, ⟨baseline, committed⟩⟩
+
+/-- A paid jump exposes the shared charge's exact execution-meter update. -/
+private theorem certifiedJumpDestination_paid (ctx : FrameCtx) (opening : Frame) (stack : Stack)
+    (cost : Nat) (destination : U256) (condition : Option U256) (enough : cost ≤ opening.gasMeter.gasLeft) :
+    let paid : Frame := { opening with
+      stack
+      gasMeter := { opening.gasMeter with gasLeft := opening.gasMeter.gasLeft - cost } }
+    (certifiedJumpDestination ctx opening stack cost destination condition).val =
+      (if condition.map U256.toNat = some 0 then .continue { paid with pc := opening.pc + 1 }
+        else if ctx.jumpdests.contains destination.toNat then .continue { paid with pc := destination.toNat }
+        else .halt paid .invalidJumpDest) := by
+  unfold certifiedJumpDestination
+  split
+  · rename_i fault charged
+    rw [chargeGas_of_le _ _ enough] at charged
+    cases charged
+  · rename_i meter charged
+    have same := Except.ok.inj (charged.symm.trans (chargeGas_of_le _ _ enough))
+    subst meter
+    by_cases falls : condition.map U256.toNat = some 0
+    · simp only [ite_eq_left falls]
+    · by_cases valid : ctx.jumpdests.contains destination.toNat = true
+      · simp only [ite_eq_right falls, ite_eq_left valid]
+      · simp only [ite_eq_right falls, ite_eq_right valid]
+
+private theorem certifiedJumpDestination_short (ctx : FrameCtx) (opening : Frame) (stack : Stack)
+    (cost : Nat) (destination : U256) (condition : Option U256) (short : opening.gasMeter.gasLeft < cost) :
+    (certifiedJumpDestination ctx opening stack cost destination condition).val =
+      .halt { opening with stack } .outOfGas := by
+  unfold certifiedJumpDestination
+  split
+  · rename_i fault charged
+    have same := ((chargeGas_eq_error_iff _ _ _).mp charged).2
+    subst fault
+    rfl
+  · rename_i meter charged
+    have denied := (chargeGas_eq_error_iff opening.gasMeter cost .outOfGas).mpr ⟨short, rfl⟩
+    rw [denied] at charged
+    cases charged
+
+private def certifiedJump (ctx : FrameCtx) (opening : Frame) :
+    {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  match opening.stack.pop with
+  | .error fault => ⟨.halt opening fault, ⟨rfl, rfl⟩⟩
+  | .ok (destination, stack) =>
+    certifiedJumpDestination ctx opening stack ctx.config.costs.opcodeJump destination none
+
+private def certifiedJumpi (ctx : FrameCtx) (opening : Frame) :
+    {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  match opening.stack.pop with
+  | .error fault => ⟨.halt opening fault, ⟨rfl, rfl⟩⟩
+  | .ok (destination, first) =>
+    match first.pop with
+    | .error fault => ⟨.halt { opening with stack := first } fault, ⟨rfl, rfl⟩⟩
+    | .ok (condition, stack) =>
+      certifiedJumpDestination ctx opening stack ctx.config.costs.opcodeJumpi destination (some condition)
+
+private theorem certifiedJump_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> (pure (certifiedJump ctx opening) : VmM m _) = jump ctx opening := by
+  rw [map_pure]
+  funext world
+  change pure (Except.ok ((certifiedJump ctx opening).val, world)) = ((jump ctx opening).run world).run
+  cases popped : opening.stack.pop with
+  | error fault =>
+    obtain ⟨empty, rfl⟩ := (Stack.pop_eq_error_iff _ _).mp popped
+    rw [jump_run_empty ctx opening world empty]
+    simp only [certifiedJump, popped]
+  | ok pair =>
+    obtain ⟨destination, stack⟩ := pair
+    by_cases enough : ctx.config.costs.opcodeJump ≤ opening.gasMeter.gasLeft
+    · rw [jump_run_paid ctx opening world destination stack popped enough]
+      simp only [certifiedJump, popped, certifiedJumpDestination_paid _ _ _ _ _ _ enough,
+        Option.map_none, reduceCtorEq, ↓reduceIte]
+    · rw [jump_run_oog ctx opening world destination stack popped (Nat.lt_of_not_ge enough)]
+      simp only [certifiedJump, popped, certifiedJumpDestination_short _ _ _ _ _ _ (Nat.lt_of_not_ge enough)]
+
+private theorem certifiedJumpi_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> (pure (certifiedJumpi ctx opening) : VmM m _) = jumpi ctx opening := by
+  rw [map_pure]
+  funext world
+  change pure (Except.ok ((certifiedJumpi ctx opening).val, world)) = ((jumpi ctx opening).run world).run
+  cases popped : opening.stack.pop with
+  | error fault =>
+    obtain ⟨empty, rfl⟩ := (Stack.pop_eq_error_iff _ _).mp popped
+    rw [jumpi_run_empty ctx opening world empty]
+    simp only [certifiedJumpi, popped]
+  | ok pair =>
+    obtain ⟨destination, first⟩ := pair
+    cases tested : first.pop with
+    | error fault =>
+      obtain ⟨empty, rfl⟩ := (Stack.pop_eq_error_iff _ _).mp tested
+      rw [jumpi_run_missing_condition ctx opening world destination first popped empty]
+      simp only [certifiedJumpi, popped, tested]
+    | ok pair =>
+      obtain ⟨condition, stack⟩ := pair
+      by_cases enough : ctx.config.costs.opcodeJumpi ≤ opening.gasMeter.gasLeft
+      · by_cases zero : condition.toNat = 0
+        · rw [jumpi_run_paid_zero ctx opening world destination condition first stack popped tested enough zero]
+          simp only [certifiedJumpi, popped, tested, certifiedJumpDestination_paid _ _ _ _ _ _ enough,
+            Option.map_some, zero, ↓reduceIte]
+        · rw [jumpi_run_paid_nonzero ctx opening world destination condition first stack popped tested enough zero]
+          simp only [certifiedJumpi, popped, tested, certifiedJumpDestination_paid _ _ _ _ _ _ enough,
+            Option.map_some, Option.some.injEq, ite_eq_right zero]
+      · rw [jumpi_run_oog ctx opening world destination condition first stack popped tested (Nat.lt_of_not_ge enough)]
+        simp only [certifiedJumpi, popped, tested,
+          certifiedJumpDestination_short _ _ _ _ _ _ (Nat.lt_of_not_ge enough)]
+
+/-- Add JUMP and JUMPI to the existing owner-local overrides. -/
+private def jumpOpcodeOverrides {m : Type → Type} [Monad m] : PartialCertifiedInstruction m
+  | .jump, ctx, opening => some (pure (certifiedJump ctx opening))
+  | .jumpi, ctx, opening => some (pure (certifiedJumpi ctx opening))
+  | op, ctx, opening => firstOpcodeOverrides op ctx opening
+
+private theorem jumpOpcodeOverrideDomain {m : Type → Type} [Monad m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    (jumpOpcodeOverrides (m := m) op ctx opening).isSome =
+      (op.toByte == 0x00 || op.toByte == 0x5b || op.toByte == 0x56 || op.toByte == 0x57) := by
+  cases op <;> rfl
+
+private theorem jumpOpcodeOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame)
+    (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
+    (found : jumpOpcodeOverrides op ctx opening = some action) :
+    Subtype.val <$> action = opImplementation op ctx opening := by
+  cases op <;>
+    first
+    | exact firstOpcodeOverrides_erases _ _ _ _ found
+    | simp only [jumpOpcodeOverrides, Option.some.injEq] at found
+      rw [← found]
+      first | exact certifiedJump_erases ctx opening | exact certifiedJumpi_erases ctx opening
+
+private theorem jumpOpcodeFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m)
+    (otherwise : ∀ op ctx opening, jumpOpcodeOverrides (m := m) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> fetchCertifiedOpcode
+      (overrideCertifiedInstruction jumpOpcodeOverrides fallback) ctx opening = step ctx opening :=
+  fetchCertifiedOpcode_erases _
+    (overrideCertifiedInstruction_erases jumpOpcodeOverrides fallback jumpOpcodeOverrides_erases otherwise) ctx opening
+
+/-- The selected runner action preserves the complete reached result and outer state. -/
+private theorem jumpOpcodeFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
+    (fallback : CertifiedInstruction (StateM σ))
+    (otherwise : ∀ op ctx opening, jumpOpcodeOverrides (m := StateM σ) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
+    (((step ctx opening).run world).run).run cache =
+      let (reply, reachedCache) :=
+        ((((fetchCertifiedOpcode (overrideCertifiedInstruction jumpOpcodeOverrides fallback) ctx opening).run world).run).run cache)
+      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld), reachedCache) := by
+  have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) ↦
+    (((action.run world).run).run cache)) (jumpOpcodeFetchErases fallback otherwise ctx opening)
+  simp only [StateT.run_map, ExceptT.run_map] at run
+  exact run.symm
+
+private local instance : KeccakQuery Probe where
+  keccak _ := pure HashConsts.literals.emptyCodeHash
+
+private def jumpTestStack (words : List Nat) : Option Stack :=
+  words.reverse.foldlM (fun stack word ↦ (stack.push (U256.ofNat word)).toOption) Stack.empty
+
+private def jumpTestFrame (gas : Nat) (stack : Stack) : Frame :=
+  let opening := testFrame gas
+  let topic := Hash32.ofBytes32 (FixedBytes.ofNat 23)
+  { opening with
+    pc := 0
+    stack
+    memory := opening.memory.expand 32 (by decide)
+    logs := .concat .empty (.leaf [⟨testCaller, #[topic], Bytes.ofList [0xaa]⟩])
+    accountsToDelete := opening.accountsToDelete.insert testCaller
+    accessedAddresses := opening.accessedAddresses.insert testTarget
+    accessedStorageKeys := opening.accessedStorageKeys.insert (testCaller, FixedBytes.ofNat 3) }
+
+private def jumpTestFrameModel (frame : Frame) :=
+  (frame.pc, frame.stack.toList.map U256.toNat, frame.memory.toBytes, meterFields frame.gasMeter,
+    frame.logs.toList.map (fun entry ↦ (entry.address.toNat, entry.topics.toList.map Hash32.toNat, entry.data.toList)),
+    frame.accountsToDelete.toList.map Address.toNat, frame.returnData.toList,
+    frame.accessedAddresses.toList.map Address.toNat,
+    frame.accessedStorageKeys.toList.map (fun (address, key) ↦ (address.toNat, key.toNat)))
+
+private def jumpTestWorldModel (world : VmWorld Probe) :=
+  let tx := world.tx
+  let balance address := (tx.rev.accountWrites[address]?.join).map (fun account ↦ account.balance.toNat)
+  (tx.rev.accountOrder.next, balance testCaller, balance testTarget,
+    tx.obs.accountReads.contains testCaller, tx.obs.createdAccounts.contains testTarget)
+
+private def jumpTestStepModel {ctx : FrameCtx} (result : StepResult ctx) :=
+  match result with
+  | .continue frame => some (0, jumpTestFrameModel frame, [])
+  | .halt frame .stackUnderflow => some (1, jumpTestFrameModel frame, [])
+  | .halt frame .outOfGas => some (2, jumpTestFrameModel frame, [])
+  | .halt frame .invalidJumpDest => some (3, jumpTestFrameModel frame, [])
+  | .stop frame output => some (4, jumpTestFrameModel frame, output.toList)
+  | _ => none
+
+private def jumpTestContext (byte : UInt8) : FrameCtx :=
+  let code := Bytes.ofList [byte, 0x60, 0x5b, 0x00, 0x5b, 0x00]
+  let config := { schedulerContext.config with costs.opcodeJump := 7, costs.opcodeJumpi := 11 }
+  { schedulerContext with code, jumpdests := validJumpDestinations code, config }
+
+private def checkJumpOpcode (byte : UInt8) (gas : Nat) (words : List Nat)
+    (tag pc left : Nat) (residualWords : List Nat) : Bool := Id.run do
+  let some stack := jumpTestStack words | return false
+  let some residual := jumpTestStack residualWords | return false
+  let ctx := jumpTestContext byte
+  let opening := jumpTestFrame gas stack
+  let target := { jumpTestFrame left residual with pc }
+  let initial := testInitial 20
+  let cache := [([0xff], meterFields opening.gasMeter)]
+  let certified := fetchCertifiedOpcode (overrideCertifiedInstruction jumpOpcodeOverrides (overrideProbe true))
+  let (checked, checkedCache) := (((certified ctx opening).run initial).run).run cache
+  let (raw, rawCache) := (((step ctx opening).run initial).run).run cache
+  match checked, raw with
+  | .ok (selected, after), .ok (result, rawWorld) =>
+    let want := some (tag, jumpTestFrameModel target, [])
+    jumpTestStepModel (eraseOpcode selected) == want && jumpTestStepModel result == want &&
+      jumpTestWorldModel after == jumpTestWorldModel initial && jumpTestWorldModel rawWorld == jumpTestWorldModel initial &&
+      checkedCache == cache && rawCache == cache
+  | _, _ => false
+
+#guard checkJumpOpcode 0x56 0 [] 1 0 0 []
+#guard checkJumpOpcode 0x56 6 [4, 31] 2 0 6 [31]
+#guard checkJumpOpcode 0x56 7 [2, 31] 3 0 0 [31]
+#guard checkJumpOpcode 0x56 8 [4, 31] 0 4 1 [31]
+#guard checkJumpOpcode 0x57 0 [4] 1 0 0 []
+#guard checkJumpOpcode 0x57 10 [2, 0, 31] 2 0 10 [31]
+#guard checkJumpOpcode 0x57 11 [2, 0, 31] 0 1 0 [31]
+#guard checkJumpOpcode 0x57 12 [2, 1, 31] 3 0 1 [31]
+#guard checkJumpOpcode 0x57 13 [4, 2 ^ 256 - 1, 31] 0 4 2 [31]
+
+private def checkJumpDelegation : Bool := Id.run do
+  let ctx := jumpTestContext 0x3b
+  let opening := jumpTestFrame 19 Stack.empty
+  let initial := testInitial 20
+  let run (fault : Bool) := fetchCertifiedOpcode (overrideCertifiedInstruction jumpOpcodeOverrides (overrideProbe fault))
+  let cache := [([0xff], meterFields opening.gasMeter)]
+  let reached := cache ++ [([0, 0], meterFields opening.gasMeter)]
+  let (success, successCache) := ((((run false) ctx opening).run initial).run).run cache
+  let (failure, failureCache) := ((((run true) ctx opening).run initial).run).run cache
+  match success, failure with
+  | .ok (selected, after), .error (.u256Overflow .refundCounter) =>
+    jumpTestStepModel (eraseOpcode selected) == some (4, jumpTestFrameModel opening, [0x3b]) &&
+       jumpTestWorldModel after == jumpTestWorldModel initial && successCache == reached && failureCache == reached
+  | _, _ => false
+
+#guard checkJumpDelegation
+
+end CertifiedJumpOverrides
+
 end STFSpec.Vm.Runner.Internal
