@@ -211,9 +211,11 @@ U256(BLS_MODULUS).to_be_bytes32()` (`:69–72`).
   case is the former G1MUL/G2MUL. EEST `bls12_g1mul` and `bls12_g2mul`
   target the MSM addresses.
 - PAIRING: gas `32600·k + 37700` (literals in EELS, `pairing.py:45–47`; here the `GasCosts`
-  fields `blsPairingPerPair` and `blsPairingBase`, B8, F9); per
-  384-byte chunk, G1 (128) and G2 (256) decoded without the flag, then explicit subgroup checks
-  (`:51–63`); output `0³¹‖01` iff the product of pairings is one, else `0³²` (`:67–70`).
+  fields `blsPairingPerPair` and `blsPairingBase`, B8, F9). Require a
+  nonempty multiple of 384 bytes before payment. For each chunk, decode the
+  128-byte G1 point and check its subgroup, then decode the 256-byte G2
+  point and check its subgroup (`:51–63`). The output is `0³¹‖01` when
+  the product of pairings is one and `0³²` otherwise (`:67–70`).
 - MAP_FP_TO_G1: require 64 bytes, pay the configured price and decode a
   canonical field residue. The standalone entry calls the EthCurve R8 bridge
   for the once-cleared point and returns all 128 normalized bytes. An isogeny
@@ -374,7 +376,7 @@ a shared lower owner for the tag remains open.
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::bls12_g2_add` | 40–68 | `bls12G2Add (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/BlsAdd.lean` | Supplied. Require 512 bytes before payment, then decode the two canonical G2 points in order and return the complete normalized sum. |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::bls12_g2_msm` | 71–119 | `bls12G2Msm` in `STFSpec/Precompiles/BlsAdd.lean` | Supplied under Q136. Use the selected G2 discount-array and divisor proofs. Admit 288-byte pairs, quote, pay and decode in that order. |
 | `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_g2.py::bls12_map_fp2_to_g2` | 137–151 at `59c1473d` | `bls12MapFp2ToG2` in `STFSpec/Precompiles/BlsAdd.lean` | Supplied standalone entry. Use the private width, payment, canonical pair decode and encoding stages with the EthCurve once-cleared bridge. Table installation remains open. |
-| `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_pairing.py::bls12_pairing` | 25 | `bls12Pairing : Precompile` | |
+| `forks/amsterdam/vm/precompiled_contracts/bls12_381/bls12_381_pairing.py::bls12_pairing` | 25, 40–70 | Private `preparePairing` and `pairingWireConfigured` in `STFSpec/Precompiles/BlsAdd.lean` | The paid wire stage and meter law are supplied for a caller-provided fold. The standalone `bls12Pairing` entry remains open. |
 | `forks/amsterdam/vm/precompiled_contracts/p256verify.py::p256verify` | 31–90 | `p256verify (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/P256Verify.lean` | Supplied charge, exact-width input, ordered checks, Q128 verification and complete output. Amsterdam selects 6,900 through configuration. |
 
 The 18 identifiers live in `STFSpec/Precompiles/Addresses.lean` and are
@@ -472,6 +474,14 @@ six success meter fields. The separate pinned archive comparison covers 188
 reached addition leaves from eight golden block members. It checks all
 16,512 successful output bytes, nominal halt tags and raw meter observations
 at the payment boundary in both reference modes.
+
+**Private BLS12-381 pairing wire controls.** The same-file guards
+exercise empty and unaligned inputs, denied payment before point decoding,
+and an invalid paid point. A supplied count fold checks visitation of one
+and two pairs. Success checks both 32-byte Boolean words and all six meter
+fields. A separate pinned comparison of 82 reached inputs matches 55
+invalid results, one out-of-gas result and all meter fields of 26 paid calls.
+The concrete pairing operation is a separate provider.
 
 **Private BLS12-381 map staging controls.** `STFSpec/Precompiles/BlsAdd.lean`
 checks wrong width with no funds, denial before canonical admission and
@@ -935,6 +945,16 @@ X and Y with each coordinate's real coefficient first. Infinity encodes to
 all zeros. The private quadratic arithmetic uses the nonresidue −1.
 Transport of the concrete arithmetic to the Mathlib group model remains open.
 
+**Supplied BLS12-381 pairing wire stage.** The private prepare worker
+checks the nonempty 384-byte alignment before charging the selected price.
+The slice law proves the operand widths of 128 and 256 bytes at every
+selected position. The loop visits chunks in wire order without allocating
+a list of indices. Each chunk passes the G1 decoder and subgroup test
+before reaching G2, then supplies both points to the caller's fold. The output law fixes the 32-byte width for either Boolean.
+The complete `MeterOk` law limits successful payment to the execution
+balance, and the configured price law depends only on the two BLS pairing
+tariffs. The concrete pairing predicate and configured table entry remain open.
+
 **Supplied private BLS12-381 map stages.** The private specializations use
 the 64-byte width and `cfg.costs.precompileBlsG1Map` for G1 and the 128-byte
 width and `cfg.costs.precompileBlsG2Map` for G2. Neither needs a pricing
@@ -1196,6 +1216,11 @@ semantics nor the configured guest.
   settlement and guest integration remain open. The 917-source and 926
   interpreted/native Kzg comparisons and the standalone controls leave the host,
   security and resource gates open.
+
+- **Standalone BLS12-381 pairing:** The paid wire, exact slice and meter
+  stage is supplied with a caller-provided fold. The actual predicate,
+  unconditional admitted-domain correspondence and installed table
+  entry remain open.
 
 - **Standalone BLS12-381 MSM composition (Q136):** The standalone
   entries and complete source-fold equations are supplied (§§3–7).
