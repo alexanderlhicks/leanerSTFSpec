@@ -1475,8 +1475,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   unchanged. The private checked router passes the reached creation and call
   inputs to the supplied frame executor. It returns the entry or prepared paid
   set with the projected result. The private fetch adapter supplies the byte
-  and result routing. Bind the concrete instruction proofs and prove the
-  pinned ordinary and system caller projections with the reached reads
+  and result routing. STOP and JUMPDEST have concrete proofs under a
+  supplied producer for the other opcodes. Bind those remaining instruction
+  proofs and prove the pinned ordinary and system caller projections with the reached reads
   and restored State. Q137 specifies the returned set at the call boundary.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
