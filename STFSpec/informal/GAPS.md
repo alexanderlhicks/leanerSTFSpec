@@ -1494,11 +1494,17 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   State effects. SLOAD has the same fetch proof for its reached storage
   read and warmth. The private fetch also covers GASPRICE, NUMBER, GASLIMIT,
   BASEFEE, BLOBBASEFEE, PC, GAS, MCOPY and KECCAK. It also covers SSTORE,
-  MLOAD, MSTORE, MSTORE8 and SELFDESTRUCT. Bind the remaining instruction
-  proofs and prove the
-  pinned ordinary and system caller
-  projections with the reached reads and restored State. Q137 specifies
-  the returned set at the call boundary.
+  MLOAD, MSTORE, MSTORE8 and SELFDESTRUCT. The SSTORE and SELFDESTRUCT
+  producers restate private helpers of EthVmInstructions. From
+  `STFSpec/Vm/Instructions/Sstore.lean` they restate `payCharges`,
+  `readChargeWrite`, `sentryPrice`, `afterPops` and `pop_failure_impossible`.
+  From `STFSpec/Vm/Instructions/Selfdestruct.lean` they restate
+  `recordSweep`, `logKeepsMeterAndPc`, `recordSweepMeterAndPc`, `afterPaid`,
+  `afterPaid_run`, `requiresCreation`, `payAndSweep`, `completeQuote` and
+  `afterPop`. Exporting a shared owner for these helpers remains open. Bind
+  the remaining instruction proofs and prove the pinned ordinary and system
+  caller projections with the reached reads and restored State. Q137
+  specifies the returned set at the call boundary.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
   exact reached outer fault at Id and the empty-list bypass. Checked forwarding
