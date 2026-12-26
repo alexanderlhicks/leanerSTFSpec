@@ -486,12 +486,13 @@ identify the exact configured price of each specialization.
 Same-module guards check the configured-price formula at widths from zero through
 385, shortage and paid width rejection, and the complete paid meter. They also
 check both exact pair windows on two consecutive pairs and the 32-byte zero and
-one words. The out-of-tree pinned comparison checks the same charge and width
+one words. An out-of-tree pinned comparison checks the same charge and width
 stages, meters and bytes using the actual Amsterdam fields and a 7/11 tariff.
 Same-module fold controls also check the two indexed pairs and the exact
-visited prefix when the second pair fails G2 decoding. The pinned ordered
-comparison covers the empty result, both Boolean words, each reached decode
-and subgroup failure, and a later failure after a first non-one contribution.
+visited prefix when the second pair fails G2 decoding. An out-of-tree pinned
+ordered comparison covers the empty result, both Boolean words, each reached
+decode and subgroup failure, and a later failure after a first non-one
+contribution. The repository does not commit these comparisons.
 
 **BN254 ECPAIRING G2 controls.**
 Same-module guards check the exact zero and generator triples, the field
@@ -991,11 +992,12 @@ returns the complete meter with only the quoted execution debit and the
 original bytes. `pairFields_toList` gives the complete windows for each admitted
 index. `pairingOutput_toList` gives 31 leading zero bytes and the Boolean byte,
 and `pairingOutput_size` gives size 32. The ordered observation records both
-decodes, both subgroup tests and the pair multiplication in that order. `routeRefinesOrdered` projects its complete
-result to the executable finite fold. `firstPairFailure` gives the exact reached
-prefix and stops at the failed stage. `routeEmpty` gives the paid one word
-without consulting the supplied final predicate. Concrete G1 subgroup, pairing
-and installed-entry laws remain open.
+decodes, both subgroup tests and the pair multiplication in that order.
+`routeRefinesOrdered` projects its complete result to the executable finite
+fold. `firstPairFailure` gives the exact reached prefix and stops at the
+failed stage. `routeEmpty` gives the paid one word without consulting the
+supplied final predicate. Concrete G1 subgroup, pairing and installed-entry
+laws remain open.
 
 **BN254 ECPAIRING G2 laws.** Each selected word has the exact packed
 32-byte window and decodes only below `Bn254.q`, retaining the original
@@ -1258,7 +1260,9 @@ semantics nor the configured guest.
   ordered fold, concrete G2 reader and subgroup test, and Boolean word
   encoding are supplied (§§3–5 and 7). The complete standalone action still
   needs a concrete ECPAIRING G1 reader and subgroup check, pairing laws, and
-  table installation.
+  table installation. The private `WireField` duplicates the one in
+  `STFSpec/Precompiles/PointEvaluationWire.lean`, and a shared owner remains
+  open.
 
 - **Standalone BLS12-381 MSM composition (Q136):** The standalone
   entries and complete source-fold equations are supplied (§§3–7).
