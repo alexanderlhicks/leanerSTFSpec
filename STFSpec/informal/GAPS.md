@@ -1492,7 +1492,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   copy or bounds fault. The same private fetch covers BLOCKHASH, BLOBHASH,
   SELFBALANCE, EXTCODEHASH and EXTCODESIZE, including reached ancestor and
   State effects. SLOAD has the same fetch proof for its reached storage
-  read and warmth. Bind the remaining instruction proofs and prove the
+  read and warmth. The private fetch also covers GASPRICE, NUMBER, GASLIMIT,
+  BASEFEE, BLOBBASEFEE, PC, GAS, MCOPY and KECCAK. Bind the remaining
+  instruction proofs and prove the
   pinned ordinary and system caller
   projections with the reached reads and restored State. Q137 specifies
   the returned set at the call boundary.
