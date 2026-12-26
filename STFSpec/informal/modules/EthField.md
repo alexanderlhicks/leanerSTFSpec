@@ -473,9 +473,10 @@ checks. The carrier, multiplication, and laws are private to the leaf.
 `BlsFlatProduct.lean` checks the complete twelve coefficients for four
 basis products. The cases cover a product below degree 12, the first
 and second reductions, and the highest possible product degree 22.
-The focused local comparison covers all 144 ordered basis pairs and
-16 dense pairs, including coefficients above the base modulus. Both
-pinned py-ecc 8.0.0 Python modes agree on all 1,920 output coefficients.
+An out-of-tree comparison against pinned py-ecc 8.0.0 in both Python
+modes covers all 144 ordered basis pairs and 16 dense pairs, including
+coefficients above the base modulus. Both modes agree on all 1,920
+output coefficients. The repository does not commit this comparison.
 
 `ReferenceEncodeGuards.lean` checks the complete output bytes and checked
 decoder result on nine inputs through the Field facade, each under three
