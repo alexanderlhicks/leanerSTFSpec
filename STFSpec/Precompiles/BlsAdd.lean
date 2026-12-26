@@ -1727,18 +1727,27 @@ private def mapG2Control (price : Nat) :=
 
 end MapControls
 
-
 section PairingWire
 
+/-- An admissible pairing input width is nonzero and a multiple of 384 bytes.
+EELS `vm/precompiled_contracts/bls12_381/bls12_381_pairing.py:41–42`. -/
 private def pairingWidth (n : Nat) : Prop := n ≠ 0 ∧ n % 384 = 0
 
+/-- Admissibility of a pairing width is decided by its two conjuncts. -/
 private instance (n : Nat) : Decidable (pairingWidth n) :=
   inferInstanceAs (Decidable (n ≠ 0 ∧ n % 384 = 0))
 
+/-- Pairing input bytes with an admissible width. -/
 private abbrev PairingInput := {data : Bytes // pairingWidth data.size}
 
+/-- The pairing price `perPair · (length / 384) + base` for an input of `length` bytes.
+EELS `vm/precompiled_contracts/bls12_381/bls12_381_pairing.py:45–46`. -/
 private def pairingQuote (base perPair length : Nat) : Nat := perPair * (length / 384) + base
 
+/-- Admit and charge a pairing input. A width that is not admissible halts with
+`invalidParameter` before payment. Otherwise the quote is charged to `gasLeft`. A failed charge
+halts with `outOfGas`, and a paid charge returns the admitted input with the paid meter.
+EELS `vm/precompiled_contracts/bls12_381/bls12_381_pairing.py:40–47`. -/
 private def preparePairing (base perPair : Nat) (data : Bytes) (entry : GasMeter) :
     Except ExceptionalHalt (PairingInput × GasMeter) :=
   if width : pairingWidth data.size then
@@ -1746,6 +1755,10 @@ private def preparePairing (base perPair : Nat) (data : Bytes) (entry : GasMeter
   else
     .error .invalidParameter
 
+/-- Decode the pair at `slot`. The worker decodes the 128-byte G1 slice and checks its subgroup,
+then decodes the 256-byte G2 slice and checks its subgroup. A failed subgroup check halts with
+`invalidParameter`, and a decoder failure keeps its own halt.
+EELS `vm/precompiled_contracts/bls12_381/bls12_381_pairing.py:52–63`. -/
 private def pairingPoints (data : PairingInput) (slot : Fin (data.val.size / 384)) :
     Except ExceptionalHalt (Proj Fq × Proj Fq2) := do
   let offset := slot.val * 384
@@ -1755,10 +1768,13 @@ private def pairingPoints (data : PairingInput) (slot : Fin (data.val.size / 384
   if !(Proj.inSubgroup g2Curve Bls12381.r g2) then throw .invalidParameter
   pure (g1, g2)
 
+/-- Fold `step` from `initial` over the admitted pairs in wire order. The first pair that
+`pairingPoints` rejects halts the fold with that halt. -/
 private def pairingProduct {R : Type} (initial : R) (step : R → Proj Fq → Proj Fq2 → R)
     (data : PairingInput) : Except ExceptionalHalt R :=
   visit 0 initial
 where
+  /-- Fold the pairs from position `slot` onward into `acc`. -/
   visit (slot : Nat) (acc : R) : Except ExceptionalHalt R := do
     if next : slot < data.val.size / 384 then
       let (g1, g2) ← pairingPoints data ⟨slot, next⟩
@@ -1767,9 +1783,15 @@ where
       pure acc
   termination_by data.val.size / 384 - slot
 
+/-- The 32-byte big-endian word of a Boolean, `0³¹‖01` for `true` and `0³²` for `false`.
+EELS `vm/precompiled_contracts/bls12_381/bls12_381_pairing.py:67–70`. -/
 private def pairingBoolBytes (result : Bool) : Bytes :=
   (U256.ofNat result.toNat).toBeBytes32.toBytes
 
+/-- The pairing wire stage at explicit tariffs. It admits and charges the input and folds `step`
+over the decoded pairs from `initial`. On success it returns the paid meter with the Boolean
+word of `isOne` on the fold result. The caller supplies the pairing product.
+EELS `vm/precompiled_contracts/bls12_381/bls12_381_pairing.py:40–70`. -/
 private def pairingWireWith {R : Type} (initial : R) (step : R → Proj Fq → Proj Fq2 → R)
     (isOne : R → Bool) (base perPair : Nat) (data : Bytes) (entry : GasMeter) : PrecompileResult :=
   match preparePairing base perPair data entry with
@@ -1779,11 +1801,14 @@ private def pairingWireWith {R : Type} (initial : R) (step : R → Proj Fq → P
     | .error problem => .halt problem
     | .ok value => .ok paid (pairingBoolBytes (isOne value))
 
+/-- The pairing wire stage at the configured `blsPairingBase` and `blsPairingPerPair` tariffs. -/
 private def pairingWireConfigured {R : Type} (cfg : VmConfig) (initial : R)
     (step : R → Proj Fq → Proj Fq2 → R) (isOne : R → Bool)
     (data : Bytes) (entry : GasMeter) : PrecompileResult :=
-  pairingWireWith initial step isOne cfg.costs.blsPairingBase cfg.costs.blsPairingPerPair data entry
+  pairingWireWith initial step isOne cfg.costs.blsPairingBase cfg.costs.blsPairingPerPair
+    data entry
 
+/-- Two configurations with equal BLS pairing tariffs give the same configured wire stage. -/
 private theorem pairingWireConfigured_prices {R : Type} (first second : VmConfig)
     (initial : R) (step : R → Proj Fq → Proj Fq2 → R) (isOne : R → Bool)
     (data : Bytes) (entry : GasMeter)
@@ -1793,17 +1818,22 @@ private theorem pairingWireConfigured_prices {R : Type} (first second : VmConfig
       pairingWireConfigured second initial step isOne data entry := by
   simp only [pairingWireConfigured, base, perPair]
 
+/-- An input whose width is not admissible halts with `invalidParameter` before payment.
+EELS `vm/precompiled_contracts/bls12_381/bls12_381_pairing.py:41–42`. -/
 private theorem preparePairing_wrongWidth (base perPair : Nat) (data : Bytes) (entry : GasMeter)
     (wrong : ¬ pairingWidth data.size) :
     preparePairing base perPair data entry = .error .invalidParameter := by
   simp [preparePairing, wrong]
 
+/-- An admissible input whose charge succeeds gives the admitted input and the charged meter. -/
 private theorem preparePairing_paid (base perPair : Nat) (data : Bytes) (entry paid : GasMeter)
     (width : pairingWidth data.size)
     (charged : chargeGas entry (pairingQuote base perPair data.size) = .ok paid) :
     preparePairing base perPair data entry = .ok (⟨data, width⟩, paid) := by
   simp [preparePairing, width, charged, Except.map]
 
+/-- An admissible input whose charge fails with `outOfGas` halts with `outOfGas`.
+EELS `vm/precompiled_contracts/bls12_381/bls12_381_pairing.py:47`. -/
 private theorem preparePairing_denied (base perPair : Nat) (data : Bytes) (entry : GasMeter)
     (width : pairingWidth data.size)
     (charged : chargeGas entry (pairingQuote base perPair data.size) = .error .outOfGas) :
@@ -1811,6 +1841,7 @@ private theorem preparePairing_denied (base perPair : Nat) (data : Bytes) (entry
   simp [preparePairing, width, charged, Except.map]
 
 set_option maxRecDepth 4096 in
+/-- At every pair position the G1 slice has 128 bytes and the G2 slice has 256 bytes. -/
 private theorem pairingSlicesSize (data : PairingInput) (slot : Fin (data.val.size / 384)) :
     let offset := slot.val * 384
     (data.val.extract offset (offset + 128)).size = 128 ∧
@@ -1822,9 +1853,12 @@ private theorem pairingSlicesSize (data : PairingInput) (slot : Fin (data.val.si
     Nat.min_eq_left (show slot.val * 384 + 128 ≤ data.val.size by omega)]
   omega
 
+/-- The Boolean word has 32 bytes. -/
 private theorem pairingBoolBytes_size (result : Bool) : (pairingBoolBytes result).size = 32 :=
   FixedBytes.size_toBytes _
 
+/-- A successful charge of `cost` gives `MeterOk` for any output returned with the charged
+meter. -/
 private theorem pairingPaidMeterOk (entry paid : GasMeter) (cost : Nat) (output : Bytes)
     (charged : chargeGas entry cost = .ok paid) : MeterOk entry (.ok paid output) := by
   unfold chargeGas at charged
@@ -1833,6 +1867,7 @@ private theorem pairingPaidMeterOk (entry paid : GasMeter) (cost : Nat) (output 
   · cases charged
     exact ⟨Nat.sub_le _ _, rfl⟩
 
+/-- Every result of the pairing wire stage satisfies `MeterOk` for the entry meter. -/
 private theorem pairingWireMeterOk {R : Type} (initial : R)
     (step : R → Proj Fq → Proj Fq2 → R) (isOne : R → Bool)
     (base perPair : Nat) (data : Bytes) (entry : GasMeter) :
@@ -1852,24 +1887,35 @@ private theorem pairingWireMeterOk {R : Type} (initial : R)
   · rw [pairingWireWith, preparePairing_wrongWidth _ _ _ _ width]
     trivial
 
+/-- A guard meter with `gas` execution gas and distinct marker values in the other five
+fields. -/
 private def pairingTestEntry (gas : Nat) : GasMeter := ⟨gas, 13, 17, -19, 23, 29⟩
 
+/-- A guard input of `length` bytes whose first byte is `first` and whose other bytes are
+zero. -/
 private def pairingTestBytes (length : Nat) (first : UInt8 := 0) : Bytes :=
   Bytes.ofList (if length = 0 then [] else first :: List.replicate (length - 1) 0)
 
+/-- A guard fold that counts the visited pairs. -/
 private def pairingCount (count : Nat) (_ : Proj Fq) (_ : Proj Fq2) : Nat := count + 1
 
+/-- Run the wire stage at the EELS base 37700 and per-pair price 32600 with the counting fold.
+The word is one when the fold visits exactly `expectedCount` pairs. -/
 private def pairingTest (expectedCount gas length : Nat) (first : UInt8 := 0) : PrecompileResult :=
   pairingWireWith 0 pairingCount (· == expectedCount) 37700 32600
     (pairingTestBytes length first) (pairingTestEntry gas)
 
-private def pairingObservesPaid (result : PrecompileResult) (remaining : Nat) (word : Bool) : Bool :=
+/-- Whether a result succeeds with `remaining` gas left, the other five guard meter fields
+unchanged and the 32-byte word of `word`. -/
+private def pairingObservesPaid (result : PrecompileResult) (remaining : Nat)
+    (word : Bool) : Bool :=
   match result with
   | .ok actual output =>
     actual.gasLeft == remaining && actual.stateGasLeft == 13 &&
       actual.stateGasBaseline == 17 && actual.refundCounter == -19 &&
       actual.stateGasSpilled == 23 && actual.stateGasCommittedSpill == 29 &&
-      output.toByteArray == (ByteArray.mk ((List.replicate 31 (0 : UInt8) ++ [if word then 1 else 0]).toArray))
+      output.toByteArray ==
+        (ByteArray.mk ((List.replicate 31 (0 : UInt8) ++ [if word then 1 else 0]).toArray))
   | .halt _ => false
 
 #guard pairingTest 0 0 0 matches .halt .invalidParameter

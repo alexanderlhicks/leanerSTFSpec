@@ -479,9 +479,10 @@ at the payment boundary in both reference modes.
 exercise empty and unaligned inputs, denied payment before point decoding,
 and an invalid paid point. A supplied count fold checks visitation of one
 and two pairs. Success checks both 32-byte Boolean words and all six meter
-fields. A separate pinned comparison of 82 reached inputs matches 55
-invalid results, one out-of-gas result and all meter fields of 26 paid calls.
-The concrete pairing operation is a separate provider.
+fields. An out-of-tree pinned comparison of 82 reached inputs matches 55
+invalid results, one out-of-gas result and all meter fields of 26 paid
+calls. The repository does not commit it. The concrete pairing operation is
+a separate provider.
 
 **Private BLS12-381 map staging controls.** `STFSpec/Precompiles/BlsAdd.lean`
 checks wrong width with no funds, denial before canonical admission and
@@ -950,10 +951,11 @@ checks the nonempty 384-byte alignment before charging the selected price.
 The slice law proves the operand widths of 128 and 256 bytes at every
 selected position. The loop visits chunks in wire order without allocating
 a list of indices. Each chunk passes the G1 decoder and subgroup test
-before reaching G2, then supplies both points to the caller's fold. The output law fixes the 32-byte width for either Boolean.
-The complete `MeterOk` law limits successful payment to the execution
-balance, and the configured price law depends only on the two BLS pairing
-tariffs. The concrete pairing predicate and configured table entry remain open.
+before reaching G2, then supplies both points to the caller's fold. The
+output law fixes the 32-byte width for either Boolean. The complete
+`MeterOk` law limits successful payment to the execution balance, and the
+configured price law depends only on the two BLS pairing tariffs. The
+concrete pairing predicate and configured table entry remain open.
 
 **Supplied private BLS12-381 map stages.** The private specializations use
 the 64-byte width and `cfg.costs.precompileBlsG1Map` for G1 and the 128-byte
