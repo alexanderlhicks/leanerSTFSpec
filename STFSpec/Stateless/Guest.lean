@@ -406,21 +406,26 @@ private def selectedPreparationMatches : Bool :=
   | (.error .missingParentHeader, []) => true
   | _ => false
 
-
+/-- Control helper: the RLP encoding of `preparationParent 41`, the BPO5 header with
+number 41 and parent hash `preparationHash 0`. -/
 private def firstPreparationWire : ByteArray :=
   Rlp.encodeOf (preparationParent 41)
 
+/-- Control helper: the RLP encoding of `preparationParent 42 (keccak256 firstPreparationWire)`,
+the BPO5 header with number 42 whose parent hash is the hash of `firstPreparationWire`. -/
 private def secondPreparationWire : ByteArray :=
   Rlp.encodeOf (preparationParent 42 (keccak256 firstPreparationWire))
 
 #guard
   let headers := #[firstPreparationWire, secondPreparationWire]
   let witness := {preparationWitness with headers}
-  let (result, trace) := (prepareWitnessContext (m := WitnessPreparationProbe) (U64.ofNat 17) witness).run []
+  let (result, trace) :=
+    (prepareWitnessContext (m := WitnessPreparationProbe) (U64.ofNat 17) witness).run []
   match result with
   | .error _ => false
   | .ok (context, prepared) =>
-    let expected := headers.toList ++ preparationConstants ++ witness.state.toList ++ witness.codes.toList
+    let expected :=
+      headers.toList ++ preparationConstants ++ witness.state.toList ++ witness.codes.toList
     trace.reverse == expected && context.chainId == U64.ofNat 17 &&
       context.blockHashes == headers.map keccak256 && context.parentHeader.number == 42 &&
       prepared.stateRoot == preparationHash 42
@@ -429,7 +434,8 @@ private def secondPreparationWire : ByteArray :=
   let headers := #[firstPreparationWire, Rlp.encodeOf (preparationParent 42)]
   let witness := {preparationWitness with headers}
   match (prepareWitnessContext (m := WitnessPreparationProbe) (U64.ofNat 17) witness).run [] with
-  | (.error (.headers (.notContiguous index)), trace) => index == 1 && trace.reverse == headers.toList
+  | (.error (.headers (.notContiguous index)), trace) =>
+    index == 1 && trace.reverse == headers.toList
   | _ => false
 
 #guard
