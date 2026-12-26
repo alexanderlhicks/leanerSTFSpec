@@ -471,7 +471,6 @@ also accounts for the source constructor's initial reduction of integer
 coefficients. The Field facade includes the module for the library
 checks. The carrier, multiplication, and laws are private to the leaf.
 
-
 ### Supplied private BN254 flat product (R4)
 
 | Pinned py-ecc 8.0.0 source | Supplied Lean operation | Complete local behavior |
@@ -492,10 +491,11 @@ coefficients. The first pair stays at degree zero. The second crosses degree
 six and multiplies the wrapped coefficient by `1 + i`.
 
 `BnFlatProduct.lean` checks all twelve coefficients for no reduction,
-the first and second reductions, and degree 22. Its focused comparison
-matches all 144 ordered basis products and 16 dense products against
-the pinned py-ecc BN254 implementation in each Python mode, including
-natural input coefficients above the base modulus.
+the first and second reductions, and degree 22. An out-of-tree comparison
+matches all 144 ordered basis products and 16 dense products against the
+pinned py-ecc 8.0.0 BN254 implementation in each Python mode, including
+natural input coefficients above the base modulus. The repository does not
+commit it.
 
 `ReferenceEncodeGuards.lean` checks the complete output bytes and checked
 decoder result on nine inputs through the Field facade, each under three
