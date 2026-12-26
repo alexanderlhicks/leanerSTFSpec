@@ -336,4 +336,258 @@ private def markUnexpectedExecution : ExecutePreparedGuest GuestEntryProbe Unit 
 
 end GuestProjectionControls
 
+section WitnessPreparationControls
+
+/-- The traced control monad. Its state lists the preimage of every hash query, newest first. -/
+private abbrev WitnessPreparationProbe := StateM (List ByteArray)
+
+/-- Each hash query records its preimage and returns its Keccak-256 hash. -/
+private local instance : KeccakQuery WitnessPreparationProbe where
+  keccak input := do
+    modify (input :: ·)
+    pure (keccak256 input)
+
+/-- Control helper: the hash whose big-endian value is `value` modulo `2 ^ 256`. -/
+private def preparationHash (value : Nat) : Hash32 := Hash32.ofBytes32 (FixedBytes.ofNat value)
+
+/-- Control helper: a BPO5 parent header with block number `number`, state root
+`preparationHash number` and parent hash `parentHash`, which defaults to `preparationHash 0`.
+Every other field is zero or empty. -/
+private def preparationParent (number : Nat)
+    (parentHash : Hash32 := preparationHash 0) : ParentHeader :=
+  .bpo5
+    { parentHash, ommersHash := preparationHash 0
+      coinbase := Address.ofNat 0, stateRoot := preparationHash number
+      transactionsRoot := preparationHash 0, receiptRoot := preparationHash 0
+      bloom := FixedBytes.ofNat 0, difficulty := 0, number
+      gasLimit := 0, gasUsed := 0, timestamp := U256.ofNat 0
+      extraData := Bytes.ofList [], prevRandao := FixedBytes.ofNat 0, nonce := FixedBytes.ofNat 0
+      baseFeePerGas := 0, withdrawalsRoot := preparationHash 0
+      blobGasUsed := U64.ofNat 0, excessBlobGas := U64.ofNat 0
+      parentBeaconBlockRoot := preparationHash 0, requestsHash := preparationHash 0 }
+
+/-- Control helper: the truncated RLP item `0xb8`, a long-string prefix without its length byte. -/
+private def truncatedNode : ByteArray := ⟨#[0xb8]⟩
+/-- Control helper: the RLP list `0xc1 0x80` that holds one empty string. -/
+private def nestedNode : ByteArray := ⟨#[0xc1, 0x80]⟩
+/-- Control helper: the bytecode `PUSH1 1 STOP`. -/
+private def preparationCode : ByteArray := ⟨#[0x60, 0x01, 0x00]⟩
+
+/-- Control helper: a witness whose state repeats `truncatedNode` around `nestedNode` and whose
+codes repeat `preparationCode` around the empty code. It has no headers. -/
+private def preparationWitness : ExecutionWitness :=
+  ⟨#[truncatedNode, nestedNode, truncatedNode],
+   #[preparationCode, ByteArray.empty, preparationCode], #[]⟩
+
+/-- Control helper: the four F20 constant preimages in the query order of `HashConsts.query`. -/
+private def preparationConstants : List ByteArray :=
+  [ByteArray.empty, ⟨#[0x80]⟩, ⟨#[0xc0]⟩, "Transfer(address,address,uint256)".toUTF8]
+
+/-- The selected parent admits raw node bytes and records repeated preimage queries
+before code construction. The returned databases retain each complete preimage. -/
+private def selectedPreparationMatches : Bool :=
+  let hashes := #[preparationHash 8, preparationHash 9]
+  let (result, trace) :=
+    (prepareAfterHeaders (m := WitnessPreparationProbe)
+      (.ok (#[preparationParent 41, preparationParent 42], hashes))
+      (U64.ofNat 17) preparationWitness).run []
+  match result with
+  | .error _ => false
+  | .ok (context, prepared) =>
+    let consts := prepared.consts
+    let expected := preparationConstants ++ preparationWitness.state.toList ++
+      preparationWitness.codes.toList
+    let codeMatches := match prepared.codes.getCode consts (keccak256 preparationCode) with
+      | .error _ => false
+      | .ok code => code == preparationCode
+    trace.reverse == expected &&
+      context.chainId == U64.ofNat 17 && context.blockHashes == hashes &&
+      context.parentHeader.number == 42 && prepared.stateRoot == preparationHash 42 &&
+      [consts.emptyCodeHash, consts.emptyTrieRoot, consts.emptyOmmerHash, consts.transferTopic] ==
+        preparationConstants.map keccak256 &&
+      prepared.nodes.map.size == 2 &&
+      prepared.nodes.map[keccak256 truncatedNode]? == some truncatedNode &&
+      prepared.nodes.map[keccak256 nestedNode]? == some nestedNode &&
+      prepared.codes.map.size == 2 && codeMatches &&
+      prepared.codes.map[consts.emptyCodeHash]? == some ByteArray.empty
+
+#guard selectedPreparationMatches
+
+#guard
+  match (prepareAfterHeaders (m := WitnessPreparationProbe) (.ok (#[], #[]))
+      (U64.ofNat 17) preparationWitness).run [] with
+  | (.error .missingParentHeader, []) => true
+  | _ => false
+
+/-- Control helper: the RLP encoding of `preparationParent 41`, the BPO5 header with
+number 41 and parent hash `preparationHash 0`. -/
+private def firstPreparationWire : ByteArray :=
+  Rlp.encodeOf (preparationParent 41)
+
+/-- Control helper: the RLP encoding of `preparationParent 42 (keccak256 firstPreparationWire)`,
+the BPO5 header with number 42 whose parent hash is the hash of `firstPreparationWire`. -/
+private def secondPreparationWire : ByteArray :=
+  Rlp.encodeOf (preparationParent 42 (keccak256 firstPreparationWire))
+
+#guard
+  let headers := #[firstPreparationWire, secondPreparationWire]
+  let witness := {preparationWitness with headers}
+  let (result, trace) :=
+    (prepareWitnessContext (m := WitnessPreparationProbe) (U64.ofNat 17) witness).run []
+  match result with
+  | .error _ => false
+  | .ok (context, prepared) =>
+    let expected :=
+      headers.toList ++ preparationConstants ++ witness.state.toList ++ witness.codes.toList
+    trace.reverse == expected && context.chainId == U64.ofNat 17 &&
+      context.blockHashes == headers.map keccak256 && context.parentHeader.number == 42 &&
+      prepared.stateRoot == preparationHash 42
+
+#guard
+  let headers := #[firstPreparationWire, Rlp.encodeOf (preparationParent 42)]
+  let witness := {preparationWitness with headers}
+  match (prepareWitnessContext (m := WitnessPreparationProbe) (U64.ofNat 17) witness).run [] with
+  | (.error (.headers (.notContiguous index)), trace) =>
+    index == 1 && trace.reverse == headers.toList
+  | _ => false
+
+#guard
+  let headers := #[firstPreparationWire, Rlp.encodeOf (preparationParent 42), truncatedNode]
+  let witness := {preparationWitness with headers}
+  match (prepareWitnessContext (m := WitnessPreparationProbe) (U64.ofNat 17) witness).run [] with
+  | (.error (.headers (.undecodable index _ _)), trace) => index == 2 && trace.isEmpty
+  | _ => false
+
+end WitnessPreparationControls
+
+section AdmittedProjectionControls
+
+/-- The traced control monad. Its state holds the hash query inputs and one `Bool` for each
+payload call, both newest first. Each `Bool` records whether the prepared input matched the
+expected fields. -/
+private abbrev AdmittedProbe := StateM (List ByteArray × List Bool)
+
+/-- Each hash query records its input and returns `keccak256` of it. -/
+private local instance : KeccakQuery AdmittedProbe where
+  keccak input := do
+    modify fun (queries, payloads) ↦ (input :: queries, payloads)
+    pure (keccak256 input)
+
+/-- Control helper: pinned host bytes up to the start of the SSZ header list. Long zero fields use
+`Array.replicate`. -/
+private def admittedInputPrefix : ByteArray :=
+  ByteArray.mk #[0x15, 0x01, 0x10, 0x00, 0x00, 0x00, 0x6f, 0x02, 0x00, 0x00, 0x08, 0x07, 0x06,
+    0x05, 0x04, 0x03, 0x02, 0x01, 0x2c, 0x00, 0x00, 0x00, 0x4b, 0x02] ++
+  ByteArray.mk (Array.replicate 34 0) ++
+  ByteArray.mk #[0x4b, 0x02] ++
+  ByteArray.mk (Array.replicate 406 0) ++
+  ByteArray.mk #[0x2b] ++
+  ByteArray.mk (Array.replicate 8 0) ++
+  ByteArray.mk #[0x12, 0x7a] ++
+  ByteArray.mk (Array.replicate 13 0) ++
+  ByteArray.mk #[0x19, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1c, 0x02, 0x00, 0x00, 0x07] ++
+  ByteArray.mk (Array.replicate 63 0) ++
+  ByteArray.mk #[0x1f, 0x02, 0x00, 0x00, 0x1f, 0x02] ++
+  ByteArray.mk (Array.replicate 18 0) ++
+  ByteArray.mk #[0x1f, 0x02, 0x00, 0x00, 0x11, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x11,
+    0x00, 0x80, 0x14, 0x00, 0x00, 0x00, 0x14, 0x00, 0x00, 0x00, 0x14, 0x00, 0x00, 0x00, 0x14,
+    0x00, 0x00, 0x00, 0x14, 0x00, 0x00, 0x00, 0x0c, 0x00, 0x00, 0x00, 0x1c, 0x00, 0x00,
+    0x00, 0x2e, 0x00, 0x00, 0x00, 0x0c, 0x00, 0x00, 0x00, 0x0d, 0x00, 0x00, 0x00, 0x0f,
+    0x00, 0x00, 0x00, 0xb8, 0xc1, 0x80, 0xb8, 0x0c, 0x00, 0x00, 0x00, 0x0f, 0x00, 0x00,
+    0x00, 0x0f, 0x00, 0x00, 0x00, 0x60, 0x01, 0x00, 0x60, 0x01, 0x00]
+
+/-- Control helper: `admittedInputPrefix` followed by an SSZ list of two headers. The first
+header is `firstPreparationWire` and the second is `last`. The second offset keeps only its two
+low bytes, which suffices for this short first header. -/
+private def admittedInputWire (last : ByteArray) : ByteArray :=
+  let first := firstPreparationWire
+  let next := 8 + first.size
+  let offsets := ByteArray.mk #[8, 0, 0, 0, UInt8.ofNat next, UInt8.ofNat (next / 256), 0, 0]
+  admittedInputPrefix ++ offsets ++ first ++ last
+
+/-- Control helper: the expected root of the new-payload request in every `admittedInputWire`. -/
+private def admittedRoot : Hash32 :=
+  Hash32.ofBytes32
+    (FixedBytes.ofNat 0x71097900d1b71c9d6e1511d0668add7a418e4338e5e7761e95b412046f044531)
+
+/-- Control helper: the expected 43 output bytes. They hold `admittedRoot`, the validation byte
+`passed`, the chain ID `0x0102030405060708` and the schema ID `0x1501`. Both integers are
+little-endian. -/
+private def admittedOutput (passed : UInt8) : ByteArray :=
+  admittedRoot.toBytes.toByteArray ++ ByteArray.mk #[passed, 8, 7, 6, 5, 4, 3, 2, 1, 1, 0x15]
+
+/-- Control helper: a payload action that returns `reply`. Before it returns, it records whether
+the prepared input has `admittedRoot`, chain ID `0x0102030405060708`, parent number 42, the
+hashes of both header wires, the parent state root, two node entries, two code entries, payload
+block number 43 and extra data `0x110080`. -/
+private def observeAdmitted (reply : CheckedResult StatelessError Unit) :
+    ExecutePreparedGuest AdmittedProbe Unit :=
+  fun prepared ↦ do
+    let context := prepared.context
+    let payload := prepared.request.executionPayload
+    let contextMatches := prepared.root == admittedRoot &&
+      context.chainId == U64.ofNat 0x0102030405060708 &&
+      context.parentHeader.number == 42 &&
+      context.blockHashes == #[keccak256 firstPreparationWire, keccak256 secondPreparationWire] &&
+      prepared.witness.stateRoot == preparationHash 42 &&
+      prepared.witness.nodes.map.size == 2 && prepared.witness.codes.map.size == 2 &&
+      payload.blockNumber == U64.ofNat 43 && payload.extraData == ByteArray.mk #[0x11, 0, 0x80]
+    modify fun (queries, payloads) ↦ (queries, contextMatches :: payloads)
+    pure reply
+
+/-- Control helper: the expected hash query inputs in order. They are both header wires, the four
+F20 constant preimages, then every node preimage and every code preimage of `preparationWitness`,
+repeats included. -/
+private def admittedQueries : List ByteArray :=
+  [firstPreparationWire, secondPreparationWire] ++ preparationConstants ++
+    preparationWitness.state.toList ++ preparationWitness.codes.toList
+
+#guard
+  let wire := admittedInputWire secondPreparationWire
+  let (result, (queries, calls)) :=
+    (runGuestCheckedThrough (observeAdmitted (.ok (.ok ()))) wire).run ([], [])
+  match result with
+  | .error _ => false
+  | .ok bytes =>
+    sha256 wire ==
+        FixedBytes.ofNat 0x966218dbc2f8c8265311e625355b1014a7e7bef152a5bd53ee4b31655fcfc905 &&
+      bytes == admittedOutput 1 && queries.reverse == admittedQueries && calls == [true]
+
+#guard
+  let wire := admittedInputWire secondPreparationWire
+  let reply : CheckedResult StatelessError Unit := .ok (.error (.payload .invalidBlockHash))
+  let (result, (queries, calls)) :=
+    (runGuestCheckedThrough (observeAdmitted reply) wire).run ([], [])
+  match result with
+  | .error _ => false
+  | .ok bytes => bytes == admittedOutput 0 && queries.reverse == admittedQueries && calls == [true]
+
+#guard
+  let wire := admittedInputWire truncatedNode
+  let (result, (queries, calls)) :=
+    (runGuestCheckedThrough (observeAdmitted (.ok (.ok ()))) wire).run ([], [])
+  match result with
+  | .error _ => false
+  | .ok bytes =>
+    sha256 wire ==
+        FixedBytes.ofNat 0x8ad704ee9c4afa0fc9b9769162f0a2b8ebb6bab2fc4e56ade14300af5304a932 &&
+      bytes == admittedOutput 0 && queries.isEmpty && calls.isEmpty
+
+#guard
+  let wire := admittedInputWire secondPreparationWire
+  let reply : CheckedResult StatelessError Unit := .error (.fuelExhausted 91)
+  match (runGuestCheckedThrough (observeAdmitted reply) wire).run ([], []) with
+  | (.error (.fuelExhausted 91), (queries, [true])) => queries.reverse == admittedQueries
+  | _ => false
+
+#guard
+  let wire := ByteArray.mk #[0x15]
+  let (result, (queries, calls)) :=
+    (runGuestCheckedThrough (observeAdmitted (.ok (.ok ()))) wire).run ([], [])
+  match result with
+  | .error _ => false
+  | .ok bytes => bytes.size == 43 && bytes.data.all (· == 0) && queries.isEmpty && calls.isEmpty
+
+end AdmittedProjectionControls
+
 end STFSpec.Stateless
