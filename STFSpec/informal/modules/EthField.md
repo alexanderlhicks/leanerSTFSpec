@@ -62,8 +62,8 @@ first, `alt_bn128.py:124–125`; BLS12-381 puts `c0` first, `bls12_381/__init__.
 `w¹² − 2w⁶ + 2` (BLS12-381) [V]. These equal `(w⁶ − ξ)(w⁶ − ξ̄)` with `ξ = 9 + i` and `ξ = 1 + i`
 respectively. This factorization gives the candidate isomorphism from the tower
 `Fp2 → Fp6 = Fp2[v]/(v³ − ξ) → Fp12 = Fp6[w]/(w² − v)`. Sections 3–4 and 7
-supply the private BLS12-381 multiplication equation. The full Lean isomorphism
-proofs remain open (§10). The spec may use the tower (as ethereum/cryptography-specs
+supply private BLS12-381 and BN254 multiplication equations. The full Lean
+isomorphism proofs remain open (§10). The spec may use the tower (as ethereum/cryptography-specs
 does) because **no `Fp6`/`Fp12` value is ever
 EVM-observable**: pairings are observed only through the boolean "product equals one"
 (`EthPairing` R3). `Fp2` values *are* observable (G2 coordinates), so the `Fp2` convention is
@@ -477,6 +477,7 @@ checks. The carrier, multiplication, and laws are private to the leaf.
 | Pinned py-ecc 8.0.0 source | Supplied Lean operation | Complete local behavior |
 |---|---|---|
 | `py_ecc/fields/__init__.py:78–80`, `py_ecc/fields/field_properties.py:23–27`, and `py_ecc/fields/optimized_field_elements.py:280–297` | Private `flatProduct` in `Field/BnFlatProduct.lean` | Multiply the twelve natural coefficients in ascending degree order. Reduce the degree-at-most-22 convolution by `w¹² − 18w⁶ + 82` and return twelve canonical residues modulo `Bn254.q`. |
+| R4, `py_ecc/fields/field_properties.py:23–27`, and `py_ecc/fields/optimized_field_elements.py:280–297` | Private `bnToFlat`, `towerProductCoefficient`, and `concreteFlatProduct_eq_towerCoefficient` in `Field/BnFlatProduct.lean` | Convert each of the six canonical tower pairs `(a, b)` at degree `k` to flat coefficients `a − 9b` at degree `k` and `b` at degree `k + 6`, modulo `Bn254.q`. The theorem equates every result coefficient of the flat product to the corresponding flat-basis coefficient of the tower product. |
 
 ## 4. Tests
 
@@ -495,7 +496,12 @@ six and multiplies the wrapped coefficient by `1 + i`.
 the first and second reductions, and degree 22. Its focused comparison
 matches all 144 ordered basis products and 16 dense products against
 the pinned py-ecc BN254 implementation in each Python mode, including
-natural input coefficients above the base modulus.
+natural input coefficients above the base modulus. Two further guards check
+all twelve coefficients on both sides of the tower multiplication equation.
+The asymmetric inputs exercise a degree-zero product and a wrap that multiplies
+by `9 + i`. A focused comparison checks both products on all 144 ordered tower
+basis pairs, twelve signed dense pairs and the two asymmetric cases against
+pinned py-ecc and an independent Python tower product in each mode.
 
 `ReferenceEncodeGuards.lean` checks the complete output bytes and checked
 decoder result on nine inputs through the Field facade, each under three
@@ -1149,6 +1155,12 @@ representation:
   at `6 ≤ k < 12` is `c[k] + 18c[k+6] + 242c[k+12]` modulo the
   same base modulus. Each residue is canonical. The two reduction
   laws identify the multiples of `w¹² − 18w⁶ + 82` removed.
+- [C] R4 (supplied private BN254 multiplication equation). For any two
+  canonical six-pair inputs, convert them to the flat basis and apply
+  `flatProduct`. Every result coordinate is equal to the flat-basis
+  coefficient obtained by multiplying in the tower with `i² = −1` and
+  `w⁶ = 9 + i`, then reducing modulo `Bn254.q`. Finite basis agreement
+  extends by bilinearity and survives modular reduction.
 - [C] Extension fields: componentwise laws for `add`/`sub`/`neg`; `mul` law against the
   polynomial model; `Fp12.toFlat` is a ring isomorphism onto `py_ecc`'s flat representation (R4).
 - [T] every definition total by structural recursion, with exactly the Q86 natural-reference
@@ -1282,11 +1294,10 @@ open.
   remaining operations and model laws, and irreducibility for the
   selected fields remain open.
 - **Remaining tower isomorphism and pairing obligations (R4).** Sections 3–4
-  and 7 supply the private BLS12-381 flat product and its complete coefficient
-  equality with the multiplication model on the six canonical tower pairs.
-  The same sections supply the independent BN254 flat multiplication
-  reference. The full BLS12-381 ring isomorphism, BN254 tower correspondence
-  and the link to the pairing differential remain open.
+  and 7 supply the private BLS12-381 and BN254 flat products and their complete
+  coefficient equalities with the respective multiplication models on six
+  canonical tower pairs. The full ring isomorphisms and the link to the
+  pairing differential remain open.
 - **`sqrt?` on `Fp2`**: the algorithm (py_ecc uses `(q²+8)/16` exponent and eighth roots of unity,
   `point_compression.py:123`; RFC 9380 uses a different one) is unchosen; only its sign-fixed
   uses are normative, which must be checked at each call site (G2 decompression, SSWU).
