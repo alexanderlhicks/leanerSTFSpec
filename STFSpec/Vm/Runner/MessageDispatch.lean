@@ -10434,14 +10434,16 @@ private def storageWordOverrideCount : Nat :=
 
 end CertifiedSload
 
-
 section CertifiedCheckedWords
 
-open STFSpec.Vm.Instructions (Ops Handler opImplementation gasprice baseFee number gasLimit blobBaseFee pc gasLeft)
+open STFSpec.Vm.Instructions (Ops Handler opImplementation gasprice baseFee number gasLimit
+  blobBaseFee pc gasLeft)
 
+/-- The seven opcodes that push a checked conversion of a Nat value after payment. -/
 private inductive CheckedWordOp where
   | gasPrice | baseFee | blockNumber | blockGasLimit | blobBaseFee | pc | gasLeft
 
+/-- Select GASPRICE, BASEFEE, NUMBER, GASLIMIT, BLOBBASEFEE, PC or GAS from its opcode. -/
 private def checkedWordOp : Ops → Option CheckedWordOp
   | .gasprice => some .gasPrice
   | .basefee => some .baseFee
@@ -10452,6 +10454,7 @@ private def checkedWordOp : Ops → Option CheckedWordOp
   | .gas => some .gasLeft
   | _ => none
 
+/-- The configured execution price of each checked word opcode. -/
 private def checkedWordPrice (ctx : FrameCtx) : CheckedWordOp → Nat
   | .gasPrice => ctx.config.costs.opcodeGasPrice
   | .baseFee => ctx.config.costs.opcodeBaseFee
@@ -10461,6 +10464,7 @@ private def checkedWordPrice (ctx : FrameCtx) : CheckedWordOp → Nat
   | .pc => ctx.config.costs.opcodePc
   | .gasLeft => ctx.config.costs.opcodeGas
 
+/-- The raw instruction handler of each checked word opcode. -/
 private def checkedWordHandler {m : Type → Type} [Monad m] : CheckedWordOp → Handler m
   | .gasPrice => gasprice
   | .baseFee => baseFee
@@ -10470,6 +10474,8 @@ private def checkedWordHandler {m : Type → Type} [Monad m] : CheckedWordOp →
   | .pc => pc
   | .gasLeft => gasLeft
 
+/-- The overflow site and Nat value of each checked word after payment. BLOBBASEFEE faults
+on a zero update fraction. PC quotes `entryPc` and GAS quotes the paid balance. -/
 private def checkedWordQuote (ctx : FrameCtx) (entryPc : Nat) (paid : GasMeter) :
     CheckedWordOp → Except VmFault (OverflowSite × Nat)
   | .gasPrice => .ok (.gasPrice, ctx.txEnv.effectiveGasPrice)
@@ -10479,19 +10485,24 @@ private def checkedWordQuote (ctx : FrameCtx) (entryPc : Nat) (paid : GasMeter) 
   | .blobBaseFee =>
     if positive : 0 < ctx.config.costs.blobBaseFeeUpdateFraction then
       .ok (.blobBaseFee, taylorExponential ctx.config.costs.blobMinGasPrice
-        ctx.blockEnv.excessBlobGas.toNat ctx.config.costs.blobBaseFeeUpdateFraction positive)
+        ctx.blockEnv.excessBlobGas.toNat ctx.config.costs.blobBaseFeeUpdateFraction
+        positive)
     else .error .blobBaseFeeDenominatorZero
   | .pc => .ok (.pc, entryPc)
   | .gasLeft => .ok (.gasLeft, paid.gasLeft)
 
+/-- Halt with `stackOverflow` on a full stack. Otherwise push the word and advance PC by one. -/
 private def checkedWordPush (ctx : FrameCtx) (paid : Frame) (word : U256) : StepResult ctx :=
   if full : paid.stack.size = 1024 then
     .halt paid .stackOverflow
   else
     match pushed : paid.stack.push word with
-    | .error fault => False.elim (full ((Stack.push_eq_error_iff paid.stack word fault).mp pushed).1)
+    | .error fault =>
+      False.elim (full ((Stack.push_eq_error_iff paid.stack word fault).mp pushed).1)
     | .ok stack => .continue { paid with stack, pc := paid.pc + 1 }
 
+/-- `checkedWordPush` keeps both settlement coordinates of `opening` when the paid frame has
+the opening baseline and committed spill. -/
 private theorem checkedWordPush_coordinates (ctx : FrameCtx) (opening paid : Frame) (word : U256)
     (baseline : paid.gasMeter.stateGasBaseline = opening.gasMeter.stateGasBaseline)
     (committed : paid.gasMeter.stateGasCommittedSpill = opening.gasMeter.stateGasCommittedSpill) :
@@ -10505,9 +10516,12 @@ private theorem checkedWordPush_coordinates (ctx : FrameCtx) (opening paid : Fra
       exact False.elim (full ((Stack.push_eq_error_iff _ _ fault).mp pushed).1)
     · exact ⟨baseline, committed⟩
 
+/-- Raise a VM fault without reading or changing the world. -/
 private def checkedWordFault {m : Type → Type} [Monad m] {α : Type} (fault : VmFault) : VmM m α :=
   fun _ ↦ ExceptT.mk (pure (.error fault))
 
+/-- Quote and convert the selected value with the paid meter, then push it. A quote fault
+or a failed conversion raises a VM fault, the latter at the selected overflow site. -/
 private def checkedWordRawAfterPayment {m : Type → Type} [Monad m] (selected : CheckedWordOp)
     (ctx : FrameCtx) (opening : Frame) (meter : GasMeter) : VmM m (StepResult ctx) :=
   match checkedWordQuote ctx opening.pc meter selected with
@@ -10517,12 +10531,18 @@ private def checkedWordRawAfterPayment {m : Type → Type} [Monad m] (selected :
     | none => checkedWordFault (.u256Overflow site)
     | some word => pure (checkedWordPush ctx { opening with gasMeter := meter } word)
 
+/-- Charge the selected price and halt the opening frame on denial. A paid meter continues
+with `checkedWordRawAfterPayment`. EELS
+`src/ethereum/forks/amsterdam/vm/instructions/environment.py:307–327,539–559,589–610`,
+`src/ethereum/forks/amsterdam/vm/instructions/block.py:139–169,205–235` and
+`src/ethereum/forks/amsterdam/vm/instructions/control_flow.py:101–122,125–146` at the pin. -/
 private def checkedWordRaw {m : Type → Type} [Monad m] (selected : CheckedWordOp)
     (ctx : FrameCtx) (opening : Frame) : VmM m (StepResult ctx) :=
   match chargeGas opening.gasMeter (checkedWordPrice ctx selected) with
   | .error fault => pure (.halt opening fault)
   | .ok meter => checkedWordRawAfterPayment selected ctx opening meter
 
+/-- The split checked word action equals the raw handler of each selected opcode. -/
 private theorem checkedWordRaw_eq {m : Type → Type} [Monad m]
     (selected : CheckedWordOp) (ctx : FrameCtx) (opening : Frame) :
     checkedWordRaw (m := m) selected ctx opening = checkedWordHandler selected ctx opening := by
@@ -10530,7 +10550,8 @@ private theorem checkedWordRaw_eq {m : Type → Type} [Monad m]
   unfold checkedWordRaw
   change (match chargeGas opening.gasMeter ctx.config.costs.opcodeBlobBaseFee with
     | .error fault => pure (.halt opening fault)
-    | .ok meter => checkedWordRawAfterPayment .blobBaseFee ctx opening meter) = blobBaseFee ctx opening
+    | .ok meter => checkedWordRawAfterPayment .blobBaseFee ctx opening meter) =
+      blobBaseFee ctx opening
   unfold blobBaseFee
   cases charged : chargeGas opening.gasMeter ctx.config.costs.opcodeBlobBaseFee with
   | error fault => rfl
@@ -10540,8 +10561,10 @@ private theorem checkedWordRaw_eq {m : Type → Type} [Monad m]
     · simp only [dite_eq_left positive] <;> rfl
     · simp only [dite_eq_right positive] <;> rfl
 
+/-- Follow `checkedWordRaw` and certify both settlement coordinates of every returned step. -/
 private def checkedWordCertifiedBody {m : Type → Type} [Monad m] (selected : CheckedWordOp)
-    (ctx : FrameCtx) (opening : Frame) : VmM m {result : StepResult ctx // OpcodeCoordinates opening result} :=
+    (ctx : FrameCtx) (opening : Frame) :
+    VmM m {result : StepResult ctx // OpcodeCoordinates opening result} :=
   match charged : chargeGas opening.gasMeter (checkedWordPrice ctx selected) with
   | .error fault => pure ⟨.halt opening fault, ⟨rfl, rfl⟩⟩
   | .ok meter =>
@@ -10554,13 +10577,18 @@ private def checkedWordCertifiedBody {m : Type → Type} [Monad m] (selected : C
         let paid := { opening with gasMeter := meter }
         have same := (certifiedPushCharge _ _ _ charged).2
         have baseline : meter.stateGasBaseline = opening.gasMeter.stateGasBaseline := by rw [same]
-        have committed : meter.stateGasCommittedSpill = opening.gasMeter.stateGasCommittedSpill := by rw [same]
-        pure ⟨checkedWordPush ctx paid word, checkedWordPush_coordinates ctx opening paid word baseline committed⟩
+        have committed :
+          meter.stateGasCommittedSpill = opening.gasMeter.stateGasCommittedSpill := by rw [same]
+        pure ⟨checkedWordPush ctx paid word,
+          checkedWordPush_coordinates ctx opening paid word baseline committed⟩
 
+/-- Run the certified checked word body with the supplied world. -/
 private def certifyCheckedWord {m : Type → Type} [Monad m] (selected : CheckedWordOp)
-    (ctx : FrameCtx) (opening : Frame) : VmM m {result : StepResult ctx // OpcodeCoordinates opening result} :=
+    (ctx : FrameCtx) (opening : Frame) :
+    VmM m {result : StepResult ctx // OpcodeCoordinates opening result} :=
   fun world ↦ (checkedWordCertifiedBody selected ctx opening).run world
 
+/-- Mapping a function over `checkedWordFault` yields the same fault. -/
 private theorem checkedWordFault_map {m : Type → Type} [Monad m] [LawfulMonad m] {α β : Type}
     (map : α → β) (fault : VmFault) :
     map <$> (checkedWordFault (m := m) (α := α) fault) = checkedWordFault (α := β) fault := by
@@ -10572,9 +10600,11 @@ private theorem checkedWordFault_map {m : Type → Type} [Monad m] [LawfulMonad 
     (pure (Except.error fault) : m (Except VmFault (β × VmWorld m)))
   simp only [map_pure] <;> rfl
 
+/-- Erasing the certificate of a checked word step yields the raw handler. -/
 private theorem certifyCheckedWord_erases {m : Type → Type} [Monad m] [LawfulMonad m]
     (selected : CheckedWordOp) (ctx : FrameCtx) (opening : Frame) :
-    Subtype.val <$> certifyCheckedWord (m := m) selected ctx opening = checkedWordHandler selected ctx opening := by
+    Subtype.val <$> certifyCheckedWord (m := m) selected ctx opening =
+      checkedWordHandler selected ctx opening := by
   change Subtype.val <$> checkedWordCertifiedBody (m := m) selected ctx opening = _
   rw [← checkedWordRaw_eq]
   unfold checkedWordCertifiedBody checkedWordRaw
@@ -10586,27 +10616,33 @@ private theorem certifyCheckedWord_erases {m : Type → Type} [Monad m] [LawfulM
     cases quoted : checkedWordQuote ctx opening.pc meter selected with
     | error fault =>
       exact (checkedWordFault_map (m := m)
-        (fun packed : {result : StepResult ctx // OpcodeCoordinates opening result} => packed.val) fault)
+        (fun packed : {result : StepResult ctx // OpcodeCoordinates opening result} ↦
+          packed.val) fault)
     | ok price =>
       rcases price with ⟨site, value⟩
       cases converted : U256.ofNat? value with
       | none =>
         simpa only [converted] using (checkedWordFault_map (m := m)
-          (fun packed : {result : StepResult ctx // OpcodeCoordinates opening result} => packed.val) (.u256Overflow site))
+          (fun packed : {result : StepResult ctx // OpcodeCoordinates opening result} ↦
+            packed.val) (.u256Overflow site))
       | some word => simp only [converted, map_pure]
 
+/-- The dispatched handler of a selected checked word opcode is its raw handler. -/
 private theorem checkedWordOp_action {m : Type → Type} [Monad m] [KeccakQuery m]
     (op : Ops) (selected : CheckedWordOp) (ctx : FrameCtx) (opening : Frame)
     (found : checkedWordOp op = some selected) :
     opImplementation (m := m) op ctx opening = checkedWordHandler selected ctx opening := by
   cases op <;> simp only [checkedWordOp] at found <;> cases found <;> rfl
 
+/-- Add the seven checked word producers to the SLOAD overrides. -/
 private def checkedWordOverrides {m : Type → Type} [Monad m] : PartialCertifiedInstruction m :=
   fun op ctx opening ↦
     match checkedWordOp op with
     | some selected => some (certifyCheckedWord selected ctx opening)
     | none => sloadOverrides op ctx opening
 
+/-- The checked word overrides select the SLOAD override domain and the opcode bytes 0x3a,
+0x43, 0x45, 0x48, 0x4a, 0x58 and 0x5a. -/
 private theorem checkedWordOverrideDomain {m : Type → Type} [Monad m]
     (op : Ops) (ctx : FrameCtx) (opening : Frame) :
     (checkedWordOverrides (m := m) op ctx opening).isSome =
@@ -10614,8 +10650,9 @@ private theorem checkedWordOverrideDomain {m : Type → Type} [Monad m]
         [0x3a, 0x43, 0x45, 0x48, 0x4a, 0x58, 0x5a].contains op.toByte) := by
   cases op <;> rfl
 
-private theorem checkedWordOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
-    (op : Ops) (ctx : FrameCtx) (opening : Frame)
+/-- Every action that the checked word overrides select erases to the raw instruction. -/
+private theorem checkedWordOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m] (op : Ops) (ctx : FrameCtx) (opening : Frame)
     (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
     (found : checkedWordOverrides op ctx opening = some action) :
     Subtype.val <$> action = opImplementation op ctx opening := by
@@ -10627,34 +10664,41 @@ private theorem checkedWordOverrides_erases {m : Type → Type} [Monad m] [Lawfu
     simp only [checkedWordOverrides, selected, Option.some.injEq] at found
     rw [← found, certifyCheckedWord_erases, checkedWordOp_action op chosen ctx opening selected]
 
+/-- The certified fetch with the checked word overrides erases to `step` when the fallback
+erases to the raw instruction on every opcode that the overrides leave unselected. -/
 private theorem checkedWordFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
     (fallback : CertifiedInstruction m)
     (otherwise : ∀ op ctx opening, checkedWordOverrides (m := m) op ctx opening = none →
       Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
     (ctx : FrameCtx) (opening : Frame) :
     eraseOpcode <$> (fetchCertifiedOpcode
-      (overrideCertifiedInstruction checkedWordOverrides fallback) ctx opening) = step ctx opening :=
+      (overrideCertifiedInstruction checkedWordOverrides fallback) ctx opening) =
+      step ctx opening :=
   fetchCertifiedOpcode_erases _
-    (overrideCertifiedInstruction_erases checkedWordOverrides fallback checkedWordOverrides_erases otherwise)
+    (overrideCertifiedInstruction_erases checkedWordOverrides fallback
+      checkedWordOverrides_erases otherwise)
     ctx opening
 
 end CertifiedCheckedWords
-
 
 section CertifiedMcopy
 
 open STFSpec.Vm.Instructions (Ops opImplementation mcopy)
 
+/-- Pop one word. A failed pop returns the unchanged frame with its error. -/
 private def mcopyPopReference (f : Frame) : Except (Frame × ExceptionalHalt) (U256 × Frame) :=
   match f.stack.pop with
   | .error error => .error (f, error)
   | .ok (word, stack) => .ok (word, { f with stack })
 
+/-- A nonempty stack cannot fail to pop. -/
 private theorem mcopy_pop_nonempty (f : Frame) (error : ExceptionalHalt)
     (nonempty : 0 < f.stack.size) (failed : f.stack.pop = .error error) : False := by
   have empty := ((Stack.pop_eq_error_iff f.stack error).mp failed).1
   simp [Stack.size_eq_length_toList, empty] at nonempty
 
+/-- Check that the stack is nonempty before popping one word. It agrees with
+`mcopyPopReference`. -/
 private def mcopyPop (f : Frame) : Except (Frame × ExceptionalHalt) (U256 × Frame) :=
   if nonempty : 0 < f.stack.size then
     match popped : f.stack.pop with
@@ -10663,6 +10707,7 @@ private def mcopyPop (f : Frame) : Except (Frame × ExceptionalHalt) (U256 × Fr
   else
     mcopyPopReference f
 
+/-- `mcopyPop` equals `mcopyPopReference`. -/
 private theorem mcopyPop_eq_reference (f : Frame) : mcopyPop f = mcopyPopReference f := by
   unfold mcopyPop
   split
@@ -10675,20 +10720,26 @@ private theorem mcopyPop_eq_reference (f : Frame) : mcopyPop f = mcopyPopReferen
       rw [popped]
   · rfl
 
-private def mcopyCharge (cfg : VmConfig) (base : Nat) (length : U256) (quote : ExtendMemory) : Nat :=
+/-- The base price, plus the copy price per word of `length`, plus the memory expansion cost. -/
+private def mcopyCharge (cfg : VmConfig) (base : Nat) (length : U256) (quote : ExtendMemory) :
+    Nat :=
   base + cfg.costs.opcodeCopyPerWord * (ceil32 length.toNat / 32) + quote.cost
 
+/-- Expanding memory by `extent` bytes adds `extent` to its size. -/
 private theorem mcopy_expanded_size (memory : Memory) (extent : Nat) (aligned : extent % 32 = 0) :
     (memory.expand extent aligned).size = memory.size + extent := by
   rw [← Memory.length_toBytes, Memory.toBytes_expand, List.length_append,
     Memory.length_toBytes, List.length_replicate]
 
+/-- Continue with PC advanced by one, the given meter and updated memory. The update
+receives the frame's memory with a proof that it is that memory. -/
 private def mcopyAdvance (ctx : FrameCtx) (f : Frame) (meter : GasMeter)
     (update : (memory : Memory) → memory = f.memory → Memory) : StepResult ctx :=
   match f with
   | ⟨pc, stack, memory, _, logs, deleted, ret, addresses, slots⟩ =>
     .continue ⟨pc + 1, stack, update memory rfl, meter, logs, deleted, ret, addresses, slots⟩
 
+/-- `mcopyAdvance` is the record update of PC, memory and meter. -/
 private theorem mcopyAdvance_eq (ctx : FrameCtx) (f : Frame) (meter : GasMeter)
     (update : (memory : Memory) → memory = f.memory → Memory) :
     mcopyAdvance ctx f meter update =
@@ -10696,6 +10747,8 @@ private theorem mcopyAdvance_eq (ctx : FrameCtx) (f : Frame) (meter : GasMeter)
   cases f
   rfl
 
+/-- Pop destination, source and length in order. A failed pop halts with the reached frame.
+Otherwise continue with `afterPops`. -/
 @[inline] private def mcopyResult (ctx : FrameCtx) (f : Frame)
     (afterPops : Frame → U256 → U256 → U256 → StepResult ctx) : StepResult ctx :=
   match mcopyPop f with
@@ -10708,10 +10761,12 @@ private theorem mcopyAdvance_eq (ctx : FrameCtx) (f : Frame) (meter : GasMeter)
       | .error (residual, error) => .halt residual error
       | .ok (length, residual) => afterPops residual destination offset length
 
+/-- The memory expansion quote for the source window, then the destination window. -/
 private abbrev mcopyQuote (cfg : VmConfig) (memory : Memory)
     (destination source length : U256) : ExtendMemory :=
   calculateGasExtendMemory cfg memory [(source, length), (destination, length)]
 
+/-- A covered memory read has the requested length. -/
 private theorem mcopy_read_size (memory : Memory) (offset length : Nat)
     (covered : length = 0 ∨ offset + length ≤ memory.size) :
     (memory.readBytes offset length covered).size = length := by
@@ -10721,10 +10776,13 @@ private theorem mcopy_read_size (memory : Memory) (offset length : Nat)
   · rw [empty, Nat.zero_min]
   · exact Nat.min_eq_left (by omega)
 
+/-- Expand memory, read the source window from the expanded memory, then write it at the
+destination. -/
 private def mcopySnapshotCopyWindow (destination source length : U256)
     (memory : Memory) (extent : Nat) (aligned : extent % 32 = 0)
     (sourceCovered : length.toNat = 0 ∨ source.toNat + length.toNat ≤ memory.size + extent)
-    (destinationCovered : length.toNat = 0 ∨ destination.toNat + length.toNat ≤ memory.size + extent) :
+    (destinationCovered :
+      length.toNat = 0 ∨ destination.toNat + length.toNat ≤ memory.size + extent) :
     Memory :=
   let expanded := memory.expand extent aligned
   have sourceFits : length.toNat = 0 ∨ source.toNat + length.toNat ≤ expanded.size := by
@@ -10736,6 +10794,8 @@ private def mcopySnapshotCopyWindow (destination source length : U256)
     rw [valueSize, mcopy_expanded_size]
     exact destinationCovered)
 
+/-- Charge for both windows and halt the popped frame on denial. A paid frame copies from
+the expanded snapshot and advances PC by one. -/
 private def mcopyReferenceAfterPops (ctx : FrameCtx) (f : Frame)
     (destination source length : U256) : StepResult ctx :=
   let windows := [(source, length), (destination, length)]
@@ -10753,25 +10813,33 @@ private def mcopyReferenceAfterPops (ctx : FrameCtx) (f : Frame)
         (calculateGasExtendMemory_aligned ctx.config f.memory windows)
         (same.symm ▸ src) (same.symm ▸ dst)
 
+/-- The MCOPY step result. EELS `src/ethereum/forks/amsterdam/vm/instructions/memory.py:142–175`
+at the pin. -/
 private def mcopyReferenceResult (ctx : FrameCtx) (f : Frame) : StepResult ctx :=
   mcopyResult ctx f (mcopyReferenceAfterPops ctx)
 
+/-- An `Id` world with an empty pre-state. It only serves to run the world-independent
+MCOPY handler. -/
 private def mcopyProofWorld : VmWorld Id :=
   let pre : PreState Id := ⟨fun _ ↦ .ok none, fun _ _ ↦ .ok U256.zero,
     fun _ ↦ .ok ByteArray.empty, fun _ ↦ .ok HashConsts.literals.emptyTrieRoot⟩
   ⟨TxState.new (BlockState.new pre HashConsts.literals)⟩
 
+/-- A continuing or halted result keeps both settlement coordinates of `opening`. Any other
+result is excluded. -/
 private def McopyLocalCoordinates {ctx : FrameCtx} (opening : Frame) : StepResult ctx → Prop
   | .continue reached | .halt reached _ =>
     reached.gasMeter.stateGasBaseline = opening.gasMeter.stateGasBaseline ∧
       reached.gasMeter.stateGasCommittedSpill = opening.gasMeter.stateGasCommittedSpill
   | _ => False
 
+/-- The coordinates transfer from `next` to `before` when they share a meter. -/
 private theorem mcopyInheritsMeter {ctx : FrameCtx} (before next : Frame) (result : StepResult ctx)
     (same : next.gasMeter = before.gasMeter) (kept : McopyLocalCoordinates next result) :
     McopyLocalCoordinates before result := by
   cases result <;> simp only [McopyLocalCoordinates, same] at * <;> exact kept
 
+/-- `mcopyPop` keeps the meter on both outcomes. -/
 private theorem mcopyPopMeter (frame : Frame) :
     match mcopyPop frame with
     | .error (residual, _) | .ok (_, residual) => residual.gasMeter = frame.gasMeter := by
@@ -10782,7 +10850,9 @@ private theorem mcopyPopMeter (frame : Frame) :
     rcases pair with ⟨word, stack⟩
     simp only [mcopyPopReference, observed]
 
-private theorem mcopyPaidKeeps (ctx : FrameCtx) (frame : Frame) (destination source length : U256) :
+/-- The step after the pops keeps both settlement coordinates of its frame. -/
+private theorem mcopyPaidKeeps (ctx : FrameCtx) (frame : Frame)
+    (destination source length : U256) :
     McopyLocalCoordinates frame (mcopyReferenceAfterPops ctx frame destination source length) := by
   unfold mcopyReferenceAfterPops
   dsimp only
@@ -10798,6 +10868,8 @@ private theorem mcopyPaidKeeps (ctx : FrameCtx) (frame : Frame) (destination sou
     · cases paid
       exact ⟨rfl, rfl⟩
 
+/-- `mcopyResult` keeps the opening coordinates when `afterPops` keeps those of each
+residual frame. -/
 private theorem mcopyResultKeeps (ctx : FrameCtx) (opening : Frame)
     (afterPops : Frame → U256 → U256 → U256 → StepResult ctx)
     (kept : ∀ residual destination source length,
@@ -10838,35 +10910,43 @@ private theorem mcopyResultKeeps (ctx : FrameCtx) (opening : Frame)
         rw [third] at same
         exact mcopyInheritsMeter _ _ _ (same.trans (after.trans entry)) (kept _ _ _ _)
 
+/-- The raw MCOPY handler returns `mcopyReferenceResult` without touching the world. -/
 private theorem mcopyReference_eq {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
     mcopy (m := m) ctx opening = pure (mcopyReferenceResult ctx opening) := rfl
 
-private theorem mcopyReachedCoordinates (ctx : FrameCtx) (opening : Frame) (result : StepResult ctx) (reached : VmWorld Id)
+/-- A result of the raw MCOPY run on `mcopyProofWorld` keeps both settlement coordinates. -/
+private theorem mcopyReachedCoordinates (ctx : FrameCtx) (opening : Frame)
+    (result : StepResult ctx) (reached : VmWorld Id)
     (observed : ((mcopy ctx opening).run mcopyProofWorld).run = .ok (result, reached)) :
     McopyLocalCoordinates opening result := by
   rw [mcopyReference_eq] at observed
   cases observed
   exact mcopyResultKeeps ctx opening _ (mcopyPaidKeeps ctx)
 
+/-- The raw MCOPY run on `mcopyProofWorld` raises no VM fault. -/
 private theorem mcopyFaultImpossible (ctx : FrameCtx) (opening : Frame) (fault : VmFault)
     (failed : ((mcopy ctx opening).run mcopyProofWorld).run = .error fault) : False := by
   rw [mcopyReference_eq] at failed
   cases failed
 
+/-- The raw MCOPY result at `Id` with its settlement coordinates. -/
 private def certifiedMcopyResult (ctx : FrameCtx) (opening : Frame) :
     {result : StepResult ctx // McopyLocalCoordinates opening result} :=
   match ran : ((mcopy ctx opening).run mcopyProofWorld).run with
   | .ok (raw, reached) => ⟨raw, mcopyReachedCoordinates ctx opening raw reached ran⟩
   | .error fault => False.elim (mcopyFaultImpossible ctx opening fault ran)
 
+/-- Return the certified MCOPY result and leave the world unchanged. -/
 private def certifyMcopy {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
     VmM m {result : StepResult ctx // McopyLocalCoordinates opening result} :=
   fun world ↦ pure (certifiedMcopyResult ctx opening, world)
 
+/-- Erasing the MCOPY certificate yields the raw handler. -/
 private theorem certifyMcopy_erases {m : Type → Type} [Monad m] [LawfulMonad m]
     (ctx : FrameCtx) (opening : Frame) :
     Subtype.val <$> certifyMcopy (m := m) ctx opening = mcopy ctx opening := by
-  have run : ((mcopy ctx opening).run mcopyProofWorld).run = .ok (mcopyReferenceResult ctx opening, mcopyProofWorld) := by
+  have run : ((mcopy ctx opening).run mcopyProofWorld).run =
+      .ok (mcopyReferenceResult ctx opening, mcopyProofWorld) := by
     rw [mcopyReference_eq]
     rfl
   have projected : (certifiedMcopyResult ctx opening).val = mcopyReferenceResult ctx opening := by
@@ -10880,17 +10960,20 @@ private theorem certifyMcopy_erases {m : Type → Type} [Monad m] [LawfulMonad m
   change (Subtype.val <$> (pure (certifiedMcopyResult ctx opening) : VmM m _)) = _
   rw [map_pure, projected, mcopyReference_eq]
 
-
-private def mcopyAttach {ctx : FrameCtx} {opening : Frame} (packed : {raw : StepResult ctx // McopyLocalCoordinates opening raw}) :
+/-- Widen the local MCOPY coordinates to the opcode coordinates. -/
+private def mcopyAttach {ctx : FrameCtx} {opening : Frame}
+    (packed : {raw : StepResult ctx // McopyLocalCoordinates opening raw}) :
     {raw : StepResult ctx // OpcodeCoordinates opening raw} :=
   ⟨packed.val, by
     rcases packed with ⟨raw, kept⟩
     cases raw <;> first | exact SettlementCoordinates.mk kept.1 kept.2 | exact False.elim kept⟩
 
+/-- Add MCOPY to the checked word overrides. -/
 private def mcopyOverrides {m : Type → Type} [Monad m] : PartialCertifiedInstruction m
   | .mcopy, ctx, opening => some (mcopyAttach <$> certifyMcopy ctx opening)
   | op, ctx, opening => checkedWordOverrides op ctx opening
 
+/-- The MCOPY overrides select the checked word domain and the opcode byte 0x5e. -/
 private theorem mcopyOverrideDomain {m : Type → Type} [Monad m]
     (op : Ops) (ctx : FrameCtx) (opening : Frame) :
     ((mcopyOverrides : PartialCertifiedInstruction m) op ctx opening).isSome =
@@ -10898,6 +10981,7 @@ private theorem mcopyOverrideDomain {m : Type → Type} [Monad m]
         op.toByte == 0x5e) := by
   cases op <;> rfl
 
+/-- Every action that the MCOPY overrides select erases to the raw instruction. -/
 private theorem mcopyOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
     (op : Ops) (ctx : FrameCtx) (opening : Frame)
     (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
@@ -10910,18 +10994,24 @@ private theorem mcopyOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad
   rw [Functor.map_map]
   exact certifyMcopy_erases ctx opening
 
+/-- The certified fetch with the MCOPY overrides over a supplied fallback. -/
 private abbrev mcopyFetch {m : Type → Type} [Monad m] (fallback : CertifiedInstruction m) :=
   fetchCertifiedOpcode (overrideCertifiedInstruction mcopyOverrides fallback)
 
+/-- `mcopyFetch` erases to `step` when the fallback erases to the raw instruction on every
+opcode that the overrides leave unselected. -/
 private theorem mcopyFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
     (fallback : CertifiedInstruction m)
-    (otherwise : ∀ op ctx opening, (mcopyOverrides : PartialCertifiedInstruction m) op ctx opening = none →
+    (otherwise : ∀ op ctx opening,
+      (mcopyOverrides : PartialCertifiedInstruction m) op ctx opening = none →
       Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
     (ctx : FrameCtx) (opening : Frame) :
     eraseOpcode <$> mcopyFetch fallback ctx opening = step ctx opening :=
   fetchCertifiedOpcode_erases _
     (overrideCertifiedInstruction_erases _ _ mcopyOverrides_erases otherwise) ctx opening
 
+/-- In `StateM`, the raw step and the erased `mcopyFetch` give the same reply, reached world
+and outer state. -/
 private theorem mcopyFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
     (fallback : CertifiedInstruction (StateM σ))
     (otherwise : ∀ op ctx opening,
@@ -10930,8 +11020,9 @@ private theorem mcopyFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
     (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
     (((step ctx opening).run world).run).run cache =
       let (reply, reachedCache) := ((((mcopyFetch fallback ctx opening).run world).run).run cache)
-      (reply.map fun (result, reachedWorld) => (eraseOpcode result, reachedWorld), reachedCache) := by
-  have same := (congrArg (fun action : VmM (StateM σ) (StepResult ctx) =>
+      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld),
+        reachedCache) := by
+  have same := (congrArg (fun action : VmM (StateM σ) (StepResult ctx) ↦
     (((action.run world).run).run cache)) (mcopyFetchErases fallback otherwise ctx opening)).symm
   simp only [StateT.run_map, ExceptT.run_map] at same
   cases reached : ((((mcopyFetch fallback ctx opening).run world).run).run cache) with
@@ -10939,11 +11030,13 @@ private theorem mcopyFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
     rw [reached] at same
     exact same
 
+/-- Control helper: the opcode bytes that `select` overrides on a fixed test context and empty
+frame. -/
 private def selectedMcopyBytes (select : PartialCertifiedInstruction Probe) : List Nat :=
   let ctx := pushTestContext []
   let opening := jumpTestFrame 0 Stack.empty
-  (List.range 256).filter fun byte =>
-    ((Ops.ofByte? (UInt8.ofNat byte)).bind fun op => select op ctx opening).isSome
+  (List.range 256).filter fun byte ↦
+    ((Ops.ofByte? (UInt8.ofNat byte)).bind fun op ↦ select op ctx opening).isSome
 
 #guard (selectedMcopyBytes checkedWordOverrides).length == 134
 #guard (selectedMcopyBytes mcopyOverrides).length == 135
@@ -10952,22 +11045,25 @@ private def selectedMcopyBytes (select : PartialCertifiedInstruction Probe) : Li
 
 end CertifiedMcopy
 
-
 section CertifiedKeccak
 
 open STFSpec.Vm.Instructions (Handler Ops keccak opImplementation)
 
+/-- Pop one word. A failed pop returns the unchanged stack. -/
 private def keccakPopWordReference (stack : Stack) : Except Stack (U256 × Stack) :=
   match stack.pop with
   | .error _ => .error stack
   | .ok result => .ok result
 
+/-- A nonempty stack cannot fail to pop. -/
 private theorem keccakPopWord_nonempty (stack : Stack) (nonempty : stack.size ≠ 0)
     (error : ExceptionalHalt) (failed : stack.pop = .error error) : False := by
   have empty := ((Stack.pop_eq_error_iff stack error).mp failed).1
   apply nonempty
   simp [Stack.size_eq_length_toList, empty]
 
+/-- Check that the stack is nonempty before popping one word. It agrees with
+`keccakPopWordReference`. -/
 private def keccakPopWord (stack : Stack) : Except Stack (U256 × Stack) :=
   if empty : stack.size = 0 then .error stack
   else
@@ -10975,6 +11071,7 @@ private def keccakPopWord (stack : Stack) : Except Stack (U256 × Stack) :=
     | .error error => False.elim (keccakPopWord_nonempty stack empty error popped)
     | .ok result => .ok result
 
+/-- `keccakPopWord` equals `keccakPopWordReference`. -/
 private theorem keccakPopWord_eq_reference (stack : Stack) :
     keccakPopWord stack = keccakPopWordReference stack := by
   unfold keccakPopWord keccakPopWordReference
@@ -10990,6 +11087,7 @@ private theorem keccakPopWord_eq_reference (stack : Stack) :
     · rename_i result popped
       rw [popped]
 
+/-- Pop offset, then size. A failed pop returns the reached stack. -/
 private def keccakPopOperands (stack : Stack) : Except Stack (U256 × U256 × Stack) :=
   match keccakPopWord stack with
   | .error residual => .error residual
@@ -10998,6 +11096,7 @@ private def keccakPopOperands (stack : Stack) : Except Stack (U256 × U256 × St
     | .error residual => .error residual
     | .ok (size, residual) => .ok (offset, size, residual)
 
+/-- After both pops succeed, the residual stack has room for the digest. -/
 private theorem keccakPushRoom (stack residual : Stack) (offset size : U256)
     (parsed : keccakPopOperands stack = .ok (offset, size, residual)) :
     residual.size < 1024 := by
@@ -11019,15 +11118,18 @@ private theorem keccakPushRoom (stack residual : Stack) (offset size : U256)
       have bound := tail.size_le
       omega
 
+/-- Push the digest word onto a stack with room, so the push cannot fail. -/
 private def keccakPushDigest (stack : Stack) (word : U256) (room : stack.size < 1024) : Stack :=
   match pushed : stack.push word with
   | .error _ => False.elim ((Nat.ne_of_lt room) ((Stack.push_eq_error_iff _ _ _).mp pushed).1)
   | .ok next => next
 
+/-- The base price, plus the price per word of `size`, plus the memory expansion cost. -/
 private def keccakPrice (cfg : VmConfig) (size : U256) (memoryCost : Nat) : Nat :=
   cfg.costs.opcodeKeccak256Base + cfg.costs.opcodeKeccak256PerWord * (ceil32 size.toNat / 32) +
     memoryCost
 
+/-- Memory expanded by the quoted extent covers the hashed window. -/
 private theorem keccakExpandedWindow (cfg : VmConfig) (memory : Memory) (offset size : U256) :
     let quote := calculateGasExtendMemory cfg memory [(offset, size)]
     let expanded := memory.expand quote.expandBy
@@ -11043,10 +11145,13 @@ private theorem keccakExpandedWindow (cfg : VmConfig) (memory : Memory) (offset 
   rw [sizeAfter]
   exact calculateGasExtendMemory_covers cfg memory [(offset, size)] offset size (by simp)
 
+/-- After payment, expand memory, read the exact window and issue one keccak query. Push
+the digest word, advance PC by one and leave the world unchanged. -/
 private def keccakPaid {m : Type → Type} [Monad m] [KeccakQuery m]
     (ctx : FrameCtx) (entry : Frame) (offset size : U256)
     (room : entry.stack.size < 1024) (paid : GasMeter) (extent : Nat) (aligned : extent % 32 = 0)
-    (covered : size.toNat = 0 ∨ offset.toNat + size.toNat ≤ (entry.memory.expand extent aligned).size) :
+    (covered :
+      size.toNat = 0 ∨ offset.toNat + size.toNat ≤ (entry.memory.expand extent aligned).size) :
     VmM m (StepResult ctx) :=
   match entry with
   | ⟨pc, residual, initial, _, logs, deleted, ret, addresses, slots⟩ =>
@@ -11055,15 +11160,20 @@ private def keccakPaid {m : Type → Type} [Monad m] [KeccakQuery m]
     fun world ↦ ExceptT.mk do
       let answer ← KeccakQuery.keccak (m := m) data.toByteArray
       let stack := keccakPushDigest residual (U256.ofBeBytes32 answer.toBytes32) room
-      pure (.ok (.continue ⟨pc + 1, stack, memory, paid, logs, deleted, ret, addresses, slots⟩, world))
+      pure (.ok (.continue ⟨pc + 1, stack, memory, paid, logs, deleted, ret, addresses, slots⟩,
+        world))
 
+/-- Pop offset and size, halting with `stackUnderflow` on a failed pop. Charge and halt the
+popped frame on denial. A paid frame continues with `keccakPaid`. EELS
+`src/ethereum/forks/amsterdam/vm/instructions/keccak.py:26–62` at the pin. -/
 private def keccakReference {m : Type → Type} [Monad m] [KeccakQuery m] : Handler m :=
   fun ctx entry ↦
     match entry with
     | ⟨pc, stack, memory, meter, logs, deleted, ret, addresses, slots⟩ =>
       match parsed : keccakPopOperands stack with
       | .error residual =>
-        pure (.halt ⟨pc, residual, memory, meter, logs, deleted, ret, addresses, slots⟩ .stackUnderflow)
+        pure (.halt ⟨pc, residual, memory, meter, logs, deleted, ret, addresses, slots⟩
+          .stackUnderflow)
       | .ok (offset, size, residual) =>
         let quote := calculateGasExtendMemory ctx.config memory [(offset, size)]
         let popped : Frame := ⟨pc, residual, memory, meter, logs, deleted, ret, addresses, slots⟩
@@ -11071,19 +11181,27 @@ private def keccakReference {m : Type → Type} [Monad m] [KeccakQuery m] : Hand
         | .error error => pure (.halt popped error)
         | .ok paid =>
           keccakPaid ctx popped offset size (keccakPushRoom stack residual offset size parsed)
-            paid quote.expandBy (calculateGasExtendMemory_aligned ctx.config memory [(offset, size)])
+            paid quote.expandBy
+            (calculateGasExtendMemory_aligned ctx.config memory [(offset, size)])
             (keccakExpandedWindow ctx.config memory offset size)
 
+/-- The raw KECCAK handler is `keccakReference`. -/
 private theorem keccakReference_eq {m : Type → Type} [Monad m] [KeccakQuery m]
-    (ctx : FrameCtx) (opening : Frame) : keccak (m := m) ctx opening = keccakReference ctx opening := rfl
+    (ctx : FrameCtx) (opening : Frame) :
+    keccak (m := m) ctx opening = keccakReference ctx opening := rfl
 
+/-- `after` has the baseline and committed spill of `before`. -/
 private abbrev KeepsKeccakSettlement (before after : GasMeter) : Prop :=
-  after.stateGasBaseline = before.stateGasBaseline ∧ after.stateGasCommittedSpill = before.stateGasCommittedSpill
+  after.stateGasBaseline = before.stateGasBaseline ∧
+    after.stateGasCommittedSpill = before.stateGasCommittedSpill
 
+/-- A continuing or halted result keeps the settlement coordinates of `opening`. Any other
+result is excluded. -/
 private def KeccakCoordinates {ctx : FrameCtx} (opening : Frame) : StepResult ctx → Prop
   | .continue reached | .halt reached _ => KeepsKeccakSettlement opening.gasMeter reached.gasMeter
   | _ => False
 
+/-- A successful charge keeps both settlement coordinates. -/
 private theorem keccakPaidSettlement (before after : GasMeter) (price : Nat)
     (paid : chargeGas before price = .ok after) : KeepsKeccakSettlement before after := by
   unfold chargeGas at paid
@@ -11092,11 +11210,14 @@ private theorem keccakPaidSettlement (before after : GasMeter) (price : Nat)
   · cases paid
     exact ⟨rfl, rfl⟩
 
+/-- `keccakPaid` with the settlement certificate `kept` of the paid meter. -/
 private def certifiedKeccakPaid {m : Type → Type} [Monad m] [KeccakQuery m]
     (ctx : FrameCtx) (opening entry : Frame) (offset size : U256)
-    (room : entry.stack.size < 1024) (paid : GasMeter) (kept : KeepsKeccakSettlement opening.gasMeter paid)
+    (room : entry.stack.size < 1024) (paid : GasMeter)
+    (kept : KeepsKeccakSettlement opening.gasMeter paid)
     (extent : Nat) (aligned : extent % 32 = 0)
-    (covered : size.toNat = 0 ∨ offset.toNat + size.toNat ≤ (entry.memory.expand extent aligned).size) :
+    (covered :
+      size.toNat = 0 ∨ offset.toNat + size.toNat ≤ (entry.memory.expand extent aligned).size) :
     VmM m {result : StepResult ctx // KeccakCoordinates opening result} :=
   match entry with
   | ⟨pc, residual, initial, _, logs, deleted, ret, addresses, slots⟩ =>
@@ -11105,31 +11226,40 @@ private def certifiedKeccakPaid {m : Type → Type} [Monad m] [KeccakQuery m]
     fun world ↦ ExceptT.mk do
       let answer ← KeccakQuery.keccak (m := m) data.toByteArray
       let stack := keccakPushDigest residual (U256.ofBeBytes32 answer.toBytes32) room
-      pure (.ok (⟨.continue ⟨pc + 1, stack, memory, paid, logs, deleted, ret, addresses, slots⟩, kept⟩, world))
+      pure (.ok (⟨.continue ⟨pc + 1, stack, memory, paid, logs, deleted, ret, addresses, slots⟩,
+        kept⟩, world))
 
-private theorem certifiedKeccakPaid_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
-    (ctx : FrameCtx) (opening entry : Frame) (offset size : U256)
-    (room : entry.stack.size < 1024) (paid : GasMeter) (kept : KeepsKeccakSettlement opening.gasMeter paid)
+/-- Erasing the certificate of `certifiedKeccakPaid` yields `keccakPaid`. -/
+private theorem certifiedKeccakPaid_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m] (ctx : FrameCtx) (opening entry : Frame) (offset size : U256)
+    (room : entry.stack.size < 1024) (paid : GasMeter)
+    (kept : KeepsKeccakSettlement opening.gasMeter paid)
     (extent : Nat) (aligned : extent % 32 = 0)
-    (covered : size.toNat = 0 ∨ offset.toNat + size.toNat ≤ (entry.memory.expand extent aligned).size) :
-    Subtype.val <$> certifiedKeccakPaid (m := m) ctx opening entry offset size room paid kept extent aligned covered =
+    (covered :
+      size.toNat = 0 ∨ offset.toNat + size.toNat ≤ (entry.memory.expand extent aligned).size) :
+    Subtype.val <$> certifiedKeccakPaid (m := m) ctx opening entry offset size room paid kept
+        extent aligned covered =
       keccakPaid ctx entry offset size room paid extent aligned covered := by
   cases entry
   funext world
   apply ExceptT.ext
-  change ((Subtype.val <$> certifiedKeccakPaid (m := m) ctx opening _ offset size room paid kept extent aligned covered).run world).run = _
+  change ((Subtype.val <$> certifiedKeccakPaid (m := m) ctx opening _ offset size room paid kept
+      extent aligned covered).run world).run = _
   rw [StateT.run_map, ExceptT.run_map]
   unfold certifiedKeccakPaid keccakPaid
   dsimp only [StateT.run, ExceptT.run, ExceptT.mk]
   simp only [map_bind, map_pure, Except.map]
 
+/-- Follow `keccakReference` and certify the settlement coordinates of every returned step. -/
 private def certifyKeccakBody {m : Type → Type} [Monad m] [KeccakQuery m]
-    (ctx : FrameCtx) (opening : Frame) : VmM m {result : StepResult ctx // KeccakCoordinates opening result} :=
+    (ctx : FrameCtx) (opening : Frame) :
+    VmM m {result : StepResult ctx // KeccakCoordinates opening result} :=
   match opening with
   | ⟨pc, stack, memory, meter, logs, deleted, ret, addresses, slots⟩ =>
     match parsed : keccakPopOperands stack with
     | .error residual =>
-      pure ⟨.halt ⟨pc, residual, memory, meter, logs, deleted, ret, addresses, slots⟩ .stackUnderflow,
+      pure ⟨.halt ⟨pc, residual, memory, meter, logs, deleted, ret, addresses, slots⟩
+        .stackUnderflow,
         ⟨rfl, rfl⟩⟩
     | .ok (offset, size, residual) =>
       let quote := calculateGasExtendMemory ctx.config memory [(offset, size)]
@@ -11143,11 +11273,13 @@ private def certifyKeccakBody {m : Type → Type} [Monad m] [KeccakQuery m]
           (calculateGasExtendMemory_aligned ctx.config memory [(offset, size)])
           (keccakExpandedWindow ctx.config memory offset size)
 
-/-- The selected action receives its VM world before transferring stack and memory to the producer. -/
+/-- `certifyKeccakBody` eta-expanded over the world. The two actions are definitionally equal. -/
 private def certifyKeccak {m : Type → Type} [Monad m] [KeccakQuery m]
-    (ctx : FrameCtx) (opening : Frame) : VmM m {result : StepResult ctx // KeccakCoordinates opening result} :=
+    (ctx : FrameCtx) (opening : Frame) :
+    VmM m {result : StepResult ctx // KeccakCoordinates opening result} :=
   fun world ↦ (certifyKeccakBody ctx opening).run world
 
+/-- Erasing the KECCAK certificate yields the raw handler. -/
 private theorem certifyKeccak_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
     (ctx : FrameCtx) (opening : Frame) :
     Subtype.val <$> certifyKeccak (m := m) ctx opening = keccak ctx opening := by
@@ -11167,16 +11299,21 @@ private theorem certifyKeccak_erases {m : Type → Type} [Monad m] [LawfulMonad 
       conv => rhs; rw [charged]
       exact certifiedKeccakPaid_erases _ _ _ _ _ _ _ _ _ _ _
 
-private def keccakAttach {ctx : FrameCtx} {opening : Frame} (packed : {raw : StepResult ctx // KeccakCoordinates opening raw}) :
+/-- Widen the KECCAK coordinates to the opcode coordinates. -/
+private def keccakAttach {ctx : FrameCtx} {opening : Frame}
+    (packed : {raw : StepResult ctx // KeccakCoordinates opening raw}) :
     {raw : StepResult ctx // OpcodeCoordinates opening raw} :=
   ⟨packed.val, by
     rcases packed with ⟨raw, kept⟩
     cases raw <;> first | exact SettlementCoordinates.mk kept.1 kept.2 | exact False.elim kept⟩
 
-private def keccakOverrides {m : Type → Type} [Monad m] [KeccakQuery m] : PartialCertifiedInstruction m
+/-- Add KECCAK to the MCOPY overrides. -/
+private def keccakOverrides {m : Type → Type} [Monad m] [KeccakQuery m] :
+    PartialCertifiedInstruction m
   | .keccak, ctx, opening => some (keccakAttach <$> certifyKeccak ctx opening)
   | op, ctx, opening => mcopyOverrides op ctx opening
 
+/-- The KECCAK overrides select the MCOPY domain and the opcode byte 0x20. -/
 private theorem keccakOverrideDomain {m : Type → Type} [Monad m] [KeccakQuery m]
     (op : Ops) (ctx : FrameCtx) (opening : Frame) :
     ((keccakOverrides : PartialCertifiedInstruction m) op ctx opening).isSome =
@@ -11184,6 +11321,7 @@ private theorem keccakOverrideDomain {m : Type → Type} [Monad m] [KeccakQuery 
         op.toByte == 0x20) := by
   cases op <;> rfl
 
+/-- Every action that the KECCAK overrides select erases to the raw instruction. -/
 private theorem keccakOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
     (op : Ops) (ctx : FrameCtx) (opening : Frame)
     (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
@@ -11196,18 +11334,25 @@ private theorem keccakOverrides_erases {m : Type → Type} [Monad m] [LawfulMona
   rw [Functor.map_map]
   exact certifyKeccak_erases ctx opening
 
-private abbrev keccakFetch {m : Type → Type} [Monad m] [KeccakQuery m] (fallback : CertifiedInstruction m) :=
+/-- The certified fetch with the KECCAK overrides over a supplied fallback. -/
+private abbrev keccakFetch {m : Type → Type} [Monad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m) :=
   fetchCertifiedOpcode (overrideCertifiedInstruction keccakOverrides fallback)
 
+/-- `keccakFetch` erases to `step` when the fallback erases to the raw instruction on every
+opcode that the overrides leave unselected. -/
 private theorem keccakFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
     (fallback : CertifiedInstruction m)
-    (otherwise : ∀ op ctx opening, (keccakOverrides : PartialCertifiedInstruction m) op ctx opening = none →
+    (otherwise : ∀ op ctx opening,
+      (keccakOverrides : PartialCertifiedInstruction m) op ctx opening = none →
       Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
     (ctx : FrameCtx) (opening : Frame) :
     eraseOpcode <$> keccakFetch fallback ctx opening = step ctx opening :=
   fetchCertifiedOpcode_erases _
     (overrideCertifiedInstruction_erases _ _ keccakOverrides_erases otherwise) ctx opening
 
+/-- In `StateM`, the raw step and the erased `keccakFetch` give the same reply, reached world
+and outer state. -/
 private theorem keccakFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
     (fallback : CertifiedInstruction (StateM σ))
     (otherwise : ∀ op ctx opening,
@@ -11216,8 +11361,9 @@ private theorem keccakFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
     (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
     (((step ctx opening).run world).run).run cache =
       let (reply, reachedCache) := ((((keccakFetch fallback ctx opening).run world).run).run cache)
-      (reply.map fun (result, reachedWorld) => (eraseOpcode result, reachedWorld), reachedCache) := by
-  have same := (congrArg (fun action : VmM (StateM σ) (StepResult ctx) =>
+      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld),
+        reachedCache) := by
+  have same := (congrArg (fun action : VmM (StateM σ) (StepResult ctx) ↦
     (((action.run world).run).run cache)) (keccakFetchErases fallback otherwise ctx opening)).symm
   simp only [StateT.run_map, ExceptT.run_map] at same
   cases reached : ((((keccakFetch fallback ctx opening).run world).run).run cache) with
@@ -11225,10 +11371,11 @@ private theorem keccakFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
     rw [reached] at same
     exact same
 
+/-- Control helper: a constant oracle for the selector guards. It answers every query with the
+empty code hash. -/
 private local instance : KeccakQuery Probe where
   keccak _ := pure HashConsts.literals.emptyCodeHash
 
-#guard (selectedMcopyBytes mcopyOverrides).length == 135
 #guard (selectedMcopyBytes keccakOverrides).length == 136
 #guard (selectedMcopyBytes keccakOverrides).filter (· != 0x20) == selectedMcopyBytes mcopyOverrides
 

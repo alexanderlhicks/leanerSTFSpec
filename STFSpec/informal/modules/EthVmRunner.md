@@ -600,9 +600,13 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   observer checks the reached supplied action on a miss.
 
 - **Checked words, MCOPY and KECCAK.** The standalone instruction controls
-  cover paid conversion faults, the paid BLOBBASEFEE zero divisor, overlapping
-  memory windows and the exact KECCAK query. The same-file selector guards
-  check that each producer adds only its own opcode bytes.
+  `FeeWordControls.lean`, `PcGasWordControls.lean`, `MemoryCopyControls.lean`
+  and `KeccakControls.lean` in `STFSpec/Conformance/Vm/Instructions/` run the
+  raw handlers. They cover paid conversion faults, the paid BLOBBASEFEE zero
+  divisor, overlapping memory windows and the exact KECCAK query. No
+  same-file control runs these certified producers or their fetch. The
+  same-file guards count 134, 135 and 136 selected opcode bytes, and the
+  MCOPY and KECCAK guards check that each adds only its own byte.
 
 - **Private scheduler.** Same-file controls supply terminal, next and CALL
   actions and record the depth, PC and six meter fields for each fetch.
@@ -1871,8 +1875,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   State effects. SLOAD has the same fetch proof for its reached storage
   read and warmth. The private fetch also covers GASPRICE, NUMBER, GASLIMIT,
   BASEFEE, BLOBBASEFEE, PC, GAS, MCOPY and KECCAK. Bind the remaining
-  instruction proofs and prove the
-  pinned ordinary and system caller
+  instruction proofs and prove the pinned ordinary and system caller
   projections with the reached reads and restored State. Q137 specifies
   the returned set at the call boundary.
 
