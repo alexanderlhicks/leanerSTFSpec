@@ -1214,8 +1214,7 @@ result. They select the last BPO5 header or reject an empty header array.
 On success they check ordered F20, node and code queries, including repeated
 preimages, plus retention of a truncated RLP preimage in the raw node database.
 The empty header array makes no query. Out-of-tree controls also supply the R4
-result.
-They check zero queries for header rejection and an empty header array.
+result. They check zero queries for header rejection and an empty header array.
 Both selected parent variants retain the chain ID and complete hash array.
 The oracle supplies different answers at repeated preimages. Each run
 retains the four acquired constants and builds both exact databases.
