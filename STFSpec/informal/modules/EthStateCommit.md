@@ -498,7 +498,8 @@ open. A direct ordered-tree fold is a separate optimization under
 - `storageRoot σ a = emptyTrieRoot ↔ σ.storage a` is empty (given `WF`; ⇐ by definition, ⇒ needs collision freedom and is stated as "or collision").
 - `mathStateRoot` depends on the optional account observations and the storage
   words at present accounts. Equal observations give equal complete actions
-  with the same constants and instances. The private proof follows the ordered
+  with the same constants and instances. The private proof,
+  `mathStateRoot_congr_observers` in `MathStateRoot.lean`, follows the ordered
   account traversal and compares the selected slot lists after dropping zero
   values. Missing, empty and zero-only storage maps have the same effect. The
   code table and storage at absent accounts have no effect on the action.

@@ -174,10 +174,11 @@ the hash constants and certified action.
   account, word and code results, absent and reserved cases, and code
   coherence at Id. Its ordinary proofs assemble the concrete model clauses
   and characterize when a code lookup succeeds. Its observing controls
-  compare the complete root and preimage list against the SC4 action. They check silence of lookups and
-  the empty root, and an outer oracle failure before typed success. Pinned
-  observations in both Python modes compare current, live write,
-  clear-and-rewrite and deletion roots and retain the complete pre-state.
+  compare the complete root and preimage list against the SC4 action. They
+  check silence of lookups and the empty root, and an outer oracle failure
+  before typed success. Pinned observations in both Python modes compare
+  current, live write, clear-and-rewrite and deletion roots and retain the
+  complete pre-state.
   Raw orphan writes and code-only changes are visible in the raw applied
   maps and leave the account root unchanged in the tested cases.
   A focused archive check reproduces the before and after roots of

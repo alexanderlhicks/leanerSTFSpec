@@ -70,13 +70,20 @@ private theorem standaloneRoot {m : Type → Type} [Monad m] [KeccakQuery m]
     (s : FullState) (consts : HashConsts) :
     s.stateRoot (m := m) consts = mathStateRoot consts s.σ := rfl
 
+/-- At `Id`, the provider's transition root is pure success with the mathematical
+root of the raw post-state, for every diff. -/
 private theorem providerRootId (full : FullState) (consts : HashConsts) (diff : BlockDiff) :
     (full.toPreState (m := Id) consts).stateRoot diff =
       .ok (Id.run (mathStateRoot (m := Id) consts (full.σ.apply diff))) := rfl
 
+/-- At the concrete hash constants, the provider satisfies the five clauses of
+the full backend contract `Models` (EthStateCommit). The root clause follows
+SC8 `ModelsRoot` and so keeps its `BlockDiff.WF` premise, which the proof does
+not use. `providerRootId` gives the root equation on every raw diff. -/
 private theorem concreteModelClauses (full : FullState) :
     let pre := full.toPreState (m := Id) concrete
-    MathState.WF full.σ ∧ CodeAuthentic full.σ ∧ ModelsLookups concrete pre full.σ ∧ ModelsCode pre ∧
+    MathState.WF full.σ ∧ CodeAuthentic full.σ ∧ ModelsLookups concrete pre full.σ ∧
+      ModelsCode pre ∧
       (∀ diff root, BlockDiff.WF full.σ diff → pre.stateRoot diff = .ok root →
         root = Id.run (mathStateRoot (m := Id) concrete (full.σ.apply diff))) := by
   refine ⟨full.wf, full.codeAuthentic, lookupAgreement full concrete,
@@ -85,6 +92,8 @@ private theorem concreteModelClauses (full : FullState) :
   rw [providerRootId] at actual
   exact (Except.ok.inj actual).symm
 
+/-- A code lookup at `Id` succeeds exactly when the digest is the supplied
+empty-code hash or has an entry in the raw code table. -/
 private theorem codeProgress_iff (full : FullState) (consts : HashConsts) (digest : Hash32) :
     (∃ code, (full.toPreState (m := Id) consts).getCode digest = .ok code) ↔
       digest = consts.emptyCodeHash ∨ ∃ code, full.σ.code[digest]? = some code := by
