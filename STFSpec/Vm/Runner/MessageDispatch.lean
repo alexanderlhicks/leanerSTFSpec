@@ -10434,4 +10434,804 @@ private def storageWordOverrideCount : Nat :=
 
 end CertifiedSload
 
+
+section CertifiedCheckedWords
+
+open STFSpec.Vm.Instructions (Ops Handler opImplementation gasprice baseFee number gasLimit blobBaseFee pc gasLeft)
+
+private inductive CheckedWordOp where
+  | gasPrice | baseFee | blockNumber | blockGasLimit | blobBaseFee | pc | gasLeft
+
+private def checkedWordOp : Ops → Option CheckedWordOp
+  | .gasprice => some .gasPrice
+  | .basefee => some .baseFee
+  | .number => some .blockNumber
+  | .gaslimit => some .blockGasLimit
+  | .blobbasefee => some .blobBaseFee
+  | .pc => some .pc
+  | .gas => some .gasLeft
+  | _ => none
+
+private def checkedWordPrice (ctx : FrameCtx) : CheckedWordOp → Nat
+  | .gasPrice => ctx.config.costs.opcodeGasPrice
+  | .baseFee => ctx.config.costs.opcodeBaseFee
+  | .blockNumber => ctx.config.costs.opcodeNumber
+  | .blockGasLimit => ctx.config.costs.opcodeGasLimit
+  | .blobBaseFee => ctx.config.costs.opcodeBlobBaseFee
+  | .pc => ctx.config.costs.opcodePc
+  | .gasLeft => ctx.config.costs.opcodeGas
+
+private def checkedWordHandler {m : Type → Type} [Monad m] : CheckedWordOp → Handler m
+  | .gasPrice => gasprice
+  | .baseFee => baseFee
+  | .blockNumber => number
+  | .blockGasLimit => gasLimit
+  | .blobBaseFee => blobBaseFee
+  | .pc => pc
+  | .gasLeft => gasLeft
+
+private def checkedWordQuote (ctx : FrameCtx) (entryPc : Nat) (paid : GasMeter) :
+    CheckedWordOp → Except VmFault (OverflowSite × Nat)
+  | .gasPrice => .ok (.gasPrice, ctx.txEnv.effectiveGasPrice)
+  | .baseFee => .ok (.baseFee, ctx.blockEnv.baseFeePerGas)
+  | .blockNumber => .ok (.blockNumber, ctx.blockEnv.number)
+  | .blockGasLimit => .ok (.blockGasLimit, ctx.blockEnv.blockGasLimit)
+  | .blobBaseFee =>
+    if positive : 0 < ctx.config.costs.blobBaseFeeUpdateFraction then
+      .ok (.blobBaseFee, taylorExponential ctx.config.costs.blobMinGasPrice
+        ctx.blockEnv.excessBlobGas.toNat ctx.config.costs.blobBaseFeeUpdateFraction positive)
+    else .error .blobBaseFeeDenominatorZero
+  | .pc => .ok (.pc, entryPc)
+  | .gasLeft => .ok (.gasLeft, paid.gasLeft)
+
+private def checkedWordPush (ctx : FrameCtx) (paid : Frame) (word : U256) : StepResult ctx :=
+  if full : paid.stack.size = 1024 then
+    .halt paid .stackOverflow
+  else
+    match pushed : paid.stack.push word with
+    | .error fault => False.elim (full ((Stack.push_eq_error_iff paid.stack word fault).mp pushed).1)
+    | .ok stack => .continue { paid with stack, pc := paid.pc + 1 }
+
+private theorem checkedWordPush_coordinates (ctx : FrameCtx) (opening paid : Frame) (word : U256)
+    (baseline : paid.gasMeter.stateGasBaseline = opening.gasMeter.stateGasBaseline)
+    (committed : paid.gasMeter.stateGasCommittedSpill = opening.gasMeter.stateGasCommittedSpill) :
+    OpcodeCoordinates opening (checkedWordPush ctx paid word) := by
+  unfold checkedWordPush
+  split
+  · exact ⟨baseline, committed⟩
+  · rename_i full
+    split
+    · rename_i fault pushed
+      exact False.elim (full ((Stack.push_eq_error_iff _ _ fault).mp pushed).1)
+    · exact ⟨baseline, committed⟩
+
+private def checkedWordFault {m : Type → Type} [Monad m] {α : Type} (fault : VmFault) : VmM m α :=
+  fun _ ↦ ExceptT.mk (pure (.error fault))
+
+private def checkedWordRawAfterPayment {m : Type → Type} [Monad m] (selected : CheckedWordOp)
+    (ctx : FrameCtx) (opening : Frame) (meter : GasMeter) : VmM m (StepResult ctx) :=
+  match checkedWordQuote ctx opening.pc meter selected with
+  | .error fault => checkedWordFault fault
+  | .ok (site, value) =>
+    match U256.ofNat? value with
+    | none => checkedWordFault (.u256Overflow site)
+    | some word => pure (checkedWordPush ctx { opening with gasMeter := meter } word)
+
+private def checkedWordRaw {m : Type → Type} [Monad m] (selected : CheckedWordOp)
+    (ctx : FrameCtx) (opening : Frame) : VmM m (StepResult ctx) :=
+  match chargeGas opening.gasMeter (checkedWordPrice ctx selected) with
+  | .error fault => pure (.halt opening fault)
+  | .ok meter => checkedWordRawAfterPayment selected ctx opening meter
+
+private theorem checkedWordRaw_eq {m : Type → Type} [Monad m]
+    (selected : CheckedWordOp) (ctx : FrameCtx) (opening : Frame) :
+    checkedWordRaw (m := m) selected ctx opening = checkedWordHandler selected ctx opening := by
+  cases selected <;> try rfl
+  unfold checkedWordRaw
+  change (match chargeGas opening.gasMeter ctx.config.costs.opcodeBlobBaseFee with
+    | .error fault => pure (.halt opening fault)
+    | .ok meter => checkedWordRawAfterPayment .blobBaseFee ctx opening meter) = blobBaseFee ctx opening
+  unfold blobBaseFee
+  cases charged : chargeGas opening.gasMeter ctx.config.costs.opcodeBlobBaseFee with
+  | error fault => rfl
+  | ok meter =>
+    unfold checkedWordRawAfterPayment checkedWordQuote
+    by_cases positive : 0 < ctx.config.costs.blobBaseFeeUpdateFraction
+    · simp only [dite_eq_left positive] <;> rfl
+    · simp only [dite_eq_right positive] <;> rfl
+
+private def checkedWordCertifiedBody {m : Type → Type} [Monad m] (selected : CheckedWordOp)
+    (ctx : FrameCtx) (opening : Frame) : VmM m {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  match charged : chargeGas opening.gasMeter (checkedWordPrice ctx selected) with
+  | .error fault => pure ⟨.halt opening fault, ⟨rfl, rfl⟩⟩
+  | .ok meter =>
+    match checkedWordQuote ctx opening.pc meter selected with
+    | .error fault => checkedWordFault fault
+    | .ok (site, value) =>
+      match U256.ofNat? value with
+      | none => checkedWordFault (.u256Overflow site)
+      | some word =>
+        let paid := { opening with gasMeter := meter }
+        have same := (certifiedPushCharge _ _ _ charged).2
+        have baseline : meter.stateGasBaseline = opening.gasMeter.stateGasBaseline := by rw [same]
+        have committed : meter.stateGasCommittedSpill = opening.gasMeter.stateGasCommittedSpill := by rw [same]
+        pure ⟨checkedWordPush ctx paid word, checkedWordPush_coordinates ctx opening paid word baseline committed⟩
+
+private def certifyCheckedWord {m : Type → Type} [Monad m] (selected : CheckedWordOp)
+    (ctx : FrameCtx) (opening : Frame) : VmM m {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  fun world ↦ (checkedWordCertifiedBody selected ctx opening).run world
+
+private theorem checkedWordFault_map {m : Type → Type} [Monad m] [LawfulMonad m] {α β : Type}
+    (map : α → β) (fault : VmFault) :
+    map <$> (checkedWordFault (m := m) (α := α) fault) = checkedWordFault (α := β) fault := by
+  funext world
+  change ((map <$> checkedWordFault (m := m) (α := α) fault).run world).run =
+    ((checkedWordFault (m := m) (α := β) fault).run world).run
+  rw [StateT.run_map, ExceptT.run_map]
+  change (_ <$> (pure (Except.error fault) : m (Except VmFault (α × VmWorld m)))) =
+    (pure (Except.error fault) : m (Except VmFault (β × VmWorld m)))
+  simp only [map_pure] <;> rfl
+
+private theorem certifyCheckedWord_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (selected : CheckedWordOp) (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> certifyCheckedWord (m := m) selected ctx opening = checkedWordHandler selected ctx opening := by
+  change Subtype.val <$> checkedWordCertifiedBody (m := m) selected ctx opening = _
+  rw [← checkedWordRaw_eq]
+  unfold checkedWordCertifiedBody checkedWordRaw
+  split
+  · rename_i fault charged
+    simp only [charged, map_pure]
+  · rename_i meter charged
+    simp only [charged, checkedWordRawAfterPayment]
+    cases quoted : checkedWordQuote ctx opening.pc meter selected with
+    | error fault =>
+      exact (checkedWordFault_map (m := m)
+        (fun packed : {result : StepResult ctx // OpcodeCoordinates opening result} => packed.val) fault)
+    | ok price =>
+      rcases price with ⟨site, value⟩
+      cases converted : U256.ofNat? value with
+      | none =>
+        simpa only [converted] using (checkedWordFault_map (m := m)
+          (fun packed : {result : StepResult ctx // OpcodeCoordinates opening result} => packed.val) (.u256Overflow site))
+      | some word => simp only [converted, map_pure]
+
+private theorem checkedWordOp_action {m : Type → Type} [Monad m] [KeccakQuery m]
+    (op : Ops) (selected : CheckedWordOp) (ctx : FrameCtx) (opening : Frame)
+    (found : checkedWordOp op = some selected) :
+    opImplementation (m := m) op ctx opening = checkedWordHandler selected ctx opening := by
+  cases op <;> simp only [checkedWordOp] at found <;> cases found <;> rfl
+
+private def checkedWordOverrides {m : Type → Type} [Monad m] : PartialCertifiedInstruction m :=
+  fun op ctx opening ↦
+    match checkedWordOp op with
+    | some selected => some (certifyCheckedWord selected ctx opening)
+    | none => sloadOverrides op ctx opening
+
+private theorem checkedWordOverrideDomain {m : Type → Type} [Monad m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    (checkedWordOverrides (m := m) op ctx opening).isSome =
+      ((sloadOverrides (m := m) op ctx opening).isSome ||
+        [0x3a, 0x43, 0x45, 0x48, 0x4a, 0x58, 0x5a].contains op.toByte) := by
+  cases op <;> rfl
+
+private theorem checkedWordOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame)
+    (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
+    (found : checkedWordOverrides op ctx opening = some action) :
+    Subtype.val <$> action = opImplementation op ctx opening := by
+  cases selected : checkedWordOp op with
+  | none =>
+    exact sloadOverrides_erases op ctx opening action
+      (by simpa only [checkedWordOverrides, selected] using found)
+  | some chosen =>
+    simp only [checkedWordOverrides, selected, Option.some.injEq] at found
+    rw [← found, certifyCheckedWord_erases, checkedWordOp_action op chosen ctx opening selected]
+
+private theorem checkedWordFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m)
+    (otherwise : ∀ op ctx opening, checkedWordOverrides (m := m) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> (fetchCertifiedOpcode
+      (overrideCertifiedInstruction checkedWordOverrides fallback) ctx opening) = step ctx opening :=
+  fetchCertifiedOpcode_erases _
+    (overrideCertifiedInstruction_erases checkedWordOverrides fallback checkedWordOverrides_erases otherwise)
+    ctx opening
+
+end CertifiedCheckedWords
+
+
+section CertifiedMcopy
+
+open STFSpec.Vm.Instructions (Ops opImplementation mcopy)
+
+private def mcopyPopReference (f : Frame) : Except (Frame × ExceptionalHalt) (U256 × Frame) :=
+  match f.stack.pop with
+  | .error error => .error (f, error)
+  | .ok (word, stack) => .ok (word, { f with stack })
+
+private theorem mcopy_pop_nonempty (f : Frame) (error : ExceptionalHalt)
+    (nonempty : 0 < f.stack.size) (failed : f.stack.pop = .error error) : False := by
+  have empty := ((Stack.pop_eq_error_iff f.stack error).mp failed).1
+  simp [Stack.size_eq_length_toList, empty] at nonempty
+
+private def mcopyPop (f : Frame) : Except (Frame × ExceptionalHalt) (U256 × Frame) :=
+  if nonempty : 0 < f.stack.size then
+    match popped : f.stack.pop with
+    | .error error => False.elim (mcopy_pop_nonempty f error nonempty popped)
+    | .ok (word, stack) => .ok (word, { f with stack })
+  else
+    mcopyPopReference f
+
+private theorem mcopyPop_eq_reference (f : Frame) : mcopyPop f = mcopyPopReference f := by
+  unfold mcopyPop
+  split
+  · rename_i nonempty
+    unfold mcopyPopReference
+    split
+    · rename_i error failed
+      exact False.elim (mcopy_pop_nonempty f error nonempty failed)
+    · rename_i word stack popped
+      rw [popped]
+  · rfl
+
+private def mcopyCharge (cfg : VmConfig) (base : Nat) (length : U256) (quote : ExtendMemory) : Nat :=
+  base + cfg.costs.opcodeCopyPerWord * (ceil32 length.toNat / 32) + quote.cost
+
+private theorem mcopy_expanded_size (memory : Memory) (extent : Nat) (aligned : extent % 32 = 0) :
+    (memory.expand extent aligned).size = memory.size + extent := by
+  rw [← Memory.length_toBytes, Memory.toBytes_expand, List.length_append,
+    Memory.length_toBytes, List.length_replicate]
+
+private def mcopyAdvance (ctx : FrameCtx) (f : Frame) (meter : GasMeter)
+    (update : (memory : Memory) → memory = f.memory → Memory) : StepResult ctx :=
+  match f with
+  | ⟨pc, stack, memory, _, logs, deleted, ret, addresses, slots⟩ =>
+    .continue ⟨pc + 1, stack, update memory rfl, meter, logs, deleted, ret, addresses, slots⟩
+
+private theorem mcopyAdvance_eq (ctx : FrameCtx) (f : Frame) (meter : GasMeter)
+    (update : (memory : Memory) → memory = f.memory → Memory) :
+    mcopyAdvance ctx f meter update =
+      .continue { f with pc := f.pc + 1, memory := update f.memory rfl, gasMeter := meter } := by
+  cases f
+  rfl
+
+@[inline] private def mcopyResult (ctx : FrameCtx) (f : Frame)
+    (afterPops : Frame → U256 → U256 → U256 → StepResult ctx) : StepResult ctx :=
+  match mcopyPop f with
+  | .error (residual, error) => .halt residual error
+  | .ok (destination, rest) =>
+    match mcopyPop rest with
+    | .error (residual, error) => .halt residual error
+    | .ok (offset, rest) =>
+      match mcopyPop rest with
+      | .error (residual, error) => .halt residual error
+      | .ok (length, residual) => afterPops residual destination offset length
+
+private abbrev mcopyQuote (cfg : VmConfig) (memory : Memory)
+    (destination source length : U256) : ExtendMemory :=
+  calculateGasExtendMemory cfg memory [(source, length), (destination, length)]
+
+private theorem mcopy_read_size (memory : Memory) (offset length : Nat)
+    (covered : length = 0 ∨ offset + length ≤ memory.size) :
+    (memory.readBytes offset length covered).size = length := by
+  rw [← Bytes.length_toList, Memory.readBytes_toList, List.length_take,
+    List.length_drop, Memory.length_toBytes]
+  rcases covered with empty | within
+  · rw [empty, Nat.zero_min]
+  · exact Nat.min_eq_left (by omega)
+
+private def mcopySnapshotCopyWindow (destination source length : U256)
+    (memory : Memory) (extent : Nat) (aligned : extent % 32 = 0)
+    (sourceCovered : length.toNat = 0 ∨ source.toNat + length.toNat ≤ memory.size + extent)
+    (destinationCovered : length.toNat = 0 ∨ destination.toNat + length.toNat ≤ memory.size + extent) :
+    Memory :=
+  let expanded := memory.expand extent aligned
+  have sourceFits : length.toNat = 0 ∨ source.toNat + length.toNat ≤ expanded.size := by
+    rw [mcopy_expanded_size]
+    exact sourceCovered
+  let value := expanded.readBytes source.toNat length.toNat sourceFits
+  have valueSize : value.size = length.toNat := mcopy_read_size _ _ _ sourceFits
+  expanded.write destination.toNat value (by
+    rw [valueSize, mcopy_expanded_size]
+    exact destinationCovered)
+
+private def mcopyReferenceAfterPops (ctx : FrameCtx) (f : Frame)
+    (destination source length : U256) : StepResult ctx :=
+  let windows := [(source, length), (destination, length)]
+  let quote := mcopyQuote ctx.config f.memory destination source length
+  let price := mcopyCharge ctx.config ctx.config.costs.opcodeMcopyBase length quote
+  match chargeGas f.gasMeter price with
+  | .error error => .halt f error
+  | .ok meter =>
+    have src := calculateGasExtendMemory_covers ctx.config f.memory windows
+      source length (by simp [windows])
+    have dst := calculateGasExtendMemory_covers ctx.config f.memory windows
+      destination length (by simp [windows])
+    mcopyAdvance ctx f meter fun memory same ↦
+      mcopySnapshotCopyWindow destination source length memory quote.expandBy
+        (calculateGasExtendMemory_aligned ctx.config f.memory windows)
+        (same.symm ▸ src) (same.symm ▸ dst)
+
+private def mcopyReferenceResult (ctx : FrameCtx) (f : Frame) : StepResult ctx :=
+  mcopyResult ctx f (mcopyReferenceAfterPops ctx)
+
+private def mcopyProofWorld : VmWorld Id :=
+  let pre : PreState Id := ⟨fun _ ↦ .ok none, fun _ _ ↦ .ok U256.zero,
+    fun _ ↦ .ok ByteArray.empty, fun _ ↦ .ok HashConsts.literals.emptyTrieRoot⟩
+  ⟨TxState.new (BlockState.new pre HashConsts.literals)⟩
+
+private def McopyLocalCoordinates {ctx : FrameCtx} (opening : Frame) : StepResult ctx → Prop
+  | .continue reached | .halt reached _ =>
+    reached.gasMeter.stateGasBaseline = opening.gasMeter.stateGasBaseline ∧
+      reached.gasMeter.stateGasCommittedSpill = opening.gasMeter.stateGasCommittedSpill
+  | _ => False
+
+private theorem mcopyInheritsMeter {ctx : FrameCtx} (before next : Frame) (result : StepResult ctx)
+    (same : next.gasMeter = before.gasMeter) (kept : McopyLocalCoordinates next result) :
+    McopyLocalCoordinates before result := by
+  cases result <;> simp only [McopyLocalCoordinates, same] at * <;> exact kept
+
+private theorem mcopyPopMeter (frame : Frame) :
+    match mcopyPop frame with
+    | .error (residual, _) | .ok (_, residual) => residual.gasMeter = frame.gasMeter := by
+  rw [mcopyPop_eq_reference]
+  cases observed : frame.stack.pop with
+  | error fault => simp only [mcopyPopReference, observed]
+  | ok pair =>
+    rcases pair with ⟨word, stack⟩
+    simp only [mcopyPopReference, observed]
+
+private theorem mcopyPaidKeeps (ctx : FrameCtx) (frame : Frame) (destination source length : U256) :
+    McopyLocalCoordinates frame (mcopyReferenceAfterPops ctx frame destination source length) := by
+  unfold mcopyReferenceAfterPops
+  dsimp only
+  split
+  · exact ⟨rfl, rfl⟩
+  · rename_i meter paid
+    rw [mcopyAdvance_eq]
+    change meter.stateGasBaseline = frame.gasMeter.stateGasBaseline ∧
+      meter.stateGasCommittedSpill = frame.gasMeter.stateGasCommittedSpill
+    unfold chargeGas at paid
+    split at paid
+    · contradiction
+    · cases paid
+      exact ⟨rfl, rfl⟩
+
+private theorem mcopyResultKeeps (ctx : FrameCtx) (opening : Frame)
+    (afterPops : Frame → U256 → U256 → U256 → StepResult ctx)
+    (kept : ∀ residual destination source length,
+      McopyLocalCoordinates residual (afterPops residual destination source length)) :
+    McopyLocalCoordinates opening (mcopyResult ctx opening afterPops) := by
+  unfold mcopyResult
+  cases first : mcopyPop opening with
+  | error pair =>
+    rcases pair with ⟨residual, fault⟩
+    have same := mcopyPopMeter opening
+    rw [first] at same
+    exact mcopyInheritsMeter _ _ _ same ⟨rfl, rfl⟩
+  | ok pair =>
+    rcases pair with ⟨destination, rest⟩
+    dsimp only
+    have entry := mcopyPopMeter opening
+    rw [first] at entry
+    cases second : mcopyPop rest with
+    | error pair =>
+      rcases pair with ⟨residual, fault⟩
+      have same := mcopyPopMeter rest
+      rw [second] at same
+      exact mcopyInheritsMeter _ _ _ (same.trans entry) ⟨rfl, rfl⟩
+    | ok pair =>
+      rcases pair with ⟨source, next⟩
+      dsimp only
+      have after := mcopyPopMeter rest
+      rw [second] at after
+      cases third : mcopyPop next with
+      | error pair =>
+        rcases pair with ⟨residual, fault⟩
+        have same := mcopyPopMeter next
+        rw [third] at same
+        exact mcopyInheritsMeter _ _ _ (same.trans (after.trans entry)) ⟨rfl, rfl⟩
+      | ok pair =>
+        rcases pair with ⟨length, residual⟩
+        have same := mcopyPopMeter next
+        rw [third] at same
+        exact mcopyInheritsMeter _ _ _ (same.trans (after.trans entry)) (kept _ _ _ _)
+
+private theorem mcopyReference_eq {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
+    mcopy (m := m) ctx opening = pure (mcopyReferenceResult ctx opening) := rfl
+
+private theorem mcopyReachedCoordinates (ctx : FrameCtx) (opening : Frame) (result : StepResult ctx) (reached : VmWorld Id)
+    (observed : ((mcopy ctx opening).run mcopyProofWorld).run = .ok (result, reached)) :
+    McopyLocalCoordinates opening result := by
+  rw [mcopyReference_eq] at observed
+  cases observed
+  exact mcopyResultKeeps ctx opening _ (mcopyPaidKeeps ctx)
+
+private theorem mcopyFaultImpossible (ctx : FrameCtx) (opening : Frame) (fault : VmFault)
+    (failed : ((mcopy ctx opening).run mcopyProofWorld).run = .error fault) : False := by
+  rw [mcopyReference_eq] at failed
+  cases failed
+
+private def certifiedMcopyResult (ctx : FrameCtx) (opening : Frame) :
+    {result : StepResult ctx // McopyLocalCoordinates opening result} :=
+  match ran : ((mcopy ctx opening).run mcopyProofWorld).run with
+  | .ok (raw, reached) => ⟨raw, mcopyReachedCoordinates ctx opening raw reached ran⟩
+  | .error fault => False.elim (mcopyFaultImpossible ctx opening fault ran)
+
+private def certifyMcopy {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
+    VmM m {result : StepResult ctx // McopyLocalCoordinates opening result} :=
+  fun world ↦ pure (certifiedMcopyResult ctx opening, world)
+
+private theorem certifyMcopy_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> certifyMcopy (m := m) ctx opening = mcopy ctx opening := by
+  have run : ((mcopy ctx opening).run mcopyProofWorld).run = .ok (mcopyReferenceResult ctx opening, mcopyProofWorld) := by
+    rw [mcopyReference_eq]
+    rfl
+  have projected : (certifiedMcopyResult ctx opening).val = mcopyReferenceResult ctx opening := by
+    unfold certifiedMcopyResult
+    split
+    · rename_i actual reached observed
+      exact (Prod.mk.inj (Except.ok.inj (observed.symm.trans run))).1
+    · rename_i fault observed
+      rw [run] at observed
+      cases observed
+  change (Subtype.val <$> (pure (certifiedMcopyResult ctx opening) : VmM m _)) = _
+  rw [map_pure, projected, mcopyReference_eq]
+
+
+private def mcopyAttach {ctx : FrameCtx} {opening : Frame} (packed : {raw : StepResult ctx // McopyLocalCoordinates opening raw}) :
+    {raw : StepResult ctx // OpcodeCoordinates opening raw} :=
+  ⟨packed.val, by
+    rcases packed with ⟨raw, kept⟩
+    cases raw <;> first | exact SettlementCoordinates.mk kept.1 kept.2 | exact False.elim kept⟩
+
+private def mcopyOverrides {m : Type → Type} [Monad m] : PartialCertifiedInstruction m
+  | .mcopy, ctx, opening => some (mcopyAttach <$> certifyMcopy ctx opening)
+  | op, ctx, opening => checkedWordOverrides op ctx opening
+
+private theorem mcopyOverrideDomain {m : Type → Type} [Monad m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    ((mcopyOverrides : PartialCertifiedInstruction m) op ctx opening).isSome =
+      (((checkedWordOverrides : PartialCertifiedInstruction m) op ctx opening).isSome ||
+        op.toByte == 0x5e) := by
+  cases op <;> rfl
+
+private theorem mcopyOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame)
+    (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
+    (found : mcopyOverrides op ctx opening = some action) :
+    Subtype.val <$> action = opImplementation op ctx opening := by
+  cases op <;> try exact checkedWordOverrides_erases _ _ _ _ found
+  simp only [mcopyOverrides, Option.some.injEq] at found
+  subst action
+  change (Subtype.val <$> (mcopyAttach <$> certifyMcopy ctx opening)) = mcopy ctx opening
+  rw [Functor.map_map]
+  exact certifyMcopy_erases ctx opening
+
+private abbrev mcopyFetch {m : Type → Type} [Monad m] (fallback : CertifiedInstruction m) :=
+  fetchCertifiedOpcode (overrideCertifiedInstruction mcopyOverrides fallback)
+
+private theorem mcopyFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m)
+    (otherwise : ∀ op ctx opening, (mcopyOverrides : PartialCertifiedInstruction m) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> mcopyFetch fallback ctx opening = step ctx opening :=
+  fetchCertifiedOpcode_erases _
+    (overrideCertifiedInstruction_erases _ _ mcopyOverrides_erases otherwise) ctx opening
+
+private theorem mcopyFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
+    (fallback : CertifiedInstruction (StateM σ))
+    (otherwise : ∀ op ctx opening,
+      (mcopyOverrides : PartialCertifiedInstruction (StateM σ)) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
+    (((step ctx opening).run world).run).run cache =
+      let (reply, reachedCache) := ((((mcopyFetch fallback ctx opening).run world).run).run cache)
+      (reply.map fun (result, reachedWorld) => (eraseOpcode result, reachedWorld), reachedCache) := by
+  have same := (congrArg (fun action : VmM (StateM σ) (StepResult ctx) =>
+    (((action.run world).run).run cache)) (mcopyFetchErases fallback otherwise ctx opening)).symm
+  simp only [StateT.run_map, ExceptT.run_map] at same
+  cases reached : ((((mcopyFetch fallback ctx opening).run world).run).run cache) with
+  | mk reply outside =>
+    rw [reached] at same
+    exact same
+
+private def selectedMcopyBytes (select : PartialCertifiedInstruction Probe) : List Nat :=
+  let ctx := pushTestContext []
+  let opening := jumpTestFrame 0 Stack.empty
+  (List.range 256).filter fun byte =>
+    ((Ops.ofByte? (UInt8.ofNat byte)).bind fun op => select op ctx opening).isSome
+
+#guard (selectedMcopyBytes checkedWordOverrides).length == 134
+#guard (selectedMcopyBytes mcopyOverrides).length == 135
+#guard (selectedMcopyBytes mcopyOverrides).filter (fun n ↦ n != 0x5e) ==
+  selectedMcopyBytes checkedWordOverrides
+
+end CertifiedMcopy
+
+
+section CertifiedKeccak
+
+open STFSpec.Vm.Instructions (Handler Ops keccak opImplementation)
+
+private def keccakPopWordReference (stack : Stack) : Except Stack (U256 × Stack) :=
+  match stack.pop with
+  | .error _ => .error stack
+  | .ok result => .ok result
+
+private theorem keccakPopWord_nonempty (stack : Stack) (nonempty : stack.size ≠ 0)
+    (error : ExceptionalHalt) (failed : stack.pop = .error error) : False := by
+  have empty := ((Stack.pop_eq_error_iff stack error).mp failed).1
+  apply nonempty
+  simp [Stack.size_eq_length_toList, empty]
+
+private def keccakPopWord (stack : Stack) : Except Stack (U256 × Stack) :=
+  if empty : stack.size = 0 then .error stack
+  else
+    match popped : stack.pop with
+    | .error error => False.elim (keccakPopWord_nonempty stack empty error popped)
+    | .ok result => .ok result
+
+private theorem keccakPopWord_eq_reference (stack : Stack) :
+    keccakPopWord stack = keccakPopWordReference stack := by
+  unfold keccakPopWord keccakPopWordReference
+  split
+  · rename_i empty
+    rw [Stack.size_eq_length_toList] at empty
+    rw [(Stack.pop_eq_error_iff stack .stackUnderflow).mpr
+      ⟨List.length_eq_zero_iff.mp empty, rfl⟩]
+  · rename_i nonempty
+    split
+    · rename_i error failed
+      exact False.elim (keccakPopWord_nonempty stack nonempty error failed)
+    · rename_i result popped
+      rw [popped]
+
+private def keccakPopOperands (stack : Stack) : Except Stack (U256 × U256 × Stack) :=
+  match keccakPopWord stack with
+  | .error residual => .error residual
+  | .ok (offset, tail) =>
+    match keccakPopWord tail with
+    | .error residual => .error residual
+    | .ok (size, residual) => .ok (offset, size, residual)
+
+private theorem keccakPushRoom (stack residual : Stack) (offset size : U256)
+    (parsed : keccakPopOperands stack = .ok (offset, size, residual)) :
+    residual.size < 1024 := by
+  unfold keccakPopOperands at parsed
+  rw [keccakPopWord_eq_reference] at parsed
+  cases first : stack.pop with
+  | error _ => simp [keccakPopWordReference, first] at parsed
+  | ok one =>
+    obtain ⟨start, tail⟩ := one
+    simp only [keccakPopWordReference, first, keccakPopWord_eq_reference] at parsed
+    cases second : tail.pop with
+    | error _ => simp [second] at parsed
+    | ok two =>
+      obtain ⟨count, rest⟩ := two
+      simp only [second, Except.ok.injEq, Prod.mk.injEq] at parsed
+      obtain ⟨_, _, rfl⟩ := parsed
+      have length := congrArg List.length ((Stack.pop_eq_ok_iff tail rest count).mp second)
+      rw [List.length_cons, ← Stack.size_eq_length_toList, ← Stack.size_eq_length_toList] at length
+      have bound := tail.size_le
+      omega
+
+private def keccakPushDigest (stack : Stack) (word : U256) (room : stack.size < 1024) : Stack :=
+  match pushed : stack.push word with
+  | .error _ => False.elim ((Nat.ne_of_lt room) ((Stack.push_eq_error_iff _ _ _).mp pushed).1)
+  | .ok next => next
+
+private def keccakPrice (cfg : VmConfig) (size : U256) (memoryCost : Nat) : Nat :=
+  cfg.costs.opcodeKeccak256Base + cfg.costs.opcodeKeccak256PerWord * (ceil32 size.toNat / 32) +
+    memoryCost
+
+private theorem keccakExpandedWindow (cfg : VmConfig) (memory : Memory) (offset size : U256) :
+    let quote := calculateGasExtendMemory cfg memory [(offset, size)]
+    let expanded := memory.expand quote.expandBy
+      (calculateGasExtendMemory_aligned cfg memory [(offset, size)])
+    size.toNat = 0 ∨ offset.toNat + size.toNat ≤ expanded.size := by
+  dsimp only
+  let quote := calculateGasExtendMemory cfg memory [(offset, size)]
+  have sizeAfter : (memory.expand quote.expandBy
+      (calculateGasExtendMemory_aligned cfg memory [(offset, size)])).size =
+      memory.size + quote.expandBy := by
+    rw [← Memory.length_toBytes, Memory.toBytes_expand, List.length_append,
+      List.length_replicate, Memory.length_toBytes]
+  rw [sizeAfter]
+  exact calculateGasExtendMemory_covers cfg memory [(offset, size)] offset size (by simp)
+
+private def keccakPaid {m : Type → Type} [Monad m] [KeccakQuery m]
+    (ctx : FrameCtx) (entry : Frame) (offset size : U256)
+    (room : entry.stack.size < 1024) (paid : GasMeter) (extent : Nat) (aligned : extent % 32 = 0)
+    (covered : size.toNat = 0 ∨ offset.toNat + size.toNat ≤ (entry.memory.expand extent aligned).size) :
+    VmM m (StepResult ctx) :=
+  match entry with
+  | ⟨pc, residual, initial, _, logs, deleted, ret, addresses, slots⟩ =>
+    let memory := initial.expand extent aligned
+    let data := memory.readBytes offset.toNat size.toNat covered
+    fun world ↦ ExceptT.mk do
+      let answer ← KeccakQuery.keccak (m := m) data.toByteArray
+      let stack := keccakPushDigest residual (U256.ofBeBytes32 answer.toBytes32) room
+      pure (.ok (.continue ⟨pc + 1, stack, memory, paid, logs, deleted, ret, addresses, slots⟩, world))
+
+private def keccakReference {m : Type → Type} [Monad m] [KeccakQuery m] : Handler m :=
+  fun ctx entry ↦
+    match entry with
+    | ⟨pc, stack, memory, meter, logs, deleted, ret, addresses, slots⟩ =>
+      match parsed : keccakPopOperands stack with
+      | .error residual =>
+        pure (.halt ⟨pc, residual, memory, meter, logs, deleted, ret, addresses, slots⟩ .stackUnderflow)
+      | .ok (offset, size, residual) =>
+        let quote := calculateGasExtendMemory ctx.config memory [(offset, size)]
+        let popped : Frame := ⟨pc, residual, memory, meter, logs, deleted, ret, addresses, slots⟩
+        match chargeGas meter (keccakPrice ctx.config size quote.cost) with
+        | .error error => pure (.halt popped error)
+        | .ok paid =>
+          keccakPaid ctx popped offset size (keccakPushRoom stack residual offset size parsed)
+            paid quote.expandBy (calculateGasExtendMemory_aligned ctx.config memory [(offset, size)])
+            (keccakExpandedWindow ctx.config memory offset size)
+
+private theorem keccakReference_eq {m : Type → Type} [Monad m] [KeccakQuery m]
+    (ctx : FrameCtx) (opening : Frame) : keccak (m := m) ctx opening = keccakReference ctx opening := rfl
+
+private abbrev KeepsKeccakSettlement (before after : GasMeter) : Prop :=
+  after.stateGasBaseline = before.stateGasBaseline ∧ after.stateGasCommittedSpill = before.stateGasCommittedSpill
+
+private def KeccakCoordinates {ctx : FrameCtx} (opening : Frame) : StepResult ctx → Prop
+  | .continue reached | .halt reached _ => KeepsKeccakSettlement opening.gasMeter reached.gasMeter
+  | _ => False
+
+private theorem keccakPaidSettlement (before after : GasMeter) (price : Nat)
+    (paid : chargeGas before price = .ok after) : KeepsKeccakSettlement before after := by
+  unfold chargeGas at paid
+  split at paid
+  · contradiction
+  · cases paid
+    exact ⟨rfl, rfl⟩
+
+private def certifiedKeccakPaid {m : Type → Type} [Monad m] [KeccakQuery m]
+    (ctx : FrameCtx) (opening entry : Frame) (offset size : U256)
+    (room : entry.stack.size < 1024) (paid : GasMeter) (kept : KeepsKeccakSettlement opening.gasMeter paid)
+    (extent : Nat) (aligned : extent % 32 = 0)
+    (covered : size.toNat = 0 ∨ offset.toNat + size.toNat ≤ (entry.memory.expand extent aligned).size) :
+    VmM m {result : StepResult ctx // KeccakCoordinates opening result} :=
+  match entry with
+  | ⟨pc, residual, initial, _, logs, deleted, ret, addresses, slots⟩ =>
+    let memory := initial.expand extent aligned
+    let data := memory.readBytes offset.toNat size.toNat covered
+    fun world ↦ ExceptT.mk do
+      let answer ← KeccakQuery.keccak (m := m) data.toByteArray
+      let stack := keccakPushDigest residual (U256.ofBeBytes32 answer.toBytes32) room
+      pure (.ok (⟨.continue ⟨pc + 1, stack, memory, paid, logs, deleted, ret, addresses, slots⟩, kept⟩, world))
+
+private theorem certifiedKeccakPaid_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (ctx : FrameCtx) (opening entry : Frame) (offset size : U256)
+    (room : entry.stack.size < 1024) (paid : GasMeter) (kept : KeepsKeccakSettlement opening.gasMeter paid)
+    (extent : Nat) (aligned : extent % 32 = 0)
+    (covered : size.toNat = 0 ∨ offset.toNat + size.toNat ≤ (entry.memory.expand extent aligned).size) :
+    Subtype.val <$> certifiedKeccakPaid (m := m) ctx opening entry offset size room paid kept extent aligned covered =
+      keccakPaid ctx entry offset size room paid extent aligned covered := by
+  cases entry
+  funext world
+  apply ExceptT.ext
+  change ((Subtype.val <$> certifiedKeccakPaid (m := m) ctx opening _ offset size room paid kept extent aligned covered).run world).run = _
+  rw [StateT.run_map, ExceptT.run_map]
+  unfold certifiedKeccakPaid keccakPaid
+  dsimp only [StateT.run, ExceptT.run, ExceptT.mk]
+  simp only [map_bind, map_pure, Except.map]
+
+private def certifyKeccakBody {m : Type → Type} [Monad m] [KeccakQuery m]
+    (ctx : FrameCtx) (opening : Frame) : VmM m {result : StepResult ctx // KeccakCoordinates opening result} :=
+  match opening with
+  | ⟨pc, stack, memory, meter, logs, deleted, ret, addresses, slots⟩ =>
+    match parsed : keccakPopOperands stack with
+    | .error residual =>
+      pure ⟨.halt ⟨pc, residual, memory, meter, logs, deleted, ret, addresses, slots⟩ .stackUnderflow,
+        ⟨rfl, rfl⟩⟩
+    | .ok (offset, size, residual) =>
+      let quote := calculateGasExtendMemory ctx.config memory [(offset, size)]
+      let popped : Frame := ⟨pc, residual, memory, meter, logs, deleted, ret, addresses, slots⟩
+      match charged : chargeGas meter (keccakPrice ctx.config size quote.cost) with
+      | .error error => pure ⟨.halt popped error, ⟨rfl, rfl⟩⟩
+      | .ok paid =>
+        certifiedKeccakPaid ctx ⟨pc, stack, memory, meter, logs, deleted, ret, addresses, slots⟩
+          popped offset size (keccakPushRoom stack residual offset size parsed)
+          paid (keccakPaidSettlement meter paid _ charged) quote.expandBy
+          (calculateGasExtendMemory_aligned ctx.config memory [(offset, size)])
+          (keccakExpandedWindow ctx.config memory offset size)
+
+/-- The selected action receives its VM world before transferring stack and memory to the producer. -/
+private def certifyKeccak {m : Type → Type} [Monad m] [KeccakQuery m]
+    (ctx : FrameCtx) (opening : Frame) : VmM m {result : StepResult ctx // KeccakCoordinates opening result} :=
+  fun world ↦ (certifyKeccakBody ctx opening).run world
+
+private theorem certifyKeccak_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> certifyKeccak (m := m) ctx opening = keccak ctx opening := by
+  change Subtype.val <$> certifyKeccakBody (m := m) ctx opening = keccak ctx opening
+  rw [keccakReference_eq]
+  cases opening
+  unfold certifyKeccakBody keccakReference
+  dsimp only
+  split
+  · simp only [map_pure]
+  · rename_i offset size residual _
+    split
+    · rename_i fault charged
+      conv => rhs; rw [charged]
+      simp only [map_pure]
+    · rename_i paid charged
+      conv => rhs; rw [charged]
+      exact certifiedKeccakPaid_erases _ _ _ _ _ _ _ _ _ _ _
+
+private def keccakAttach {ctx : FrameCtx} {opening : Frame} (packed : {raw : StepResult ctx // KeccakCoordinates opening raw}) :
+    {raw : StepResult ctx // OpcodeCoordinates opening raw} :=
+  ⟨packed.val, by
+    rcases packed with ⟨raw, kept⟩
+    cases raw <;> first | exact SettlementCoordinates.mk kept.1 kept.2 | exact False.elim kept⟩
+
+private def keccakOverrides {m : Type → Type} [Monad m] [KeccakQuery m] : PartialCertifiedInstruction m
+  | .keccak, ctx, opening => some (keccakAttach <$> certifyKeccak ctx opening)
+  | op, ctx, opening => mcopyOverrides op ctx opening
+
+private theorem keccakOverrideDomain {m : Type → Type} [Monad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    ((keccakOverrides : PartialCertifiedInstruction m) op ctx opening).isSome =
+      (((mcopyOverrides : PartialCertifiedInstruction m) op ctx opening).isSome ||
+        op.toByte == 0x20) := by
+  cases op <;> rfl
+
+private theorem keccakOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame)
+    (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
+    (found : keccakOverrides op ctx opening = some action) :
+    Subtype.val <$> action = opImplementation op ctx opening := by
+  cases op <;> try exact mcopyOverrides_erases _ _ _ _ found
+  simp only [keccakOverrides, Option.some.injEq] at found
+  subst action
+  change (Subtype.val <$> (keccakAttach <$> certifyKeccak ctx opening)) = keccak ctx opening
+  rw [Functor.map_map]
+  exact certifyKeccak_erases ctx opening
+
+private abbrev keccakFetch {m : Type → Type} [Monad m] [KeccakQuery m] (fallback : CertifiedInstruction m) :=
+  fetchCertifiedOpcode (overrideCertifiedInstruction keccakOverrides fallback)
+
+private theorem keccakFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m)
+    (otherwise : ∀ op ctx opening, (keccakOverrides : PartialCertifiedInstruction m) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> keccakFetch fallback ctx opening = step ctx opening :=
+  fetchCertifiedOpcode_erases _
+    (overrideCertifiedInstruction_erases _ _ keccakOverrides_erases otherwise) ctx opening
+
+private theorem keccakFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
+    (fallback : CertifiedInstruction (StateM σ))
+    (otherwise : ∀ op ctx opening,
+      (keccakOverrides : PartialCertifiedInstruction (StateM σ)) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
+    (((step ctx opening).run world).run).run cache =
+      let (reply, reachedCache) := ((((keccakFetch fallback ctx opening).run world).run).run cache)
+      (reply.map fun (result, reachedWorld) => (eraseOpcode result, reachedWorld), reachedCache) := by
+  have same := (congrArg (fun action : VmM (StateM σ) (StepResult ctx) =>
+    (((action.run world).run).run cache)) (keccakFetchErases fallback otherwise ctx opening)).symm
+  simp only [StateT.run_map, ExceptT.run_map] at same
+  cases reached : ((((keccakFetch fallback ctx opening).run world).run).run cache) with
+  | mk reply outside =>
+    rw [reached] at same
+    exact same
+
+private local instance : KeccakQuery Probe where
+  keccak _ := pure HashConsts.literals.emptyCodeHash
+
+#guard (selectedMcopyBytes mcopyOverrides).length == 135
+#guard (selectedMcopyBytes keccakOverrides).length == 136
+#guard (selectedMcopyBytes keccakOverrides).filter (· != 0x20) == selectedMcopyBytes mcopyOverrides
+
+end CertifiedKeccak
+
 end STFSpec.Vm.Runner.Internal

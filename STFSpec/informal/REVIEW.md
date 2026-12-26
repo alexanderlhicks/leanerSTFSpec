@@ -452,6 +452,11 @@ reply, world and cache under the fallback equality. Native controls compare
 the actual raw and certified fetches for exclusive and retained stack inputs.
 The parent and child composition and complete G2 proof remain open.
 
+EthVmRunner §§3, 4 and 7 supplies private certified fetches for GASPRICE,
+NUMBER, GASLIMIT, BASEFEE, BLOBBASEFEE, PC, GAS, MCOPY and KECCAK. Complete
+fetch erasure retains the raw result and reached world and cache. The
+fallback agreement still applies to the remaining opcodes.
+
 EthVmInstructions §§3/4/5/7 supplies MLOAD, MSTORE and MSTORE8 and seventeen
 ordinary local laws. Run equations retain all reached pops and the complete
 world, with paid memory witnesses and the exact PC. The Id equations give the
