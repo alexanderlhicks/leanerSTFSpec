@@ -9132,4 +9132,1306 @@ private def codeAndReturnCopyOverrideCount : Nat :=
 
 end CertifiedCodeAndReturnCopy
 
+
+section CertifiedAncestorAndBlobWords
+
+open STFSpec.Vm.Instructions (Ops Handler opImplementation blockHash blobHash)
+
+private def paidHashWord (ctx : FrameCtx) (frame : Frame) (room : frame.stack.size < 1024)
+    (meter : GasMeter) (word : U256) : StepResult ctx :=
+  match frame with
+  | ⟨pc, stack, memory, _, logs, deleted, returnData, addresses, slots⟩ =>
+    .continue ⟨pc + 1, callDataLoadPush stack word room, memory, meter, logs, deleted, returnData, addresses, slots⟩
+
+private def certifiedHashWord (ctx : FrameCtx) (opening residual : Frame)
+    (room : residual.stack.size < 1024) (same : residual.gasMeter = opening.gasMeter)
+    (price : Nat) (meter : GasMeter) (charged : chargeGas residual.gasMeter price = .ok meter)
+    (word : U256) : {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  ⟨paidHashWord ctx residual room meter word, by
+    obtain ⟨baseline, committed⟩ := callDataPaidMeter opening residual meter price same charged
+    cases residual
+    exact ⟨baseline, committed⟩⟩
+
+private def blobHashWord (hashes : Array VersionedHash) (index : U256) : U256 :=
+  match hashes[index.toNat]? with
+  | none => U256.zero
+  | some hash => U256.ofBeBytes32 hash.toBytes32
+
+private def certifiedBlobHashAfterPop (ctx : FrameCtx) (opening residual : Frame)
+    (same : residual.gasMeter = opening.gasMeter) (room : residual.stack.size < 1024) (index : U256) :
+    {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  match charged : chargeGas residual.gasMeter ctx.config.costs.opcodeBlobHash with
+  | .error fault => ⟨.halt residual fault, callDataReachedCoordinates opening residual same⟩
+  | .ok meter => certifiedHashWord ctx opening residual room same _ meter charged
+      (blobHashWord ctx.txEnv.blobVersionedHashes index)
+
+private def certifyBlobHash (ctx : FrameCtx) (opening : Frame) :
+    {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  match popped : callDataPop opening with
+  | .error (residual, fault) =>
+    ⟨.halt residual fault, callDataReachedCoordinates opening residual (callDataPop_halt_meter _ _ _ popped)⟩
+  | .ok (index, residual) => certifiedBlobHashAfterPop ctx opening residual
+      (callDataPop_next_meter _ _ _ popped) (callDataPop_room _ _ _ popped) index
+
+private def blobHashLocalAfterPop (ctx : FrameCtx) (residual : Frame)
+    (room : residual.stack.size < 1024) (index : U256) : StepResult ctx :=
+  match chargeGas residual.gasMeter ctx.config.costs.opcodeBlobHash with
+  | .error fault => .halt residual fault
+  | .ok meter => paidHashWord ctx residual room meter (blobHashWord ctx.txEnv.blobVersionedHashes index)
+
+private theorem certifiedBlobHashAfterPop_erases (ctx : FrameCtx) (opening residual : Frame)
+    (same : residual.gasMeter = opening.gasMeter) (room : residual.stack.size < 1024) (index : U256) :
+    (certifiedBlobHashAfterPop ctx opening residual same room index).val =
+      blobHashLocalAfterPop ctx residual room index := by
+  unfold certifiedBlobHashAfterPop blobHashLocalAfterPop
+  split <;> rename_i result charged <;> (conv => rhs; rw [charged]) <;> rfl
+
+private def blobHashLocalAction {m : Type → Type} [Monad m] : Handler m :=
+  fun ctx opening ↦
+    match popped : callDataPop opening with
+    | .error (residual, fault) => pure (.halt residual fault)
+    | .ok (index, residual) => pure (blobHashLocalAfterPop ctx residual (callDataPop_room _ _ _ popped) index)
+
+private theorem certifyBlobHash_erases {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
+    pure (certifyBlobHash ctx opening).val = (blobHash (m := m) ctx opening) := by
+  calc
+    _ = blobHashLocalAction ctx opening := by
+      unfold certifyBlobHash blobHashLocalAction
+      split
+      · rfl
+      · rw [certifiedBlobHashAfterPop_erases]
+    _ = _ := by
+      rfl
+
+private def ancestorHashWord (hashes : Array Hash32) (current requested : Nat) :
+    Except Nat (Option (Nat × Hash32)) :=
+  if admitted : requested < current ∧ current ≤ requested + 256 then
+    let offset := current - requested
+    if present : offset ≤ hashes.size then
+      .ok (some (offset, hashes[hashes.size - offset]'(by
+        have _positive := admitted.1
+        omega)))
+    else .error offset
+  else .ok none
+
+private def certifyBlockHashAfterPop {m : Type → Type} [Monad m] (ctx : FrameCtx)
+    (opening residual : Frame) (same : residual.gasMeter = opening.gasMeter)
+    (room : residual.stack.size < 1024) (word : U256) :
+    VmM m {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  match charged : chargeGas residual.gasMeter ctx.config.costs.opcodeBlockHash with
+  | .error fault => pure ⟨.halt residual fault, callDataReachedCoordinates opening residual same⟩
+  | .ok meter =>
+    match ancestorHashWord ctx.blockEnv.blockHashes ctx.blockEnv.number word.toNat with
+    | .error offset => fun _ ↦ ExceptT.mk (pure (.error (.ancestorHashUnavailable offset)))
+    | .ok none => pure (certifiedHashWord ctx opening residual room same _ meter charged U256.zero)
+    | .ok (some (offset, hash)) => do
+      liftState (trackAncestorAccess offset)
+      pure (certifiedHashWord ctx opening residual room same _ meter charged (U256.ofBeBytes32 hash.toBytes32))
+
+private def blockHashLocalAfterPop {m : Type → Type} [Monad m] (ctx : FrameCtx) (residual : Frame)
+    (room : residual.stack.size < 1024) (word : U256) : VmM m (StepResult ctx) :=
+  match chargeGas residual.gasMeter ctx.config.costs.opcodeBlockHash with
+  | .error fault => pure (.halt residual fault)
+  | .ok meter =>
+    match ancestorHashWord ctx.blockEnv.blockHashes ctx.blockEnv.number word.toNat with
+    | .error offset => fun _ ↦ ExceptT.mk (pure (.error (.ancestorHashUnavailable offset)))
+    | .ok none => pure (paidHashWord ctx residual room meter U256.zero)
+    | .ok (some (offset, hash)) => do
+      liftState (trackAncestorAccess offset)
+      pure (paidHashWord ctx residual room meter (U256.ofBeBytes32 hash.toBytes32))
+
+private theorem certifyBlockHashAfterPop_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening residual : Frame) (same : residual.gasMeter = opening.gasMeter)
+    (room : residual.stack.size < 1024) (word : U256) :
+    Subtype.val <$> certifyBlockHashAfterPop (m := m) ctx opening residual same room word =
+      blockHashLocalAfterPop ctx residual room word := by
+  unfold certifyBlockHashAfterPop blockHashLocalAfterPop
+  split
+  · rename_i fault charged
+    simp only [charged, map_pure]
+  · rename_i meter charged
+    conv =>
+      rhs
+      rw [charged]
+    split
+    · change StateT.map Subtype.val _ = _
+      unfold StateT.map
+      funext world
+      change ExceptT.bind _ _ = _
+      unfold ExceptT.bind
+      simp only [ExceptT.mk, pure_bind, ExceptT.bindCont]
+    · simp only [map_pure, certifiedHashWord]
+    · simp only [map_bind, map_pure, certifiedHashWord]
+
+private def certifyBlockHash {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
+    VmM m {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  match popped : callDataPop opening with
+  | .error (residual, fault) =>
+    pure ⟨.halt residual fault, callDataReachedCoordinates opening residual (callDataPop_halt_meter _ _ _ popped)⟩
+  | .ok (word, residual) => certifyBlockHashAfterPop ctx opening residual
+      (callDataPop_next_meter _ _ _ popped) (callDataPop_room _ _ _ popped) word
+
+private def blockHashLocalAction {m : Type → Type} [Monad m] : Handler m :=
+  fun ctx opening ↦
+    match popped : callDataPop opening with
+    | .error (residual, fault) => pure (.halt residual fault)
+    | .ok (word, residual) => blockHashLocalAfterPop ctx residual (callDataPop_room _ _ _ popped) word
+
+private theorem certifyBlockHash_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> certifyBlockHash (m := m) ctx opening = blockHash ctx opening := by
+  calc
+    _ = blockHashLocalAction ctx opening := by
+      unfold certifyBlockHash blockHashLocalAction
+      split
+      · simp only [map_pure]
+      · exact certifyBlockHashAfterPop_erases _ _ _ _ _ _
+    _ = _ := by
+      rfl
+
+/-- Select the ancestor and blob words over the earlier local producers. -/
+private def ancestorAndBlobOverrides {m : Type → Type} [Monad m] : PartialCertifiedInstruction m
+  | .blockhash, ctx, opening => some (certifyBlockHash ctx opening)
+  | .blobhash, ctx, opening => some (deferCertifiedOpcode opening (certifyBlobHash ctx))
+  | op, ctx, opening => codeAndReturnCopyOverrides op ctx opening
+
+private theorem ancestorAndBlobOverrideDomain {m : Type → Type} [Monad m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    (ancestorAndBlobOverrides (m := m) op ctx opening).isSome =
+      ((codeAndReturnCopyOverrides (m := m) op ctx opening).isSome || [0x40, 0x49].contains op.toByte) := by
+  cases op <;> rfl
+
+private theorem ancestorAndBlobOverrides_erases {m : Type → Type}
+    [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame)
+    (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
+    (found : ancestorAndBlobOverrides op ctx opening = some action) :
+    Subtype.val <$> action = opImplementation op ctx opening := by
+  cases op <;> try exact codeAndReturnCopyOverrides_erases _ _ _ _ found
+  · simp only [ancestorAndBlobOverrides, Option.some.injEq] at found
+    subst action
+    exact certifyBlockHash_erases ctx opening
+  · simp only [ancestorAndBlobOverrides, Option.some.injEq] at found
+    subst action
+    rw [deferCertifiedOpcode_eq, map_pure]
+    exact certifyBlobHash_erases ctx opening
+
+private theorem ancestorAndBlobFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m)
+    (otherwise : ∀ op ctx opening, ancestorAndBlobOverrides (m := m) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> (fetchCertifiedOpcode
+      (overrideCertifiedInstruction ancestorAndBlobOverrides fallback) ctx opening) = step ctx opening :=
+  fetchCertifiedOpcode_erases _
+    (overrideCertifiedInstruction_erases ancestorAndBlobOverrides fallback ancestorAndBlobOverrides_erases otherwise)
+    ctx opening
+
+private theorem ancestorAndBlobFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
+    (fallback : CertifiedInstruction (StateM σ))
+    (otherwise : ∀ op ctx opening, ancestorAndBlobOverrides (m := StateM σ) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
+    (((step ctx opening).run world).run).run cache =
+      let (reply, reachedCache) := ((((fetchCertifiedOpcode
+        (overrideCertifiedInstruction ancestorAndBlobOverrides fallback) ctx opening).run world).run).run cache)
+      (reply.map fun (result, reachedWorld) => (eraseOpcode result, reachedWorld), reachedCache) := by
+  have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) =>
+    (((action.run world).run).run cache)) (ancestorAndBlobFetchErases fallback otherwise ctx opening)
+  simp only [StateT.run_map, ExceptT.run_map] at run
+  exact run.symm
+
+private local instance : KeccakQuery Probe where
+  keccak _ := pure HashConsts.literals.emptyCodeHash
+
+private def testAncestorBlobHashes (count : Nat) : Array Hash32 :=
+  (Array.range count).map fun index ↦ Hash32.ofBytes32 (FixedBytes.ofNat
+    (if index == 1 then 0 else if index == 2 then 2^255 + 147 else 256 + index * 257))
+
+private def ancestorAndBlobTest (byte : UInt8) (number count : Nat) (oldest : Option Nat)
+    (words : List Nat) (gas price tag reachedPc remaining : Nat)
+    (result : Option Nat) (reachedOldest : Option Nat) : Bool := Id.run do
+  let base := pushTestContext [0x00, 0x5b, byte, 0xfe]
+  let hashes := testAncestorBlobHashes count
+  let ctx := { base with
+    blockEnv.number := number
+    blockEnv.blockHashes := hashes
+    txEnv.blobVersionedHashes := hashes
+    config.costs.opcodeBlockHash := price
+    config.costs.opcodeBlobHash := price }
+  let opening := { jumpTestFrame gas (pushTestStack words) with
+    pc := 2
+    gasMeter := ⟨gas, 89, 2^256 + 31, -59, 97, 2^256 + 103⟩ }
+  let target := { opening with
+    pc := reachedPc
+    gasMeter.gasLeft := remaining
+    stack := pushTestStack (result.elim (words.drop 1) (· :: words.drop 1)) }
+  let world := { testInitial 20 with tx.block.oldestAncestorOffset := oldest }
+  let cache := [([0xff], meterFields opening.gasMeter)]
+  let certified := fetchCertifiedOpcode
+    (overrideCertifiedInstruction ancestorAndBlobOverrides (overrideProbe true))
+  let (reply, reachedCache) := (((certified ctx opening).run world).run).run cache
+  let (raw, rawCache) := (((step ctx opening).run world).run).run cache
+  let compare (stepResult : StepResult ctx) : Bool :=
+    match stepResult with
+    | .continue frame => tag == 0 && jumpTestFrameModel frame == jumpTestFrameModel target
+    | .halt frame .stackUnderflow => tag == 1 && jumpTestFrameModel frame == jumpTestFrameModel target
+    | .halt frame .outOfGas => tag == 2 && jumpTestFrameModel frame == jumpTestFrameModel target
+    | _ => false
+  let compareWorld (reached : VmWorld Probe) :=
+    reached.tx.block.oldestAncestorOffset == reachedOldest &&
+      jumpTestWorldModel reached == jumpTestWorldModel world
+  reachedCache == cache && rawCache == cache &&
+    match reply, raw with
+    | .ok (selected, after), .ok (rawResult, rawWorld) =>
+      compare (eraseOpcode selected) && compare rawResult &&
+        compareWorld after && compareWorld rawWorld
+    | .error (.ancestorHashUnavailable offset), .error (.ancestorHashUnavailable rawOffset) =>
+      tag == 3 && result == some offset && offset == rawOffset
+    | _, _ => false
+
+private def ancestorAndBlobFallback : Bool := Id.run do
+  let ctx := pushTestContext [0x43]
+  let opening := jumpTestFrame 19 Stack.empty
+  let initial := testInitial 20
+  let run (fault : Bool) :=
+    fetchCertifiedOpcode (overrideCertifiedInstruction ancestorAndBlobOverrides (overrideProbe fault))
+  let cache := [([0xff], meterFields opening.gasMeter)]
+  let reached := cache ++ [([0, 0], meterFields opening.gasMeter)]
+  let (success, successCache) := ((((run false) ctx opening).run initial).run).run cache
+  let (failure, failureCache) := ((((run true) ctx opening).run initial).run).run cache
+  match success, failure with
+  | .ok (selected, after), .error (.u256Overflow .refundCounter) =>
+    pushTestModel (eraseOpcode selected) == some (3, jumpTestFrameModel opening, [0x43]) &&
+      jumpTestWorldModel after == jumpTestWorldModel initial && successCache == reached && failureCache == reached
+  | _, _ => false
+
+private def ancestorAndBlobOverrideCount : Nat :=
+  let ctx := pushTestContext []
+  let opening := jumpTestFrame 0 Stack.empty
+  ((List.range 256).filter fun byte =>
+    ((Ops.ofByte? (UInt8.ofNat byte)).bind fun op =>
+      ancestorAndBlobOverrides (m := Probe) op ctx opening).isSome).length
+
+#guard ancestorAndBlobOverrideCount == 123
+#guard ancestorAndBlobFallback
+#guard ancestorAndBlobTest 0x40 300 3 (some 7) []
+  0 20 1 2 0 none (some 7)
+#guard ancestorAndBlobTest 0x40 300 3 (some 7) [296, 11]
+  19 20 2 2 19 none (some 7)
+#guard ancestorAndBlobTest 0x40 300 3 (some 7) [296, 13]
+  21 20 3 2 1 (some 4) (some 7)
+#guard ancestorAndBlobTest 0x40 300 0 none [299, 17]
+  20 20 3 2 0 (some 1) none
+#guard ancestorAndBlobTest 0x40 300 3 none [299, 19]
+  20 20 0 3 0 (some 57896044618658097711785492504343953926634992332820282019728792003956564820115) (some 1)
+#guard ancestorAndBlobTest 0x40 300 3 (some 1) [298, 23]
+  20 20 0 3 0 (some 0) (some 2)
+#guard ancestorAndBlobTest 0x40 300 3 (some 7) [297, 29]
+  20 20 0 3 0 (some 256) (some 7)
+#guard ancestorAndBlobTest 0x40 300 0 (some 7) [300, 31]
+  20 20 0 3 0 (some 0) (some 7)
+#guard ancestorAndBlobTest 0x40 300 3 (some 7) [115792089237316195423570985008687907853269984665640564039457584007913129639935, 37]
+  20 20 0 3 0 (some 0) (some 7)
+#guard ancestorAndBlobTest 0x40 300 256 (some 7) [44, 41]
+  20 20 0 3 0 (some 256) (some 256)
+#guard ancestorAndBlobTest 0x40 300 257 (some 7) [43, 43]
+  20 20 0 3 0 (some 0) (some 7)
+#guard ancestorAndBlobTest 0x40 115792089237316195423570985008687907853269984665640564039457584007913129640191 256 (some 1) [115792089237316195423570985008687907853269984665640564039457584007913129639935, 47]
+  20 20 0 3 0 (some 256) (some 256)
+#guard ancestorAndBlobTest 0x40 115792089237316195423570985008687907853269984665640564039457584007913129640192 257 (some 1) [115792089237316195423570985008687907853269984665640564039457584007913129639935, 53]
+  20 20 0 3 0 (some 0) (some 1)
+#guard ancestorAndBlobTest 0x40 300 3 none [298, 59]
+  0 0 0 3 0 (some 0) (some 2)
+#guard ancestorAndBlobTest 0x40 300 3 none (299 :: (List.range 1023).map (· + 1))
+  23 23 0 3 0 (some 57896044618658097711785492504343953926634992332820282019728792003956564820115) (some 1)
+#guard ancestorAndBlobTest 0x49 300 3 (some 7) []
+  0 3 1 2 0 none (some 7)
+#guard ancestorAndBlobTest 0x49 300 3 (some 7) [0, 61]
+  2 3 2 2 2 none (some 7)
+#guard ancestorAndBlobTest 0x49 300 3 (some 7) [0, 67]
+  3 3 0 3 0 (some 256) (some 7)
+#guard ancestorAndBlobTest 0x49 300 3 (some 7) [1, 71]
+  3 3 0 3 0 (some 0) (some 7)
+#guard ancestorAndBlobTest 0x49 300 3 (some 7) [2, 73]
+  3 3 0 3 0 (some 57896044618658097711785492504343953926634992332820282019728792003956564820115) (some 7)
+#guard ancestorAndBlobTest 0x49 300 3 (some 7) [3, 79]
+  3 3 0 3 0 (some 0) (some 7)
+#guard ancestorAndBlobTest 0x49 300 0 (some 7) [0, 83]
+  3 3 0 3 0 (some 0) (some 7)
+#guard ancestorAndBlobTest 0x49 300 3 (some 7) [18446744073709551616, 89]
+  3 3 0 3 0 (some 0) (some 7)
+#guard ancestorAndBlobTest 0x49 300 3 (some 7) [115792089237316195423570985008687907853269984665640564039457584007913129639935, 97]
+  3 3 0 3 0 (some 0) (some 7)
+#guard ancestorAndBlobTest 0x49 300 3 (some 7) [2, 101]
+  0 0 0 3 0 (some 57896044618658097711785492504343953926634992332820282019728792003956564820115) (some 7)
+#guard ancestorAndBlobTest 0x49 300 3 (some 7) (2 :: (List.range 1023).map (· + 1))
+  11 11 0 3 0 (some 57896044618658097711785492504343953926634992332820282019728792003956564820115) (some 7)
+
+end CertifiedAncestorAndBlobWords
+
+
+section CertifiedSelfBalanceAndExtHash
+
+open STFSpec.Vm.Instructions (Ops Handler opImplementation selfBalance extcodehash)
+
+private def selfBalancePaidWord (ctx : FrameCtx) (frame : Frame) (meter : GasMeter)
+    (word : U256) : StepResult ctx :=
+  if full : frame.stack.size = 1024 then
+    .halt { frame with gasMeter := meter } .stackOverflow
+  else
+    match frame with
+    | ⟨pc, stack, memory, _, logs, deleted, returnData, addresses, slots⟩ =>
+      .continue ⟨pc + 1, balancePush stack (Nat.lt_of_le_of_ne stack.size_le full) word,
+        memory, meter, logs, deleted, returnData, addresses, slots⟩
+
+private def selfBalancePaidReference (ctx : FrameCtx) (frame : Frame) (meter : GasMeter)
+    (word : U256) : StepResult ctx :=
+  if full : frame.stack.size = 1024 then
+    .halt { frame with gasMeter := meter } .stackOverflow
+  else
+    match pushed : frame.stack.push word with
+    | .error fault => False.elim (full ((Stack.push_eq_error_iff frame.stack word fault).mp pushed).1)
+    | .ok stack => .continue { frame with pc := frame.pc + 1, stack, gasMeter := meter }
+
+private theorem selfBalancePaidWord_eq (ctx : FrameCtx) (frame : Frame) (meter : GasMeter)
+    (word : U256) : selfBalancePaidWord ctx frame meter word = selfBalancePaidReference ctx frame meter word := by
+  by_cases full : frame.stack.size = 1024
+  · unfold selfBalancePaidWord selfBalancePaidReference
+    rw [dite_eq_left full, dite_eq_left full]
+  · have actual := balancePushActual frame.stack (Nat.lt_of_le_of_ne frame.stack.size_le full) word
+    have reference : selfBalancePaidReference ctx frame meter word =
+        .continue { frame with
+          pc := frame.pc + 1
+          stack := balancePush frame.stack (Nat.lt_of_le_of_ne frame.stack.size_le full) word
+          gasMeter := meter } := by
+      unfold selfBalancePaidReference
+      rw [dite_eq_right full]
+      split
+      · rename_i fault pushed
+        exact False.elim (full ((Stack.push_eq_error_iff frame.stack word fault).mp pushed).1)
+      · rename_i stack pushed
+        have eq := Except.ok.inj (actual.symm.trans pushed)
+        rw [eq]
+    unfold selfBalancePaidWord
+    rw [dite_eq_right full, reference]
+
+private def certifySelfBalance {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
+    VmM m {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  match charged : chargeGas opening.gasMeter ctx.config.costs.opcodeSelfBalance with
+  | .error fault => pure ⟨.halt opening fault, ⟨rfl, rfl⟩⟩
+  | .ok meter => do
+    let account ← liftState (getAccount ctx.currentTarget)
+    pure ⟨selfBalancePaidWord ctx opening meter account.balance, by
+      obtain ⟨baseline, committed⟩ := callDataPaidMeter opening opening meter _ rfl charged
+      unfold selfBalancePaidWord
+      split
+      · exact ⟨baseline, committed⟩
+      · cases opening
+        exact ⟨baseline, committed⟩⟩
+
+private def selfBalanceLocalAction {m : Type → Type} [Monad m] : Handler m :=
+  fun ctx opening ↦
+    match chargeGas opening.gasMeter ctx.config.costs.opcodeSelfBalance with
+    | .error fault => pure (.halt opening fault)
+    | .ok meter => do
+      let account ← liftState (getAccount ctx.currentTarget)
+      pure (selfBalancePaidReference ctx opening meter account.balance)
+
+private theorem certifySelfBalance_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> certifySelfBalance (m := m) ctx opening = selfBalance ctx opening := by
+  calc
+    _ = selfBalanceLocalAction ctx opening := by
+      unfold certifySelfBalance selfBalanceLocalAction
+      split
+      · rename_i fault charged
+        simp only [charged, map_pure]
+      · rename_i meter charged
+        simp only [charged, map_bind, map_pure, selfBalancePaidWord_eq]
+    _ = _ := by
+      rfl
+
+private def extHashWarmth (cfg : VmConfig) (warm : AddrSet) (address : Address) : AddrSet × Nat :=
+  if address ∈ warm then (warm, cfg.costs.warmAccess)
+  else (warm.insert address, cfg.costs.coldAccountAccess)
+
+private def extHashWord (consts : HashConsts) (account : Account) : U256 :=
+  if account = emptyAccount consts then U256.zero
+  else U256.ofBeBytes32 account.codeHash.toBytes32
+
+private def extHashPaidWord (ctx : FrameCtx) (frame : Frame) (room : frame.stack.size < 1024)
+    (addresses : AddrSet) (meter : GasMeter) (word : U256) : StepResult ctx :=
+  match frame with
+  | ⟨pc, stack, memory, _, logs, deleted, returnData, _, slots⟩ =>
+    .continue ⟨pc + 1, callDataLoadPush stack word room, memory, meter, logs, deleted, returnData, addresses, slots⟩
+
+private def extHashPaidAction {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening residual : Frame)
+    (same : residual.gasMeter = opening.gasMeter) (room : residual.stack.size < 1024)
+    (addresses : AddrSet) (price : Nat) (meter : GasMeter)
+    (charged : chargeGas residual.gasMeter price = .ok meter)
+    (address : Address) (consts : HashConsts) :
+    VmM m {result : StepResult ctx // OpcodeCoordinates opening result} := do
+  let account ← liftState (getAccount address)
+  pure ⟨extHashPaidWord ctx residual room addresses meter (extHashWord consts account), by
+    obtain ⟨baseline, committed⟩ := callDataPaidMeter opening residual meter _ same charged
+    cases residual
+    exact ⟨baseline, committed⟩⟩
+
+private def extHashPaidReference {m : Type → Type} [Monad m] (ctx : FrameCtx) (residual : Frame)
+    (room : residual.stack.size < 1024) (addresses : AddrSet) (meter : GasMeter)
+    (address : Address) (consts : HashConsts) : VmM m (StepResult ctx) := do
+  let account ← liftState (getAccount address)
+  pure (extHashPaidWord ctx residual room addresses meter (extHashWord consts account))
+
+private theorem extHashPaidAction_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening residual : Frame) (same : residual.gasMeter = opening.gasMeter)
+    (room : residual.stack.size < 1024) (addresses : AddrSet) (price : Nat) (meter : GasMeter)
+    (charged : chargeGas residual.gasMeter price = .ok meter) (address : Address) (consts : HashConsts) :
+    Subtype.val <$> extHashPaidAction (m := m) ctx opening residual same room addresses price meter charged address consts =
+      extHashPaidReference ctx residual room addresses meter address consts := by
+  simp only [extHashPaidAction, extHashPaidReference, map_bind, map_pure]
+
+@[inline] private def certifyExtHashAfterPop {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening residual : Frame)
+    (same : residual.gasMeter = opening.gasMeter) (room : residual.stack.size < 1024) (word : U256) :
+    VmM m {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  let address := Address.ofU256Masked word
+  let (addresses, price) := extHashWarmth ctx.config residual.accessedAddresses address
+  match charged : chargeGas residual.gasMeter price with
+  | .error fault =>
+    pure ⟨.halt { residual with accessedAddresses := addresses } fault,
+      callDataReachedCoordinates opening { residual with accessedAddresses := addresses } same⟩
+  | .ok meter => fun world ↦
+    (extHashPaidAction ctx opening residual same room addresses price meter charged address world.tx.block.consts).run world
+
+private def extHashLocalAfterPop {m : Type → Type} [Monad m] (ctx : FrameCtx) (residual : Frame)
+    (room : residual.stack.size < 1024) (word : U256) : VmM m (StepResult ctx) :=
+  let address := Address.ofU256Masked word
+  let (addresses, price) := extHashWarmth ctx.config residual.accessedAddresses address
+  match chargeGas residual.gasMeter price with
+  | .error fault => pure (.halt { residual with accessedAddresses := addresses } fault)
+  | .ok meter => fun world ↦
+    (extHashPaidReference ctx residual room addresses meter address world.tx.block.consts).run world
+
+private theorem certifyExtHashAfterPop_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening residual : Frame) (same : residual.gasMeter = opening.gasMeter)
+    (room : residual.stack.size < 1024) (word : U256) :
+    Subtype.val <$> certifyExtHashAfterPop (m := m) ctx opening residual same room word =
+      extHashLocalAfterPop ctx residual room word := by
+  unfold certifyExtHashAfterPop extHashLocalAfterPop
+  dsimp only
+  generalize selected : extHashWarmth ctx.config residual.accessedAddresses (Address.ofU256Masked word) = pair
+  rcases pair with ⟨addresses, price⟩
+  dsimp only
+  split
+  · rename_i fault charged
+    simp only [charged, map_pure]
+  · rename_i meter charged
+    conv =>
+      rhs
+      rw [charged]
+    funext world
+    exact congrArg (·.run world) (extHashPaidAction_erases ctx opening residual same room addresses price
+      meter charged (Address.ofU256Masked word) world.tx.block.consts)
+
+private def certifyExtHash {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
+    VmM m {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  match popped : callDataPop opening with
+  | .error (residual, fault) =>
+    pure ⟨.halt residual fault, callDataReachedCoordinates opening residual (callDataPop_halt_meter _ _ _ popped)⟩
+  | .ok (word, residual) => certifyExtHashAfterPop ctx opening residual
+      (callDataPop_next_meter _ _ _ popped) (callDataPop_room _ _ _ popped) word
+
+private def extHashLocalAction {m : Type → Type} [Monad m] : Handler m :=
+  fun ctx opening ↦
+    match popped : callDataPop opening with
+    | .error (residual, fault) => pure (.halt residual fault)
+    | .ok (word, residual) => extHashLocalAfterPop ctx residual (callDataPop_room _ _ _ popped) word
+
+private theorem certifyExtHash_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> certifyExtHash (m := m) ctx opening = extcodehash ctx opening := by
+  calc
+    _ = extHashLocalAction ctx opening := by
+      unfold certifyExtHash extHashLocalAction
+      split
+      · simp only [map_pure]
+      · exact certifyExtHashAfterPop_erases _ _ _ _ _ _
+    _ = _ := by
+      rfl
+
+/-- Select the current balance and external code hash over the earlier local producers. -/
+private def accountWordsOverrides {m : Type → Type} [Monad m] : PartialCertifiedInstruction m
+  | .extcodehash, ctx, opening => some (certifyExtHash ctx opening)
+  | .selfbalance, ctx, opening => some (certifySelfBalance ctx opening)
+  | op, ctx, opening => ancestorAndBlobOverrides op ctx opening
+
+private theorem accountWordsOverrideDomain {m : Type → Type} [Monad m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    (accountWordsOverrides (m := m) op ctx opening).isSome =
+      ((ancestorAndBlobOverrides (m := m) op ctx opening).isSome || [0x3f, 0x47].contains op.toByte) := by
+  cases op <;> rfl
+
+private theorem accountWordsOverrides_erases {m : Type → Type}
+    [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame)
+    (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
+    (found : accountWordsOverrides op ctx opening = some action) :
+    Subtype.val <$> action = opImplementation op ctx opening := by
+  cases op <;> try exact ancestorAndBlobOverrides_erases _ _ _ _ found
+  · simp only [accountWordsOverrides, Option.some.injEq] at found
+    subst action
+    exact certifyExtHash_erases ctx opening
+  · simp only [accountWordsOverrides, Option.some.injEq] at found
+    subst action
+    exact certifySelfBalance_erases ctx opening
+
+private theorem accountWordsFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m)
+    (otherwise : ∀ op ctx opening, accountWordsOverrides (m := m) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> (fetchCertifiedOpcode
+      (overrideCertifiedInstruction accountWordsOverrides fallback) ctx opening) = step ctx opening :=
+  fetchCertifiedOpcode_erases _
+    (overrideCertifiedInstruction_erases accountWordsOverrides fallback accountWordsOverrides_erases otherwise)
+    ctx opening
+
+private theorem accountWordsFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
+    (fallback : CertifiedInstruction (StateM σ))
+    (otherwise : ∀ op ctx opening, accountWordsOverrides (m := StateM σ) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
+    (((step ctx opening).run world).run).run cache =
+      let (reply, reachedCache) := ((((fetchCertifiedOpcode
+        (overrideCertifiedInstruction accountWordsOverrides fallback) ctx opening).run world).run).run cache)
+      (reply.map fun (result, reachedWorld) => (eraseOpcode result, reachedWorld), reachedCache) := by
+  have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) =>
+    (((action.run world).run).run cache)) (accountWordsFetchErases fallback otherwise ctx opening)
+  simp only [StateT.run_map, ExceptT.run_map] at run
+  exact run.symm
+
+private local instance : KeccakQuery Probe where
+  keccak _ := pure HashConsts.literals.emptyCodeHash
+
+private def accountWordWorld (opening : BalanceControlFrame) (value : Option (Nat × Nat × Nat))
+    (missing : Option Nat) : VmWorld Probe :=
+  let base := balanceControlWorld opening none none
+  let provider : PreState Probe := {
+    base.tx.block.preState with
+    getAccount? := fun address trace =>
+      let reply := match missing with
+        | some root => .error (.missing (.node (Hash32.ofBytes32 (FixedBytes.ofNat root))))
+        | none => .ok (value.map fun (nonce, balance, hash) =>
+            ⟨nonce, U256.ofNat balance, Hash32.ofBytes32 (FixedBytes.ofNat hash)⟩)
+      (reply, trace ++ [(address.toBytes.toList, (0, 0, 0, 0, 0, 0))])
+    getCode := fun _ trace =>
+      (.ok ByteArray.empty, trace ++ [([0xff, 0xff], (0, 0, 0, 0, 0, 0))])
+  }
+  { base with tx.block.preState := provider }
+
+private def accountWordContext (byte : UInt8) (target : Nat) (prices : Nat × Nat × Nat) : FrameCtx :=
+  let base := pushTestContext [0x00, 0x5b, byte, 0xfe]
+  let (warm, cold, selfPrice) := prices
+  { base with
+    currentTarget := Address.ofNat target
+    isStatic := true
+    config.costs.warmAccess := warm
+    config.costs.coldAccountAccess := cold
+    config.costs.opcodeSelfBalance := selfPrice }
+
+private def accountWordResult {ctx : FrameCtx} (result : StepResult ctx) : Option (Nat × Frame) :=
+  match result with
+  | .halt frame .stackOverflow => some (3, frame)
+  | other => balanceControlResult other
+
+private def accountWordTest (byte : UInt8) (target : Nat) (prices : Nat × Nat × Nat)
+    (value : Option (Nat × Nat × Nat)) (missing : Option Nat)
+    (opening reached : BalanceControlFrame) (tag : Nat) (callback : List Nat) : Bool := Id.run do
+  let ctx := accountWordContext byte target prices
+  let frame := balanceControlFrame opening
+  let wanted := balanceControlFrame reached
+  let world := accountWordWorld opening value missing
+  let cache := [([0xff], meterFields frame.gasMeter)]
+  let expected := cache ++ callback.map fun address =>
+    ((Address.ofNat address).toBytes.toList, (0, 0, 0, 0, 0, 0))
+  let certified := fetchCertifiedOpcode
+    (overrideCertifiedInstruction accountWordsOverrides (overrideProbe true))
+  let (reply, reachedCache) := (((certified ctx frame).run world).run).run cache
+  let (raw, rawCache) := (((step ctx frame).run world).run).run cache
+  reachedCache == expected && rawCache == expected &&
+    match reply, raw with
+    | .ok (selected, after), .ok (result, rawWorld) =>
+      let goal := some (tag, jumpTestFrameModel wanted)
+      ((accountWordResult (eraseOpcode selected)).map fun (t, reachedFrame) => (t, jumpTestFrameModel reachedFrame)) == goal &&
+        ((accountWordResult result).map fun (t, reachedFrame) => (t, jumpTestFrameModel reachedFrame)) == goal &&
+        balanceControlWorldMatches after reached && balanceControlWorldMatches rawWorld reached
+    | .error (.state (.witness (.missing (.node root)))), .error (.state (.witness (.missing (.node rawRoot)))) =>
+      tag == 4 && missing == some root.toNat && root == rawRoot
+    | _, _ => false
+
+private def accountWordsFallback : Bool := Id.run do
+  let ctx := pushTestContext [0x43]
+  let opening := jumpTestFrame 19 Stack.empty
+  let initial := testInitial 20
+  let run (fault : Bool) :=
+    fetchCertifiedOpcode (overrideCertifiedInstruction accountWordsOverrides (overrideProbe fault))
+  let cache := [([0xff], meterFields opening.gasMeter)]
+  let reached := cache ++ [([0, 0], meterFields opening.gasMeter)]
+  let (success, successCache) := ((((run false) ctx opening).run initial).run).run cache
+  let (failure, failureCache) := ((((run true) ctx opening).run initial).run).run cache
+  match success, failure with
+  | .ok (selected, after), .error (.u256Overflow .refundCounter) =>
+    pushTestModel (eraseOpcode selected) == some (3, jumpTestFrameModel opening, [0x43]) &&
+      jumpTestWorldModel after == jumpTestWorldModel initial && successCache == reached && failureCache == reached
+  | _, _ => false
+
+private def accountWordsOverrideCount : Nat :=
+  let ctx := pushTestContext []
+  let opening := jumpTestFrame 0 Stack.empty
+  ((List.range 256).filter fun byte =>
+    ((Ops.ofByte? (UInt8.ofNat byte)).bind fun op =>
+      accountWordsOverrides (m := Probe) op ctx opening).isSome).length
+
+#guard accountWordsOverrideCount == 125
+#guard accountWordsFallback
+#guard accountWordTest 0x47 730750818665451459101842416358141509827966274873 (100, 3000, 5) none (some 108072616621495115728666252674775380663051985687931193103493745074052254330606)
+  ⟨2, ((List.range 1024).map (· + 1)), ⟨4, 31, 37, (-3), 7, 11⟩, [197], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨2, ((List.range 1024).map (· + 1)), ⟨4, 31, 37, (-3), 7, 11⟩, [197], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩ 2 []
+#guard accountWordTest 0x47 730750818665451459101842416358141509827966274873 (100, 3000, 5) (some (7, 115792089237316195423570985008687907853269984665640564039457584007913129639895, 89477152217924674838424037953991966239322087453347756267410168184682657981552)) none
+  ⟨2, ((List.range 1024).map (· + 1)), ⟨5, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨2, ((List.range 1024).map (· + 1)), ⟨0, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151, 730750818665451459101842416358141509827966274873], [149], [], []⟩ 3 [730750818665451459101842416358141509827966274873]
+#guard accountWordTest 0x47 730750818665451459101842416358141509827966274873 (100, 3000, 5) none (some 108072616621495115728666252674775380663051985687931193103493745074052254330606)
+  ⟨2, ((List.range 1024).map (· + 1)), ⟨5, 31, 37, (-3), 7, 11⟩, [197], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨2, ((List.range 1024).map (· + 1)), ⟨0, 31, 37, (-3), 7, 11⟩, [197], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151, 730750818665451459101842416358141509827966274873], [149], [], []⟩ 4 [730750818665451459101842416358141509827966274873]
+#guard accountWordTest 0x47 730750818665451459101842416358141509827966274873 (100, 3000, 5) (some (7, 115792089237316195423570985008687907853269984665640564039457584007913129639895, 89477152217924674838424037953991966239322087453347756267410168184682657981552)) none
+  ⟨2, [], ⟨5, 31, 37, (-3), 7, 11⟩, [197], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨3, [115792089237316195423570985008687907853269984665640564039457584007913129639895], ⟨0, 31, 37, (-3), 7, 11⟩, [197], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151, 730750818665451459101842416358141509827966274873], [149], [], []⟩ 0 [730750818665451459101842416358141509827966274873]
+#guard accountWordTest 0x47 730750818665451459101842416358141509827966274873 (100, 3000, 5) none none
+  ⟨2, [11, 17], ⟨5, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨3, [0, 11, 17], ⟨0, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151, 730750818665451459101842416358141509827966274873], [149], [], []⟩ 0 [730750818665451459101842416358141509827966274873]
+#guard accountWordTest 0x47 730750818665451459101842416358141509827966274873 (100, 3000, 5) none (some 108072616621495115728666252674775380663051985687931193103493745074052254330606)
+  ⟨2, [19, 23], ⟨5, 31, 37, (-3), 7, 11⟩, [197], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [(730750818665451459101842416358141509827966274873, (some 57))], [(730750818665451459101842416358141509827966274873, (some 61))]⟩
+  ⟨3, [57, 19, 23], ⟨0, 31, 37, (-3), 7, 11⟩, [197], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151, 730750818665451459101842416358141509827966274873], [149], [(730750818665451459101842416358141509827966274873, (some 57))], [(730750818665451459101842416358141509827966274873, (some 61))]⟩ 0 []
+#guard accountWordTest 0x47 730750818665451459101842416358141509827966274873 (100, 3000, 5) none (some 108072616621495115728666252674775380663051985687931193103493745074052254330606)
+  ⟨2, [29], ⟨5, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], [(730750818665451459101842416358141509827966274873, (some 61))]⟩
+  ⟨3, [61, 29], ⟨0, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151, 730750818665451459101842416358141509827966274873], [149], [], [(730750818665451459101842416358141509827966274873, (some 61))]⟩ 0 []
+#guard accountWordTest 0x47 730750818665451459101842416358141509827966274873 (100, 3000, 5) (some (7, 115792089237316195423570985008687907853269984665640564039457584007913129639895, 89477152217924674838424037953991966239322087453347756267410168184682657981552)) none
+  ⟨2, [31], ⟨5, 31, 37, (-3), 7, 11⟩, [197], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [(730750818665451459101842416358141509827966274873, none)], [(730750818665451459101842416358141509827966274873, (some 61))]⟩
+  ⟨3, [0, 31], ⟨0, 31, 37, (-3), 7, 11⟩, [197], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151, 730750818665451459101842416358141509827966274873], [149], [(730750818665451459101842416358141509827966274873, none)], [(730750818665451459101842416358141509827966274873, (some 61))]⟩ 0 []
+#guard accountWordTest 0x47 730750818665451459101842416358141509827966274873 (7, 11, 0) (some (7, 115792089237316195423570985008687907853269984665640564039457584007913129639895, 89477152217924674838424037953991966239322087453347756267410168184682657981552)) none
+  ⟨2, [37], ⟨0, 31, 37, (-3), 7, 11⟩, [197], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨3, [115792089237316195423570985008687907853269984665640564039457584007913129639895, 37], ⟨0, 31, 37, (-3), 7, 11⟩, [197], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151, 730750818665451459101842416358141509827966274873], [149], [], []⟩ 0 [730750818665451459101842416358141509827966274873]
+#guard accountWordTest 0x47 730750818665451459101842416358141509827966274873 (0, 11, 9) (some (7, 115792089237316195423570985008687907853269984665640564039457584007913129639895, 89477152217924674838424037953991966239322087453347756267410168184682657981552)) none
+  ⟨2, [41], ⟨9, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨3, [115792089237316195423570985008687907853269984665640564039457584007913129639895, 41], ⟨0, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151, 730750818665451459101842416358141509827966274873], [149], [], []⟩ 0 [730750818665451459101842416358141509827966274873]
+#guard accountWordTest 0x3f 730750818665451459101842416358141509827966274873 (100, 3000, 5) none (some 108072616621495115728666252674775380663051985687931193103493745074052254330606)
+  ⟨2, [], ⟨0, 31, 37, (-3), 7, 11⟩, [197], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨2, [], ⟨0, 31, 37, (-3), 7, 11⟩, [197], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩ 1 []
+#guard accountWordTest 0x3f 730750818665451459101842416358141509827966274873 (100, 3000, 5) none (some 108072616621495115728666252674775380663051985687931193103493745074052254330606)
+  ⟨2, [57896044618658097713354767938921374936259391147724041040112522374900539723065, 43], ⟨2999, 31, 37, (-3), 7, 11⟩, [197], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨2, [43], ⟨2999, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩ 2 []
+#guard accountWordTest 0x3f 730750818665451459101842416358141509827966274873 (100, 3000, 5) none (some 108072616621495115728666252674775380663051985687931193103493745074052254330606)
+  ⟨2, [57896044618658097713354767938921374936259391147724041040112522374900539723065, 47], ⟨99, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨2, [47], ⟨99, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩ 2 []
+#guard accountWordTest 0x3f 730750818665451459101842416358141509827966274873 (100, 3000, 5) none none
+  ⟨2, [57896044618658097713354767938921374936259391147724041040112522374900539723065, 53], ⟨3000, 31, 37, (-3), 7, 11⟩, [197], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨3, [0, 53], ⟨0, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151, 730750818665451459101842416358141509827966274873], [149], [], []⟩ 0 [730750818665451459101842416358141509827966274873]
+#guard accountWordTest 0x3f 730750818665451459101842416358141509827966274873 (100, 3000, 5) (some (0, 0, 89477152217924674838424037953991966239322087453347756267410168184682657981552)) none
+  ⟨2, [57896044618658097713354767938921374936259391147724041040112522374900539723065, 59], ⟨100, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨3, [0, 59], ⟨0, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151, 730750818665451459101842416358141509827966274873], [149], [], []⟩ 0 [730750818665451459101842416358141509827966274873]
+#guard accountWordTest 0x3f 730750818665451459101842416358141509827966274873 (100, 3000, 5) (some (7, 115792089237316195423570985008687907853269984665640564039457584007913129639895, 89477152217924674838424037953991966239322087453347756267410168184682657981552)) none
+  ⟨2, [57896044618658097713354767938921374936259391147724041040112522374900539723065, 61], ⟨3000, 31, 37, (-3), 7, 11⟩, [197], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨3, [89477152217924674838424037953991966239322087453347756267410168184682657981552, 61], ⟨0, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151, 730750818665451459101842416358141509827966274873], [149], [], []⟩ 0 [730750818665451459101842416358141509827966274873]
+#guard accountWordTest 0x3f 730750818665451459101842416358141509827966274873 (100, 3000, 5) (some (0, 0, 57896044618658097711785492504343953926634992332820282019728792003956564819987)) none
+  ⟨2, [57896044618658097713354767938921374936259391147724041040112522374900539723065, 67], ⟨100, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨3, [57896044618658097711785492504343953926634992332820282019728792003956564819987, 67], ⟨0, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151, 730750818665451459101842416358141509827966274873], [149], [], []⟩ 0 [730750818665451459101842416358141509827966274873]
+#guard accountWordTest 0x3f 730750818665451459101842416358141509827966274873 (100, 3000, 5) (some (1, 0, 89477152217924674838424037953991966239322087453347756267410168184682657981552)) none
+  ⟨2, [57896044618658097713354767938921374936259391147724041040112522374900539723065, 71], ⟨3000, 31, 37, (-3), 7, 11⟩, [197], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨3, [89477152217924674838424037953991966239322087453347756267410168184682657981552, 71], ⟨0, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151, 730750818665451459101842416358141509827966274873], [149], [], []⟩ 0 [730750818665451459101842416358141509827966274873]
+#guard accountWordTest 0x3f 730750818665451459101842416358141509827966274873 (100, 3000, 5) none (some 108072616621495115728666252674775380663051985687931193103493745074052254330606)
+  ⟨2, [57896044618658097713354767938921374936259391147724041040112522374900539723065, 73], ⟨3000, 31, 37, (-3), 7, 11⟩, [197], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨2, [73], ⟨0, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151, 730750818665451459101842416358141509827966274873], [149], [], []⟩ 4 [730750818665451459101842416358141509827966274873]
+#guard accountWordTest 0x3f 730750818665451459101842416358141509827966274873 (100, 3000, 5) (some (0, 0, 57896044618658097711785492504343953926634992332820282019728792003956564819987)) none
+  ⟨2, (57896044618658097713354767938921374936259391147724041040112522374900539723065 :: (List.range 1023).map (· + 1)), ⟨100, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨3, (57896044618658097711785492504343953926634992332820282019728792003956564819987 :: (List.range 1023).map (· + 1)), ⟨0, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151, 730750818665451459101842416358141509827966274873], [149], [], []⟩ 0 [730750818665451459101842416358141509827966274873]
+#guard accountWordTest 0x3f 730750818665451459101842416358141509827966274873 (100, 3000, 5) (some (7, 115792089237316195423570985008687907853269984665640564039457584007913129639895, 89477152217924674838424037953991966239322087453347756267410168184682657981552)) none
+  ⟨2, [57896044618658097713354767938921374936259391147724041040112522374900539723065, 79], ⟨3000, 31, 37, (-3), 7, 11⟩, [197], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [(730750818665451459101842416358141509827966274873, none)], [(730750818665451459101842416358141509827966274873, (some 61))]⟩
+  ⟨3, [0, 79], ⟨0, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151, 730750818665451459101842416358141509827966274873], [149], [(730750818665451459101842416358141509827966274873, none)], [(730750818665451459101842416358141509827966274873, (some 61))]⟩ 0 []
+#guard accountWordTest 0x3f 730750818665451459101842416358141509827966274873 (0, 11, 9) (some (0, 0, 57896044618658097711785492504343953926634992332820282019728792003956564819987)) none
+  ⟨2, [57896044618658097713354767938921374936259391147724041040112522374900539723065, 83], ⟨0, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨3, [57896044618658097711785492504343953926634992332820282019728792003956564819987, 83], ⟨0, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151, 730750818665451459101842416358141509827966274873], [149], [], []⟩ 0 [730750818665451459101842416358141509827966274873]
+#guard accountWordTest 0x3f 730750818665451459101842416358141509827966274873 (0, 11, 9) (some (0, 0, 57896044618658097711785492504343953926634992332820282019728792003956564819987)) none
+  ⟨2, [57896044618658097713354767938921374936259391147724041040112522374900539723065, 89], ⟨11, 31, 37, (-3), 7, 11⟩, [197], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨3, [57896044618658097711785492504343953926634992332820282019728792003956564819987, 89], ⟨0, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151, 730750818665451459101842416358141509827966274873], [149], [], []⟩ 0 [730750818665451459101842416358141509827966274873]
+
+end CertifiedSelfBalanceAndExtHash
+
+
+section CertifiedExternalCode
+
+open STFSpec.Vm.Instructions (Ops Handler opImplementation extcodesize extcodecopy)
+
+private def externalCodePop (stack : Stack) : Except Stack (U256 × Stack) :=
+  if empty : stack.size = 0 then .error stack
+  else
+    match popped : stack.pop with
+    | .error fault => False.elim (wordPopNotError stack fault empty popped)
+    | .ok result => .ok result
+
+private theorem externalCodePop_room (stack tail : Stack) (word : U256)
+    (popped : externalCodePop stack = .ok (word, tail)) : tail.size < 1024 := by
+  unfold externalCodePop at popped
+  split at popped
+  · contradiction
+  · rename_i nonempty
+    split at popped
+    · rename_i fault failed
+      exact False.elim (wordPopNotError stack fault nonempty failed)
+    · rename_i result reached
+      have identified := Except.ok.inj popped
+      cases identified
+      exact balancePushRoom stack tail word reached
+
+private def readExternalCode {m : Type → Type} [Monad m] (address : Address) : VmM m ByteArray := do
+  let account ← liftState (getAccount address)
+  liftState (getCode account.codeHash)
+
+private def externalSizeWord (ctx : FrameCtx) (frame : Frame)
+    (room : frame.stack.size < 1024) (length : Nat) : StepResult ctx :=
+  match frame with
+  | ⟨pc, stack, memory, meter, logs, deleted, returnData, warm, slots⟩ =>
+    .continue ⟨pc + 1, callDataLoadPush stack (U256.ofNat length) room, memory, meter, logs,
+      deleted, returnData, warm, slots⟩
+
+@[inline] private def certifiedExternalSizeAfterPop {m : Type → Type} [Monad m]
+    (ctx : FrameCtx) (opening residual : Frame) (same : residual.gasMeter = opening.gasMeter)
+    (address : Address) (room : residual.stack.size < 1024) :
+    VmM m {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  let (warm, accessPrice) := extHashWarmth ctx.config residual.accessedAddresses address
+  let warmed := { residual with accessedAddresses := warm }
+  match charged : chargeGas warmed.gasMeter (accessPrice + ctx.config.costs.warmAccess) with
+  | .error fault => pure ⟨.halt warmed fault, callDataReachedCoordinates opening warmed same⟩
+  | .ok meter => do
+    let code ← readExternalCode address
+    pure ⟨externalSizeWord ctx { warmed with gasMeter := meter } room code.size, by
+      obtain ⟨baseline, committed⟩ := callDataPaidMeter opening warmed meter _ same charged
+      cases residual
+      exact ⟨baseline, committed⟩⟩
+
+private def externalSizeLocalAfterPop {m : Type → Type} [Monad m] (ctx : FrameCtx)
+    (residual : Frame) (address : Address) (room : residual.stack.size < 1024) : VmM m (StepResult ctx) :=
+  let (warm, accessPrice) := extHashWarmth ctx.config residual.accessedAddresses address
+  let warmed := { residual with accessedAddresses := warm }
+  match chargeGas warmed.gasMeter (accessPrice + ctx.config.costs.warmAccess) with
+  | .error fault => pure (.halt warmed fault)
+  | .ok meter => do
+    let code ← readExternalCode address
+    pure (externalSizeWord ctx { warmed with gasMeter := meter } room code.size)
+
+private theorem certifiedExternalSizeAfterPop_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening residual : Frame) (same : residual.gasMeter = opening.gasMeter)
+    (address : Address) (room : residual.stack.size < 1024) :
+    Subtype.val <$> certifiedExternalSizeAfterPop (m := m) ctx opening residual same address room =
+      externalSizeLocalAfterPop ctx residual address room := by
+  unfold certifiedExternalSizeAfterPop externalSizeLocalAfterPop
+  generalize selected : extHashWarmth ctx.config residual.accessedAddresses address = pair
+  rcases pair with ⟨warm, price⟩
+  dsimp only
+  split
+  · rename_i fault charged
+    simp only [charged, map_pure]
+  · rename_i meter charged
+    simp only [charged, map_bind, map_pure]
+
+private def certifyExternalSize {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
+    VmM m {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  match opening with
+  | ⟨pc, stack, memory, meter, logs, deleted, returnData, warm, slots⟩ =>
+    match popped : externalCodePop stack with
+    | .error original =>
+      pure ⟨.halt ⟨pc, original, memory, meter, logs, deleted, returnData, warm, slots⟩ .stackUnderflow,
+        ⟨rfl, rfl⟩⟩
+    | .ok (word, residual) =>
+      certifiedExternalSizeAfterPop ctx ⟨pc, stack, memory, meter, logs, deleted, returnData, warm, slots⟩
+        ⟨pc, residual, memory, meter, logs, deleted, returnData, warm, slots⟩ rfl (Address.ofU256Masked word)
+        (externalCodePop_room _ _ _ popped)
+
+private def externalSizeLocal {m : Type → Type} [Monad m] : Handler m :=
+  fun ctx opening ↦
+    match opening with
+    | ⟨pc, stack, memory, meter, logs, deleted, returnData, warm, slots⟩ =>
+      match popped : externalCodePop stack with
+      | .error original =>
+        pure (.halt ⟨pc, original, memory, meter, logs, deleted, returnData, warm, slots⟩ .stackUnderflow)
+      | .ok (word, residual) =>
+        externalSizeLocalAfterPop ctx ⟨pc, residual, memory, meter, logs, deleted, returnData, warm, slots⟩
+          (Address.ofU256Masked word) (externalCodePop_room _ _ _ popped)
+
+private theorem certifyExternalSize_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> certifyExternalSize (m := m) ctx opening = extcodesize ctx opening := by
+  calc
+    _ = externalSizeLocal ctx opening := by
+      cases opening
+      unfold certifyExternalSize externalSizeLocal
+      dsimp only
+      split
+      · simp only [map_pure]
+      · exact certifiedExternalSizeAfterPop_erases _ _ _ _ _ _
+    _ = _ := by
+      rfl
+
+/-- Select external code size over the earlier local producers. -/
+private def externalCodeOverrides {m : Type → Type} [Monad m] : PartialCertifiedInstruction m
+  | .extcodesize, ctx, opening => some (certifyExternalSize ctx opening)
+  | op, ctx, opening => accountWordsOverrides op ctx opening
+
+private theorem externalCodeOverrideDomain {m : Type → Type} [Monad m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    (externalCodeOverrides (m := m) op ctx opening).isSome =
+      ((accountWordsOverrides (m := m) op ctx opening).isSome || op.toByte == 0x3b) := by
+  cases op <;> rfl
+
+private theorem externalCodeOverrides_erases {m : Type → Type}
+    [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame)
+    (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
+    (found : externalCodeOverrides op ctx opening = some action) :
+    Subtype.val <$> action = opImplementation op ctx opening := by
+  cases op <;> try exact accountWordsOverrides_erases _ _ _ _ found
+  · simp only [externalCodeOverrides, Option.some.injEq] at found
+    subst action
+    exact certifyExternalSize_erases ctx opening
+
+private theorem externalCodeFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m)
+    (otherwise : ∀ op ctx opening, externalCodeOverrides (m := m) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> (fetchCertifiedOpcode
+      (overrideCertifiedInstruction externalCodeOverrides fallback) ctx opening) = step ctx opening :=
+  fetchCertifiedOpcode_erases _
+    (overrideCertifiedInstruction_erases externalCodeOverrides fallback externalCodeOverrides_erases otherwise)
+    ctx opening
+
+private theorem externalCodeFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
+    (fallback : CertifiedInstruction (StateM σ))
+    (otherwise : ∀ op ctx opening, externalCodeOverrides (m := StateM σ) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
+    (((step ctx opening).run world).run).run cache =
+      let (reply, reachedCache) := ((((fetchCertifiedOpcode
+        (overrideCertifiedInstruction externalCodeOverrides fallback) ctx opening).run world).run).run cache)
+      (reply.map fun (result, reachedWorld) => (eraseOpcode result, reachedWorld), reachedCache) := by
+  have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) =>
+    (((action.run world).run).run cache)) (externalCodeFetchErases fallback otherwise ctx opening)
+  simp only [StateT.run_map, ExceptT.run_map] at run
+  exact run.symm
+
+private local instance : KeccakQuery Probe where
+  keccak _ := pure HashConsts.literals.emptyCodeHash
+
+private def externalCodeTestWorld (opening : BalanceControlFrame) (mode codeHash missingRoot : Nat)
+    (bytes : List UInt8) : VmWorld Probe :=
+  let base := balanceControlWorld opening none none
+  let code := Hash32.ofBytes32 (FixedBytes.ofNat codeHash)
+  let root := Hash32.ofBytes32 (FixedBytes.ofNat missingRoot)
+  let provider : PreState Probe := {
+    base.tx.block.preState with
+    getAccount? := fun address trace =>
+      let reply := if mode == 2 then .error (.missing (.node root))
+        else if mode == 1 then .ok none
+        else .ok (some ⟨7, U256.ofNat 233, code⟩)
+      (reply, trace ++ [([0xa1] ++ address.toBytes.toList, (0, 0, 0, 0, 0, 0))])
+    getCode := fun hash trace =>
+      let reply := if mode == 3 then .error (.missing (.code hash)) else .ok (Bytes.ofList bytes).toByteArray
+      (reply, trace ++ [([0xc1] ++ hash.toBytes32.toBytes.toList, (0, 0, 0, 0, 0, 0))])
+  }
+  { base with tx.block.preState := provider }
+
+private def externalCodeTestContext (byte : UInt8) (prices : Nat × Nat × Nat × Nat × Nat) : FrameCtx :=
+  let base := pushTestContext [0x00, 0x5b, byte, 0xfe]
+  let (warm, cold, copy, memory, seed) := prices
+  { base with
+    isStatic := true
+    config.costs.warmAccess := warm
+    config.costs.coldAccountAccess := cold
+    config.costs.opcodeCopyPerWord := copy
+    config.costs.memoryPerWord := memory
+    config.costs.zero := seed }
+
+private def externalCodeTestCallbacks (account code : List Nat) : List (List UInt8 × MeterFields) :=
+  (account.map fun address => ([0xa1] ++ (Address.ofNat address).toBytes.toList, (0, 0, 0, 0, 0, 0))) ++
+    (code.map fun hash => ([0xc1] ++ (FixedBytes.ofNat (n := 32) hash).toBytes.toList, (0, 0, 0, 0, 0, 0)))
+
+private def externalCodeTest (byte : UInt8) (prices : Nat × Nat × Nat × Nat × Nat)
+    (mode codeHash missingRoot : Nat) (bytes : List UInt8)
+    (opening reached : BalanceControlFrame) (tag : Nat) (account code : List Nat) : Bool := Id.run do
+  let ctx := externalCodeTestContext byte prices
+  let frame := balanceControlFrame opening
+  let wanted := balanceControlFrame { reached with memory := opening.memory }
+  let world := externalCodeTestWorld opening mode codeHash missingRoot bytes
+  let cache := [([0xff], meterFields frame.gasMeter)]
+  let expected := cache ++ externalCodeTestCallbacks account code
+  let certified := fetchCertifiedOpcode
+    (overrideCertifiedInstruction externalCodeOverrides (overrideProbe true))
+  let (reply, reachedCache) := (((certified ctx frame).run world).run).run cache
+  let (raw, rawCache) := (((step ctx frame).run world).run).run cache
+  let matchesStep (result : StepResult ctx) :=
+    match balanceControlResult result with
+    | some (actual, next) => actual == tag && next.memory.toBytes == reached.memory &&
+        jumpTestFrameModel { next with memory := wanted.memory } == jumpTestFrameModel wanted
+    | none => false
+  let matchesWorld (after : VmWorld Probe) :=
+    balanceControlWorldMatches after reached && (after.tx.obs.codeReads.toList.map Hash32.toNat) == code
+  reachedCache == expected && rawCache == expected &&
+    match reply, raw with
+    | .ok (selected, after), .ok (result, observed) =>
+      matchesStep (eraseOpcode selected) && matchesStep result && matchesWorld after && matchesWorld observed
+    | .error (.state (.witness (.missing (.node a)))), .error (.state (.witness (.missing (.node b)))) =>
+      tag == 3 && a.toNat == missingRoot && a == b
+    | .error (.state (.witness (.missing (.code a)))), .error (.state (.witness (.missing (.code b)))) =>
+      tag == 4 && a.toNat == codeHash && a == b
+    | _, _ => false
+
+private def externalCodeFallback : Bool := Id.run do
+  let ctx := pushTestContext [0x43]
+  let opening := jumpTestFrame 19 Stack.empty
+  let initial := testInitial 20
+  let run (fault : Bool) :=
+    fetchCertifiedOpcode (overrideCertifiedInstruction externalCodeOverrides (overrideProbe fault))
+  let cache := [([0xff], meterFields opening.gasMeter)]
+  let reached := cache ++ [([0, 0], meterFields opening.gasMeter)]
+  let (success, successCache) := ((((run false) ctx opening).run initial).run).run cache
+  let (failure, failureCache) := ((((run true) ctx opening).run initial).run).run cache
+  match success, failure with
+  | .ok (selected, after), .error (.u256Overflow .refundCounter) =>
+    pushTestModel (eraseOpcode selected) == some (3, jumpTestFrameModel opening, [0x43]) &&
+      jumpTestWorldModel after == jumpTestWorldModel initial && successCache == reached && failureCache == reached
+  | _, _ => false
+
+private def externalCodeOverrideCount : Nat :=
+  let ctx := pushTestContext []
+  let opening := jumpTestFrame 0 Stack.empty
+  ((List.range 256).filter fun byte =>
+    ((Ops.ofByte? (UInt8.ofNat byte)).bind fun op =>
+      externalCodeOverrides (m := Probe) op ctx opening).isSome).length
+
+#guard externalCodeOverrideCount == 126
+#guard externalCodeFallback
+#guard externalCodeTest 0x3b (100, 3000, 3, 3, 0) 2 89477152217924674838424037953991966239322087453347756267410168184682657981552 108072616621495115728666252674775380663051985687931193103493745074052254330606 []
+  ⟨2, [], ⟨0, 31, 37, (-3), 7, 11⟩, [197], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨2, [], ⟨0, 31, 37, (-3), 7, 11⟩, [197], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩ 1 [] []
+#guard externalCodeTest 0x3b (100, 3000, 3, 3, 0) 0 78454022903823801550692115332922867243367624296255333180938246761869965103497 108072616621495115728666252674775380663051985687931193103493745074052254330606 [128, 141, 154, 167, 180, 193, 206, 219, 232, 245, 2, 15, 28, 41, 54, 67, 80, 93, 106, 119, 132, 145, 158, 171, 184, 197, 210, 223, 236, 249, 6, 19, 32, 45, 58, 71, 84, 97, 110, 123]
+  ⟨2, [57896044618658097713354767938921374936259391147724041040112522374900539723065, 11], ⟨3099, 31, 37, (-3), 7, 11⟩, [197], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨2, [11], ⟨3099, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩ 2 [] []
+#guard externalCodeTest 0x3b (100, 3000, 3, 3, 0) 0 78454022903823801550692115332922867243367624296255333180938246761869965103497 108072616621495115728666252674775380663051985687931193103493745074052254330606 [128, 141, 154, 167, 180, 193, 206, 219, 232, 245, 2, 15, 28, 41, 54, 67, 80, 93, 106, 119, 132, 145, 158, 171, 184, 197, 210, 223, 236, 249, 6, 19, 32, 45, 58, 71, 84, 97, 110, 123]
+  ⟨2, [57896044618658097713354767938921374936259391147724041040112522374900539723065, 13], ⟨199, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨2, [13], ⟨199, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩ 2 [] []
+#guard externalCodeTest 0x3b (100, 3000, 3, 3, 0) 0 78454022903823801550692115332922867243367624296255333180938246761869965103497 108072616621495115728666252674775380663051985687931193103493745074052254330606 [128, 141, 154, 167, 180, 193, 206, 219, 232, 245, 2, 15, 28, 41, 54, 67, 80, 93, 106, 119, 132, 145, 158, 171, 184, 197, 210, 223, 236, 249, 6, 19, 32, 45, 58, 71, 84, 97, 110, 123]
+  ⟨2, [57896044618658097713354767938921374936259391147724041040112522374900539723065, 17], ⟨3100, 31, 37, (-3), 7, 11⟩, [197], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨3, [40, 17], ⟨0, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151, 730750818665451459101842416358141509827966274873], [149], [], []⟩ 0 [730750818665451459101842416358141509827966274873] [78454022903823801550692115332922867243367624296255333180938246761869965103497]
+#guard externalCodeTest 0x3b (100, 3000, 3, 3, 0) 0 123669366891890069743157092924377344040037862364148951253465263693681807699 108072616621495115728666252674775380663051985687931193103493745074052254330606 [239, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 191]
+  ⟨2, [57896044618658097713354767938921374936259391147724041040112522374900539723065, 19], ⟨200, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨3, [23, 19], ⟨0, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151, 730750818665451459101842416358141509827966274873], [149], [], []⟩ 0 [730750818665451459101842416358141509827966274873] [123669366891890069743157092924377344040037862364148951253465263693681807699]
+#guard externalCodeTest 0x3b (100, 3000, 3, 3, 0) 1 89477152217924674838424037953991966239322087453347756267410168184682657981552 108072616621495115728666252674775380663051985687931193103493745074052254330606 []
+  ⟨2, [57896044618658097713354767938921374936259391147724041040112522374900539723065, 23], ⟨200, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨3, [0, 23], ⟨0, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151, 730750818665451459101842416358141509827966274873], [149], [], []⟩ 0 [730750818665451459101842416358141509827966274873] []
+#guard externalCodeTest 0x3b (100, 3000, 3, 3, 0) 2 89477152217924674838424037953991966239322087453347756267410168184682657981552 108072616621495115728666252674775380663051985687931193103493745074052254330606 []
+  ⟨2, [57896044618658097713354767938921374936259391147724041040112522374900539723065, 29], ⟨3100, 31, 37, (-3), 7, 11⟩, [197], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨2, [29], ⟨0, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151, 730750818665451459101842416358141509827966274873], [149], [], []⟩ 3 [730750818665451459101842416358141509827966274873] []
+#guard externalCodeTest 0x3b (100, 3000, 3, 3, 0) 3 78454022903823801550692115332922867243367624296255333180938246761869965103497 108072616621495115728666252674775380663051985687931193103493745074052254330606 [128, 141, 154, 167, 180, 193, 206, 219, 232, 245, 2, 15, 28, 41, 54, 67, 80, 93, 106, 119, 132, 145, 158, 171, 184, 197, 210, 223, 236, 249, 6, 19, 32, 45, 58, 71, 84, 97, 110, 123]
+  ⟨2, [57896044618658097713354767938921374936259391147724041040112522374900539723065, 31], ⟨200, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨2, [31], ⟨0, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151, 730750818665451459101842416358141509827966274873], [149], [], []⟩ 4 [730750818665451459101842416358141509827966274873] [78454022903823801550692115332922867243367624296255333180938246761869965103497]
+#guard externalCodeTest 0x3b (100, 3000, 3, 3, 0) 0 78454022903823801550692115332922867243367624296255333180938246761869965103497 108072616621495115728666252674775380663051985687931193103493745074052254330606 [128, 141, 154, 167, 180, 193, 206, 219, 232, 245, 2, 15, 28, 41, 54, 67, 80, 93, 106, 119, 132, 145, 158, 171, 184, 197, 210, 223, 236, 249, 6, 19, 32, 45, 58, 71, 84, 97, 110, 123]
+  ⟨2, ([57896044618658097713354767938921374936259391147724041040112522374900539723065] ++ (List.range 1023).map (· + 1)), ⟨200, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨3, ([40] ++ (List.range 1023).map (· + 1)), ⟨0, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151, 730750818665451459101842416358141509827966274873], [149], [], []⟩ 0 [730750818665451459101842416358141509827966274873] [78454022903823801550692115332922867243367624296255333180938246761869965103497]
+#guard externalCodeTest 0x3b (7, 11, 5, 6, 2) 0 123669366891890069743157092924377344040037862364148951253465263693681807699 108072616621495115728666252674775380663051985687931193103493745074052254330606 [239, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 191]
+  ⟨2, [57896044618658097713354767938921374936259391147724041040112522374900539723065, 37], ⟨18, 31, 37, (-3), 7, 11⟩, [197], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨3, [23, 37], ⟨0, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151, 730750818665451459101842416358141509827966274873], [149], [], []⟩ 0 [730750818665451459101842416358141509827966274873] [123669366891890069743157092924377344040037862364148951253465263693681807699]
+#guard externalCodeTest 0x3b (0, 0, 0, 0, 0) 0 78454022903823801550692115332922867243367624296255333180938246761869965103497 108072616621495115728666252674775380663051985687931193103493745074052254330606 [128, 141, 154, 167, 180, 193, 206, 219, 232, 245, 2, 15, 28, 41, 54, 67, 80, 93, 106, 119, 132, 145, 158, 171, 184, 197, 210, 223, 236, 249, 6, 19, 32, 45, 58, 71, 84, 97, 110, 123]
+  ⟨2, [57896044618658097713354767938921374936259391147724041040112522374900539723065, 41], ⟨0, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151], [149], [], []⟩
+  ⟨3, [40, 41], ⟨0, 31, 37, (-3), 7, 11⟩, [197, 730750818665451459101842416358141509827966274873], [(131, 115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195], [(105, [107], [190, 0, 239])], [113], [169, 0, 189, 255], [151, 730750818665451459101842416358141509827966274873], [149], [], []⟩ 0 [730750818665451459101842416358141509827966274873] [78454022903823801550692115332922867243367624296255333180938246761869965103497]
+
+end CertifiedExternalCode
+
+
+section CertifiedSload
+
+open STFSpec.Vm.Instructions (Ops Handler opImplementation sload)
+
+private theorem sloadRoom_after_pop (stack tail : Stack) (word : U256)
+    (popped : stack.pop = .ok (word, tail)) : tail.size < 1024 := by
+  have bound := stack.size_le
+  rw [Stack.size_eq_length_toList, (Stack.pop_eq_ok_iff stack tail word).mp popped,
+    List.length_cons] at bound
+  rw [Stack.size_eq_length_toList]
+  omega
+
+private def sloadPopFrameReference (f : Frame) : Except (Frame × ExceptionalHalt) (U256 × Frame) :=
+  match f.stack.pop with
+  | .error error => .error (f, error)
+  | .ok (word, tail) => .ok (word, { f with stack := tail })
+
+private theorem sloadPop_error_on_nonempty (f : Frame) (error : ExceptionalHalt)
+    (nonempty : 0 < f.stack.size) (failed : f.stack.pop = .error error) : False := by
+  have empty := ((Stack.pop_eq_error_iff f.stack error).mp failed).1
+  simp [Stack.size_eq_length_toList, empty] at nonempty
+
+private def sloadPopFrame (f : Frame) : Except (Frame × ExceptionalHalt) (U256 × Frame) :=
+  if nonempty : 0 < f.stack.size then
+    match popped : f.stack.pop with
+    | .error error => False.elim (sloadPop_error_on_nonempty f error nonempty popped)
+    | .ok (word, tail) => .ok (word, { f with stack := tail })
+  else
+    sloadPopFrameReference f
+
+private theorem sloadPopFrame_eq (f : Frame) : sloadPopFrame f = sloadPopFrameReference f := by
+  unfold sloadPopFrame
+  split
+  · rename_i nonempty
+    unfold sloadPopFrameReference
+    split
+    · rename_i error failed
+      exact False.elim (sloadPop_error_on_nonempty f error nonempty failed)
+    · rename_i word tail popped
+      rw [popped]
+  · rfl
+
+private theorem sloadPoppedFrame_room (f residual : Frame) (word : U256)
+    (popped : sloadPopFrame f = .ok (word, residual)) : residual.stack.size < 1024 := by
+  rw [sloadPopFrame_eq] at popped
+  cases observed : f.stack.pop with
+  | error error => simp [sloadPopFrameReference, observed] at popped
+  | ok result =>
+    rcases result with ⟨value, tail⟩
+    have same : (value, { f with stack := tail }) = (word, residual) := by
+      apply Except.ok.inj
+      simpa only [sloadPopFrameReference, observed] using popped
+    rw [← (Prod.mk.inj same).2]
+    exact sloadRoom_after_pop f.stack tail value observed
+
+private theorem sloadPush_error_with_room (tail : Stack) (word : U256) (room : tail.size < 1024)
+    (error : ExceptionalHalt) (failed : tail.push word = .error error) : False :=
+  (Nat.ne_of_lt room) ((Stack.push_eq_error_iff tail word error).mp failed).1
+
+private def sloadPushLoaded (tail : Stack) (word : U256) (room : tail.size < 1024) : Stack :=
+  match pushed : tail.push word with
+  | .ok stack => stack
+  | .error error => False.elim (sloadPush_error_with_room tail word room error pushed)
+
+private theorem sloadPushLoaded_actual (tail : Stack) (word : U256) (room : tail.size < 1024) :
+    tail.push word = .ok (sloadPushLoaded tail word room) := by
+  unfold sloadPushLoaded
+  split
+  · rename_i stack pushed
+    exact pushed
+  · rename_i error failed
+    exact False.elim (sloadPush_error_with_room tail word room error failed)
+
+private def sloadPaidResult (ctx : FrameCtx) (f : Frame) (room : f.stack.size < 1024)
+    (slots : SlotSet) (meter : GasMeter) (value : U256) : StepResult ctx :=
+  match f with
+  | ⟨pc, stack, memory, _, logs, deleted, returnData, addresses, _⟩ =>
+    .continue ⟨pc + 1, sloadPushLoaded stack value room, memory, meter, logs, deleted,
+      returnData, addresses, slots⟩
+
+private theorem sloadPaidResult_eq (ctx : FrameCtx) (f : Frame) (room : f.stack.size < 1024)
+    (slots : SlotSet) (meter : GasMeter) (value : U256) :
+    sloadPaidResult ctx f room slots meter value =
+      .continue { f with
+        pc := f.pc + 1
+        stack := sloadPushLoaded f.stack value room
+        gasMeter := meter
+        accessedStorageKeys := slots } := by
+  cases f
+  rfl
+
+private def sloadWarmAndPrice (cfg : VmConfig) (warm : SlotSet) (slot : Address × Bytes32) :
+    SlotSet × Nat :=
+  if slot ∈ warm then (warm, cfg.costs.warmAccess)
+  else (warm.insert slot, cfg.costs.coldStorageAccess)
+
+private def sloadLoadAfterPop {m : Type → Type} [Monad m] (ctx : FrameCtx) (f : Frame)
+    (word : U256) (room : f.stack.size < 1024) : VmM m (StepResult ctx) :=
+  let key := word.toBeBytes32
+  let (slots, price) := sloadWarmAndPrice ctx.config f.accessedStorageKeys (ctx.currentTarget, key)
+  match chargeGas f.gasMeter price with
+  | .error error => pure (.halt { f with accessedStorageKeys := slots } error)
+  | .ok meter => do
+    let value ← liftState (getStorage ctx.currentTarget key)
+    pure (sloadPaidResult ctx f room slots meter value)
+
+/-- Pop the slot word, charge for its original warmth, then read current storage.
+EELS `src/ethereum/forks/amsterdam/vm/instructions/storage.py:37–65` at the pin. -/
+private def sloadPublicShape {m : Type → Type} [Monad m] : Handler m := fun ctx f ↦
+  match popped : sloadPopFrame f with
+  | .error (residual, error) => pure (.halt residual error)
+  | .ok (word, residual) => sloadLoadAfterPop ctx residual word (sloadPoppedFrame_room f residual word popped)
+
+private theorem sloadPublicShapeExact {m : Type → Type} [Monad m] :
+    (sload : Handler m) = sloadPublicShape := rfl
+
+
+private theorem sloadReachedPopMeter (opening : Frame) :
+    match sloadPopFrame opening with
+    | .error (residual, _) | .ok (_, residual) => residual.gasMeter = opening.gasMeter := by
+  rw [sloadPopFrame_eq]
+  cases observed : opening.stack.pop with
+  | error fault => simp only [sloadPopFrameReference, observed]
+  | ok pair =>
+    rcases pair with ⟨word, stack⟩
+    simp only [sloadPopFrameReference, observed]
+
+private theorem sloadPaidMeter (before paid : GasMeter) (price : Nat)
+    (charged : chargeGas before price = .ok paid) :
+    paid.stateGasBaseline = before.stateGasBaseline ∧
+      paid.stateGasCommittedSpill = before.stateGasCommittedSpill := by
+  unfold chargeGas at charged
+  split at charged
+  · contradiction
+  · cases charged
+    exact ⟨rfl, rfl⟩
+
+@[inline] private def sloadCertifiedAfterPop {m : Type → Type} [Monad m] (ctx : FrameCtx)
+    (opening residual : Frame) (same : residual.gasMeter = opening.gasMeter)
+    (word : U256) (room : residual.stack.size < 1024) :
+    VmM m {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  let key := word.toBeBytes32
+  let (slots, price) := sloadWarmAndPrice ctx.config residual.accessedStorageKeys (ctx.currentTarget, key)
+  match charged : chargeGas residual.gasMeter price with
+  | .error error => pure ⟨.halt { residual with accessedStorageKeys := slots } error,
+      ⟨congrArg GasMeter.stateGasBaseline same, congrArg GasMeter.stateGasCommittedSpill same⟩⟩
+  | .ok meter => do
+    let value ← liftState (getStorage ctx.currentTarget key)
+    let kept := sloadPaidMeter residual.gasMeter meter price charged
+    let reached := sloadPaidResult ctx residual room slots meter value
+    have coords : OpcodeCoordinates opening reached := by
+      change OpcodeCoordinates opening (sloadPaidResult ctx residual room slots meter value)
+      rw [sloadPaidResult_eq]
+      exact ⟨kept.1.trans (congrArg GasMeter.stateGasBaseline same),
+        kept.2.trans (congrArg GasMeter.stateGasCommittedSpill same)⟩
+    pure ⟨reached, coords⟩
+
+private theorem sloadCertifiedAfterPop_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening residual : Frame) (same : residual.gasMeter = opening.gasMeter)
+    (word : U256) (room : residual.stack.size < 1024) :
+    Subtype.val <$> sloadCertifiedAfterPop (m := m) ctx opening residual same word room =
+      sloadLoadAfterPop ctx residual word room := by
+  unfold sloadCertifiedAfterPop sloadLoadAfterPop
+  generalize selected : sloadWarmAndPrice ctx.config residual.accessedStorageKeys
+    (ctx.currentTarget, word.toBeBytes32) = rates
+  rcases rates with ⟨slots, tariff⟩
+  dsimp only
+  split
+  · rename_i fault charged
+    conv => rhs; rw [charged]
+    simp only [map_pure]
+  · rename_i meter charged
+    conv => rhs; rw [charged]
+    simp only [map_bind, map_pure]
+
+private def sloadCertifiedLoadBody {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
+    VmM m {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  match popped : sloadPopFrame opening with
+  | .error (residual, fault) =>
+    have same : residual.gasMeter = opening.gasMeter := by
+      simpa only [popped] using sloadReachedPopMeter opening
+    pure ⟨.halt residual fault,
+      ⟨congrArg GasMeter.stateGasBaseline same, congrArg GasMeter.stateGasCommittedSpill same⟩⟩
+  | .ok (word, residual) =>
+    have same : residual.gasMeter = opening.gasMeter := by
+      simpa only [popped] using sloadReachedPopMeter opening
+    sloadCertifiedAfterPop ctx opening residual same word (sloadPoppedFrame_room opening residual word popped)
+
+/-- The selected action can transfer ownership at fetch time, then execute with the supplied world. -/
+private def sloadCertifiedLoad {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
+    VmM m {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  fun world ↦ (sloadCertifiedLoadBody ctx opening).run world
+
+private theorem sloadCertifiedLoadErases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> sloadCertifiedLoad (m := m) ctx opening = sload ctx opening := by
+  change Subtype.val <$> sloadCertifiedLoadBody (m := m) ctx opening = sload ctx opening
+  rw [sloadPublicShapeExact]
+  unfold sloadCertifiedLoadBody sloadPublicShape
+  split
+  · simp only [map_pure]
+  · exact sloadCertifiedAfterPop_erases _ _ _ _ _ _
+
+private theorem sloadCertifiedLoadRun {σ : Type} (ctx : FrameCtx) (opening : Frame)
+    (original : VmWorld (StateM σ)) (cache : σ) :
+    (((sload ctx opening).run original).run).run cache =
+      let (reply, reachedCache) := ((((sloadCertifiedLoad ctx opening).run original).run).run cache)
+      (reply.map fun (result, reachedWorld) => (result.val, reachedWorld), reachedCache) := by
+  have erased := (congrArg (fun action : VmM (StateM σ) (StepResult ctx) =>
+    (((action.run original).run).run cache)) (sloadCertifiedLoadErases (m := StateM σ) ctx opening)).symm
+  simp only [StateT.run_map, ExceptT.run_map] at erased
+  cases observed : ((((sloadCertifiedLoad ctx opening).run original).run).run cache) with
+  | mk reply outside =>
+    rw [observed] at erased
+    exact erased
+
+
+private def sloadOverrides {m : Type → Type} [Monad m] : PartialCertifiedInstruction m
+  | .sload, ctx, opening => some (sloadCertifiedLoad ctx opening)
+  | other, ctx, opening => externalCodeOverrides other ctx opening
+
+private theorem sloadOverrideDomain {m : Type → Type} [Monad m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    (sloadOverrides (m := m) op ctx opening).isSome =
+      ((externalCodeOverrides (m := m) op ctx opening).isSome || op.toByte == 0x54) := by
+  cases op <;> rfl
+
+private theorem sloadOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame)
+    (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
+    (found : sloadOverrides op ctx opening = some action) :
+    Subtype.val <$> action = opImplementation op ctx opening := by
+  cases op <;> try exact externalCodeOverrides_erases _ _ _ _ found
+  simp only [sloadOverrides, Option.some.injEq] at found
+  subst action
+  exact sloadCertifiedLoadErases ctx opening
+
+private theorem sloadFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m)
+    (otherwise : ∀ op ctx opening, sloadOverrides (m := m) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> (fetchCertifiedOpcode
+      (overrideCertifiedInstruction sloadOverrides fallback) ctx opening) = step ctx opening :=
+  fetchCertifiedOpcode_erases _
+    (overrideCertifiedInstruction_erases sloadOverrides fallback sloadOverrides_erases otherwise)
+    ctx opening
+
+private theorem sloadFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
+    (fallback : CertifiedInstruction (StateM σ))
+    (otherwise : ∀ op ctx opening, sloadOverrides (m := StateM σ) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
+    (((step ctx opening).run world).run).run cache =
+      let (reply, reachedCache) := ((((fetchCertifiedOpcode
+        (overrideCertifiedInstruction sloadOverrides fallback) ctx opening).run world).run).run cache)
+      (reply.map fun (result, reachedWorld) => (eraseOpcode result, reachedWorld), reachedCache) := by
+  have same := (congrArg (fun action : VmM (StateM σ) (StepResult ctx) =>
+    (((action.run world).run).run cache)) (sloadFetchErases fallback otherwise ctx opening)).symm
+  simp only [StateT.run_map, ExceptT.run_map] at same
+  cases reached : ((((fetchCertifiedOpcode
+      (overrideCertifiedInstruction sloadOverrides fallback) ctx opening).run world).run).run cache) with
+  | mk reply outside =>
+    rw [reached] at same
+    exact same
+
+private def storageWordOverrideCount : Nat :=
+  let ctx := pushTestContext []
+  let opening := jumpTestFrame 0 Stack.empty
+  ((List.range 256).filter fun byte =>
+    ((Ops.ofByte? (UInt8.ofNat byte)).bind fun op =>
+      sloadOverrides (m := Probe) op ctx opening).isSome).length
+
+#guard storageWordOverrideCount == 127
+
+end CertifiedSload
+
 end STFSpec.Vm.Runner.Internal
