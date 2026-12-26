@@ -491,6 +491,9 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 | `src/ethereum/forks/amsterdam/vm/instructions/control_flow.py:101–122,125–146` at `59c1473d` | The same private checked word producers | PC converts the opening PC after payment. GAS converts the paid execution balance. A failed conversion uses the opcode's own site. Success pushes the full word before advancing PC. |
 | `src/ethereum/forks/amsterdam/vm/instructions/memory.py:142–175` at `59c1473d` | Private `mcopyOverrides` and `certifyMcopy` in the same module | MCOPY pops destination, source and length, quotes both windows and pays before expansion. The paid copy takes its source from the expanded memory snapshot. |
 | `src/ethereum/forks/amsterdam/vm/instructions/keccak.py:26–62` at `59c1473d` | Private `keccakOverrides` and `certifyKeccak` in the same module | KECCAK pops offset and length, pays, expands and reads the exact memory window. The single query supplies the digest word. The action pushes that word before advancing PC. |
+| `src/ethereum/forks/amsterdam/vm/instructions/storage.py:68–161` and `src/ethereum/forks/amsterdam/state_tracker.py:457–481` at `59c1473d` | Private `sstoreOverrides` in `STFSpec/Vm/Runner/MessageDispatch.lean` | SSTORE checks static mode, pops the slot and value, and checks the sentry before warming the slot and reading storage. The certificate retains the reached reads and refund and credit changes. The write guard and write follow both debits. |
+| `src/ethereum/forks/amsterdam/vm/instructions/memory.py:26–54,57–86,89–116` at `59c1473d` | Private `memoryWordOverrides` and `certifyMemoryWord` in the same module | MLOAD, MSTORE and MSTORE8 keep the reached stack after a failed payment. A paid load uses the exact expanded window. Paid stores write 32 bytes or the low byte, respectively. Success advances the PC. |
+| `src/ethereum/forks/amsterdam/vm/instructions/system.py:706–778` at `59c1473d` | Private `selfdestructOverrides` and `certifySelfdestruct` in the same module | SELFDESTRUCT checks static mode and the stack before the sentry. The reached liveness and origin reads determine the creation charge. The sweep follows both debits and carries the resulting log and deletion registration. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:339–392,414–469` and `src/ethereum/forks/amsterdam/vm/instructions/system.py:133–185,402–462` | Private `runExplicitBudgetFrame`, `runExplicitBudgetCall` and `runExplicitBudgetCreation` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Run a supplied certified fetch with an explicit budget. A continuing frame and a resumed parent use the remaining parent fuel. The reached ordinary child fetch starts with a fresh budget from its entry meter. CALL uses the selected precompile result or ordinary message settlement. CREATE uses the prepared init frame, inner settlement and outer deposit or rollback before parent resume. The fetch certifies preservation of baseline and committed spill and provides the reached CALL copied-window proof. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:261–321,339–392,414–469` | Private `explicitBudgetTopExecution` and `explicitBudgetTop` in the same module | Supply frame execution to the checked top router. Calculate its first budget from the reached opening meter and forward its terminal baseline equality to the projector. The checked router retains its existing preparation, settlement and failure routing. |
 
@@ -603,6 +606,11 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   cover paid conversion faults, the paid BLOBBASEFEE zero divisor, overlapping
   memory windows and the exact KECCAK query. The same-file selector guards
   check that each producer adds only its own opcode bytes.
+
+- **SSTORE, memory words and SELFDESTRUCT.** The standalone instruction
+  controls exercise the ordered reads and write, the reached stack and memory
+  effects, and the separate SELFDESTRUCT payment and observation failures.
+  The selector guards check that each stage adds only its own opcode bytes.
 
 - **Private scheduler.** Same-file controls supply terminal, next and CALL
   actions and record the depth, PC and six meter fields for each fetch.
@@ -1357,6 +1365,15 @@ spill on every returned step. Erasing each fetched certificate yields the
 raw action with the same reached world and outer cache under the fallback
 agreement.
 
+**Private SSTORE, memory-word and SELFDESTRUCT producers (supplied).**
+The SSTORE certificate retains the reached transaction and paid meter.
+Each memory-word certificate keeps the actual stack and memory returned by
+its standalone handler. A returned SELFDESTRUCT result is a stop or halt
+whose gas potential is bounded by the opening gas potential. These results
+retain the opening baseline and committed spill. Erasure of the fetched
+certificate preserves the raw action, reached world and outer cache under
+the fallback agreement.
+
 **Private scheduler for a certified fetch (supplied).** The fetch certifies
 that each terminal, continuing or held frame retains its opening baseline and
 committed spill. A CALL suspension also carries strict depth, stack room and a
@@ -1870,8 +1887,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   SELFBALANCE, EXTCODEHASH and EXTCODESIZE, including reached ancestor and
   State effects. SLOAD has the same fetch proof for its reached storage
   read and warmth. The private fetch also covers GASPRICE, NUMBER, GASLIMIT,
-  BASEFEE, BLOBBASEFEE, PC, GAS, MCOPY and KECCAK. Bind the remaining
-  instruction proofs and prove the
+  BASEFEE, BLOBBASEFEE, PC, GAS, MCOPY and KECCAK. It also covers SSTORE,
+  MLOAD, MSTORE, MSTORE8 and SELFDESTRUCT. Bind the remaining instruction
+  proofs and prove the
   pinned ordinary and system caller
   projections with the reached reads and restored State. Q137 specifies
   the returned set at the call boundary.
