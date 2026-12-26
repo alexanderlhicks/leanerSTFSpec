@@ -1482,8 +1482,15 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   ADDRESS, ORIGIN, CALLER, CALLVALUE, COINBASE, TIMESTAMP, PREVRANDAO, CHAINID
   and SLOTNUM. BALANCE has the same private fetch proof, including its
   paid account read. RETURN and REVERT have private fetch proofs for the
-  ordered pops, Q92 charges and terminal output. Bind the remaining
-  instruction proofs and prove the pinned ordinary and system caller
+  ordered pops, Q92 charges and terminal output. CALLDATASIZE, CODESIZE,
+  RETURNDATASIZE and MSIZE have private fetch proofs for the Q94 and Q130
+  paid size words. TLOAD and TSTORE have private fetch proofs for the
+  ordered pops, payment and transient State action. CALLDATALOAD and
+  CALLDATACOPY have private fetch proofs for the paid padded reads and the
+  admitted copy. CODECOPY and RETURNDATACOPY have private fetch proofs
+  for ordered pops, payment, the respective source windows and the reached
+  copy or bounds fault. Bind the remaining instruction proofs and prove the
+  pinned ordinary and system caller
   projections with the reached reads and restored State. Q137 specifies
   the returned set at the call boundary.
 

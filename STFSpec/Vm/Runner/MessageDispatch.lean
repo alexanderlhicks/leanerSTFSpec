@@ -7727,4 +7727,1409 @@ private def terminalMemoryMaxWord : Nat := 2 ^ 256 - 1
 
 end CertifiedTerminalMemory
 
+private def deferCertifiedOpcode {m : Type → Type} [Monad m] {ctx : FrameCtx}
+    (opening : Frame) (produce : (frame : Frame) → {result : StepResult ctx // OpcodeCoordinates frame result}) :
+    VmM m {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  fun world ↦ pure (produce opening, world)
+
+private theorem deferCertifiedOpcode_eq {m : Type → Type} [Monad m] {ctx : FrameCtx}
+    (opening : Frame) (produce : (frame : Frame) → {result : StepResult ctx // OpcodeCoordinates frame result}) :
+    deferCertifiedOpcode (m := m) opening produce = pure (produce opening) := rfl
+
+section CertifiedSizeWords
+
+open STFSpec.Vm.Instructions (Ops Handler opImplementation calldatasize codesize returndatasize msize)
+
+private inductive SizeWordOp where
+  | calldatasize | codesize | returndatasize | msize
+
+private def sizeWordOp : Ops → Option SizeWordOp
+  | .calldatasize => some .calldatasize
+  | .codesize => some .codesize
+  | .returndatasize => some .returndatasize
+  | .msize => some .msize
+  | _ => none
+
+private def sizeWordPrice (ctx : FrameCtx) : SizeWordOp → Nat
+  | .calldatasize => ctx.config.costs.opcodeCallDataSize
+  | .codesize => ctx.config.costs.opcodeCodeSize
+  | .returndatasize => ctx.config.costs.opcodeReturnDataSize
+  | .msize => ctx.config.costs.opcodeMsize
+
+private def sizeWordCount (ctx : FrameCtx) (opening : Frame) : SizeWordOp → Nat
+  | .calldatasize => ctx.callData.size
+  | .codesize => ctx.code.size
+  | .returndatasize => opening.returnData.size
+  | .msize => opening.memory.size
+
+private def sizeWordHandler {m : Type → Type} [Monad m] : SizeWordOp → Handler m
+  | .calldatasize => calldatasize
+  | .codesize => codesize
+  | .returndatasize => returndatasize
+  | .msize => msize
+
+/-- Charge the selected execution price, then push the modular byte count. -/
+private def sizeWordResult (selected : SizeWordOp) (ctx : FrameCtx) (opening : Frame) : StepResult ctx :=
+  match chargeGas opening.gasMeter (sizeWordPrice ctx selected) with
+  | .error fault => .halt opening fault
+  | .ok meter =>
+    let paid := { opening with gasMeter := meter }
+    let word := U256.ofNat (sizeWordCount ctx opening selected)
+    if full : paid.stack.size = 1024 then
+      .halt paid .stackOverflow
+    else
+      match pushed : paid.stack.push word with
+      | .error fault => False.elim (full ((Stack.push_eq_error_iff paid.stack word fault).mp pushed).1)
+      | .ok stack => .continue { paid with stack, pc := paid.pc + 1 }
+
+private theorem sizeWordResult_coordinates (selected : SizeWordOp) (ctx : FrameCtx) (opening : Frame) :
+    OpcodeCoordinates opening (sizeWordResult selected ctx opening) := by
+  unfold sizeWordResult
+  split
+  · exact ⟨rfl, rfl⟩
+  · rename_i meter charged
+    have same := (certifiedPushCharge _ _ _ charged).2
+    have baseline := congrArg GasMeter.stateGasBaseline same
+    have committed := congrArg GasMeter.stateGasCommittedSpill same
+    dsimp only
+    split
+    · exact ⟨baseline, committed⟩
+    · rename_i full
+      split
+      · rename_i fault pushed
+        exact False.elim (full ((Stack.push_eq_error_iff _ _ fault).mp pushed).1)
+      · exact ⟨baseline, committed⟩
+
+private def certifySizeWord (selected : SizeWordOp) (ctx : FrameCtx) (opening : Frame) :
+    {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  ⟨sizeWordResult selected ctx opening, sizeWordResult_coordinates selected ctx opening⟩
+
+private theorem certifySizeWord_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (selected : SizeWordOp) (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> (pure (certifySizeWord selected ctx opening) : VmM m _) =
+      sizeWordHandler selected ctx opening := by
+  rw [map_pure]
+  cases selected <;> rfl
+
+private theorem sizeWordOp_action {m : Type → Type} [Monad m] [KeccakQuery m]
+    (op : Ops) (selected : SizeWordOp) (ctx : FrameCtx) (opening : Frame)
+    (found : sizeWordOp op = some selected) :
+    opImplementation (m := m) op ctx opening = sizeWordHandler selected ctx opening := by
+  cases op <;> simp only [sizeWordOp] at found <;> cases found <;> rfl
+
+/-- Add the four byte-size words to the owner-local overrides. -/
+private def sizeWordOverrides {m : Type → Type} [Monad m] : PartialCertifiedInstruction m :=
+  fun op ctx opening ↦
+    match sizeWordOp op with
+    | some selected => some (deferCertifiedOpcode opening (certifySizeWord selected ctx))
+    | none => terminalMemoryOverrides op ctx opening
+
+private theorem sizeWordOverrideDomain {m : Type → Type} [Monad m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    (sizeWordOverrides (m := m) op ctx opening).isSome =
+      ((terminalMemoryOverrides (m := m) op ctx opening).isSome ||
+        [0x36, 0x38, 0x3d, 0x59].contains op.toByte) := by
+  cases op <;> rfl
+
+private theorem sizeWordOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame)
+    (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
+    (found : sizeWordOverrides op ctx opening = some action) :
+    Subtype.val <$> action = opImplementation op ctx opening := by
+  cases selected : sizeWordOp op with
+  | none =>
+    exact terminalMemoryOverrides_erases op ctx opening action
+      (by simpa only [sizeWordOverrides, selected] using found)
+  | some chosen =>
+    simp only [sizeWordOverrides, selected, Option.some.injEq] at found
+    rw [← found, deferCertifiedOpcode_eq, certifySizeWord_erases,
+      sizeWordOp_action op chosen ctx opening selected]
+
+private theorem sizeWordFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m)
+    (otherwise : ∀ op ctx opening, sizeWordOverrides (m := m) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> (fetchCertifiedOpcode
+      (overrideCertifiedInstruction sizeWordOverrides fallback) ctx opening) = step ctx opening :=
+  fetchCertifiedOpcode_erases _
+    (overrideCertifiedInstruction_erases sizeWordOverrides fallback sizeWordOverrides_erases otherwise)
+    ctx opening
+
+private theorem sizeWordFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
+    (fallback : CertifiedInstruction (StateM σ))
+    (otherwise : ∀ op ctx opening, sizeWordOverrides (m := StateM σ) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
+    (((step ctx opening).run world).run).run cache =
+      let (reply, reachedCache) := ((((fetchCertifiedOpcode
+        (overrideCertifiedInstruction sizeWordOverrides fallback) ctx opening).run world).run).run cache)
+      (reply.map fun (result, reachedWorld) => (eraseOpcode result, reachedWorld), reachedCache) := by
+  have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) =>
+    (((action.run world).run).run cache)) (sizeWordFetchErases fallback otherwise ctx opening)
+  simp only [StateT.run_map, ExceptT.run_map] at run
+  exact run.symm
+
+private def sizeWordPayment {ctx : FrameCtx} (opening : Frame) (price : Nat) : StepResult ctx → Prop
+  | .continue reached => reached.gasMeter.phi + price = opening.gasMeter.phi
+  | .halt reached _ => reached.gasMeter.phi ≤ opening.gasMeter.phi
+  | _ => False
+
+private theorem sizeWordResult_pays (selected : SizeWordOp) (ctx : FrameCtx) (opening : Frame) :
+    sizeWordPayment opening (sizeWordPrice ctx selected) (sizeWordResult selected ctx opening) := by
+  unfold sizeWordResult
+  split
+  · exact Nat.le_refl _
+  · rename_i meter charged
+    have paid := chargeGas_phi _ _ _ charged
+    dsimp only
+    split
+    · exact Nat.le_trans (Nat.le_add_right _ _) (Nat.le_of_eq paid)
+    · rename_i full
+      split
+      · rename_i fault pushed
+        exact False.elim (full ((Stack.push_eq_error_iff _ _ fault).mp pushed).1)
+      · exact paid
+
+private local instance : KeccakQuery Probe where
+  keccak _ := pure HashConsts.literals.emptyCodeHash
+
+private def checkSizeWordFetch (code callData : List UInt8) (prices : Nat × Nat × Nat × Nat)
+    (blank : Bool) (depth pc gas tag reachedPc remaining : Nat) (pushed : Option Nat) : Bool := Id.run do
+  let base := pushTestContext code
+  let (callPrice, codePrice, returnPrice, memoryPrice) := prices
+  let ctx := { base with
+    callData := Bytes.ofList callData
+    config.costs.opcodeCallDataSize := callPrice
+    config.costs.opcodeCodeSize := codePrice
+    config.costs.opcodeReturnDataSize := returnPrice
+    config.costs.opcodeMsize := memoryPrice }
+  let words := contextTestWords depth
+  let opening := { jumpTestFrame gas (pushTestStack words) with
+    pc
+    memory := if blank then Memory.empty else terminalMemoryTestMemory
+    returnData := if blank then Bytes.empty else Bytes.ofList [0, 0x80, 0xff]
+    gasMeter := ⟨gas, 89, 2^256 + 31, -59, 97, 2^256 + 103⟩ }
+  let expectedStack := pushTestStack (pushed.elim words (· :: words))
+  let target := { opening with pc := reachedPc, gasMeter.gasLeft := remaining, stack := expectedStack }
+  let world := testInitial 20
+  let cache := [([0xff], meterFields opening.gasMeter)]
+  let certified := fetchCertifiedOpcode
+    (overrideCertifiedInstruction sizeWordOverrides (overrideProbe true))
+  let (reply, reachedCache) := (((certified ctx opening).run world).run).run cache
+  let (raw, rawCache) := (((step ctx opening).run world).run).run cache
+  match reply, raw with
+  | .ok (selected, after), .ok (result, rawWorld) =>
+    let expected := some (tag, jumpTestFrameModel target)
+    fixedStackTestModel (eraseOpcode selected) == expected &&
+      fixedStackTestModel result == expected &&
+      jumpTestWorldModel after == jumpTestWorldModel world &&
+      jumpTestWorldModel rawWorld == jumpTestWorldModel world &&
+      reachedCache == cache && rawCache == cache
+  | _, _ => false
+
+private def checkSizeWordFallback : Bool := Id.run do
+  let ctx := pushTestContext [0x43]
+  let opening := jumpTestFrame 19 Stack.empty
+  let initial := testInitial 20
+  let run (fault : Bool) := fetchCertifiedOpcode (overrideCertifiedInstruction sizeWordOverrides (overrideProbe fault))
+  let cache := [([0xff], meterFields opening.gasMeter)]
+  let reached := cache ++ [([0, 0], meterFields opening.gasMeter)]
+  let (success, successCache) := ((((run false) ctx opening).run initial).run).run cache
+  let (failure, failureCache) := ((((run true) ctx opening).run initial).run).run cache
+  match success, failure with
+  | .ok (selected, after), .error (.u256Overflow .refundCounter) =>
+    pushTestModel (eraseOpcode selected) == some (3, jumpTestFrameModel opening, [0x43]) &&
+      jumpTestWorldModel after == jumpTestWorldModel initial && successCache == reached && failureCache == reached
+  | _, _ => false
+
+private def sizeWordOverrideCount : Nat :=
+  let ctx := pushTestContext []
+  let opening := jumpTestFrame 0 Stack.empty
+  ((List.range 256).filter fun byte =>
+    ((Ops.ofByte? (UInt8.ofNat byte)).bind fun op => sizeWordOverrides (m := Probe) op ctx opening).isSome).length
+
+#guard sizeWordOverrideCount == 115
+#guard checkSizeWordFallback
+#guard (U256.ofNat (2^256 + 5)).toNat == 5
+
+#guard checkSizeWordFetch [0, 91, 54, 254, 80] [0, 128, 255, 17, 34, 51, 68] (2, 2, 2, 2) false
+  0 2 2 0 3 0 (some 7)
+#guard checkSizeWordFetch [0, 91, 54, 254, 80] [0, 128, 255, 17, 34, 51, 68] (2, 2, 2, 2) false
+  2 2 1 1 2 1 none
+#guard checkSizeWordFetch [0, 91, 54, 254, 80] [0, 128, 255, 17, 34, 51, 68] (2, 2, 2, 2) false
+  1023 2 9 0 3 7 (some 7)
+#guard checkSizeWordFetch [0, 91, 54, 254, 80] [0, 128, 255, 17, 34, 51, 68] (2, 2, 2, 2) false
+  1024 2 5 3 2 3 none
+#guard checkSizeWordFetch [0, 91, 54, 254, 80] [0, 128, 255, 17, 34, 51, 68] (2, 2, 2, 2) false
+  1024 2 0 1 2 0 none
+#guard checkSizeWordFetch [54] [] (2, 2, 2, 2) true
+  3 0 2 0 1 0 (some 0)
+#guard checkSizeWordFetch [0, 91, 54, 254, 80] [0, 128, 255, 17, 34, 51, 68] (3, 5, 7, 115792089237316195423570985008687907853269984665640564039457584007913129639947) false
+  2 2 3 0 3 0 (some 7)
+#guard checkSizeWordFetch [0, 91, 54, 254, 80] [0, 128, 255, 17, 34, 51, 68] (0, 5, 7, 115792089237316195423570985008687907853269984665640564039457584007913129639947) false
+  3 2 0 0 3 0 (some 7)
+#guard checkSizeWordFetch [0, 91, 56, 254, 80] [0, 128, 255, 17, 34, 51, 68] (2, 2, 2, 2) false
+  0 2 2 0 3 0 (some 5)
+#guard checkSizeWordFetch [0, 91, 56, 254, 80] [0, 128, 255, 17, 34, 51, 68] (2, 2, 2, 2) false
+  2 2 1 1 2 1 none
+#guard checkSizeWordFetch [0, 91, 56, 254, 80] [0, 128, 255, 17, 34, 51, 68] (2, 2, 2, 2) false
+  1023 2 9 0 3 7 (some 5)
+#guard checkSizeWordFetch [0, 91, 56, 254, 80] [0, 128, 255, 17, 34, 51, 68] (2, 2, 2, 2) false
+  1024 2 5 3 2 3 none
+#guard checkSizeWordFetch [0, 91, 56, 254, 80] [0, 128, 255, 17, 34, 51, 68] (2, 2, 2, 2) false
+  1024 2 0 1 2 0 none
+#guard checkSizeWordFetch [56] [] (2, 2, 2, 2) true
+  3 0 2 0 1 0 (some 1)
+#guard checkSizeWordFetch [0, 91, 56, 254, 80] [0, 128, 255, 17, 34, 51, 68] (3, 5, 7, 115792089237316195423570985008687907853269984665640564039457584007913129639947) false
+  2 2 5 0 3 0 (some 5)
+#guard checkSizeWordFetch [0, 91, 56, 254, 80] [0, 128, 255, 17, 34, 51, 68] (3, 0, 7, 115792089237316195423570985008687907853269984665640564039457584007913129639947) false
+  3 2 0 0 3 0 (some 5)
+#guard checkSizeWordFetch [0, 91, 61, 254, 80] [0, 128, 255, 17, 34, 51, 68] (2, 2, 2, 2) false
+  0 2 2 0 3 0 (some 3)
+#guard checkSizeWordFetch [0, 91, 61, 254, 80] [0, 128, 255, 17, 34, 51, 68] (2, 2, 2, 2) false
+  2 2 1 1 2 1 none
+#guard checkSizeWordFetch [0, 91, 61, 254, 80] [0, 128, 255, 17, 34, 51, 68] (2, 2, 2, 2) false
+  1023 2 9 0 3 7 (some 3)
+#guard checkSizeWordFetch [0, 91, 61, 254, 80] [0, 128, 255, 17, 34, 51, 68] (2, 2, 2, 2) false
+  1024 2 5 3 2 3 none
+#guard checkSizeWordFetch [0, 91, 61, 254, 80] [0, 128, 255, 17, 34, 51, 68] (2, 2, 2, 2) false
+  1024 2 0 1 2 0 none
+#guard checkSizeWordFetch [61] [] (2, 2, 2, 2) true
+  3 0 2 0 1 0 (some 0)
+#guard checkSizeWordFetch [0, 91, 61, 254, 80] [0, 128, 255, 17, 34, 51, 68] (3, 5, 7, 115792089237316195423570985008687907853269984665640564039457584007913129639947) false
+  2 2 7 0 3 0 (some 3)
+#guard checkSizeWordFetch [0, 91, 61, 254, 80] [0, 128, 255, 17, 34, 51, 68] (3, 5, 0, 115792089237316195423570985008687907853269984665640564039457584007913129639947) false
+  3 2 0 0 3 0 (some 3)
+#guard checkSizeWordFetch [0, 91, 89, 254, 80] [0, 128, 255, 17, 34, 51, 68] (2, 2, 2, 2) false
+  0 2 2 0 3 0 (some 32)
+#guard checkSizeWordFetch [0, 91, 89, 254, 80] [0, 128, 255, 17, 34, 51, 68] (2, 2, 2, 2) false
+  2 2 1 1 2 1 none
+#guard checkSizeWordFetch [0, 91, 89, 254, 80] [0, 128, 255, 17, 34, 51, 68] (2, 2, 2, 2) false
+  1023 2 9 0 3 7 (some 32)
+#guard checkSizeWordFetch [0, 91, 89, 254, 80] [0, 128, 255, 17, 34, 51, 68] (2, 2, 2, 2) false
+  1024 2 5 3 2 3 none
+#guard checkSizeWordFetch [0, 91, 89, 254, 80] [0, 128, 255, 17, 34, 51, 68] (2, 2, 2, 2) false
+  1024 2 0 1 2 0 none
+#guard checkSizeWordFetch [89] [] (2, 2, 2, 2) true
+  3 0 2 0 1 0 (some 0)
+#guard checkSizeWordFetch [0, 91, 89, 254, 80] [0, 128, 255, 17, 34, 51, 68] (3, 5, 7, 115792089237316195423570985008687907853269984665640564039457584007913129639947) false
+  2 2 115792089237316195423570985008687907853269984665640564039457584007913129639947 0 3 0 (some 32)
+#guard checkSizeWordFetch [0, 91, 89, 254, 80] [0, 128, 255, 17, 34, 51, 68] (3, 5, 7, 0) false
+  3 2 0 0 3 0 (some 32)
+
+end CertifiedSizeWords
+
+
+section CertifiedTransientStorage
+
+open STFSpec.Vm.Instructions (Ops Handler opImplementation tload tstore)
+
+private theorem transientPopEmpty (stack : Stack) (empty : stack.size = 0) :
+    stack.pop = .error .stackUnderflow := by
+  rw [Stack.size_eq_length_toList] at empty
+  exact (Stack.pop_eq_error_iff stack .stackUnderflow).mpr ⟨List.length_eq_zero_iff.mp empty, rfl⟩
+
+private theorem transientPopNonempty (stack : Stack) (fault : ExceptionalHalt)
+    (nonempty : stack.size ≠ 0) (popped : stack.pop = .error fault) : False := by
+  have empty := ((Stack.pop_eq_error_iff stack fault).mp popped).1
+  apply nonempty
+  simp [Stack.size_eq_length_toList, empty]
+
+/-- Read the current account's transient slot after charging for the reached pop. -/
+private def certifyTransientLoad {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
+    VmM m {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  if empty : opening.stack.size = 0 then
+    pure ⟨.halt opening .stackUnderflow, ⟨rfl, rfl⟩⟩
+  else
+    match popped : opening.stack.pop with
+    | .error fault => False.elim (transientPopNonempty opening.stack fault empty popped)
+    | .ok (key, stack) =>
+      let entered := { opening with stack }
+      match charged : chargeGas opening.gasMeter ctx.config.costs.opcodeTload with
+      | .error fault => pure ⟨.halt entered fault, ⟨rfl, rfl⟩⟩
+      | .ok meter => do
+        let value ← liftState (getTransientStorage ctx.currentTarget key.toBeBytes32)
+        let stack := balancePush stack (balancePushRoom _ _ _ popped) value
+        have same := (certifiedPushCharge _ _ _ charged).2
+        have baseline := congrArg GasMeter.stateGasBaseline same
+        have committed := congrArg GasMeter.stateGasCommittedSpill same
+        pure ⟨.continue { entered with stack, pc := opening.pc + 1, gasMeter := meter },
+          ⟨baseline, committed⟩⟩
+
+/-- Reject static execution, then pop the key and value before payment and the write. -/
+private def certifyTransientStore {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
+    VmM m {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  if ctx.isStatic then
+    pure ⟨.halt opening .writeInStaticContext, ⟨rfl, rfl⟩⟩
+  else if empty : opening.stack.size = 0 then
+    pure ⟨.halt opening .stackUnderflow, ⟨rfl, rfl⟩⟩
+  else
+    match keyPop : opening.stack.pop with
+    | .error fault => False.elim (transientPopNonempty opening.stack fault empty keyPop)
+    | .ok (key, rest) =>
+      if noValue : rest.size = 0 then
+        pure ⟨.halt { opening with stack := rest } .stackUnderflow, ⟨rfl, rfl⟩⟩
+      else
+        match valuePop : rest.pop with
+        | .error fault => False.elim (transientPopNonempty rest fault noValue valuePop)
+        | .ok (value, stack) =>
+          let entered := { opening with stack }
+          match charged : chargeGas opening.gasMeter ctx.config.costs.opcodeTstore with
+          | .error fault => pure ⟨.halt entered fault, ⟨rfl, rfl⟩⟩
+          | .ok meter => do
+            liftState (setTransientStorage ctx.currentTarget key.toBeBytes32 value)
+            have same := (certifiedPushCharge _ _ _ charged).2
+            have baseline := congrArg GasMeter.stateGasBaseline same
+            have committed := congrArg GasMeter.stateGasCommittedSpill same
+            pure ⟨.continue { entered with pc := opening.pc + 1, gasMeter := meter },
+              ⟨baseline, committed⟩⟩
+
+private theorem transientPushNonempty (before popped : Stack) (key value : U256)
+    (pop : before.pop = .ok (key, popped)) (fault : ExceptionalHalt)
+    (push : popped.push value = .error fault) : False :=
+  (Nat.ne_of_lt (balancePushRoom before popped key pop))
+    (((Stack.push_eq_error_iff popped value fault).mp push).1)
+
+private def transientLoadReference {m : Type → Type} [Monad m] : Handler m := fun ctx frame ↦
+  match frame.stack.pop with
+  | .error error => pure (.halt frame error)
+  | .ok (key, popped) =>
+    let slot := key.toBeBytes32
+    let entered := { frame with stack := popped }
+    match chargeGas frame.gasMeter ctx.config.costs.opcodeTload with
+    | .error error => pure (.halt entered error)
+    | .ok meter => do
+      let value ← liftState (getTransientStorage ctx.currentTarget slot)
+      match popped.push value with
+      | .error error => pure (.halt { entered with gasMeter := meter } error)
+      | .ok stack =>
+        pure (.continue { entered with pc := frame.pc + 1, stack := stack, gasMeter := meter })
+
+private theorem tloadLocal_eq_reference {m : Type → Type} [Monad m] :
+    (tload : Handler m) = transientLoadReference := by
+  funext ctx frame
+  unfold tload transientLoadReference
+  split
+  · rename_i empty
+    have emptyList : frame.stack.toList = [] := by
+      rw [Stack.size_eq_length_toList] at empty
+      exact List.length_eq_zero_iff.mp empty
+    rw [(Stack.pop_eq_error_iff frame.stack .stackUnderflow).mpr ⟨emptyList, rfl⟩]
+  · rename_i nonempty
+    split
+    · rename_i error pop
+      exact False.elim (transientPopNonempty frame.stack error nonempty pop)
+    · rename_i key popped pop
+      conv =>
+        rhs
+        rw [pop]
+        dsimp only
+      split
+      · rename_i fault charged
+        conv => rhs; rw [charged]
+      · rename_i meter charged
+        conv => rhs; rw [charged]; dsimp only
+        refine congrArg
+          (fun continueWith : U256 → VmM m (StepResult ctx) =>
+            liftState (getTransientStorage ctx.currentTarget key.toBeBytes32) >>= continueWith) ?_
+        funext value
+        split
+        · rename_i error push
+          exact False.elim (transientPushNonempty frame.stack popped key value pop error push)
+        · rename_i stack push
+          conv =>
+            rhs
+            rw [push]
+            dsimp only
+
+private def transientStoreReference {m : Type → Type} [Monad m] : Handler m := fun ctx frame ↦
+  if ctx.isStatic then
+    pure (.halt frame .writeInStaticContext)
+  else
+    match frame.stack.pop with
+    | .error error => pure (.halt frame error)
+    | .ok (key, rest) =>
+      let slot := key.toBeBytes32
+      match rest.pop with
+      | .error error => pure (.halt { frame with stack := rest } error)
+      | .ok (value, stack) =>
+        let entered := { frame with stack := stack }
+        match chargeGas entered.gasMeter ctx.config.costs.opcodeTstore with
+        | .error error => pure (.halt entered error)
+        | .ok meter => do
+          liftState (setTransientStorage ctx.currentTarget slot value)
+          pure (.continue { entered with pc := frame.pc + 1, gasMeter := meter })
+
+private theorem tstoreLocal_eq_reference {m : Type → Type} [Monad m] :
+    (tstore : Handler m) = transientStoreReference := by
+  funext ctx frame
+  unfold tstore transientStoreReference
+  split
+  · rfl
+  · split
+    · rename_i empty
+      rw [transientPopEmpty frame.stack empty]
+    · rename_i nonempty
+      split
+      · rename_i error pop
+        exact False.elim (transientPopNonempty frame.stack error nonempty pop)
+      · rename_i key rest pop
+        conv => rhs; rw [pop]; dsimp only
+        split
+        · rename_i empty
+          rw [transientPopEmpty rest empty]
+        · rename_i nonemptyRest
+          split
+          · rename_i error valuePop
+            exact False.elim (transientPopNonempty rest error nonemptyRest valuePop)
+          · rename_i value stack valuePop
+            conv => rhs; rw [valuePop]; dsimp only
+            rfl
+
+private theorem certifyTransientLoad_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> certifyTransientLoad (m := m) ctx opening = tload ctx opening := by
+  rw [tloadLocal_eq_reference]
+  unfold certifyTransientLoad transientLoadReference
+  split
+  · rename_i empty
+    rw [transientPopEmpty _ empty, map_pure]
+  · rename_i nonempty
+    split
+    · rename_i fault popped
+      exact False.elim (transientPopNonempty _ _ nonempty popped)
+    · rename_i key tail popped
+      conv => rhs; rw [popped]; dsimp only
+      split
+      · rename_i fault charged
+        conv => rhs; rw [charged]
+        simp only [map_pure]
+      · rename_i meter charged
+        conv => rhs; rw [charged]
+        simp only [map_bind, map_pure]
+        refine congrArg (fun continueWith : U256 → VmM m (StepResult ctx) =>
+          liftState (getTransientStorage ctx.currentTarget key.toBeBytes32) >>= continueWith) ?_
+        funext value
+        conv => rhs; rw [balancePushActual tail (balancePushRoom _ _ _ popped) value]; dsimp only
+
+private theorem certifyTransientStore_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> certifyTransientStore (m := m) ctx opening = tstore ctx opening := by
+  rw [tstoreLocal_eq_reference]
+  unfold certifyTransientStore transientStoreReference
+  split
+  · simp only [map_pure]
+  · rename_i nonstatic
+    split
+    · rename_i empty
+      rw [transientPopEmpty _ empty, map_pure]
+    · rename_i nonempty
+      split
+      · rename_i fault keyPop
+        exact False.elim (transientPopNonempty _ _ nonempty keyPop)
+      · rename_i key rest keyPop
+        conv => rhs; rw [keyPop]; dsimp only
+        split
+        · rename_i emptyRest
+          rw [transientPopEmpty _ emptyRest, map_pure]
+        · rename_i nonemptyRest
+          split
+          · rename_i fault valuePop
+            exact False.elim (transientPopNonempty _ _ nonemptyRest valuePop)
+          · rename_i value stack valuePop
+            conv => rhs; rw [valuePop]; dsimp only
+            split
+            · rename_i fault charged
+              conv => rhs; rw [charged]
+              simp only [map_pure]
+            · rename_i meter charged
+              conv => rhs; rw [charged]
+              simp only [map_bind, map_pure]
+
+private def transientStorageOverrides {m : Type → Type} [Monad m] : PartialCertifiedInstruction m
+  | .tload, ctx, opening => some (certifyTransientLoad ctx opening)
+  | .tstore, ctx, opening => some (certifyTransientStore ctx opening)
+  | other, ctx, opening => sizeWordOverrides other ctx opening
+
+private theorem transientStorageOverrideDomain {m : Type → Type} [Monad m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    (transientStorageOverrides (m := m) op ctx opening).isSome =
+      ((sizeWordOverrides (m := m) op ctx opening).isSome || op.toByte == 0x5c || op.toByte == 0x5d) := by
+  cases op <;> rfl
+
+private theorem transientStorageOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame)
+    (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
+    (found : transientStorageOverrides op ctx opening = some action) :
+    Subtype.val <$> action = opImplementation op ctx opening := by
+  cases op <;> try exact sizeWordOverrides_erases _ _ _ _ found
+  · simp only [transientStorageOverrides, Option.some.injEq] at found
+    subst action
+    exact certifyTransientLoad_erases ctx opening
+  · simp only [transientStorageOverrides, Option.some.injEq] at found
+    subst action
+    exact certifyTransientStore_erases ctx opening
+
+private theorem transientStorageFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m)
+    (otherwise : ∀ op ctx opening, transientStorageOverrides (m := m) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> (fetchCertifiedOpcode
+      (overrideCertifiedInstruction transientStorageOverrides fallback) ctx opening) = step ctx opening :=
+  fetchCertifiedOpcode_erases _
+    (overrideCertifiedInstruction_erases transientStorageOverrides fallback transientStorageOverrides_erases otherwise)
+    ctx opening
+
+private theorem transientStorageFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
+    (fallback : CertifiedInstruction (StateM σ))
+    (otherwise : ∀ op ctx opening, transientStorageOverrides (m := StateM σ) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
+    (((step ctx opening).run world).run).run cache =
+      let (reply, reachedCache) := ((((fetchCertifiedOpcode
+        (overrideCertifiedInstruction transientStorageOverrides fallback) ctx opening).run world).run).run cache)
+      (reply.map fun (result, reachedWorld) => (eraseOpcode result, reachedWorld), reachedCache) := by
+  have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) =>
+    (((action.run world).run).run cache)) (transientStorageFetchErases fallback otherwise ctx opening)
+  simp only [StateT.run_map, ExceptT.run_map] at run
+  exact run.symm
+
+private local instance : KeccakQuery Probe where
+  keccak _ := pure HashConsts.literals.emptyCodeHash
+
+private def transientStorageTestResult {ctx : FrameCtx} (result : StepResult ctx) :=
+  match result with
+  | .continue frame => some (0, jumpTestFrameModel frame)
+  | .halt frame .stackUnderflow => some (1, jumpTestFrameModel frame)
+  | .halt frame .outOfGas => some (2, jumpTestFrameModel frame)
+  | .halt frame .writeInStaticContext => some (3, jumpTestFrameModel frame)
+  | _ => none
+
+private def checkTransientStorage (byte : UInt8) (static : Bool) (gas : Nat) (words : List Nat)
+    (slot : Nat) (initial : Option Nat) (tag pc remaining : Nat) (wanted : List Nat)
+    (stored : Option Nat) : Bool := Id.run do
+  let rawCtx := pushTestContext [byte]
+  let ctx := { rawCtx with isStatic := static, config.costs.opcodeTload := 7, config.costs.opcodeTstore := 11 }
+  let other := ctx.caller
+  let probe := testInitial 20
+  let key : Bytes32 := FixedBytes.ofNat slot
+  let unrelated : Bytes32 := FixedBytes.ofNat (slot + 1)
+  let observations := (∅ : Std.ExtTreeMap (Address × Bytes32) U256).insert
+    (other, unrelated) (U256.ofNat 97)
+  let original := match initial with
+    | none => observations
+    | some value => observations.insert (ctx.currentTarget, key) (U256.ofNat value)
+  let world := { probe with tx.rev.transient := original }
+  let opening := jumpTestFrame gas (pushTestStack words)
+  let cache := [([0xff], meterFields opening.gasMeter)]
+  let result := { jumpTestFrame remaining (pushTestStack wanted) with pc }
+  let chosen := fetchCertifiedOpcode
+    (overrideCertifiedInstruction transientStorageOverrides (overrideProbe true)) ctx opening
+  let (certified, certCache) := (((chosen.run world).run).run cache)
+  let (raw, rawCache) := ((((step ctx opening).run world).run).run cache)
+  match certified, raw with
+  | .ok (selected, after), .ok (reference, rawWorld) =>
+    let modelMatches (state : VmWorld Probe) :=
+      (state.tx.rev.transient[(ctx.currentTarget, key)]?).map U256.toNat == stored &&
+      (state.tx.rev.transient[(other, unrelated)]?).map U256.toNat == some 97 &&
+      state.tx.rev.transient.size == (if stored.isSome then 2 else 1) &&
+      jumpTestWorldModel state == jumpTestWorldModel world
+    transientStorageTestResult (eraseOpcode selected) == some (tag, jumpTestFrameModel result) &&
+      transientStorageTestResult reference == some (tag, jumpTestFrameModel result) &&
+      modelMatches after && modelMatches rawWorld && certCache == cache && rawCache == cache
+  | _, _ => false
+
+#guard checkTransientStorage 0x5c false 7 [] 17 (some 55) 1 0 7 [] (some 55)
+#guard checkTransientStorage 0x5c true 7 [17, 91] 17 (some 55) 0 1 0 [55, 91] (some 55)
+#guard checkTransientStorage 0x5c false 7 [17, 91] 17 none 0 1 0 [0, 91] none
+#guard checkTransientStorage 0x5c false 6 [17, 91] 17 (some 55) 2 0 6 [91] (some 55)
+#guard checkTransientStorage 0x5d true 0 [] 17 (some 55) 3 0 0 [] (some 55)
+#guard checkTransientStorage 0x5d false 11 [17] 17 (some 55) 1 0 11 [] (some 55)
+#guard checkTransientStorage 0x5d false 10 [17, 56, 91] 17 (some 55) 2 0 10 [91] (some 55)
+#guard checkTransientStorage 0x5d false 11 [17, 56, 91] 17 (some 55) 0 1 0 [91] (some 56)
+#guard checkTransientStorage 0x5d false 11 [17, 0, 91] 17 (some 55) 0 1 0 [91] none
+#guard checkTransientStorage 0x5c false 7 [2^256 - 1, 21] (2^256 - 1) (some 47) 0 1 0 [47, 21] (some 47)
+
+end CertifiedTransientStorage
+
+
+section CertifiedCallData
+
+open STFSpec.Vm.Instructions (Ops Handler opImplementation calldataload calldatacopy)
+
+private def callDataPopReference (frame : Frame) : Except (Frame × ExceptionalHalt) (U256 × Frame) :=
+  match frame.stack.pop with
+  | .error fault => .error (frame, fault)
+  | .ok (word, stack) => .ok (word, { frame with stack })
+
+private theorem callDataPop_nonempty (frame : Frame) (fault : ExceptionalHalt)
+    (nonempty : 0 < frame.stack.size) (rejected : frame.stack.pop = .error fault) : False := by
+  have empty := ((Stack.pop_eq_error_iff frame.stack fault).mp rejected).1
+  simp [Stack.size_eq_length_toList, empty] at nonempty
+
+private def callDataPop (frame : Frame) : Except (Frame × ExceptionalHalt) (U256 × Frame) :=
+  if nonempty : 0 < frame.stack.size then
+    match popped : frame.stack.pop with
+    | .error fault => False.elim (callDataPop_nonempty frame fault nonempty popped)
+    | .ok (word, stack) => .ok (word, { frame with stack })
+  else
+    callDataPopReference frame
+
+private theorem callDataPop_eq_reference (frame : Frame) :
+    callDataPop frame = callDataPopReference frame := by
+  unfold callDataPop
+  split
+  · rename_i nonempty
+    unfold callDataPopReference
+    split
+    · rename_i fault rejected
+      exact False.elim (callDataPop_nonempty frame fault nonempty rejected)
+    · rename_i word stack popped
+      rw [popped]
+  · rfl
+
+private theorem callDataPop_halt_meter (opening residual : Frame) (fault : ExceptionalHalt)
+    (popped : callDataPop opening = .error (residual, fault)) :
+    residual.gasMeter = opening.gasMeter := by
+  rw [callDataPop_eq_reference] at popped
+  unfold callDataPopReference at popped
+  split at popped <;> cases popped <;> rfl
+
+private theorem callDataPop_next_meter (opening residual : Frame) (word : U256)
+    (popped : callDataPop opening = .ok (word, residual)) :
+    residual.gasMeter = opening.gasMeter := by
+  rw [callDataPop_eq_reference] at popped
+  unfold callDataPopReference at popped
+  split at popped <;> cases popped <;> rfl
+
+private theorem callDataPop_room (opening residual : Frame) (word : U256)
+    (popped : callDataPop opening = .ok (word, residual)) : residual.stack.size < 1024 := by
+  rw [callDataPop_eq_reference] at popped
+  unfold callDataPopReference at popped
+  split at popped
+  · contradiction
+  · rename_i value stack observed
+    cases popped
+    exact balancePushRoom _ _ _ observed
+
+private def callDataLoadPush (stack : Stack) (word : U256) (room : stack.size < 1024) : Stack :=
+  match pushed : stack.push word with
+  | .ok reached => reached
+  | .error fault =>
+    False.elim (Nat.ne_of_lt room ((Stack.push_eq_error_iff stack word fault).mp pushed).1)
+
+private def callDataLoadPaid (ctx : FrameCtx) (frame : Frame) (room : frame.stack.size < 1024)
+    (meter : GasMeter) (offset : U256) : StepResult ctx :=
+  let word := U256.ofNat (Uint.ofBeBytes (bufferRead ctx.callData offset (U256.ofNat 32)))
+  match frame with
+  | ⟨pc, stack, memory, _, logs, deleted, returnData, addresses, slots⟩ =>
+    .continue ⟨pc + 1, callDataLoadPush stack word room, memory, meter, logs, deleted, returnData, addresses, slots⟩
+
+private def callDataLoadAfterPop (ctx : FrameCtx) (frame : Frame) (offset : U256)
+    (room : frame.stack.size < 1024) : StepResult ctx :=
+  match chargeGas frame.gasMeter ctx.config.costs.opcodeCallDataLoad with
+  | .error fault => .halt frame fault
+  | .ok meter => callDataLoadPaid ctx frame room meter offset
+
+private def callDataLoadResult (ctx : FrameCtx) (opening : Frame) : StepResult ctx :=
+  match popped : callDataPop opening with
+  | .error (residual, fault) => .halt residual fault
+  | .ok (offset, residual) => callDataLoadAfterPop ctx residual offset
+      (callDataPop_room opening residual offset popped)
+
+private def callDataLoadAction {m : Type → Type} [Monad m] : Handler m := fun ctx opening ↦
+  match popped : callDataPop opening with
+  | .error (residual, fault) => pure (.halt residual fault)
+  | .ok (offset, residual) =>
+    match chargeGas residual.gasMeter ctx.config.costs.opcodeCallDataLoad with
+    | .error fault => pure (.halt residual fault)
+    | .ok meter => pure (callDataLoadPaid ctx residual (callDataPop_room opening residual offset popped) meter offset)
+
+private theorem callDataLoadResult_erases {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
+    pure (callDataLoadResult ctx opening) = (calldataload (m := m) ctx opening) := by
+  calc
+    _ = callDataLoadAction ctx opening := by
+      unfold callDataLoadResult callDataLoadAction
+      split
+      · rfl
+      · unfold callDataLoadAfterPop
+        split <;> rfl
+    _ = _ := by rfl
+
+private theorem callDataExpandedSize (memory : Memory) (extent : Nat) (aligned : extent % 32 = 0) :
+    (memory.expand extent aligned).size = memory.size + extent := by
+  rw [← Memory.length_toBytes, Memory.toBytes_expand, List.length_append,
+    Memory.length_toBytes, List.length_replicate]
+
+private def callDataCopyWindow (source : Bytes) (destination offset length : U256)
+    (memory : Memory) (extent : Nat) (aligned : extent % 32 = 0)
+    (covered : length.toNat = 0 ∨ destination.toNat + length.toNat ≤ memory.size + extent) : Memory :=
+  let expanded := memory.expand extent aligned
+  let value := bufferRead source offset length
+  expanded.write destination.toNat value (by
+    rw [bufferRead_size, callDataExpandedSize]
+    exact covered)
+
+private def callDataCopyAdvance (ctx : FrameCtx) (frame : Frame) (meter : GasMeter)
+    (update : (memory : Memory) → memory = frame.memory → Memory) : StepResult ctx :=
+  match frame with
+  | ⟨pc, stack, memory, _, logs, deleted, returnData, addresses, slots⟩ =>
+    .continue ⟨pc + 1, stack, update memory rfl, meter, logs, deleted, returnData, addresses, slots⟩
+
+private def callDataCopyAfterPops (ctx : FrameCtx) (frame : Frame)
+    (destination offset length : U256) : StepResult ctx :=
+  let quote := calculateGasExtendMemory ctx.config frame.memory [(destination, length)]
+  let price := ctx.config.costs.opcodeCallDataCopyBase +
+    ctx.config.costs.opcodeCopyPerWord * (ceil32 length.toNat / 32) + quote.cost
+  match chargeGas frame.gasMeter price with
+  | .error fault => .halt frame fault
+  | .ok meter =>
+    have covered := calculateGasExtendMemory_covers ctx.config frame.memory
+      [(destination, length)] destination length (by simp)
+    callDataCopyAdvance ctx frame meter fun memory same ↦
+      callDataCopyWindow ctx.callData destination offset length memory quote.expandBy
+        (calculateGasExtendMemory_aligned ctx.config frame.memory [(destination, length)])
+        (same.symm ▸ covered)
+
+private def callDataCopyResult (ctx : FrameCtx) (opening : Frame) : StepResult ctx :=
+  match callDataPop opening with
+  | .error (residual, fault) => .halt residual fault
+  | .ok (destination, rest) =>
+    match callDataPop rest with
+    | .error (residual, fault) => .halt residual fault
+    | .ok (offset, rest) =>
+      match callDataPop rest with
+      | .error (residual, fault) => .halt residual fault
+      | .ok (length, residual) => callDataCopyAfterPops ctx residual destination offset length
+
+private theorem callDataCopyResult_erases {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
+    pure (callDataCopyResult ctx opening) = (calldatacopy (m := m) ctx opening) := by
+  rfl
+
+private theorem callDataReachedCoordinates (opening reached : Frame)
+    (same : reached.gasMeter = opening.gasMeter) : SettlementCoordinates opening reached :=
+  ⟨congrArg GasMeter.stateGasBaseline same, congrArg GasMeter.stateGasCommittedSpill same⟩
+
+private theorem callDataPaidMeter (opening frame : Frame) (meter : GasMeter) (price : Nat)
+    (same : frame.gasMeter = opening.gasMeter) (charged : chargeGas frame.gasMeter price = .ok meter) :
+    meter.stateGasBaseline = opening.gasMeter.stateGasBaseline ∧
+      meter.stateGasCommittedSpill = opening.gasMeter.stateGasCommittedSpill := by
+  rw [(certifiedPushCharge _ _ _ charged).2]
+  change frame.gasMeter.stateGasBaseline = opening.gasMeter.stateGasBaseline ∧
+    frame.gasMeter.stateGasCommittedSpill = opening.gasMeter.stateGasCommittedSpill
+  rw [same]
+  exact And.intro rfl rfl
+
+private theorem callDataLoadAfterPop_coordinates (ctx : FrameCtx) (opening residual : Frame)
+    (offset : U256) (room : residual.stack.size < 1024) (same : residual.gasMeter = opening.gasMeter) :
+    OpcodeCoordinates opening (callDataLoadAfterPop ctx residual offset room) := by
+  unfold callDataLoadAfterPop
+  split
+  · exact callDataReachedCoordinates opening residual same
+  · rename_i meter charged
+    obtain ⟨baseline, committed⟩ := callDataPaidMeter opening residual meter _ same charged
+    cases residual
+    exact ⟨baseline, committed⟩
+
+private theorem callDataLoadResult_coordinates (ctx : FrameCtx) (opening : Frame) :
+    OpcodeCoordinates opening (callDataLoadResult ctx opening) := by
+  unfold callDataLoadResult
+  split
+  · rename_i residual fault popped
+    exact callDataReachedCoordinates opening residual (callDataPop_halt_meter _ _ _ popped)
+  · rename_i offset residual popped
+    exact callDataLoadAfterPop_coordinates ctx opening residual offset _
+      (callDataPop_next_meter _ _ _ popped)
+
+private theorem callDataCopyAfterPops_coordinates (ctx : FrameCtx) (opening residual : Frame)
+    (destination offset length : U256) (same : residual.gasMeter = opening.gasMeter) :
+    OpcodeCoordinates opening (callDataCopyAfterPops ctx residual destination offset length) := by
+  unfold callDataCopyAfterPops
+  dsimp only
+  split
+  · exact callDataReachedCoordinates opening residual same
+  · rename_i meter charged
+    obtain ⟨baseline, committed⟩ := callDataPaidMeter opening residual meter _ same charged
+    cases residual
+    exact ⟨baseline, committed⟩
+
+private theorem callDataCopyResult_coordinates (ctx : FrameCtx) (opening : Frame) :
+    OpcodeCoordinates opening (callDataCopyResult ctx opening) := by
+  unfold callDataCopyResult
+  split
+  · rename_i residual fault first
+    exact callDataReachedCoordinates opening residual (callDataPop_halt_meter _ _ _ first)
+  · rename_i destination firstRest first
+    have firstMeter := callDataPop_next_meter _ _ _ first
+    split
+    · rename_i residual fault second
+      exact callDataReachedCoordinates opening residual ((callDataPop_halt_meter _ _ _ second).trans firstMeter)
+    · rename_i offset secondRest second
+      have secondMeter := (callDataPop_next_meter _ _ _ second).trans firstMeter
+      split
+      · rename_i residual fault third
+        exact callDataReachedCoordinates opening residual ((callDataPop_halt_meter _ _ _ third).trans secondMeter)
+      · rename_i length residual third
+        exact callDataCopyAfterPops_coordinates ctx opening residual destination offset length
+          ((callDataPop_next_meter _ _ _ third).trans secondMeter)
+
+private def certifyCallDataLoad (ctx : FrameCtx) (opening : Frame) :
+    {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  ⟨callDataLoadResult ctx opening, callDataLoadResult_coordinates ctx opening⟩
+
+private def certifyCallDataCopy (ctx : FrameCtx) (opening : Frame) :
+    {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  ⟨callDataCopyResult ctx opening, callDataCopyResult_coordinates ctx opening⟩
+
+/-- Select the two paid call-data readers over the existing local producers. -/
+private def callDataOverrides {m : Type → Type} [Monad m] : PartialCertifiedInstruction m
+  | .calldataload, ctx, opening => some (deferCertifiedOpcode opening (certifyCallDataLoad ctx))
+  | .calldatacopy, ctx, opening => some (deferCertifiedOpcode opening (certifyCallDataCopy ctx))
+  | op, ctx, opening => transientStorageOverrides op ctx opening
+
+private theorem callDataOverrideDomain {m : Type → Type} [Monad m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    (callDataOverrides (m := m) op ctx opening).isSome =
+      ((transientStorageOverrides (m := m) op ctx opening).isSome ||
+        [0x35, 0x37].contains op.toByte) := by
+  cases op <;> rfl
+
+private theorem callDataOverrides_erases {m : Type → Type}
+    [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame)
+    (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
+    (found : callDataOverrides op ctx opening = some action) :
+    Subtype.val <$> action = opImplementation op ctx opening := by
+  cases op <;> try exact transientStorageOverrides_erases _ _ _ _ found
+  · simp only [callDataOverrides, Option.some.injEq] at found
+    subst action
+    rw [deferCertifiedOpcode_eq, map_pure]
+    exact callDataLoadResult_erases ctx opening
+  · simp only [callDataOverrides, Option.some.injEq] at found
+    subst action
+    rw [deferCertifiedOpcode_eq, map_pure]
+    exact callDataCopyResult_erases ctx opening
+
+private theorem callDataFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m)
+    (otherwise : ∀ op ctx opening, callDataOverrides (m := m) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> (fetchCertifiedOpcode
+      (overrideCertifiedInstruction callDataOverrides fallback) ctx opening) = step ctx opening :=
+  fetchCertifiedOpcode_erases _
+    (overrideCertifiedInstruction_erases callDataOverrides fallback callDataOverrides_erases otherwise)
+    ctx opening
+
+private theorem callDataFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
+    (fallback : CertifiedInstruction (StateM σ))
+    (otherwise : ∀ op ctx opening, callDataOverrides (m := StateM σ) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
+    (((step ctx opening).run world).run).run cache =
+      let (reply, reachedCache) := ((((fetchCertifiedOpcode
+        (overrideCertifiedInstruction callDataOverrides fallback) ctx opening).run world).run).run cache)
+      (reply.map fun (result, reachedWorld) => (eraseOpcode result, reachedWorld), reachedCache) := by
+  have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) =>
+    (((action.run world).run).run cache)) (callDataFetchErases fallback otherwise ctx opening)
+  simp only [StateT.run_map, ExceptT.run_map] at run
+  exact run.symm
+
+private local instance : KeccakQuery Probe where
+  keccak _ := pure HashConsts.literals.emptyCodeHash
+
+private def callDataTestMemory : Memory :=
+  let expanded := Memory.empty.expand 32 (by decide)
+  have size : expanded.size = 32 := by
+    rw [← Memory.length_toBytes expanded]
+    unfold expanded
+    rw [Memory.toBytes_expand, Memory.toBytes_empty]
+    rfl
+  expanded.write 0 (Bytes.ofList ([165] ++ List.replicate 30 0 ++ [195])) (Or.inr (by
+    rw [size]
+    decide))
+
+private def callDataTestBytes : List UInt8 :=
+  (List.range 40).map fun i ↦ UInt8.ofNat (0x80 + i * 13)
+
+private def callDataTest (byte : UInt8) (blank : Bool)
+    (prices : Nat × Nat × Nat × Nat × Nat) (words : List Nat)
+    (gas tag reachedPc remaining : Nat) (head : Option Nat) (memory : List UInt8) : Bool := Id.run do
+  let base := pushTestContext [0x00, 0x5b, byte, 0xfe]
+  let (loadPrice, copyBase, perCopy, memoryWord, seed) := prices
+  let ctx := { base with
+    callData := if blank then Bytes.empty else Bytes.ofList callDataTestBytes
+    config.costs.opcodeCallDataLoad := loadPrice
+    config.costs.opcodeCallDataCopyBase := copyBase
+    config.costs.opcodeCopyPerWord := perCopy
+    config.costs.memoryPerWord := memoryWord
+    config.costs.zero := seed }
+  let opening := { jumpTestFrame gas (pushTestStack words) with
+    pc := 2
+    memory := callDataTestMemory
+    gasMeter := ⟨gas, 89, 2^256 + 31, -59, 97, 2^256 + 103⟩ }
+  let amount := if byte == 0x35 then 1 else 3
+  let stack := pushTestStack (head.elim (words.drop amount) (· :: words.drop amount))
+  let target := { opening with pc := reachedPc, gasMeter.gasLeft := remaining, stack }
+  let world := testInitial 20
+  let cache := [([0xff], meterFields opening.gasMeter)]
+  let certified := fetchCertifiedOpcode
+    (overrideCertifiedInstruction callDataOverrides (overrideProbe true))
+  let (reply, reachedCache) := (((certified ctx opening).run world).run).run cache
+  let (raw, rawCache) := (((step ctx opening).run world).run).run cache
+  let compare (stepResult : StepResult ctx) : Bool :=
+    match stepResult with
+    | .continue frame => tag == 0 && jumpTestFrameModel { frame with memory := target.memory } ==
+        jumpTestFrameModel target && frame.memory.toBytes == memory
+    | .halt frame .stackUnderflow => tag == 1 && jumpTestFrameModel frame == jumpTestFrameModel target &&
+        frame.memory.toBytes == memory
+    | .halt frame .outOfGas => tag == 2 && jumpTestFrameModel frame == jumpTestFrameModel target &&
+        frame.memory.toBytes == memory
+    | _ => false
+  match reply, raw with
+  | .ok (selected, after), .ok (result, rawWorld) =>
+    compare (eraseOpcode selected) && compare result &&
+      jumpTestWorldModel after == jumpTestWorldModel world &&
+      jumpTestWorldModel rawWorld == jumpTestWorldModel world && reachedCache == cache && rawCache == cache
+  | _, _ => false
+
+private def checkCallDataFallback : Bool := Id.run do
+  let ctx := pushTestContext [0x43]
+  let opening := jumpTestFrame 19 Stack.empty
+  let initial := testInitial 20
+  let run (fault : Bool) := fetchCertifiedOpcode (overrideCertifiedInstruction callDataOverrides (overrideProbe fault))
+  let cache := [([0xff], meterFields opening.gasMeter)]
+  let reached := cache ++ [([0, 0], meterFields opening.gasMeter)]
+  let (success, successCache) := ((((run false) ctx opening).run initial).run).run cache
+  let (failure, failureCache) := ((((run true) ctx opening).run initial).run).run cache
+  match success, failure with
+  | .ok (selected, after), .error (.u256Overflow .refundCounter) =>
+    pushTestModel (eraseOpcode selected) == some (3, jumpTestFrameModel opening, [0x43]) &&
+      jumpTestWorldModel after == jumpTestWorldModel initial && successCache == reached && failureCache == reached
+  | _, _ => false
+
+private def callDataOverrideCount : Nat :=
+  let ctx := pushTestContext []
+  let opening := jumpTestFrame 0 Stack.empty
+  ((List.range 256).filter fun byte =>
+    ((Ops.ofByte? (UInt8.ofNat byte)).bind fun op => callDataOverrides (m := Probe) op ctx opening).isSome).length
+
+#guard callDataOverrideCount == 119
+#guard checkCallDataFallback
+#guard callDataTest 0x35 false (3, 3, 3, 3, 0) []
+  0 1 2 0 none
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard callDataTest 0x35 false (3, 3, 3, 3, 0) [0, 19]
+  3 0 3 0 (some 58146237445076289568102377868617908839773667162342030977607678987385911707155)
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard callDataTest 0x35 false (3, 3, 3, 3, 0) [8, 21]
+  3 0 3 0 (some 105369472613046097637369176443802246423388413448230080378047826768234228575867)
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard callDataTest 0x35 false (3, 3, 3, 3, 0) [39, 23]
+  3 0 3 0 (some 55634480375741765769918871703393018226375812944819489753333136066302011506688)
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard callDataTest 0x35 false (3, 3, 3, 3, 0) [40, 25]
+  3 0 3 0 (some 0)
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard callDataTest 0x35 false (3, 3, 3, 3, 0) [115792089237316195423570985008687907853269984665640564039457584007913129639935, 27]
+  3 0 3 0 (some 0)
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard callDataTest 0x35 false (3, 3, 3, 3, 0) (39 :: (List.range 1023).map (· + 1))
+  2 2 2 2 none
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard callDataTest 0x35 false (3, 3, 3, 3, 0) (39 :: (List.range 1023).map (· + 1))
+  3 0 3 0 (some 55634480375741765769918871703393018226375812944819489753333136066302011506688)
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard callDataTest 0x35 true (0, 0, 0, 0, 0) [115792089237316195423570985008687907853269984665640564039457584007913129639935, 31]
+  0 0 3 0 (some 0)
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard callDataTest 0x35 false (7, 11, 7, 5, 2) [7]
+  7 0 3 0 (some 99468113342130050372653964427134586196443418184466850019606479392582850077038)
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard callDataTest 0x37 false (3, 3, 3, 3, 0) []
+  0 1 2 0 none
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard callDataTest 0x37 false (3, 3, 3, 3, 0) [31]
+  0 1 2 0 none
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard callDataTest 0x37 false (3, 3, 3, 3, 0) [31, 38]
+  0 1 2 0 none
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard callDataTest 0x37 false (3, 3, 3, 3, 0) [1, 2, 5, 17]
+  6 0 3 0 none
+  [165, 154, 167, 180, 193, 206, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard callDataTest 0x37 false (3, 3, 3, 3, 0) [31, 38, 4, 19]
+  9 0 3 0 none
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 110, 123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+#guard callDataTest 0x37 false (3, 3, 3, 3, 0) [5, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 4, 21]
+  6 0 3 0 none
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard callDataTest 0x37 false (3, 3, 3, 3, 0) [115792089237316195423570985008687907853269984665640564039457584007913129639935, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 0, 23]
+  3 0 3 0 none
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard callDataTest 0x37 false (3, 3, 3, 3, 0) [31, 38, 4, 25]
+  8 2 2 8 none
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard callDataTest 0x37 false (3, 3, 3, 3, 0) [115792089237316195423570985008687907853269984665640564039457584007913129639935, 0, 1, 27]
+  3 2 2 3 none
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard callDataTest 0x37 false (3, 3, 3, 3, 0) [1, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 29]
+  3 2 2 3 none
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard callDataTest 0x37 false (7, 11, 7, 5, 2) [31, 38, 4, 31]
+  25 0 3 0 none
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 110, 123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+#guard callDataTest 0x37 false (0, 0, 0, 0, 0) [31, 38, 4, 33]
+  0 0 3 0 none
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 110, 123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+end CertifiedCallData
+
+
+section CertifiedCodeAndReturnCopy
+
+open STFSpec.Vm.Instructions (Ops Handler opImplementation codecopy returndatacopy)
+
+@[inline] private def copyAfterOperands (ctx : FrameCtx) (opening : Frame)
+    (afterPops : Frame → U256 → U256 → U256 → StepResult ctx) : StepResult ctx :=
+  match callDataPop opening with
+  | .error (residual, fault) => .halt residual fault
+  | .ok (destination, rest) =>
+    match callDataPop rest with
+    | .error (residual, fault) => .halt residual fault
+    | .ok (offset, rest) =>
+      match callDataPop rest with
+      | .error (residual, fault) => .halt residual fault
+      | .ok (length, residual) => afterPops residual destination offset length
+
+private theorem copyAfterOperands_coordinates (ctx : FrameCtx)
+    (afterPops : Frame → U256 → U256 → U256 → StepResult ctx)
+    (paidCoordinates : ∀ opening residual destination offset length, residual.gasMeter = opening.gasMeter →
+      OpcodeCoordinates opening (afterPops residual destination offset length))
+    (opening : Frame) : OpcodeCoordinates opening (copyAfterOperands ctx opening afterPops) := by
+  unfold copyAfterOperands
+  split
+  · rename_i residual fault first
+    exact callDataReachedCoordinates opening residual (callDataPop_halt_meter _ _ _ first)
+  · rename_i destination firstRest first
+    have firstMeter := callDataPop_next_meter _ _ _ first
+    split
+    · rename_i residual fault second
+      exact callDataReachedCoordinates opening residual ((callDataPop_halt_meter _ _ _ second).trans firstMeter)
+    · rename_i offset secondRest second
+      have secondMeter := (callDataPop_next_meter _ _ _ second).trans firstMeter
+      split
+      · rename_i residual fault third
+        exact callDataReachedCoordinates opening residual ((callDataPop_halt_meter _ _ _ third).trans secondMeter)
+      · rename_i length residual third
+        exact paidCoordinates opening residual destination offset length
+          ((callDataPop_next_meter _ _ _ third).trans secondMeter)
+
+private def codeCopyAfterPops (ctx : FrameCtx) (frame : Frame)
+    (destination offset length : U256) : StepResult ctx :=
+  let quote := calculateGasExtendMemory ctx.config frame.memory [(destination, length)]
+  let price := ctx.config.costs.opcodeCodeCopyBase +
+    ctx.config.costs.opcodeCopyPerWord * (ceil32 length.toNat / 32) + quote.cost
+  match chargeGas frame.gasMeter price with
+  | .error fault => .halt frame fault
+  | .ok meter =>
+    have covered := calculateGasExtendMemory_covers ctx.config frame.memory
+      [(destination, length)] destination length (by simp)
+    callDataCopyAdvance ctx frame meter fun memory same ↦
+      callDataCopyWindow ctx.code destination offset length memory quote.expandBy
+        (calculateGasExtendMemory_aligned ctx.config frame.memory [(destination, length)])
+        (same.symm ▸ covered)
+
+private theorem codeCopyAfterPops_coordinates (ctx : FrameCtx) (opening residual : Frame)
+    (destination offset length : U256) (same : residual.gasMeter = opening.gasMeter) :
+    OpcodeCoordinates opening (codeCopyAfterPops ctx residual destination offset length) := by
+  unfold codeCopyAfterPops
+  dsimp only
+  split
+  · exact callDataReachedCoordinates opening residual same
+  · rename_i meter charged
+    obtain ⟨baseline, committed⟩ := callDataPaidMeter opening residual meter _ same charged
+    cases residual
+    exact ⟨baseline, committed⟩
+
+private def certifiedReturnCopyWindow (source : Bytes) (destination offset length : U256)
+    (memory : Memory) (extent : Nat) (aligned : extent % 32 = 0)
+    (covered : length.toNat = 0 ∨ destination.toNat + length.toNat ≤ memory.size + extent)
+    (within : offset.toNat + length.toNat ≤ source.size) : Memory :=
+  let expanded := memory.expand extent aligned
+  let value := source.extract offset.toNat (offset.toNat + length.toNat)
+  have size : value.size = length.toNat := by
+    dsimp only [value]
+    rw [Bytes.size_extract, Nat.min_eq_left within, Nat.add_sub_cancel_left]
+  expanded.write destination.toNat value (by
+    rw [size, callDataExpandedSize]
+    exact covered)
+
+private def certifiedReturnCopyAfterPops (ctx : FrameCtx) (frame : Frame)
+    (destination offset length : U256) : StepResult ctx :=
+  let quote := calculateGasExtendMemory ctx.config frame.memory [(destination, length)]
+  let price := ctx.config.costs.opcodeReturnDataCopyBase +
+    ctx.config.costs.opcodeReturnDataCopyPerWord * (ceil32 length.toNat / 32) + quote.cost
+  match chargeGas frame.gasMeter price with
+  | .error fault => .halt frame fault
+  | .ok meter =>
+    if within : offset.toNat + length.toNat ≤ frame.returnData.size then
+      have covered := calculateGasExtendMemory_covers ctx.config frame.memory
+        [(destination, length)] destination length (by simp)
+      callDataCopyAdvance ctx frame meter fun memory same ↦
+        certifiedReturnCopyWindow frame.returnData destination offset length memory quote.expandBy
+          (calculateGasExtendMemory_aligned ctx.config frame.memory [(destination, length)])
+          (same.symm ▸ covered) within
+    else
+      .halt { frame with gasMeter := meter } .outOfBoundsRead
+
+private theorem certifiedReturnCopyAfterPops_coordinates (ctx : FrameCtx) (opening residual : Frame)
+    (destination offset length : U256) (same : residual.gasMeter = opening.gasMeter) :
+    OpcodeCoordinates opening (certifiedReturnCopyAfterPops ctx residual destination offset length) := by
+  unfold certifiedReturnCopyAfterPops
+  dsimp only
+  split
+  · exact callDataReachedCoordinates opening residual same
+  · rename_i meter charged
+    obtain ⟨baseline, committed⟩ := callDataPaidMeter opening residual meter _ same charged
+    split
+    · cases residual
+      exact ⟨baseline, committed⟩
+    · exact ⟨baseline, committed⟩
+
+private def certifyCodeCopy (ctx : FrameCtx) (opening : Frame) :
+    {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  ⟨copyAfterOperands ctx opening (codeCopyAfterPops ctx),
+    copyAfterOperands_coordinates ctx _ (codeCopyAfterPops_coordinates ctx) opening⟩
+
+private def certifyReturnDataCopy (ctx : FrameCtx) (opening : Frame) :
+    {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  ⟨copyAfterOperands ctx opening (certifiedReturnCopyAfterPops ctx),
+    copyAfterOperands_coordinates ctx _ (certifiedReturnCopyAfterPops_coordinates ctx) opening⟩
+
+private theorem certifyCodeCopy_erases {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
+    pure (certifyCodeCopy ctx opening).val = (codecopy (m := m) ctx opening) := by
+  rfl
+
+private theorem certifyReturnDataCopy_erases {m : Type → Type} [Monad m]
+    (ctx : FrameCtx) (opening : Frame) :
+    pure (certifyReturnDataCopy ctx opening).val = (returndatacopy (m := m) ctx opening) := by
+  rfl
+
+/-- Select the executing-code and return-data copies over the earlier local producers. -/
+private def codeAndReturnCopyOverrides {m : Type → Type} [Monad m] : PartialCertifiedInstruction m
+  | .codecopy, ctx, opening => some (deferCertifiedOpcode opening (certifyCodeCopy ctx))
+  | .returndatacopy, ctx, opening => some (deferCertifiedOpcode opening (certifyReturnDataCopy ctx))
+  | op, ctx, opening => callDataOverrides op ctx opening
+
+private theorem codeAndReturnCopyOverrideDomain {m : Type → Type} [Monad m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    (codeAndReturnCopyOverrides (m := m) op ctx opening).isSome =
+      ((callDataOverrides (m := m) op ctx opening).isSome || [0x39, 0x3e].contains op.toByte) := by
+  cases op <;> rfl
+
+private theorem codeAndReturnCopyOverrides_erases {m : Type → Type}
+    [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame)
+    (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
+    (found : codeAndReturnCopyOverrides op ctx opening = some action) :
+    Subtype.val <$> action = opImplementation op ctx opening := by
+  cases op <;> try exact callDataOverrides_erases _ _ _ _ found
+  · simp only [codeAndReturnCopyOverrides, Option.some.injEq] at found
+    subst action
+    rw [deferCertifiedOpcode_eq, map_pure]
+    exact certifyCodeCopy_erases ctx opening
+  · simp only [codeAndReturnCopyOverrides, Option.some.injEq] at found
+    subst action
+    rw [deferCertifiedOpcode_eq, map_pure]
+    exact certifyReturnDataCopy_erases ctx opening
+
+private theorem codeAndReturnCopyFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m)
+    (otherwise : ∀ op ctx opening, codeAndReturnCopyOverrides (m := m) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> (fetchCertifiedOpcode
+      (overrideCertifiedInstruction codeAndReturnCopyOverrides fallback) ctx opening) = step ctx opening :=
+  fetchCertifiedOpcode_erases _
+    (overrideCertifiedInstruction_erases codeAndReturnCopyOverrides fallback codeAndReturnCopyOverrides_erases otherwise)
+    ctx opening
+
+private theorem codeAndReturnCopyFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
+    (fallback : CertifiedInstruction (StateM σ))
+    (otherwise : ∀ op ctx opening, codeAndReturnCopyOverrides (m := StateM σ) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
+    (((step ctx opening).run world).run).run cache =
+      let (reply, reachedCache) := ((((fetchCertifiedOpcode
+        (overrideCertifiedInstruction codeAndReturnCopyOverrides fallback) ctx opening).run world).run).run cache)
+      (reply.map fun (result, reachedWorld) => (eraseOpcode result, reachedWorld), reachedCache) := by
+  have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) =>
+    (((action.run world).run).run cache)) (codeAndReturnCopyFetchErases fallback otherwise ctx opening)
+  simp only [StateT.run_map, ExceptT.run_map] at run
+  exact run.symm
+
+private local instance : KeccakQuery Probe where
+  keccak _ := pure HashConsts.literals.emptyCodeHash
+
+private def codeAndReturnCopyTest (byte : UInt8) (blank : Bool)
+    (prices : Nat × Nat × Nat × Nat × Nat × Nat) (words : List Nat)
+    (gas tag reachedPc remaining : Nat) (memory : List UInt8) : Bool := Id.run do
+  let base := pushTestContext ([0x00, 0x5b, byte] ++ callDataTestBytes)
+  let (codeBase, codeWord, returnBase, returnWord, memoryWord, seed) := prices
+  let ctx := { base with
+    callData := Bytes.ofList [0x33]
+    config.costs.opcodeCodeCopyBase := codeBase
+    config.costs.opcodeCopyPerWord := codeWord
+    config.costs.opcodeReturnDataCopyBase := returnBase
+    config.costs.opcodeReturnDataCopyPerWord := returnWord
+    config.costs.memoryPerWord := memoryWord
+    config.costs.zero := seed }
+  let opening := { jumpTestFrame gas (pushTestStack words) with
+    pc := 2
+    memory := callDataTestMemory
+    returnData := if blank then Bytes.empty else Bytes.ofList callDataTestBytes
+    gasMeter := ⟨gas, 89, 2^256 + 31, -59, 97, 2^256 + 103⟩ }
+  let target := { opening with
+    pc := reachedPc
+    gasMeter.gasLeft := remaining
+    stack := pushTestStack (words.drop 3) }
+  let world := testInitial 20
+  let cache := [([0xff], meterFields opening.gasMeter)]
+  let certified := fetchCertifiedOpcode
+    (overrideCertifiedInstruction codeAndReturnCopyOverrides (overrideProbe true))
+  let (reply, reachedCache) := (((certified ctx opening).run world).run).run cache
+  let (raw, rawCache) := (((step ctx opening).run world).run).run cache
+  let sameFrame (frame : Frame) :=
+    jumpTestFrameModel { frame with memory := target.memory } == jumpTestFrameModel target &&
+      frame.memory.toBytes == memory
+  let compare (stepResult : StepResult ctx) : Bool :=
+    match stepResult with
+    | .continue frame => tag == 0 && sameFrame frame
+    | .halt frame .stackUnderflow => tag == 1 && sameFrame frame
+    | .halt frame .outOfGas => tag == 2 && sameFrame frame
+    | .halt frame .outOfBoundsRead => tag == 3 && sameFrame frame
+    | _ => false
+  match reply, raw with
+  | .ok (selected, after), .ok (result, rawWorld) =>
+    compare (eraseOpcode selected) && compare result &&
+      jumpTestWorldModel after == jumpTestWorldModel world &&
+      jumpTestWorldModel rawWorld == jumpTestWorldModel world &&
+      reachedCache == cache && rawCache == cache
+  | _, _ => false
+
+private def checkCodeAndReturnCopyFallback : Bool := Id.run do
+  let ctx := pushTestContext [0x43]
+  let opening := jumpTestFrame 19 Stack.empty
+  let initial := testInitial 20
+  let run (fault : Bool) :=
+    fetchCertifiedOpcode (overrideCertifiedInstruction codeAndReturnCopyOverrides (overrideProbe fault))
+  let cache := [([0xff], meterFields opening.gasMeter)]
+  let reached := cache ++ [([0, 0], meterFields opening.gasMeter)]
+  let (success, successCache) := ((((run false) ctx opening).run initial).run).run cache
+  let (failure, failureCache) := ((((run true) ctx opening).run initial).run).run cache
+  match success, failure with
+  | .ok (selected, after), .error (.u256Overflow .refundCounter) =>
+    pushTestModel (eraseOpcode selected) == some (3, jumpTestFrameModel opening, [0x43]) &&
+      jumpTestWorldModel after == jumpTestWorldModel initial && successCache == reached && failureCache == reached
+  | _, _ => false
+
+private def codeAndReturnCopyOverrideCount : Nat :=
+  let ctx := pushTestContext []
+  let opening := jumpTestFrame 0 Stack.empty
+  ((List.range 256).filter fun byte =>
+    ((Ops.ofByte? (UInt8.ofNat byte)).bind fun op =>
+      codeAndReturnCopyOverrides (m := Probe) op ctx opening).isSome).length
+
+#guard codeAndReturnCopyOverrideCount == 121
+#guard checkCodeAndReturnCopyFallback
+#guard codeAndReturnCopyTest 0x39 false (3, 3, 3, 3, 3, 0) []
+  0 1 2 0
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard codeAndReturnCopyTest 0x39 false (3, 3, 3, 3, 3, 0) [31]
+  0 1 2 0
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard codeAndReturnCopyTest 0x39 false (3, 3, 3, 3, 3, 0) [31, 41]
+  0 1 2 0
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard codeAndReturnCopyTest 0x39 false (3, 3, 3, 3, 3, 0) [1, 0, 5, 17]
+  6 0 3 0
+  [165, 0, 91, 57, 128, 141, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard codeAndReturnCopyTest 0x39 false (3, 3, 3, 3, 3, 0) [31, 41, 4, 19]
+  9 0 3 0
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 110, 123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+#guard codeAndReturnCopyTest 0x39 false (3, 3, 3, 3, 3, 0) [5, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 4, 21]
+  6 0 3 0
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard codeAndReturnCopyTest 0x39 false (3, 3, 3, 3, 3, 0) [115792089237316195423570985008687907853269984665640564039457584007913129639935, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 0, 23]
+  3 0 3 0
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard codeAndReturnCopyTest 0x39 false (3, 3, 3, 3, 3, 0) [31, 41, 4, 25]
+  8 2 2 8
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard codeAndReturnCopyTest 0x39 false (3, 3, 3, 3, 3, 0) [115792089237316195423570985008687907853269984665640564039457584007913129639935, 0, 1, 27]
+  3 2 2 3
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard codeAndReturnCopyTest 0x39 false (3, 3, 3, 3, 3, 0) [1, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 29]
+  3 2 2 3
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard codeAndReturnCopyTest 0x39 false (11, 13, 7, 9, 5, 2) [31, 41, 4, 31]
+  31 0 3 0
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 110, 123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+#guard codeAndReturnCopyTest 0x39 false (0, 0, 0, 0, 0, 0) [31, 41, 4, 33]
+  0 0 3 0
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 110, 123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+#guard codeAndReturnCopyTest 0x39 false (3, 3, 3, 3, 3, 0) ([1, 8, 7] ++ (List.range 1021).map (· + 3))
+  6 0 3 0
+  [165, 193, 206, 219, 232, 245, 2, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard codeAndReturnCopyTest 0x3e false (3, 3, 3, 3, 3, 0) []
+  0 1 2 0
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard codeAndReturnCopyTest 0x3e false (3, 3, 3, 3, 3, 0) [31]
+  0 1 2 0
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard codeAndReturnCopyTest 0x3e false (3, 3, 3, 3, 3, 0) [31, 36]
+  0 1 2 0
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard codeAndReturnCopyTest 0x3e false (3, 3, 3, 3, 3, 0) [1, 2, 5, 17]
+  6 0 3 0
+  [165, 154, 167, 180, 193, 206, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard codeAndReturnCopyTest 0x3e false (3, 3, 3, 3, 3, 0) [31, 36, 4, 19]
+  9 0 3 0
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 84, 97, 110, 123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+#guard codeAndReturnCopyTest 0x3e false (3, 3, 3, 3, 3, 0) [115792089237316195423570985008687907853269984665640564039457584007913129639935, 40, 0, 21]
+  3 0 3 0
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard codeAndReturnCopyTest 0x3e true (3, 3, 3, 3, 3, 0) [115792089237316195423570985008687907853269984665640564039457584007913129639935, 0, 0, 23]
+  3 0 3 0
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard codeAndReturnCopyTest 0x3e true (3, 3, 3, 3, 3, 0) [115792089237316195423570985008687907853269984665640564039457584007913129639935, 1, 0, 25]
+  3 3 2 0
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard codeAndReturnCopyTest 0x3e false (3, 3, 3, 3, 3, 0) [31, 37, 4, 27]
+  8 2 2 8
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard codeAndReturnCopyTest 0x3e false (3, 3, 3, 3, 3, 0) [31, 37, 4, 29]
+  13 3 2 4
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard codeAndReturnCopyTest 0x3e false (3, 3, 3, 3, 3, 0) [1, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 1, 31]
+  6 3 2 0
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard codeAndReturnCopyTest 0x3e false (3, 3, 3, 3, 3, 0) [1, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 33]
+  3 2 2 3
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard codeAndReturnCopyTest 0x3e false (11, 13, 7, 9, 5, 2) [31, 36, 4, 35]
+  23 0 3 0
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 84, 97, 110, 123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+#guard codeAndReturnCopyTest 0x3e false (0, 0, 0, 0, 0, 0) [31, 36, 4, 37]
+  0 0 3 0
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 84, 97, 110, 123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+#guard codeAndReturnCopyTest 0x3e false (3, 3, 3, 3, 3, 0) ([1, 8, 7] ++ (List.range 1021).map (· + 3))
+  6 0 3 0
+  [165, 232, 245, 2, 15, 28, 41, 54, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+
+end CertifiedCodeAndReturnCopy
+
 end STFSpec.Vm.Runner.Internal
