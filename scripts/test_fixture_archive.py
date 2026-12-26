@@ -14,6 +14,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import check_selected_guest_fixture as selected
 import fixture_archive
 import gen_fixture_index
 import verify_fixture_archive as fixtures
@@ -978,6 +979,76 @@ class ArchiveTests(unittest.TestCase):
         changed = copy.deepcopy(expected)
         changed["records"][0]["id"]["blockIndex"] += 1
         self.assertFalse(fixtures.same_json_value(changed, expected))
+
+    def selected_manifest(self):
+        record = self.content_reply()["records"][0]
+        return {"id": record["id"],
+                "inputSha256": hashlib.sha256(bytes.fromhex("1501")).hexdigest(),
+                "expectedSha256": hashlib.sha256(bytes(43)).hexdigest()}
+
+    def test_selected_fixture_compares_one_authenticated_member(self):
+        other_file = FILE.replace("test.json", "other.json")
+        pin = archive(self.path, [(other_file, b"not JSON"), (FILE, case([block()]))])
+        manifest_path = self.path.with_name("selection.json")
+        manifest_path.write_text(json.dumps(self.selected_manifest()))
+        record, digest = selected.check_selection(
+            self.path, pin, self.parser(json.dumps(self.content_reply())),
+            selected.read_selection(manifest_path))
+        self.assertEqual(record, self.content_reply()["records"][0])
+        self.assertEqual(digest, pin["sha256"])
+
+    def test_selected_fixture_authenticates_before_member_read(self):
+        pin = archive(self.path, [(FILE, case([block()]))])
+        self.path.write_bytes(b"changed archive")
+        with patch.object(selected, "archive_members") as members:
+            with self.assertRaisesRegex(selected.FixtureError, "authentication"):
+                selected.check_selection(self.path, pin, self.parser(), self.selected_manifest())
+            members.assert_not_called()
+
+    def test_selected_fixture_requires_the_named_member(self):
+        other_file = FILE.replace("test.json", "other.json")
+        pin = archive(self.path, [(other_file, case([block()]))])
+        with self.assertRaisesRegex(selected.FixtureError, "fixture member is absent"):
+            selected.check_selection(self.path, pin, self.parser(), self.selected_manifest())
+
+    def test_selected_fixture_requires_all_identity_fields(self):
+        records = self.content_reply()["records"]
+        identity = records[0]["id"]
+        for field, drift in (("file", ENGINE), ("testId", "other"), ("blockIndex", 1),
+                             ("blockIndex", False), ("blockIndex", 0.0),
+                             ("infoHash", "0x" + "22" * 32)):
+            with self.subTest(field=field, drift=drift):
+                with self.assertRaisesRegex(selected.FixtureError, "identity is absent"):
+                    selected.select_record(records, {**identity, field: drift})
+        with self.assertRaisesRegex(selected.FixtureError, "duplicate guest identity"):
+            selected.select_record(records * 2, identity)
+
+    def test_selected_fixture_rejects_non_natural_selector_index(self):
+        manifest_path = self.path.with_name("selection.json")
+        for index in (False, 0.0, -1):
+            with self.subTest(index=index):
+                selection = self.selected_manifest()
+                selection["id"]["blockIndex"] = index
+                manifest_path.write_text(json.dumps(selection))
+                with self.assertRaisesRegex(selected.FixtureError, "blockIndex must be a natural"):
+                    selected.read_selection(manifest_path)
+
+    def test_selected_fixture_rejects_each_fingerprint_drift(self):
+        pin = archive(self.path, [(FILE, case([block()]))])
+        parser = self.parser(json.dumps(self.content_reply()))
+        for field in ("input", "expected"):
+            with self.subTest(field=field):
+                manifest = {**self.selected_manifest(), field + "Sha256": "0" * 64}
+                with self.assertRaisesRegex(selected.FixtureError, f"{field} fingerprint mismatch"):
+                    selected.check_selection(self.path, pin, parser, manifest)
+
+    def test_selected_fixture_requires_exact_lean_reply(self):
+        pin = archive(self.path, [(FILE, case([block()]))])
+        reply = self.content_reply()
+        reply["records"][0]["id"]["blockIndex"] = False
+        parser = self.parser(json.dumps(reply))
+        with self.assertRaisesRegex(selected.FixtureError, "identity/byte-content mismatch"):
+            selected.check_selection(self.path, pin, parser, self.selected_manifest())
 
     def test_actual_lean_driver_malformed_command(self):
         executable = pathlib.Path(__file__).resolve().parents[1] / ".lake/build/bin/fixture-records"
