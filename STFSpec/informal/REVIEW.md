@@ -721,7 +721,7 @@ readiness result follows.
 | Guest operation | Source and Lean entry | Focused evidence |
 |---|---|---|
 | Root the admitted new-payload request | EELS `stateless.py:210–216` at the pin. The R3 byte path in `STFSpec/Stateless/Guest.lean` uses `decodeAdmittedInput` and the actual request schema. | `InputSszWireControls.lean` checks four complete roots against pinned EELS, including the progressive block access list, all five progressive request arrays and a changed witness and chain ID. EthStateless §4. |
-| Prepare witness databases after header validation | EELS `stateless.py:274–286` and `witness_state.py:28–35` at the pin. The private R5 stage in `STFSpec/Stateless/Guest.lean` acquires F20 constants and prepares the selected parent and both databases. | Same-module guards check the exact trace and complete raw preimages, including repeats and truncated RLP, and zero queries on empty checked history. EthStateless §4. |
+| Prepare witness databases after header validation | EELS `stateless.py:274–286` and `witness_state.py:28–35` at the pin. The private R5 stage in `STFSpec/Stateless/Guest.lean` acquires F20 constants and prepares the selected parent and both databases. | Same-module guards check the exact trace and complete raw preimages, including repeats and truncated RLP, and zero queries on empty checked history. A linked BPO5 pair, a broken link and a later malformed wire exercise the actual R4 to R5 action. EthStateless §4. |
 
 | Supplied payload diagnostic | Source and Lean declaration | Focused evidence |
 |---|---|---|
