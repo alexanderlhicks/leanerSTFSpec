@@ -1,6 +1,6 @@
 # `EthPrecompiles`: the Amsterdam precompiled contracts
 
-*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY, BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD, G2ADD, G1MSM, G2MSM, MAP_FP_TO_G1, MAP_FP2_TO_G2 and MODEXP entries and the KZG versioned-hash helper are supplied. The address identifiers, the PointEvaluation constants and private wire helpers, and private BLS map staging are supplied. Date: 2026-12-24. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY, BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD, G2ADD, G1MSM, G2MSM, MAP_FP_TO_G1, MAP_FP2_TO_G2 and MODEXP entries and the KZG versioned-hash helper are supplied. The address identifiers, the PointEvaluation constants, private wire helpers and private route with a supplied verifier, and private BLS map staging are supplied. Date: 2026-12-25. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F3, F8, F9, F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D4, D5, D6, D7, D12, D14, D15, D17, D18, D21 · questions: B8/Q43, B13/Q40–Q42, Q19, Q46, Q73, Q83, Q135, Q136.*
 
 Tags: **[V]** verified by reading the pinned source (or running the pinned dependency);
@@ -346,7 +346,7 @@ a shared lower owner for the tag remains open.
 | `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::FIELD_ELEMENTS_PER_BLOB` | 27 | `PointEvaluation.fieldElementsPerBlob : Nat` | Supplied, exactly `4096`. |
 | `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::BLS_MODULUS` | 28 | `PointEvaluation.blsModulus : Nat` | Supplied as an alias of `STFSpec.Field.Bls12381.r`. |
 | `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::VERSIONED_HASH_VERSION_KZG` | 29 | `PointEvaluation.versionedHashVersionKzg : UInt8` | Supplied as an alias of `Kzg.versionedHashVersionKzg`. |
-| `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::point_evaluation` | 32–72 | Private `splitInput` and `successOutput` in `STFSpec/Precompiles/PointEvaluationWire.lean` | The caller supplies the 192-byte length proof. The five exact packed windows (`:47–51`) and the complete 64-byte success output (`:69–72`) are discharged. The `pointEvaluation` action remains open. |
+| `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::point_evaluation` | 32–72 | Private `splitInput`, `successOutput` and `route` in `STFSpec/Precompiles/PointEvaluationWire.lean` | The five input slices (`:47–51`) and two output words (`:69–72`) have exact byte laws. The route takes a pure typed verifier. Width rejection precedes charging. On payment, a matching versioned hash reaches the verifier. A true result returns the paid meter and all 64 bytes. A false result or a typed error halts. Concrete verifier selection remains open. |
 | `crypto/kzg.py::VersionedHash` | 48 | `Base.VersionedHash` (existing Hash32) | semantic domain reused; no new declaration |
 | `crypto/kzg.py::VERSIONED_HASH_VERSION_KZG` | 54 | `Kzg.versionedHashVersionKzg : UInt8 := 0x01` | implemented; fixed global wire tag |
 | `crypto/kzg.py::kzg_commitment_to_versioned_hash` | 65 | `Kzg.commitmentToVersionedHash : ByteArray → Base.VersionedHash` | implemented in Precompiles/KzgVersionedHash.lean; pure SHA provider |
@@ -396,8 +396,11 @@ Kzg.commitmentToVersionedHash_toBytes (§7), all discharged. Private conformance
 derive size, tag, every suffix position and extensional result determination using only
 public Base/Hash/Kzg contracts. The three PointEvaluation constants live in
 `STFSpec/Precompiles/PointEvaluationConstants.lean`. They take no inputs and have
-no effects or failure branches. KZG proof verification, the PointEvaluation
-action, gas, table and frame integration, and security remain open.
+no effects or failure branches. `STFSpec/Precompiles/PointEvaluationWire.lean`
+supplies the private route with a verifier argument. The route uses the selected
+`VmConfig` tariff. Its worker carries the `MeterOk` certificate, and
+`routeSatisfies` gives the Q83 witness. Concrete KZG proof verification, table
+installation, frame composition and security remain open.
 
 The standalone IDENTITY entry uses Core's `chargeGas` with
 `cfg.costs.precompileIdentityBase + cfg.costs.precompileIdentityPerWord * (ceil32 data.size / 32)`.
@@ -437,6 +440,17 @@ Same-module guards in `STFSpec/Precompiles/PointEvaluationWire.lean` check every
 byte of the five fields on the 192-byte sequence `0` through `191`. They also
 check all 64 bytes of the actual private `successOutput` against the pinned
 success output. The checks exercise the wire helpers on admitted input.
+
+**PointEvaluation paid-route controls.**
+Same-module guards exercise the selected-price worker with controlled pure
+verifier results. They cover width rejection with zero gas, shortage before a
+hash mismatch, a paid mismatch, verifier false and typed error, and success with
+the exact callback arguments, six meter fields and 64 output bytes. The success
+bytes use the literal wire check above. The tests use prices 50,000 and three.
+The private configuration entry passes `cfg.costs.precompilePointEvaluation` to
+this worker. An out-of-tree pinned comparison with a controlled verifier matches
+all eight projected results in normal and optimized Python modes. The
+repository does not commit it.
 
 The direct P256VERIFY controls in `Conformance/Precompiles/P256VerifyControls.lean`
 check the nominal halt, all six paid meter fields and every output
@@ -799,7 +813,12 @@ five packed fields with erased width proofs, in the order and at the widths of
 domain. `successOutput_eq` gives each byte of the two 32-byte big-endian
 words using the existing constants, and `successOutput_size` gives size 64.
 The helpers and their laws are private to `STFSpec/Precompiles/PointEvaluationWire.lean`.
-The future action establishes the input proof at the raw length check (§2.3).
+The private `route` takes a pure verifier of four `ByteArray` inputs in
+commitment, `z`, `y`, proof order, returning `Except ε Bool` for the supplied
+error type `ε`. It retains the existing `VmConfig` and `PrecompileFn m`
+carriers and establishes the length proof at the raw check (§2.3). Its worker
+receives the configured price and constructs a result carrying `MeterOk`. The
+route erases that proof through `map` in the supplied monad.
 
 For Kzg these are the complete authored public declarations together with the §7
 byte-result law. The helper is pure and does not use the precompile monad, configuration
@@ -1094,6 +1113,17 @@ Per precompile operation (the raw helper is separate):
 output and zero returned gas" (via the runner's halt law), and "a successful call returns
 `gas − cost(data)`".
 
+**Supplied private PointEvaluation route.**
+`certifiedRoute` constructs a proof on each return. On success, the Core charge
+law fixes the debit and every other meter field. `routeProjection` equates its
+complete erased result with `rawRoute` for every selected price and callback.
+`routeSatisfies` gives the Q83 witness with `Monad` alone. In a lawful monad,
+`routeToPure` identifies the entry with the pure raw action using the configured
+price. The wrong-width, shortage, paid hash mismatch and paid verifier equations
+preserve the ordered branches. The final equation returns all success bytes on
+true and projects false and each typed error to `.kzgProofError`. The caller still
+supplies the verifier and the evidence relating its result to the source verifier.
+
 ### Informal correctness argument
 
 **Claim.** Every installed precompile has the same input acceptance, output bytes, gas charge and exceptional-halt behaviour as the pinned reference, and satisfies the shared meter contract.
@@ -1103,7 +1133,11 @@ output and zero returned gas" (via the runner's halt law), and "a successful cal
 **Argument.** Split execution at each ordered input/length/field/subgroup check. For accepted inputs, adapter inverses transfer bytes to the mathematical inputs; the lower component's correctness gives the output, and the encoding law returns the same bytes. Mirror the reference's placement of gas charging relative to validation, since swapping them changes which exception wins. On success chargeGas changes only execution gas, hence the returned meter satisfies meter_law; on halt the runner performs ordinary halt settlement. ECRecover's accepted invalid signatures may return empty output rather than halt, and KZG/pairing require their distinct infinity/subgroup rules. Mapping precompiles apply clearCofactor exactly once to mapToCurve. MODEXP complexity/gas uses the reference exponent head at the offset determined by baseLength; varying that offset invalidates an unconditional monotonicity claim.
 
 **Open obligations.** The raw KZG byte equation is discharged; its SHA premises are
-owned by EthHash. PointEvaluation integration and all complete precompile adapter/error equations and exact pricing closures under VmConfig; pairings' algebraic proofs remain conditional. Tests of valid outputs do not establish rejection order or justify replacing a cryptographic algorithm by any function satisfying a weaker abstract property.
+owned by EthHash. Concrete PointEvaluation verifier selection and integration
+remain open, alongside the remaining precompile adapter, error and pricing
+proofs. Pairings' algebraic proofs remain conditional. Tests of valid outputs do
+not establish rejection order or justify replacing a cryptographic algorithm by
+any function satisfying a weaker abstract property.
 
 See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [REVIEW](../REVIEW.md) for implementation gates. This is a conditional informal argument, not a completed Lean proof.
 
@@ -1141,8 +1175,9 @@ semantics nor the configured guest.
   `Blake2b`'s `get_blake2_parameters` and `compress`). From `EthPairing`/`EthCurve`/`EthField`:
   everything mathematical, with their subgroup and predicate preconditions discharged here.
 - **Raw KZG seam:** the existing Base VersionedHash domain, fixed global tag, pure helper
-  and complete byte-result law are supplied. PointEvaluation must consume them; no
-  PointEvaluation/table/frame implementation or meter result follows.
+  and complete byte-result law are supplied. The private PointEvaluation route
+  uses those operations and supplies a meter certificate. It takes the verifier
+  as an argument. Table and frame integration remain open.
 - **Seams provided:** the `Precompile` calling convention and the frame, normal-form and size
   laws. **Cross-module invariants:** the runner must treat `.halt` exactly like an opcode
   exceptional halt (O8), and must not call a precompile when precompiles are disabled for the
@@ -1190,9 +1225,10 @@ semantics nor the configured guest.
   alongside the three fixed pricing helpers and their minimum law. The separate
   public `powMod` of EthField R7 remains open. The 18 address
   identifiers, three PointEvaluation constants and the admitted-input and
-  success-output wire helpers are supplied (§§3–5). The PointEvaluation action
-  still needs the raw length check, payment, versioned-hash comparison and
-  verifier. Normal forms, active-set selection, table installation, runner
+  success-output wire helpers are supplied (§§3–5). The private PointEvaluation
+  route supplies the checked width, payment, versioned-hash comparison, typed
+  result projection and meter certificate (§§3–5 and 7). The concrete verifier,
+  remaining normal forms, active-set selection, table installation, runner
   settlement and guest integration remain open. The 917-source and 926
   interpreted/native Kzg comparisons and the standalone controls leave the host,
   security and resource gates open.
