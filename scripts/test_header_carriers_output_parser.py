@@ -91,13 +91,41 @@ class HeaderOutput(unittest.TestCase):
             out.mkdir(parents=True, exist_ok=False)
         else:
             out = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="header-parser-")))
-        cases = {"positive": (self.good, True)}
+        results = []
+
+        def run_case(label, raw, success=False):
+            path = out / (label + ".jsonl")
+            try:
+                path.write_bytes(raw)
+                cmd = [sys.executable, "-B"] + (["-O"] if sys.flags.optimize else [])
+                cmd += [str(READER), "--check-target", str(path)]
+                proc = subprocess.Popen(
+                    cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                try:
+                    stdout, stderr = proc.communicate(timeout=30)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.communicate()
+                    raise
+                if OUTPUT:
+                    (out / (label + ".stdout")).write_bytes(stdout)
+                    (out / (label + ".stderr")).write_bytes(stderr)
+                self.assertEqual(proc.returncode, 0 if success else 1, label)
+                self.assertTrue((stdout.startswith(b"PASS:") and not stderr) if success else
+                                (not stdout and stderr.startswith(b"FAIL:")), label)
+                if OUTPUT:
+                    results.append({"label": label, "argv": cmd, "pid": proc.pid,
+                                    "returncode": proc.returncode, "terminalKnown": True})
+            finally:
+                if not OUTPUT:
+                    path.unlink(missing_ok=True)
 
         def mutation(label, change):
             rows = copy.deepcopy(self.frames)
             change(rows)
-            cases[label] = (encode(rows), False)
+            run_case(label, encode(rows))
 
+        run_case("positive", self.good, success=True)
         mutation("bool-count", lambda r: r[0].__setitem__("count", True))
         mutation("wrong-catalog", lambda r: r[0].__setitem__("catalog", "0" * 64))
         mutation("wrong-schema", lambda r: r[0].__setitem__("schema", 1))
@@ -147,35 +175,26 @@ class HeaderOutput(unittest.TestCase):
         mutation("bool-wire", lambda r: r[wire_row].__setitem__("rlp", True))
         mutation("wrong-parent-wire", lambda r: r[wire_row + 1].__setitem__(
             "rlp", self.frames[wire_row + 2]["rlp"]))
-        for label, raw in {
-            "empty": b"", "missing-lf": self.good[:-1], "crlf": self.good.replace(b"\n", b"\r\n"),
-            "blank": b"\n" + self.good, "bom": b"\xef\xbb\xbf" + self.good,
-            "extra-json": self.good + b"{}\n", "array": b"[]\n",
-            "invalid-utf8": b"\xff" + self.good,
-            "duplicate-key": self.good.replace(b'"count":2810', b'"count":2810,"count":2810', 1),
-            "duplicate-nested-key": self.good.replace(
-                b'"position":0', b'"position":0,"position":0', 1),
-            "negative-zero": self.good.replace(b'"value":0', b'"value":-0', 1),
-            "nonfinite": self.good.replace(b'"value":0', b'"value":NaN', 1),
-        }.items():
+        def malformed(label, raw):
             self.assertNotEqual(raw, self.good)
-            cases[label] = (raw, False)
-        results = []
-        for label, (raw, success) in cases.items():
-            path = out / (label + ".jsonl")
-            path.write_bytes(raw)
-            cmd = [sys.executable, "-B"] + (["-O"] if sys.flags.optimize else [])
-            cmd += [str(READER), "--check-target", str(path)]
-            proc = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            stdout, stderr = proc.communicate(timeout=30)
-            (out / (label + ".stdout")).write_bytes(stdout)
-            (out / (label + ".stderr")).write_bytes(stderr)
-            self.assertEqual(proc.returncode, 0 if success else 1, label)
-            self.assertTrue((stdout.startswith(b"PASS:") and not stderr) if success else
-                            (not stdout and stderr.startswith(b"FAIL:")), label)
-            results.append({"label": label, "argv": cmd, "pid": proc.pid,
-                            "returncode": proc.returncode, "terminalKnown": True})
-        (out / "results.json").write_text(json.dumps(results, indent=2) + "\n")
+            run_case(label, raw)
+
+        malformed("empty", b"")
+        malformed("missing-lf", self.good[:-1])
+        malformed("crlf", self.good.replace(b"\n", b"\r\n"))
+        malformed("blank", b"\n" + self.good)
+        malformed("bom", b"\xef\xbb\xbf" + self.good)
+        malformed("extra-json", self.good + b"{}\n")
+        malformed("array", b"[]\n")
+        malformed("invalid-utf8", b"\xff" + self.good)
+        malformed("duplicate-key", self.good.replace(
+            b'"count":2810', b'"count":2810,"count":2810', 1))
+        malformed("duplicate-nested-key", self.good.replace(
+            b'"position":0', b'"position":0,"position":0', 1))
+        malformed("negative-zero", self.good.replace(b'"value":0', b'"value":-0', 1))
+        malformed("nonfinite", self.good.replace(b'"value":0', b'"value":NaN', 1))
+        if OUTPUT:
+            (out / "results.json").write_text(json.dumps(results, indent=2) + "\n")
 
 
 if __name__ == "__main__":
