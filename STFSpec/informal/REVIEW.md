@@ -717,6 +717,9 @@ readiness result follows.
 | Host operation | Source and Lean entry | Focused evidence |
 |---|---|---|
 | Decode the stateless result | EELS `stateless_host.py:41–43` at the pin. `deserializeStatelessOutput` in `STFSpec/Conformance/Stateless/OutputDecode.lean`. | EthConformance §4 compares all decoded fields, re-encoded bytes and malformed inputs. Its §7 proves the output clause of L-host-inverse, and a private proof gives exact re-encoding of every accepted wire. |
+
+| Guest operation | Source and Lean entry | Focused evidence |
+|---|---|---|
 | Root the admitted new-payload request | EELS `stateless.py:210–216` at the pin. The R3 byte path in `STFSpec/Stateless/Guest.lean` uses `decodeAdmittedInput` and the actual request schema. | `InputSszWireControls.lean` checks four complete roots against pinned EELS, including the progressive block access list, all five progressive request arrays and a changed witness and chain ID. EthStateless §4. |
 | Prepare witness databases after header validation | EELS `stateless.py:274–286` and `witness_state.py:28–35` at the pin. The private R5 stage in `STFSpec/Stateless/Guest.lean` acquires F20 constants and prepares the selected parent and both databases. | Same-module guards check the exact trace and complete raw preimages, including repeats and truncated RLP, and zero queries on empty checked history. A linked BPO5 pair, a broken link and a later malformed wire exercise the actual R4 to R5 action. EthStateless §4. |
 | Project the prepared guest reply to bytes | EELS `stateless_guest.py:26–38,53–64` and `stateless.py:261–302` at the pin. The private byte action in `STFSpec/Stateless/Guest.lean` applies a supplied payload action after witness preparation. | Same-module guards compare the complete output bytes and ordered queries for the linked history, payload rejection, malformed header and short prefix. A separate control retains the typed F14 fault and its reached query trace. EthStateless §4. |

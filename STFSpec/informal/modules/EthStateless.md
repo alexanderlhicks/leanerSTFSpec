@@ -1220,19 +1220,19 @@ result. They select the last BPO5 header or reject an empty header array.
 On success they check ordered F20, node and code queries, including repeated
 preimages, plus retention of a truncated RLP preimage in the raw node database.
 The empty header array makes no query. Out-of-tree controls also supply the R4
-result.
-They check zero queries for header rejection and an empty header array.
+result. They check zero queries for header rejection and an empty header array.
 Both selected parent variants retain the chain ID and complete hash array.
 The oracle supplies different answers at repeated preimages. Each run
 retains the four acquired constants and builds both exact databases.
 For every reached oracle failure, the trace ends after the failed query.
 
 **Actual R4 to witness context (R5).** Same-module guards run the encoded
-BPO5 history through R4 before preparing the witness. The linked case checks
-parent selection, the complete raw header hash inputs and the ordered F20 and
-witness query inputs. A broken link stops after both header hashes. A malformed
-later wire stops before any hash, even when the earlier link is broken. Four
-out-of-tree authenticated archive controls, including two transition cases, compare the selected
+BPO5 history through R4 before preparing the witness. The linked case
+checks parent selection, the complete raw header hash inputs and the
+ordered F20 and witness query inputs. A broken link stops after both
+header hashes. A malformed later wire stops before any hash, even when
+the earlier link is broken. Four out-of-tree authenticated archive
+controls, including two transition cases, compare the selected
 parent and root, chain ID, complete header hashes and both databases with
 both pinned Python modes. They check 107 ordered query input and output pairs
 over 17,658 complete preimage bytes, including the four F20 queries in each

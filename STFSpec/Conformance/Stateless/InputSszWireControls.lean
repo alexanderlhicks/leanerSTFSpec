@@ -7542,6 +7542,11 @@ private def bodyFailed (body : ByteArray) : Bool :=
 #guard decodeMatches input45 wire45
 #guard decodeMatches input47 wire47
 
+/-- Prefix the schema ID to the bytes `raw` and admit them with `decodeAdmittedInput`.
+The result is true when the hash tree root of the admitted request equals the hex
+string `expected`, the chain ID equals `chainId`, and the witness has the state, code
+and header counts in `witnessCounts`. A list entry above 255 or a decode error gives
+false. -/
 private def requestRootMatches (raw : List Nat) (expected : String) (chainId : Nat)
     (witnessCounts : Nat × Nat × Nat) : Bool :=
   match Payload.bytes? raw with
@@ -7564,6 +7569,8 @@ take the witness bytes from `wire20`. The request occupies 2372 bytes after the
 private def wire40OtherContext : List Nat :=
   wire40.take 8 ++ [17, 0, 0, 0, 0, 0, 0, 0] ++ (wire40.drop 16).take 2372 ++ wire20.drop 620
 
+/-- The request root that pinned EELS computes for `wire40`. The `wire40` and
+`wire40OtherContext` guards both expect it. -/
 private def unequalRequestsRoot : String :=
   "64c741ff8f4ef70b501a5874dc0676492220f08235ebd7f84e4929867e17b21b"
 
