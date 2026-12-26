@@ -488,6 +488,10 @@ Same-module guards check the configured-price formula at widths from zero throug
 check both exact pair windows on two consecutive pairs and the 32-byte zero and
 one words. The out-of-tree pinned comparison checks the same charge and width
 stages, meters and bytes using the actual Amsterdam fields and a 7/11 tariff.
+Same-module fold controls also check the two indexed pairs and the exact
+visited prefix when the second pair fails G2 decoding. The pinned ordered
+comparison covers the empty result, both Boolean words, each reached decode
+and subgroup failure, and a later failure after a first non-one contribution.
 
 **BN254 ECPAIRING G2 controls.**
 Same-module guards check the exact zero and generator triples, the field
@@ -496,10 +500,6 @@ canonical words. A pinned on-curve point passes the reader before the
 separate subgroup stage (§2.3). The ordered fold uses the reader on two
 packed pairs. It records the exact stop at a rejected second G2 field and at
 a decoded second point that fails the G2 subgroup test.
-Same-module fold controls also check the two indexed pairs and the exact
-visited prefix when the second pair fails G2 decoding. The pinned ordered
-comparison covers the empty result, both Boolean words, each reached decode
-and subgroup failure, and a later failure after a first non-one contribution.
 
 **Standalone BLS12-381 G1 map controls.**
 `STFSpec/Conformance/Precompiles/BlsAddControls.lean` checks both wrong
@@ -833,11 +833,12 @@ The private `route` takes the supplied point readers, subgroup predicates,
 accumulator identity and multiplication, and the final identity predicate.
 Each reader receives its packed field and width proof. Decoder errors and
 subgroup rejection produce the nominal out-of-gas halt. The standalone
-route still needs the G1 and pairing providers and table installation. The private `bytesToG2` fits the
-G2 reader field directly. It takes the packed 128-byte subtype and returns
-the existing `Except ExceptionalHalt` of the homogeneous point over the
-BN254 reference quadratic field. The `pairFields` selector supplies the
-width proof. The private `g2InSubgroup` fits the separate G2 subgroup field.
+route still needs the G1 and pairing providers and table installation. The
+private `bytesToG2` fits the G2 reader field directly. It takes the packed
+128-byte subtype and returns the existing `Except ExceptionalHalt` of the
+homogeneous point over the BN254 reference quadratic field. The `pairFields`
+selector supplies the width proof. The private `g2InSubgroup` fits the
+separate G2 subgroup field.
 
 The configured MSM quote is private. Q136 adds no pricing diagnostic to
 `PrecompileResult`, no invariant to raw `VmConfig`, and no new table
@@ -1254,10 +1255,10 @@ semantics nor the configured guest.
   security and resource gates open.
 
 - **BN254 ECPAIRING:** The private charge before width, packed pair windows,
-  ordered fold, concrete G2 reader and subgroup test, and Boolean word encoding
-  are supplied
-  (§§3–5 and 7). The complete standalone action still needs a concrete
-  ECPAIRING G1 reader and subgroup check, pairing laws, and table installation.
+  ordered fold, concrete G2 reader and subgroup test, and Boolean word
+  encoding are supplied (§§3–5 and 7). The complete standalone action still
+  needs a concrete ECPAIRING G1 reader and subgroup check, pairing laws, and
+  table installation.
 
 - **Standalone BLS12-381 MSM composition (Q136):** The standalone
   entries and complete source-fold equations are supplied (§§3–7).

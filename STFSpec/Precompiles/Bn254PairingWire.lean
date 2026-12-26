@@ -103,30 +103,42 @@ private theorem pairingOutput_toList (accepted : Bool) : (pairingOutput accepted
 
 open STFSpec.Curve STFSpec.Field
 
+/-- The BN254 base modulus with no square-root exponent. -/
 private local instance : FieldModulus Bn254.q where
   one_lt := by decide
   sqrtExp? := none
 
+/-- The BN254 base field as the canonical residue reference. -/
 private abbrev Fq := PrimeFieldRef Bn254.q
 
+/-- A numeral in `Fq` is its residue modulo `Bn254.q`. -/
 private local instance (n : Nat) : OfNat Fq n := ⟨PrimeFieldRef.ofNat n⟩
 
+/-- The quadratic extension adjoins `i` with `i * i = -1`, as the py-ecc `FQ2` modulus does. -/
 private local instance : QuadNonResidue Fq where
   beta := -1
 
+/-- The BN254 quadratic field, stored as real and imaginary coefficients. -/
 private abbrev Fq2 := Fp2 Fq
+/-- A homogeneous point over the BN254 quadratic field. -/
 private abbrev G2 := Proj Fq2
 
+/-- A numeral in `Fq2` is its residue as the real coefficient, with zero imaginary part. -/
 private local instance (n : Nat) : OfNat Fq2 n := ⟨⟨PrimeFieldRef.ofNat n, 0⟩⟩
+/-- Addition in `Fq2` adds the coefficients pairwise. -/
 private local instance : Add Fq2 := ⟨Fp2.add⟩
+/-- Subtraction in `Fq2` subtracts the coefficients pairwise. -/
 private local instance : Sub Fq2 := ⟨Fp2.sub⟩
+/-- Multiplication in `Fq2` uses the direct quadratic formula with `beta = -1`. -/
 private local instance : Mul Fq2 := ⟨Fp2.mul⟩
 
+/-- Two `Fq2` values are equal exactly when both coefficients agree. -/
 private theorem fq2Ext (a b : Fq2) : a = b ↔ a.c0 = b.c0 ∧ a.c1 = b.c1 := by
   cases a
   cases b
   simp
 
+/-- Decide `Fq2` equality by comparing both coefficients. -/
 private local instance : DecidableEq Fq2 := fun a b ↦
   decidable_of_iff (a.c0 = b.c0 ∧ a.c1 = b.c1) (fq2Ext a b).symm
 
@@ -136,6 +148,7 @@ private def g2Twist : Weierstrass Fq2 :=
   ⟨0, ⟨19485874751759354771024239261021720505790618469301721065564631296452457478373,
         266929791119991161246907387137283842545076965332900288569378510910307636690⟩⟩
 
+/-- The twist coefficient times `9 + i` is `3`, the defining equation of py-ecc `b2`. -/
 private theorem g2Twist_coefficient : g2Twist.b * (⟨9, 1⟩ : Fq2) = 3 := by decide
 
 /-- Test the decoded point at the G2 subgroup stage.
@@ -143,35 +156,47 @@ EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/alt_bn128.py:229–2
 private def g2InSubgroup (point : G2) : Bool :=
   point.inSubgroup g2Twist Bn254.r
 
+/-- The subgroup test multiplies by the group order on the twist and tests infinity. -/
 private theorem g2InSubgroup_eq (point : G2) :
     g2InSubgroup point = (Proj.mulNat g2Twist point Bn254.r).isInfinity :=
   rfl
 
+/-- The 32-byte window of the packed G2 field that begins at `start`. -/
 private def g2Word (data : WireField 128) (start : Nat) : Bytes :=
   data.val.extract start (start + 32)
 
+/-- The window holds the 32 bytes of the field that follow `start`. -/
 private theorem g2Word_bytes (data : WireField 128) (start : Nat) :
     (g2Word data start).toList = (data.val.toList.drop start).take 32 := by
   simp [g2Word, Bytes.toList_extract]
 
+/-- A window that fits inside the field has exactly 32 bytes. -/
 private theorem g2Word_size (data : WireField 128) (start : Nat) (fits : start + 32 ≤ 128) :
     (g2Word data start).size = 32 := by
   rw [g2Word, Bytes.size_extract, data.property, Nat.min_eq_left fits, Nat.add_sub_cancel_left]
 
+/-- Read the window at `start` big-endian and accept it only below `Bn254.q`. -/
 private def g2Read (data : WireField 128) (start : Nat) : Option Fq :=
   PrimeFieldRef.ofBytesBE? (g2Word data start).toByteArray
 
+/-- A read succeeds exactly when the big-endian window is below `Bn254.q`, and it
+returns that value unreduced. -/
 private theorem g2Read_eq_some_iff (data : WireField 128) (start : Nat) (coordinate : Fq) :
     g2Read data start = some coordinate ↔
       Uint.ofBeBytes (g2Word data start) < Bn254.q ∧
       coordinate.toNat = Uint.ofBeBytes (g2Word data start) := by
   simp only [g2Read, PrimeFieldRef.ofBytesBE?_eq_some_iff, Bytes.ofByteArray_toByteArray]
 
+/-- Build the homogeneous triple from the four coefficients in wire order. The third
+coordinate is zero when both `x` and `y` are zero and one otherwise.
+EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/alt_bn128.py:124–131`. -/
 private def wireG2Point (xIm xRe yIm yRe : Fq) : G2 :=
   let x : Fq2 := ⟨xRe, xIm⟩
   let y : Fq2 := ⟨yRe, yIm⟩
   ⟨x, y, if x = 0 ∧ y = 0 then 0 else 1⟩
 
+/-- The triple stores each real and imaginary coefficient in place, and its third
+coordinate is zero exactly for zero `x` and `y`. -/
 private theorem wireG2Point_coordinates (xIm xRe yIm yRe : Fq) :
     let p := wireG2Point xIm xRe yIm yRe
     p.x.c0 = xRe ∧ p.x.c1 = xIm ∧ p.y.c0 = yRe ∧ p.y.c1 = yIm ∧
@@ -180,8 +205,12 @@ private theorem wireG2Point_coordinates (xIm xRe yIm yRe : Fq) :
   by_cases zero : (⟨xRe, xIm⟩ : Fq2) = 0 ∧ (⟨yRe, yIm⟩ : Fq2) = 0 <;>
     simp only [wireG2Point, zero]
 
+/-- Four zero words give the all-zero triple. -/
 private theorem wireG2Point_allZero : wireG2Point 0 0 0 0 = (⟨0, 0, 0⟩ : G2) := rfl
 
+/-- Read the four coefficient words in order, rejecting any word at or above `Bn254.q`,
+and build the triple before the curve test.
+EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/alt_bn128.py:109–131`. -/
 private def g2Candidate (data : WireField 128) : Option G2 := do
   let xIm ← g2Read data 0
   let xRe ← g2Read data 32
@@ -189,6 +218,7 @@ private def g2Candidate (data : WireField 128) : Option G2 := do
   let yRe ← g2Read data 96
   pure (wireG2Point xIm xRe yIm yRe)
 
+/-- A candidate exists exactly when all four reads succeed, and it is their triple. -/
 private theorem g2Candidate_eq_some_iff (data : WireField 128) (point : G2) :
     g2Candidate data = some point ↔ ∃ xIm xRe yIm yRe : Fq,
       g2Read data 0 = some xIm ∧ g2Read data 32 = some xRe ∧
@@ -210,6 +240,7 @@ private def bytesToG2 (data : WireField 128) : Except ExceptionalHalt G2 :=
   | some point =>
     if Proj.isOnCurve g2Twist point then .ok point else .error .invalidParameter
 
+/-- The reader returns a point exactly when the candidate is that point on the twist. -/
 private theorem bytesToG2_eq_ok_iff (data : WireField 128) (point : G2) :
     bytesToG2 data = .ok point ↔
       g2Candidate data = some point ∧ Proj.isOnCurve g2Twist point = true := by
@@ -238,6 +269,8 @@ private theorem bytesToG2_eq_ok_iff (data : WireField 128) (point : G2) :
       cases same
       rw [ite_eq_left valid]
 
+/-- The reader rejects with `.invalidParameter` exactly when some word is out of range or
+the candidate is off the twist. -/
 private theorem bytesToG2_eq_error_iff (data : WireField 128) :
     bytesToG2 data = .error .invalidParameter ↔
       g2Candidate data = none ∨
@@ -245,7 +278,7 @@ private theorem bytesToG2_eq_error_iff (data : WireField 128) :
   cases candidate : g2Candidate data with
   | none =>
     rw [bytesToG2, candidate]
-    exact ⟨fun _ => Or.inl rfl, fun _ => rfl⟩
+    exact ⟨fun _ ↦ Or.inl rfl, fun _ ↦ rfl⟩
   | some point =>
     rw [bytesToG2, candidate]
     change (if Proj.isOnCurve g2Twist point then (.ok point : Except ExceptionalHalt G2)
@@ -263,6 +296,9 @@ private theorem bytesToG2_eq_error_iff (data : WireField 128) :
         cases same
         rw [invalid] <;> rfl
 
+/-- The reader returns a point exactly when all four words are below `Bn254.q`, the
+coefficients equal their big-endian values, the triple is that point and it lies on the
+twist. -/
 private theorem bytesToG2_read_graph (data : WireField 128) (point : G2) :
     bytesToG2 data = .ok point ↔
       (∃ xIm xRe yIm yRe : Fq,
@@ -556,38 +592,48 @@ private def testPoint (rejectSecond : Bool) : Providers Unit UInt8 UInt8 (List (
       [(0, .g1), (0, .g2), (0, .subgroupG1), (0, .subgroupG2), (0, .pairing), (1, .g1), (1, .g2)])
   | _ => false
 
-
+/-- Control helper: a packed G2 field of four 32-byte big-endian words in wire order. -/
 private def g2TestWire (xIm xRe yIm yRe : Nat) : WireField 128 :=
   let word (value : Nat) := (U256.ofNat value).toBeBytes32.toBytes
   ⟨word xIm ++ word xRe ++ word yIm ++ word yRe, by
     simp only [word, Bytes.size_append, FixedBytes.size_toBytes]⟩
 
+/-- Control helper: the six coefficients of a triple, each real before imaginary, in `x`, `y`, `z`
+order. -/
 private def g2TestCoordinates (point : G2) : List Nat :=
   [point.x.c0.toNat, point.x.c1.toNat, point.y.c0.toNat, point.y.c1.toNat,
     point.z.c0.toNat, point.z.c1.toNat]
 
+/-- Control helper: whether the reader accepts the field and returns exactly the given
+coefficients. -/
 private def g2TestReads (wire : WireField 128) (coordinates : List Nat) : Bool :=
   match bytesToG2 wire with
   | .error _ => false
   | .ok point => g2TestCoordinates point == coordinates
 
+/-- Control helper: whether some word is out of range and the reader rejects with
+`.invalidParameter`. -/
 private def g2TestFieldRejects (wire : WireField 128) : Bool :=
   match g2Candidate wire, bytesToG2 wire with
   | none, .error .invalidParameter => true
   | _, _ => false
 
+/-- Control helper: whether all four words are canonical, the candidate is off the twist and
+the reader rejects with `.invalidParameter`. -/
 private def g2TestCurveRejects (wire : WireField 128) : Bool :=
   match g2Candidate wire, bytesToG2 wire with
   | some point, .error .invalidParameter => !Proj.isOnCurve g2Twist point
   | _, _ => false
 
-/- EELS `tests/byzantium/eip197_ec_pairing/spec.py:48–57` at the pin. -/
+/-- Control helper: the G2 generator wire from EELS
+`tests/byzantium/eip197_ec_pairing/spec.py:49–58` at the pin. -/
 private def g2TestGenerator : WireField 128 :=
   g2TestWire 0x198e9393920d483a7260bfb731fb5d25f1aa493335a9e71297e485b7aef312c2
     0x1800deef121f1e76426a00665e5c4479674322d4f75edadd46debd5cd992f6ed
     0x090689d0585ff075ec9e99ad690c3395bc4b313370b38ef355acdadcd122975b
     0x12c85ea5db8c6deb4aab71808dcb408fe3d1e7690c43d37b4ce6cc0166fa7daa
 
+/-- Control helper: the generator coefficients in `g2TestCoordinates` order. -/
 private def g2TestGeneratorCoordinates : List Nat :=
   [0x1800deef121f1e76426a00665e5c4479674322d4f75edadd46debd5cd992f6ed,
     0x198e9393920d483a7260bfb731fb5d25f1aa493335a9e71297e485b7aef312c2,
@@ -608,8 +654,9 @@ private def g2TestGeneratorCoordinates : List Nat :=
   0x090689d0585ff075ec9e99ad690c3395bc4b313370b38ef355acdadcd122975b
   0x12c85ea5db8c6deb4aab71808dcb408fe3d1e7690c43d37b4ce6cc0166fa7daa)
 
-/- This point from `test_ecpairing_fuzzed.py:2946–2952` passes the curve test
-   and fails the subsequent subgroup test. -/
+/-- Control helper: a point from EELS
+`tests/byzantium/eip197_ec_pairing/test_ecpairing_fuzzed.py:2946–2952` at the pin. It passes the
+curve test and fails the later subgroup test. -/
 private def g2TestOutsideSubgroup : WireField 128 :=
   g2TestWire 0xff0a69a42c284614e3d7de26b3f9b2f3c71ff6 0
     0x1e2c7f9d6a525b6af5dad683c5e6408661da29780860c3209b2dddcad5a88795
@@ -620,6 +667,8 @@ private def g2TestOutsideSubgroup : WireField 128 :=
    0x033123665850406fc2428227bbb3509fc71c911cf41623de1605cd3e0a281b90,
    0x1e2c7f9d6a525b6af5dad683c5e6408661da29780860c3209b2dddcad5a88795, 1, 0]
 
+/-- Control helper: fold providers that use the concrete G2 reader and subgroup test, accept every
+G1 field and record the coefficients of each accumulated G2 point. -/
 private def g2TestProviders : Providers ExceptionalHalt Unit G2 (List (List Nat)) where
   decodeG1 := fun _ ↦ .ok ()
   decodeG2 := bytesToG2
@@ -629,6 +678,7 @@ private def g2TestProviders : Providers ExceptionalHalt Unit G2 (List (List Nat)
   accumulate points point _ := points ++ [g2TestCoordinates point]
   equalsOne := fun _ ↦ true
 
+/-- Control helper: two packed pairs with zero G1 fields and the given G2 fields. -/
 private def g2TestPairs (first second : WireField 128) : Admitted :=
   let g1 := Bytes.generate 64 (fun _ ↦ 0)
   ⟨g1 ++ first.val ++ g1 ++ second.val, by
