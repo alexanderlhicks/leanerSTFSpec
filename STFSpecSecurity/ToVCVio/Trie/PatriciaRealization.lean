@@ -146,6 +146,10 @@ private theorem slot_none (children : Fin 16 → Option FullTree) (i : Fin 16)
     apply hi
     apply List.mem_filter.mpr
     exact ⟨List.mem_ofFn.mpr ⟨i, rfl⟩, by simp [hc]⟩
+/-- Normalize the branch with children `cs` and terminal `t` to an optional root.
+No child and no terminal give `none`, and a lone terminal gives a leaf with the empty path.
+A lone child without a terminal gets its digit through `prepend`.
+Every other case keeps the branch. -/
 private def makeBranch (cs : Fin 16 → Option FullTree) (t : Terminal) : Option FullTree :=
   match slots cs, t with
   | [], none => none
@@ -153,6 +157,8 @@ private def makeBranch (cs : Fin 16 → Option FullTree) (t : Terminal) : Option
   | [i], none => (cs i).map (prepend (Nibbles.ofList [i]))
   | _, _ => some (.branch cs t)
 
+/-- If every present child of `cs` is canonical, then `makeBranch cs t` is a canonical root.
+It has the same lookup as the branch with children `cs` and terminal `t` at every key. -/
 private theorem makeBranch_spec (cs : Fin 16 → Option FullTree) (t : Terminal)
     (hc : ∀ i tree, cs i = some tree → Canonical tree) :
     CanonicalRoot (makeBranch cs t) ∧
@@ -212,25 +218,36 @@ private theorem makeBranch_spec (cs : Fin 16 → Option FullTree) (t : Terminal)
         omega
       cases t <;> simp only [makeBranch, hs] <;> exact ⟨hb, fun _ ↦ lookupRoot_some _ _⟩
 
+/-- Build the optional resolved root of a residual entry list.
+The empty list gives `none`. A nonempty list builds one child for each numeric digit from
+the entries below that digit, and stores the sixteen children in a vector.
+Then `makeBranch` combines the children with the terminal of the list.
+Each child list has a smaller `mass`, so the recursion terminates. -/
 private def buildEntries : (es : Entries) → Option FullTree
   | [] => none
   | e :: rest =>
-    let children := Vector.ofFn (fun digit : Fin 16 ↦ buildEntries (childEntries digit (e :: rest)))
+    let children := Vector.ofFn (fun digit : Fin 16 ↦
+      buildEntries (childEntries digit (e :: rest)))
     makeBranch (fun digit ↦ children[digit.val]) (terminal (e :: rest))
 termination_by es => mass es
 decreasing_by exact mass_child_lt _ _ _
 
+/-- On a nonempty list, `buildEntries` equals `makeBranch` applied to the direct recursive
+children and the terminal of the list. -/
 private theorem buildEntries_cons (e : Entry) (rest : Entries) :
     buildEntries (e :: rest) =
       makeBranch (fun i ↦ buildEntries (childEntries i (e :: rest))) (terminal (e :: rest)) := by
   rw [buildEntries]
   change makeBranch
-      (fun i ↦ (Vector.ofFn fun digit : Fin 16 ↦ buildEntries (childEntries digit (e :: rest)))[i.val])
+      (fun i ↦ (Vector.ofFn fun digit : Fin 16 ↦
+        buildEntries (childEntries digit (e :: rest)))[i.val])
       (terminal (e :: rest)) = _
   congr 1
   funext i
   rw [Vector.getElem_ofFn]
 
+/-- For residual entries with distinct keys, `buildEntries` returns a canonical root.
+Its lookup returns `some value` at a key exactly when the key and value form an entry. -/
 private theorem buildEntries_spec (es : Entries) (hd : Distinct es) :
     CanonicalRoot (buildEntries es) ∧ Realizes (buildEntries es) es := by
   have all (n : Nat) : ∀ es : Entries, mass es = n → Distinct es →
@@ -273,7 +290,6 @@ private theorem buildEntries_spec (es : Entries) (hd : Distinct es) :
   exact all (mass es) es rfl hd
 
 /-! ### Actual finite-map and complete-byte observation bridge -/
-
 
 private def mapEntries (obj : Std.ExtTreeMap Nibbles ByteArray) (values : NonemptyValues obj) :
     Entries := obj.toList.attach.map fun e ↦
@@ -319,15 +335,20 @@ private theorem observe_projection (root : Option FullTree) (key : Nibbles) :
   | some tree => rw [observe_some, lookupRoot_some]
 
 /-- Construct the resolved reference root from the finite map and its erased value premise. -/
-private def buildRoot (obj : Std.ExtTreeMap Nibbles ByteArray) (values : NonemptyValues obj) : Option FullTree :=
+private def buildRoot (obj : Std.ExtTreeMap Nibbles ByteArray) (values : NonemptyValues obj) :
+    Option FullTree :=
   buildEntries (mapEntries obj values)
 
-private theorem buildRoot_canonical (obj : Std.ExtTreeMap Nibbles ByteArray) (values : NonemptyValues obj) :
-    CanonicalRoot (buildRoot obj values) :=
+/-- The root that `buildRoot` constructs is canonical. -/
+private theorem buildRoot_canonical (obj : Std.ExtTreeMap Nibbles ByteArray)
+    (values : NonemptyValues obj) : CanonicalRoot (buildRoot obj values) :=
   (buildEntries_spec _ (mapEntries_distinct obj values)).1
 
-private theorem buildRoot_observe (obj : Std.ExtTreeMap Nibbles ByteArray) (values : NonemptyValues obj)
-    (key : Nibbles) : observe (buildRoot obj values) key = obj[key]? := by
+/-- The root that `buildRoot` constructs has the same optional byte observation as the map
+at every finite key. -/
+private theorem buildRoot_observe (obj : Std.ExtTreeMap Nibbles ByteArray)
+    (values : NonemptyValues obj) (key : Nibbles) :
+    observe (buildRoot obj values) key = obj[key]? := by
   have hr := (buildEntries_spec _ (mapEntries_distinct obj values)).2
   change Realizes (buildRoot obj values) (mapEntries obj values) at hr
   rw [observe_projection]
@@ -354,24 +375,34 @@ theorem nonemptyValues_realized (obj : Std.ExtTreeMap Nibbles ByteArray)
 
 section ConstructionControls
 
-private def fixtureValue (head : UInt8) (tail : List UInt8) : PresentValue :=
+/-- A present test value with the bytes `head :: tail`.
+The bytes are nonempty because the list has a head. -/
+private def testValue (head : UInt8) (tail : List UInt8) : PresentValue :=
   ⟨⟨(head :: tail).toArray⟩, by
     intro equal
     have lengthEq := congrArg ByteArray.size equal
     simp [ByteArray.size] at lengthEq⟩
 
+/-- Observe a root at an unpacked digit key, with the observed bytes as a list. -/
 private def observeBytes (root : Option FullTree) (key : List (Fin 16)) : Option (List UInt8) :=
   (observe root (Nibbles.ofList key)).map (fun bytes ↦ bytes.data.toList)
 
-private def firstValue := fixtureValue 0 [0, 255, 0]
-private def secondValue := fixtureValue 255 [0, 2, 0]
+/-- The test value with the bytes `[0, 0, 255, 0]`. -/
+private def firstValue := testValue 0 [0, 255, 0]
+/-- The test value with the bytes `[255, 0, 2, 0]`. -/
+private def secondValue := testValue 255 [0, 2, 0]
+/-- A test path of 137 copies of the digit 15. -/
 private def longFront : List (Fin 16) := List.replicate 137 15
 
-private def insertChecked (entries : Std.ExtTreeMap Nibbles ByteArray) (kv : Nibbles × PresentValue) :
-    Std.ExtTreeMap Nibbles ByteArray := entries.insert kv.1 kv.2.val
+/-- Insert a test key and its present value into a finite byte map. -/
+private def insertChecked (entries : Std.ExtTreeMap Nibbles ByteArray)
+    (kv : Nibbles × PresentValue) : Std.ExtTreeMap Nibbles ByteArray :=
+  entries.insert kv.1 kv.2.val
 
-private theorem insertChecked_values (entries : Std.ExtTreeMap Nibbles ByteArray) (kv : Nibbles × PresentValue)
-    (safe : NonemptyValues entries) : NonemptyValues (insertChecked entries kv) := by
+/-- `insertChecked` preserves `NonemptyValues`. -/
+private theorem insertChecked_values (entries : Std.ExtTreeMap Nibbles ByteArray)
+    (kv : Nibbles × PresentValue) (safe : NonemptyValues entries) :
+    NonemptyValues (insertChecked entries kv) := by
   intro key bytes hit
   rw [insertChecked, Std.ExtTreeMap.getElem?_insert] at hit
   split at hit
@@ -379,10 +410,14 @@ private theorem insertChecked_values (entries : Std.ExtTreeMap Nibbles ByteArray
     exact kv.2.property
   · exact safe key bytes hit
 
+/-- Build a finite byte map from test entries by insertion from left to right.
+A later binding of a key replaces an earlier one. -/
 private def fromEntries (es : List (Nibbles × PresentValue)) : Std.ExtTreeMap Nibbles ByteArray :=
   es.foldl insertChecked ∅
 
-private theorem fromEntries_values (es : List (Nibbles × PresentValue)) : NonemptyValues (fromEntries es) := by
+/-- Every map that `fromEntries` builds satisfies `NonemptyValues`. -/
+private theorem fromEntries_values (es : List (Nibbles × PresentValue)) :
+    NonemptyValues (fromEntries es) := by
   apply List.foldlRecOn (motive := NonemptyValues)
   · intro key value h
     rw [Std.ExtTreeMap.getElem?_empty] at h
@@ -390,21 +425,29 @@ private theorem fromEntries_values (es : List (Nibbles × PresentValue)) : Nonem
   · intro accum safe pair _
     exact insertChecked_values accum pair safe
 
+/-- Run `buildRoot` on the map that `fromEntries` builds from test entries. -/
 private def buildFromEntries (es : List (Nibbles × PresentValue)) : Option FullTree :=
   buildRoot (fromEntries es) (fromEntries_values es)
 
+/-- Pair an unpacked digit key with a test value. -/
 private def entry (key : List (Fin 16)) (value : PresentValue) : Nibbles × PresentValue :=
   (Nibbles.ofList key, value)
 
+/-- Test entries that store `firstValue` at `longFront`.
+For each of the sixteen digits `d`, they also store `secondValue` at `longFront ++ [d, 7]`. -/
 private def atAllSlots : List (Nibbles × PresentValue) :=
-  entry longFront firstValue :: List.ofFn (fun digit : Fin 16 ↦ entry (longFront ++ [digit, 7]) secondValue)
+  entry longFront firstValue ::
+    List.ofFn (fun digit : Fin 16 ↦ entry (longFront ++ [digit, 7]) secondValue)
 
+/-- Test entries with values at `[]`, `[0]`, `[0, 9]` and `[0, 9, 15]` on one path.
+Two further keys diverge after `[15, 9]`. -/
 private def atNestedBranches : List (Nibbles × PresentValue) :=
-  [entry [] firstValue, entry [0] firstValue, entry [0, 9] secondValue, entry [0, 9, 15] firstValue,
-    entry [15, 9, 15] firstValue, entry [15, 9, 0] secondValue]
+  [entry [] firstValue, entry [0] firstValue, entry [0, 9] secondValue,
+    entry [0, 9, 15] firstValue, entry [15, 9, 15] firstValue, entry [15, 9, 0] secondValue]
 
 #guard observeBytes (buildFromEntries []) [] == none
-#guard observeBytes (buildFromEntries [entry [0, 1, 0] firstValue]) [0, 1, 0] == some [0, 0, 255, 0]
+#guard observeBytes (buildFromEntries [entry [0, 1, 0] firstValue]) [0, 1, 0] ==
+  some [0, 0, 255, 0]
 #guard observeBytes (buildFromEntries [entry [0, 1, 0] firstValue]) [0, 1] == none
 #guard observeBytes (buildFromEntries [entry [] firstValue, entry [] secondValue]) [] ==
   some [255, 0, 2, 0]
@@ -425,6 +468,8 @@ private def atNestedBranches : List (Nibbles × PresentValue) :=
 #guard observeBytes (buildFromEntries atNestedBranches) [15, 9, 15] == some [0, 0, 255, 0]
 #guard observeBytes (buildFromEntries atNestedBranches) [15, 9, 15, 0] == none
 
+/-- Check that a root is one extension along `longFront` to a branch with all sixteen
+children and a terminal. -/
 private def extensionShape (root : Option FullTree) : Bool :=
   match root with
   | some (.extension segment (.branch children t)) =>
