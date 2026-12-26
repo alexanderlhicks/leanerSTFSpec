@@ -273,7 +273,7 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
   The private control in `STFSpec/StateWitness/WitnessBackend.lean` uses the
   13 complete witness node preimages and reached diff of Amsterdam
   `test_max_stack` for SSTORE at block index zero. The pinned blockchain and
-  engine records supply identical input bytes. Two observed source orders for
+  engine records supply identical input bytes. Two supplied orders for
   the seven implicit accounts each reach the complete archived post-state
   root. Starting from an empty read memo, the control checks all seven
   recorded address roots and the sole retained parent read trie. The diff

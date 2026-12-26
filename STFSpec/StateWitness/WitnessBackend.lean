@@ -1775,9 +1775,8 @@ private theorem replaySuppliedRoot_complete_suffix (ctx : ReadContext) (parent :
     rw [observed] at kept
     exact Prod.ext rfl kept
 
-
-/-- Node preimages from the pinned Amsterdam `test_max_stack` SSTORE witness at
-block index zero. Both the blockchain and engine records supply this node list. -/
+/-- Control helper: the node preimages from the pinned Amsterdam `test_max_stack` SSTORE
+witness at block index zero. Both the blockchain and engine records supply this node list. -/
 private def maxStackSstoreNodes : Array ByteArray :=
   #[
     ⟨#[0xe8, 0xa1, 0x20, 0xb1, 0x0e, 0x2d, 0x52, 0x76, 0x12, 0x07, 0x3b, 0x26, 0xee, 0xcd, 0xfd,
@@ -1883,19 +1882,23 @@ private def maxStackSstoreNodes : Array ByteArray :=
       0x26, 0x9a, 0xe7, 0x99, 0xdf, 0x7e, 0x33, 0x0f, 0x9f, 0x11, 0xbb, 0x73, 0xb7, 0x20, 0x33,
       0x80, 0x80, 0x80]⟩]
 
+/-- Control helper: the two explicit account writes of the `test_max_stack` SSTORE diff. Both
+accounts are present and have the empty code hash. -/
 private def maxStackSstoreAccounts : List (Address × Option Account) :=
   [(Address.ofNat 0xf6c3a9edc1afa0ad5b720e4d42e1437c43d3b3ff,
      some ⟨1, U256.ofNat 999999999999999999999687460, HashConsts.literals.emptyCodeHash⟩),
    (Address.ofNat 0x2adc25665018aa1fe0e6bc666dac8fc2697ff9ba,
      some ⟨0, U256.ofNat 93762, HashConsts.literals.emptyCodeHash⟩)]
 
+/-- Control helper: the storage writes of the `test_max_stack` SSTORE diff. Each of the seven
+addresses has its slot and word pairs in supplied slot order, with 21 pairs in all. -/
 private def maxStackSstoreSlots : List (Address × List (Bytes32 × U256)) :=
   [(Address.ofNat 0x000f3df6d732807ef1319fb7b8bb8522d0beac02,
      [(1000, 1000), (9191, 0)].map fun (slot, word) ↦
        (FixedBytes.ofNat slot, U256.ofNat word)),
    (Address.ofNat 0x0000f90827f1c53a10cb7a02335b175320002935,
-     [(0, 48159102339491919304101981862282530117332620613174402137135726281637377781883)].map fun (slot, word) ↦
-       (FixedBytes.ofNat slot, U256.ofNat word)),
+     [(0, 48159102339491919304101981862282530117332620613174402137135726281637377781883)].map
+       fun (slot, word) ↦ (FixedBytes.ofNat slot, U256.ofNat word)),
    (Address.ofNat 0xc3237fe888b8ed9de6ee2ae43a9578ad7d6d7118,
      [(1, 1), (0, 0)].map fun (slot, word) ↦
        (FixedBytes.ofNat slot, U256.ofNat word)),
@@ -1912,6 +1915,9 @@ private def maxStackSstoreSlots : List (Address × List (Bytes32 × U256)) :=
      [(2, 0), (3, 0), (0, 0), (1, 0)].map fun (slot, word) ↦
        (FixedBytes.ofNat slot, U256.ofNat word))]
 
+/-- Control helper: the block diff of `maxStackSstoreAccounts` and `maxStackSstoreSlots`.
+The account order and the storage-address order follow those lists, and each address lists
+its slots in list order. The diff has no code changes and no storage clears. -/
 private def maxStackSstoreDiff : BlockDiff :=
   ⟨Std.ExtTreeMap.ofList maxStackSstoreAccounts, maxStackSstoreAccounts.map Prod.fst,
     Std.ExtTreeMap.ofList (maxStackSstoreSlots.map fun (address, slots) ↦
@@ -1920,6 +1926,8 @@ private def maxStackSstoreDiff : BlockDiff :=
     Std.ExtTreeMap.ofList (maxStackSstoreSlots.map fun (address, slots) ↦
       (address, slots.map Prod.fst)), ∅, ∅⟩
 
+/-- Control helper: two supplied orders of the seven storage addresses for the implicit
+account rewrites of W6 step 3. -/
 private def maxStackSstoreSchedules : List (List Address) :=
   [([0x0000bbddc7ce488642fb579f8b00f3a590007251,
     0x0000bff46984e3725691fa540a8c7589300d8282,
@@ -1936,6 +1944,9 @@ private def maxStackSstoreSchedules : List (List Address) :=
     0x0000f90827f1c53a10cb7a02335b175320002935,
     0xc3237fe888b8ed9de6ee2ae43a9578ad7d6d7118].map Address.ofNat)]
 
+/-- Control helper: the expected address table after the replay. It maps six storage
+addresses to the empty trie root and `0xc3237fe888b8ed9de6ee2ae43a9578ad7d6d7118` to a
+nonempty storage root. -/
 private def maxStackSstoreReachedAddresses : List (Address × Hash32) :=
   [(Address.ofNat 0x00000961ef480eb55e80d19ad83579a64c007002,
      HashConsts.literals.emptyTrieRoot),
@@ -1950,11 +1961,18 @@ private def maxStackSstoreReachedAddresses : List (Address × Hash32) :=
    (Address.ofNat 0x000f3df6d732807ef1319fb7b8bb8522d0beac02,
      HashConsts.literals.emptyTrieRoot),
    (Address.ofNat 0xc3237fe888b8ed9de6ee2ae43a9578ad7d6d7118,
-     Hash32.ofBytes32 (FixedBytes.ofNat 0x2a2ec95a7e5360e7e4bee7c204bbdfdb16ad550f1e3e53d2ee2fafa31dfb4013))]
+     Hash32.ofBytes32 (FixedBytes.ofNat
+       0x2a2ec95a7e5360e7e4bee7c204bbdfdb16ad550f1e3e53d2ee2fafa31dfb4013))]
 
+/-- Control: replay `maxStackSstoreDiff` on the archived nodes from the parent state root, once
+for each supplied order and each time from the empty cache. Every replay returns the expected
+post-state root and records exactly the roots of `maxStackSstoreReachedAddresses`. Each
+replay also leaves one trie in the memo, keyed by the parent state root. -/
 private def maxStackSstoreReplayControl : Bool :=
-  let parent := Hash32.ofBytes32 (FixedBytes.ofNat 0x0e4843a875f4593ee4bbeb4e75d14295a2d89a017b4040695f8fe5058dc65f63)
-  let expected := Hash32.ofBytes32 (FixedBytes.ofNat 0x22b2bb78bafbcbe6854d84420f0acb645b6629a97b4be283c556fd5c06ed87fe)
+  let parent := Hash32.ofBytes32
+    (FixedBytes.ofNat 0x0e4843a875f4593ee4bbeb4e75d14295a2d89a017b4040695f8fe5058dc65f63)
+  let expected := Hash32.ofBytes32
+    (FixedBytes.ofNat 0x22b2bb78bafbcbe6854d84420f0acb645b6629a97b4be283c556fd5c06ed87fe)
   let consts := (HashConsts.query : Id HashConsts)
   let nodes := (NodeDB.build maxStackSstoreNodes : Id NodeDB)
   maxStackSstoreSchedules.all fun schedule ↦
@@ -1963,7 +1981,8 @@ private def maxStackSstoreReplayControl : Bool :=
     | (.error _, _) => false
     | (.ok root, reached) =>
       root == expected && reached.addresses.size == maxStackSstoreReachedAddresses.length &&
-        maxStackSstoreReachedAddresses.all (fun (address, root) ↦ reached.addresses[address]? == some root) &&
+        maxStackSstoreReachedAddresses.all (fun (address, root) ↦
+          reached.addresses[address]? == some root) &&
         reached.tries.size == 1 && (reached.tries[parent]?).isSome
 
 #guard maxStackSstoreReplayControl
