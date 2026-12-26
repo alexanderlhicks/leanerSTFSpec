@@ -1697,8 +1697,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   bitwise opcodes have concrete proofs under a supplied producer for the
   other opcodes. Bind the remaining instruction proofs and prove the pinned
   ordinary and system caller projections with the reached reads and restored
-  State. Q137 specifies the
-  returned set at the call boundary.
+  State. Q137 specifies the returned set at the call boundary.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
   exact reached outer fault at Id and the empty-list bypass. Checked forwarding

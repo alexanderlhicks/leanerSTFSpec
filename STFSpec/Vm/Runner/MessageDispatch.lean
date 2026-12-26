@@ -5530,8 +5530,6 @@ private def checkExpSignextendDelegation : Bool := Id.run do
 
 end ExpSignextendControls
 
-
-
 section CertifiedWordComparisons
 
 open STFSpec.Vm.Instructions (Ops Handler opImplementation)
@@ -5544,24 +5542,30 @@ private theorem certifiedWordBinary_erases {m : Type → Type} [Monad m] [Lawful
       (action.run world).run = pure (.ok (.halt opening .stackUnderflow, world)))
     (singleton : ∀ (world : VmWorld m) x, opening.stack.toList = [x] →
       ∃ rest : Stack, opening.stack.pop = .ok (x, rest) ∧ rest.toList = [] ∧
-        (action.run world).run = pure (.ok (.halt { opening with stack := rest } .stackUnderflow, world)))
+        (action.run world).run =
+          pure (.ok (.halt { opening with stack := rest } .stackUnderflow, world)))
     (shortage : ∀ (world : VmWorld m) x y tail, opening.stack.toList = x :: y :: tail →
       opening.gasMeter.gasLeft < price →
       ∃ first second : Stack, opening.stack.pop = .ok (x, first) ∧ first.pop = .ok (y, second) ∧
         second.toList = tail ∧
-        (action.run world).run = pure (.ok (.halt { opening with stack := second } .outOfGas, world)))
+        (action.run world).run =
+          pure (.ok (.halt { opening with stack := second } .outOfGas, world)))
     (success : ∀ (world : VmWorld m) x y tail, opening.stack.toList = x :: y :: tail →
       price ≤ opening.gasMeter.gasLeft →
-      ∃ first second out : Stack, opening.stack.pop = .ok (x, first) ∧ first.pop = .ok (y, second) ∧
-        second.toList = tail ∧ second.push (word x y) = .ok out ∧ out.toList = word x y :: tail ∧
+      ∃ first second out : Stack, opening.stack.pop = .ok (x, first) ∧
+        first.pop = .ok (y, second) ∧ second.toList = tail ∧
+        second.push (word x y) = .ok out ∧ out.toList = word x y :: tail ∧
         (action.run world).run = pure (.ok (.continue { opening with
           pc := opening.pc + 1
           stack := out
-          gasMeter := { opening.gasMeter with gasLeft := opening.gasMeter.gasLeft - price } }, world))) :
-    Subtype.val <$> (pure (certifiedBasicArithmetic ctx opening price word) : VmM m _) = action := by
+          gasMeter := { opening.gasMeter with
+            gasLeft := opening.gasMeter.gasLeft - price } }, world))) :
+    Subtype.val <$> (pure (certifiedBasicArithmetic ctx opening price word) : VmM m _) =
+      action := by
   rw [map_pure, certifiedBasicArithmetic_val]
   funext world
-  change pure (.ok (basicArithmeticReference ctx opening price word, world)) = (action.run world).run
+  change pure (.ok (basicArithmeticReference ctx opening price word, world)) =
+    (action.run world).run
   cases shape : opening.stack.toList with
   | nil =>
     rw [empty world shape]
@@ -5577,12 +5581,16 @@ private theorem certifiedWordBinary_erases {m : Type → Type} [Monad m] [Lawful
       by_cases affordable : price ≤ opening.gasMeter.gasLeft
       · obtain ⟨first, second, out, pop₁, pop₂, _, push, _, result⟩ :=
           success world x y tail shape affordable
-        simp only [basicArithmeticReference, pop₁, pop₂, chargeGas_of_le _ _ affordable, push, result]
+        simp only [basicArithmeticReference, pop₁, pop₂, chargeGas_of_le _ _ affordable, push,
+          result]
       · have tooHigh := Nat.lt_of_not_ge affordable
         obtain ⟨first, second, pop₁, pop₂, _, result⟩ := shortage world x y tail shape tooHigh
         have denied := (chargeGas_eq_error_iff opening.gasMeter price .outOfGas).2 ⟨tooHigh, rfl⟩
         simp only [basicArithmeticReference, pop₁, pop₂, denied, result]
 
+/-- Pop one word, charge `price`, push `word` of it and advance the PC by one. Each fault
+halts with the stack and meter reached so far. The result keeps the opening settlement
+coordinates. -/
 private def certifiedWordUnary (ctx : FrameCtx) (opening : Frame) (price : Nat)
     (word : U256 → U256) : {result : StepResult ctx // OpcodeCoordinates opening result} :=
   match opening.stack.pop with
@@ -5595,12 +5603,15 @@ private def certifiedWordUnary (ctx : FrameCtx) (opening : Frame) (price : Nat)
       have baseline := congrArg GasMeter.stateGasBaseline same
       have committed := congrArg GasMeter.stateGasCommittedSpill same
       match rest.push (word input) with
-      | .error fault => ⟨.halt { opening with stack := rest, gasMeter := paid } fault, ⟨baseline, committed⟩⟩
+      | .error fault =>
+        ⟨.halt { opening with stack := rest, gasMeter := paid } fault, ⟨baseline, committed⟩⟩
       | .ok stack =>
-        ⟨.continue { opening with pc := opening.pc + 1, stack, gasMeter := paid }, ⟨baseline, committed⟩⟩
+        ⟨.continue { opening with pc := opening.pc + 1, stack, gasMeter := paid },
+          ⟨baseline, committed⟩⟩
 
-private def wordUnaryReference (ctx : FrameCtx) (opening : Frame) (price : Nat) (word : U256 → U256) :
-    StepResult ctx :=
+/-- The step of `certifiedWordUnary` without its settlement-coordinate proof. -/
+private def wordUnaryReference (ctx : FrameCtx) (opening : Frame) (price : Nat)
+    (word : U256 → U256) : StepResult ctx :=
   match opening.stack.pop with
   | .error fault => .halt opening fault
   | .ok (input, rest) =>
@@ -5611,8 +5622,11 @@ private def wordUnaryReference (ctx : FrameCtx) (opening : Frame) (price : Nat) 
       | .error fault => .halt { opening with stack := rest, gasMeter := paid } fault
       | .ok stack => .continue { opening with pc := opening.pc + 1, stack, gasMeter := paid }
 
-private theorem certifiedWordUnary_val (ctx : FrameCtx) (opening : Frame) (price : Nat) (word : U256 → U256) :
-    (certifiedWordUnary ctx opening price word).val = wordUnaryReference ctx opening price word := by
+/-- The value of `certifiedWordUnary` is `wordUnaryReference`. -/
+private theorem certifiedWordUnary_val (ctx : FrameCtx) (opening : Frame) (price : Nat)
+    (word : U256 → U256) :
+    (certifiedWordUnary ctx opening price word).val =
+      wordUnaryReference ctx opening price word := by
   unfold certifiedWordUnary wordUnaryReference
   split
   · rfl
@@ -5632,7 +5646,8 @@ private theorem certifiedWordUnary_erases {m : Type → Type} [Monad m] [LawfulM
     (shortage : ∀ (world : VmWorld m) x tail, opening.stack.toList = x :: tail →
       opening.gasMeter.gasLeft < price →
       ∃ rest : Stack, opening.stack.pop = .ok (x, rest) ∧ rest.toList = tail ∧
-        (action.run world).run = pure (.ok (.halt { opening with stack := rest } .outOfGas, world)))
+        (action.run world).run =
+          pure (.ok (.halt { opening with stack := rest } .outOfGas, world)))
     (success : ∀ (world : VmWorld m) x tail, opening.stack.toList = x :: tail →
       price ≤ opening.gasMeter.gasLeft →
       ∃ rest out : Stack, opening.stack.pop = .ok (x, rest) ∧ rest.toList = tail ∧
@@ -5640,7 +5655,8 @@ private theorem certifiedWordUnary_erases {m : Type → Type} [Monad m] [LawfulM
         (action.run world).run = pure (.ok (.continue { opening with
           pc := opening.pc + 1
           stack := out
-          gasMeter := { opening.gasMeter with gasLeft := opening.gasMeter.gasLeft - price } }, world))) :
+          gasMeter := { opening.gasMeter with
+            gasLeft := opening.gasMeter.gasLeft - price } }, world))) :
     Subtype.val <$> (pure (certifiedWordUnary ctx opening price word) : VmM m _) = action := by
   rw [map_pure, certifiedWordUnary_val]
   funext world
@@ -5659,16 +5675,19 @@ private theorem certifiedWordUnary_erases {m : Type → Type} [Monad m] [LawfulM
       have denied := (chargeGas_eq_error_iff opening.gasMeter price .outOfGas).2 ⟨tooHigh, rfl⟩
       simp only [wordUnaryReference, popped, denied, result]
 
-
 open STFSpec.Vm.Instructions (lessThan greaterThan signedLessThan signedGreaterThan equal isZero
-  bitwiseAnd bitwiseOr bitwiseXor bitwiseNot getByte bitwiseShl bitwiseShr bitwiseSar countLeadingZeros)
+  bitwiseAnd bitwiseOr bitwiseXor bitwiseNot getByte bitwiseShl bitwiseShr bitwiseSar
+  countLeadingZeros)
 
+/-- The comparison and bitwise operations that pop two words. -/
 private inductive BinaryWordOp where
   | lt | gt | slt | sgt | eq | and | or | xor | byte | shl | shr | sar
 
+/-- The operations ISZERO, NOT and CLZ, which pop one word. -/
 private inductive UnaryWordOp where
   | iszero | not | clz
 
+/-- Select the operation of a comparison or bitwise opcode, or `none` for any other opcode. -/
 private def wordComparisonOp : Ops → Option (BinaryWordOp ⊕ UnaryWordOp)
   | .lt => some (.inl .lt)
   | .gt => some (.inl .gt)
@@ -5687,6 +5706,7 @@ private def wordComparisonOp : Ops → Option (BinaryWordOp ⊕ UnaryWordOp)
   | .clz => some (.inr .clz)
   | _ => none
 
+/-- The configured price and the word function of each binary operation. -/
 private def binaryWordParameters (ctx : FrameCtx) : BinaryWordOp → Nat × (U256 → U256 → U256)
   | .lt => (ctx.config.costs.opcodeLt, U256.lt)
   | .gt => (ctx.config.costs.opcodeGt, U256.gt)
@@ -5701,12 +5721,15 @@ private def binaryWordParameters (ctx : FrameCtx) : BinaryWordOp → Nat × (U25
   | .shr => (ctx.config.costs.opcodeShr, U256.shr)
   | .sar => (ctx.config.costs.opcodeSar, U256.sar)
 
+/-- The configured price and the word function of each unary operation. -/
 private def unaryWordParameters (ctx : FrameCtx) : UnaryWordOp → Nat × (U256 → U256)
   | .iszero => (ctx.config.costs.opcodeIsZero, U256.iszero)
   | .not => (ctx.config.costs.opcodeNot, U256.not)
   | .clz => (ctx.config.costs.opcodeClz, U256.clz)
 
-private def wordComparisonHandler {m : Type → Type} [Monad m] : BinaryWordOp ⊕ UnaryWordOp → Handler m
+/-- The existing EthVmInstructions handler of each operation. -/
+private def wordComparisonHandler {m : Type → Type} [Monad m] :
+    BinaryWordOp ⊕ UnaryWordOp → Handler m
   | .inl .lt => lessThan
   | .inl .gt => greaterThan
   | .inl .slt => signedLessThan
@@ -5723,7 +5746,7 @@ private def wordComparisonHandler {m : Type → Type} [Monad m] : BinaryWordOp �
   | .inr .not => bitwiseNot
   | .inr .clz => countLeadingZeros
 
-
+/-- On a selected opcode, `opImplementation` is the handler of the selected operation. -/
 private theorem wordComparisonOp_action {m : Type → Type} [Monad m] [KeccakQuery m]
     (op : Ops) (selected : BinaryWordOp ⊕ UnaryWordOp) (ctx : FrameCtx) (opening : Frame)
     (found : wordComparisonOp op = some selected) :
@@ -5736,17 +5759,20 @@ private theorem wordComparisonOp_action {m : Type → Type} [Monad m] [KeccakQue
       subst selected
       rfl
 
+/-- Popping a stack of size zero underflows. -/
 private theorem wordStackEmpty (stack : Stack) (empty : stack.size = 0) :
     stack.pop = .error .stackUnderflow := by
   rw [Stack.size_eq_length_toList] at empty
   exact (Stack.pop_eq_error_iff stack .stackUnderflow).2 ⟨List.length_eq_zero_iff.mp empty, rfl⟩
 
-private theorem wordPopNotError (stack : Stack) (fault : ExceptionalHalt) (nonempty : stack.size ≠ 0)
-    (popped : stack.pop = .error fault) : False := by
+/-- A pop from a nonempty stack cannot fail. -/
+private theorem wordPopNotError (stack : Stack) (fault : ExceptionalHalt)
+    (nonempty : stack.size ≠ 0) (popped : stack.pop = .error fault) : False := by
   have empty := ((Stack.pop_eq_error_iff stack fault).1 popped).1
   apply nonempty
   simp only [Stack.size_eq_length_toList, empty, List.length_nil]
 
+/-- After a successful pop from `stack`, a push of one word onto the rest cannot fail. -/
 private theorem wordPushNotError (stack tail : Stack) (top value : U256) (fault : ExceptionalHalt)
     (popped : stack.pop = .ok (top, tail)) (pushed : tail.push value = .error fault) : False := by
   have bound := stack.size_le
@@ -5756,7 +5782,8 @@ private theorem wordPushNotError (stack tail : Stack) (top value : U256) (fault 
   rw [Stack.size_eq_length_toList] at full
   omega
 
-/-- Take the entry stack after checking emptiness. A completed pop leaves room for its replacement. -/
+/-- Take the entry stack after checking emptiness. A completed pop leaves room for its
+replacement. -/
 private def certifyLinearUnaryWord (ctx : FrameCtx) (opening : Frame) (price : Nat)
     (word : U256 → U256) : {result : StepResult ctx // OpcodeCoordinates opening result} :=
   if empty : opening.stack.size = 0 then
@@ -5772,11 +5799,14 @@ private def certifyLinearUnaryWord (ctx : FrameCtx) (opening : Frame) (price : N
         have baseline := congrArg GasMeter.stateGasBaseline same
         have committed := congrArg GasMeter.stateGasCommittedSpill same
         match pushed : rest.push (word input) with
-        | .error fault => False.elim (wordPushNotError opening.stack rest input (word input) fault popped pushed)
+        | .error fault =>
+          False.elim (wordPushNotError opening.stack rest input (word input) fault popped pushed)
         | .ok stack =>
-          ⟨.continue { opening with pc := opening.pc + 1, stack, gasMeter := paid }, ⟨baseline, committed⟩⟩
+          ⟨.continue { opening with pc := opening.pc + 1, stack, gasMeter := paid },
+            ⟨baseline, committed⟩⟩
 
-/-- Take each residual stack after checking emptiness. The second pop leaves room for the result. -/
+/-- Take each residual stack after checking emptiness. The second pop leaves room for the
+result. -/
 private def certifyLinearBinaryWord (ctx : FrameCtx) (opening : Frame) (price : Nat)
     (word : U256 → U256 → U256) : {result : StepResult ctx // OpcodeCoordinates opening result} :=
   if empty₁ : opening.stack.size = 0 then
@@ -5798,11 +5828,16 @@ private def certifyLinearBinaryWord (ctx : FrameCtx) (opening : Frame) (price : 
             have baseline := congrArg GasMeter.stateGasBaseline same
             have committed := congrArg GasMeter.stateGasCommittedSpill same
             match pushed : second.push (word left right) with
-            | .error fault => False.elim (wordPushNotError first second right (word left right) fault popped₂ pushed)
+            | .error fault =>
+              False.elim
+                (wordPushNotError first second right (word left right) fault popped₂ pushed)
             | .ok stack =>
-              ⟨.continue { opening with pc := opening.pc + 1, stack, gasMeter := paid }, ⟨baseline, committed⟩⟩
+              ⟨.continue { opening with pc := opening.pc + 1, stack, gasMeter := paid },
+                ⟨baseline, committed⟩⟩
 
-private theorem certifyLinearUnaryWord_eq (ctx : FrameCtx) (opening : Frame) (price : Nat) (word : U256 → U256) :
+/-- The unary worker with explicit emptiness checks equals `certifiedWordUnary`. -/
+private theorem certifyLinearUnaryWord_eq (ctx : FrameCtx) (opening : Frame) (price : Nat)
+    (word : U256 → U256) :
     certifyLinearUnaryWord ctx opening price word = certifiedWordUnary ctx opening price word := by
   apply Subtype.ext
   rw [certifiedWordUnary_val]
@@ -5827,9 +5862,11 @@ private theorem certifyLinearUnaryWord_eq (ctx : FrameCtx) (opening : Frame) (pr
         · rename_i stack pushed
           rw [pushed]
 
+/-- The binary worker with explicit emptiness checks equals `certifiedBasicArithmetic`. -/
 private theorem certifyLinearBinaryWord_eq (ctx : FrameCtx) (opening : Frame) (price : Nat)
     (word : U256 → U256 → U256) :
-    certifyLinearBinaryWord ctx opening price word = certifiedBasicArithmetic ctx opening price word := by
+    certifyLinearBinaryWord ctx opening price word =
+      certifiedBasicArithmetic ctx opening price word := by
   apply Subtype.ext
   rw [certifiedBasicArithmetic_val]
   unfold certifyLinearBinaryWord basicArithmeticReference
@@ -5862,6 +5899,7 @@ private theorem certifyLinearBinaryWord_eq (ctx : FrameCtx) (opening : Frame) (p
             · rename_i stack pushed
               rw [pushed]
 
+/-- Run the selected operation through the binary or unary worker at its configured price. -/
 private def certifyWordComparison (ctx : FrameCtx) (opening : Frame) :
     BinaryWordOp ⊕ UnaryWordOp → {result : StepResult ctx // OpcodeCoordinates opening result}
   | .inl selected =>
@@ -5871,6 +5909,7 @@ private def certifyWordComparison (ctx : FrameCtx) (opening : Frame) :
     let (price, word) := unaryWordParameters ctx selected
     certifyLinearUnaryWord ctx opening price word
 
+/-- Each certified operation erases to its handler through the handler's run laws. -/
 private theorem certifyWordComparison_erases {m : Type → Type} [Monad m] [LawfulMonad m]
     (ctx : FrameCtx) (opening : Frame) (selected : BinaryWordOp ⊕ UnaryWordOp) :
     Subtype.val <$> (pure (certifyWordComparison ctx opening selected) : VmM m _) =
@@ -5970,13 +6009,14 @@ private theorem certifyWordComparison_erases {m : Type → Type} [Monad m] [Lawf
         (STFSpec.Vm.Instructions.countLeadingZeros_run_oog ctx opening)
         (STFSpec.Vm.Instructions.countLeadingZeros_run_success ctx opening)
 
-
+/-- Add the fifteen comparison and bitwise opcodes to the EXP and SIGNEXTEND overrides. -/
 private def wordComparisonOverrides {m : Type → Type} [Monad m] : PartialCertifiedInstruction m :=
   fun op ctx opening ↦
     match wordComparisonOp op with
     | some selected => some (pure (certifyWordComparison ctx opening selected))
     | none => expSignextendOverrides op ctx opening
 
+/-- The overrides cover the earlier domain and the bytes `0x10` to `0x1e`. -/
 private theorem wordComparisonOverrideDomain {m : Type → Type} [Monad m]
     (op : Ops) (ctx : FrameCtx) (opening : Frame) :
     (wordComparisonOverrides (m := m) op ctx opening).isSome =
@@ -5984,7 +6024,9 @@ private theorem wordComparisonOverrideDomain {m : Type → Type} [Monad m]
         (decide (0x10 ≤ op.toByte.toNat) && decide (op.toByte.toNat ≤ 0x1e))) := by
   cases op <;> rfl
 
-private theorem wordComparisonOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+/-- Every action that the overrides return erases to `opImplementation`. -/
+private theorem wordComparisonOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m]
     (op : Ops) (ctx : FrameCtx) (opening : Frame)
     (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
     (found : wordComparisonOverrides op ctx opening = some action) :
@@ -5995,19 +6037,25 @@ private theorem wordComparisonOverrides_erases {m : Type → Type} [Monad m] [La
       (by simpa only [wordComparisonOverrides, selected] using found)
   | some chosen =>
     simp only [wordComparisonOverrides, selected, Option.some.injEq] at found
-    rw [← found, certifyWordComparison_erases, wordComparisonOp_action op chosen ctx opening selected]
+    rw [← found, certifyWordComparison_erases,
+      wordComparisonOp_action op chosen ctx opening selected]
 
-private theorem wordComparisonFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+/-- With a fallback that erases outside the overrides, the certified fetch erases to `step`. -/
+private theorem wordComparisonFetchErases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m]
     (fallback : CertifiedInstruction m)
     (otherwise : ∀ op ctx opening, wordComparisonOverrides (m := m) op ctx opening = none →
       Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
     (ctx : FrameCtx) (opening : Frame) :
     eraseOpcode <$> fetchCertifiedOpcode
-      (overrideCertifiedInstruction wordComparisonOverrides fallback) ctx opening = step ctx opening :=
+      (overrideCertifiedInstruction wordComparisonOverrides fallback) ctx opening =
+        step ctx opening :=
   fetchCertifiedOpcode_erases _
-    (overrideCertifiedInstruction_erases wordComparisonOverrides fallback wordComparisonOverrides_erases otherwise)
+    (overrideCertifiedInstruction_erases wordComparisonOverrides fallback
+      wordComparisonOverrides_erases otherwise)
     ctx opening
 
+/-- In `StateM`, the raw step gives the reply, world and state of the erased certified fetch. -/
 private theorem wordComparisonFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
     (fallback : CertifiedInstruction (StateM σ))
     (otherwise : ∀ op ctx opening, wordComparisonOverrides (m := StateM σ) op ctx opening = none →
@@ -6015,20 +6063,26 @@ private theorem wordComparisonFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
     (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
     (((step ctx opening).run world).run).run cache =
       let (reply, reachedCache) :=
-        ((((fetchCertifiedOpcode (overrideCertifiedInstruction wordComparisonOverrides fallback) ctx opening).run world).run).run cache)
-      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld), reachedCache) := by
+        ((((fetchCertifiedOpcode (overrideCertifiedInstruction wordComparisonOverrides fallback)
+          ctx opening).run world).run).run cache)
+      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld),
+        reachedCache) := by
   have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) ↦
-    (((action.run world).run).run cache)) (wordComparisonFetchErases fallback otherwise ctx opening)
+    (((action.run world).run).run cache))
+    (wordComparisonFetchErases fallback otherwise ctx opening)
   simp only [StateT.run_map, ExceptT.run_map] at run
   exact run.symm
 
-
+/-- Control helper: the probe answers every keccak query with the empty code hash. -/
 private local instance : KeccakQuery Probe where
   keccak _ := pure HashConsts.literals.emptyCodeHash
 
+/-- Control helper: run `byte` at PC 1 with distinct configured tariffs and a faulting fallback.
+The certified fetch and the raw step must both reach the expected frame with result tag `tag` (0
+continue, 1 out of gas, 2 underflow) and leave the selected world fields and the cache
+unchanged. -/
 private def checkWordComparisonFetch (byte : UInt8) (gas : Nat) (words : List Nat)
-    (tag reachedPc remaining : Nat) (wanted : List Nat)
-    : Bool := Id.run do
+    (tag reachedPc remaining : Nat) (wanted : List Nat) : Bool := Id.run do
   let base := pushTestContext [0x00, byte]
   let costs := { base.config.costs with
     opcodeLt := 2
@@ -6056,7 +6110,8 @@ private def checkWordComparisonFetch (byte : UInt8) (gas : Nat) (words : List Na
     gasMeter := ⟨remaining, 31, 37, -3, 7, 11⟩ }
   let world := testInitial 20
   let cache := [([0xff], meterFields opening.gasMeter)]
-  let certified := fetchCertifiedOpcode (overrideCertifiedInstruction wordComparisonOverrides (overrideProbe true))
+  let certified := fetchCertifiedOpcode
+    (overrideCertifiedInstruction wordComparisonOverrides (overrideProbe true))
   let (reply, reachedCache) := (((certified ctx opening).run world).run).run cache
   let (raw, rawCache) := (((step ctx opening).run world).run).run cache
   match reply, raw with
@@ -6073,9 +6128,11 @@ private def checkWordComparisonFetch (byte : UInt8) (gas : Nat) (words : List Na
   0 2 0 [1, 71]
 #guard checkWordComparisonFetch 0x11 3 [2, 3, 71]
   0 2 0 [0, 71]
-#guard checkWordComparisonFetch 0x12 4 [115792089237316195423570985008687907853269984665640564039457584007913129639935, 0, 71]
+#guard checkWordComparisonFetch 0x12 4
+  [115792089237316195423570985008687907853269984665640564039457584007913129639935, 0, 71]
   0 2 0 [1, 71]
-#guard checkWordComparisonFetch 0x13 5 [115792089237316195423570985008687907853269984665640564039457584007913129639935, 0, 71]
+#guard checkWordComparisonFetch 0x13 5
+  [115792089237316195423570985008687907853269984665640564039457584007913129639935, 0, 71]
   0 2 0 [0, 71]
 #guard checkWordComparisonFetch 0x14 6 [81, 81, 71]
   0 2 0 [1, 71]
@@ -6089,35 +6146,45 @@ private def checkWordComparisonFetch (byte : UInt8) (gas : Nat) (words : List Na
   0 2 0 [10, 71]
 #guard checkWordComparisonFetch 0x19 11 [7, 71]
   0 2 0 [115792089237316195423570985008687907853269984665640564039457584007913129639928, 71]
-#guard checkWordComparisonFetch 0x1a 12 [1, 425810142611590623429574697679043362314423619147024168907307094511521366016, 71]
+#guard checkWordComparisonFetch 0x1a 12
+  [1, 425810142611590623429574697679043362314423619147024168907307094511521366016, 71]
   0 2 0 [241, 71]
 #guard checkWordComparisonFetch 0x1b 13 [8, 3, 71]
   0 2 0 [768, 71]
 #guard checkWordComparisonFetch 0x1c 14 [9, 26214, 71]
   0 2 0 [51, 71]
-#guard checkWordComparisonFetch 0x1d 15 [1, 115792089237316195423570985008687907853269984665640564039457584007913129639933, 71]
+#guard checkWordComparisonFetch 0x1d 15
+  [1, 115792089237316195423570985008687907853269984665640564039457584007913129639933, 71]
   0 2 0 [115792089237316195423570985008687907853269984665640564039457584007913129639934, 71]
 #guard checkWordComparisonFetch 0x1e 16 [1, 71]
   0 2 0 [255, 71]
-#guard checkWordComparisonFetch 0x1a 12 [32, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 71]
+#guard checkWordComparisonFetch 0x1a 12
+  [32, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 71]
   0 2 0 [0, 71]
-#guard checkWordComparisonFetch 0x1b 13 [256, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 71]
+#guard checkWordComparisonFetch 0x1b 13
+  [256, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 71]
   0 2 0 [0, 71]
-#guard checkWordComparisonFetch 0x1c 14 [256, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 71]
+#guard checkWordComparisonFetch 0x1c 14
+  [256, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 71]
   0 2 0 [0, 71]
-#guard checkWordComparisonFetch 0x1d 15 [256, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 71]
+#guard checkWordComparisonFetch 0x1d 15
+  [256, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 71]
   0 2 0 [115792089237316195423570985008687907853269984665640564039457584007913129639935, 71]
 #guard checkWordComparisonFetch 0x1d 15 [256, 1, 71]
   0 2 0 [0, 71]
 #guard checkWordComparisonFetch 0x1e 16 [0, 71]
   0 2 0 [256, 71]
-#guard checkWordComparisonFetch 0x13 5 [57896044618658097711785492504343953926634992332820282019728792003956564819968, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 71]
+#guard checkWordComparisonFetch 0x13 5
+  [57896044618658097711785492504343953926634992332820282019728792003956564819968,
+    115792089237316195423570985008687907853269984665640564039457584007913129639935, 71]
   0 2 0 [0, 71]
-#guard checkWordComparisonFetch 0x17 9 [0, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 71]
+#guard checkWordComparisonFetch 0x17 9
+  [0, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 71]
   0 2 0 [115792089237316195423570985008687907853269984665640564039457584007913129639935, 71]
 #guard checkWordComparisonFetch 0x15 0 []
   2 1 0 []
-#guard checkWordComparisonFetch 0x13 0 [115792089237316195423570985008687907853269984665640564039457584007913129639935]
+#guard checkWordComparisonFetch 0x13 0
+  [115792089237316195423570985008687907853269984665640564039457584007913129639935]
   2 1 0 []
 #guard checkWordComparisonFetch 0x10 0 []
   2 1 0 []
@@ -6129,7 +6196,9 @@ private def checkWordComparisonFetch (byte : UInt8) (gas : Nat) (words : List Na
   0 2 1 [2, 9]
 
 #guard checkWordComparisonFetch 0x19 11 (0 :: List.replicate 1023 41)
-  0 2 0 (115792089237316195423570985008687907853269984665640564039457584007913129639935 :: List.replicate 1023 41)
+  0 2 0 (115792089237316195423570985008687907853269984665640564039457584007913129639935 ::
+    List.replicate 1023 41)
 
 end CertifiedWordComparisons
+
 end STFSpec.Vm.Runner.Internal
