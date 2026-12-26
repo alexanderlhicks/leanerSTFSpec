@@ -83,7 +83,8 @@ the result in pure success. It accepts every raw diff. The standalone
 root calls the same mathematical root on `s.σ`. The caller supplies
 the constants for both actions. EELS `src/ethereum/state_mpt.py:49–120,209–213`.
 Source root correspondence retains the preparation and interpretation
-premises in EthStateCommit §7.2.
+premises in EthStateCommit §7.2. Private provider checks establish the
+concrete Id root and availability clauses in §7.
 
 ### Implemented certified diff application (FS5)
 
@@ -171,11 +172,13 @@ the hash constants and certified action.
 - **Provider and roots (FS2–FS4 and FS6):**
   `STFSpec/Conformance/StateFull/ProviderChecks.lean` checks complete
   account, word and code results, absent and reserved cases, and code
-  coherence at Id. Its observing controls compare the complete root and
-  preimage list against the SC4 action. They check silence of lookups and
-  the empty root, and an outer oracle failure before typed success. Pinned
-  observations in both Python modes compare current, live write,
-  clear-and-rewrite and deletion roots and retain the complete pre-state.
+  coherence at Id. Its ordinary proofs assemble the concrete model clauses
+  and characterize when a code lookup succeeds. Its observing controls
+  compare the complete root and preimage list against the SC4 action. They
+  check silence of lookups and the empty root, and an outer oracle failure
+  before typed success. Pinned observations in both Python modes compare
+  current, live write, clear-and-rewrite and deletion roots and retain the
+  complete pre-state.
   Raw orphan writes and code-only changes are visible in the raw applied
   maps and leave the account root unchanged in the tested cases.
   A focused archive check reproduces the before and after roots of
@@ -282,12 +285,17 @@ remains a representation replacement against the same `Models` contract.
   `constsId`. The reserved answer uses the digest of empty bytes under that
   premise. Other successful answers inherit the carrier's authentication
   proof. Full binary `Models` retains its concrete interpretation (Q57).
-  Code lookup progress for account references also requires availability.
+  A code lookup succeeds exactly at the supplied reserved hash or at a raw
+  code table entry. Code lookup progress for account references therefore
+  still requires availability.
 - [C] The private root equations expose the complete monadic actions in §3.
   The transition root uses the base bind followed by pure success. Both
-  keep the actual SC4 action. The full `ModelsRoot` and source commuting
-  proofs remain open. A source can reach the same finite raw map through
-  different insertion histories. The preparation and interpretation
+  keep the actual SC4 action. At Id, the private provider proof returns the
+  mathematical post-state root on every raw diff. At the concrete F20
+  interpretation the private assembly proves all full-state model clauses,
+  including the root clause on well-formed diffs. The public predicates and
+  the source commuting proof remain open. Different source insertion histories
+  can produce the same raw map. The preparation and interpretation
   premises in EthStateCommit §7.2 (Q100) govern that comparison.
 - [C] On the supplied `BlockDiff.WF s.σ d` and `CodeChangesAuthentic d`,
   the whole projection of `s.applyChanges d h hc` is `s.σ.apply d`.
@@ -349,9 +357,10 @@ digest because it leaves the code store intact.
 **Argument.** Account and storage lookup are direct finite-map observations with the specified absent defaults. Code lookup returns empty code for the empty-code hash, and otherwise returns the stored bytes or the named missing-code failure. The supplied certified diff application follows the existing clear, account, storage and code equations of `MathState.apply`. Its structural preservation and raw code authentication use the two caller certificates. Root computation uses the defining canonical two-level trie construction, so its result is the mathematical root of the updated state. Taking successful-answer equations gives Models; taking existence of the required map entries gives progress. These are distinct deductions. A raw account deletion is not automatically a valid FullState update because it can leave orphaned storage.
 
 **Open obligations.** Make the progress domain and CodeComplete explicit
-in every caller and transport the certificates for the diff actually produced. Prove the source boundary
-and `ModelsRoot` for the supplied SC4 root actions (EthStateCommit §7.2).
-Generic coupling and whole backend agreement remain open.
+in every caller and transport the certificates for the diff actually produced.
+The source correspondence and the public `Models` and `ModelsRoot` interfaces
+remain open (EthStateCommit §7.2). Generic coupling and whole backend
+agreement remain open.
 Equality of states may omit the code store operationally, but proofs using
 code must retain its authenticity and availability hypotheses.
 
@@ -381,8 +390,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   standalone root, account and storage setters and certified diff application.
   Actual diff certificate transport, full-state `stateTransition` wiring, account
   update caller integration and operational equality remain open.
-  Source root correspondence, generic coupling, full `Models` and
-  `ModelsRoot`, and reachable progress remain open (§7).
+  The private concrete Id model clauses are supplied in §7. Source root
+  correspondence, generic coupling, the public `Models` and `ModelsRoot`
+  interfaces, and reachable progress remain open.
 
 - **Full-state code insertion:** §§3–5 and §7 supply the F21 action,
   complete projection law and local conformance. Caller construction,

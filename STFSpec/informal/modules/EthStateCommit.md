@@ -341,6 +341,10 @@ remains an obligation of §7.2.
 | `src/ethereum/merkle_patricia_trie.py:213–249,325–338,407–475,478–504,531–539` | `preparedStorage_one_nonzero`, `storageRoot_one_nonzero`, `preparedStorage_all_zero`, `storageRoot_all_zero` | One present nonzero raw slot and zero values at all other present slots give the exact singleton prepared map and the hash of its complete leaf wire. If every present slot has value zero, the prepared map is empty and the root is the supplied constant (§7.2). |
 | `src/ethereum/state_mpt.py:133–161`, `src/ethereum/merkle_patricia_trie.py:325–338,407–475` | `preparedStorage_apply_one_write`, `preparedStorage_apply_one_delete` and their `storageRoot` corollaries | Use the actual raw `MathState.apply` slot effects and strict ascending slot order. The proof gives equality of the entire prepared map and rewrites the canonical root in `Id` under the local premises in §7.2. Away from the edited digest, both ordered contributor lists have the same entries. |
 
+The private SC4 observer law compares the complete root action at fixed
+constants and oracle. It uses optional accounts and the storage words at
+present accounts. See §7.1 for the exact premises.
+
 ## 4. Tests
 
 - **Mathematical roots (SC4):** `MathStateRootGuards.lean` compares eight
@@ -492,7 +496,13 @@ open. A direct ordered-tree fold is a separate optimization under
 
 - Storage-wire nonempty and injectivity laws are discharged in §3 on every U256, with the Q47 domain proved from the public 32-byte payload bound. Account-wire nonempty is unconditional; injectivity in `(acc, root)` is discharged under both exact assembled Q47 premises in §3. Storage SC10 is discharged above on nonzero words. Account SC10 is discharged as `decodeAccountLeaf consts (encodeAccount acc root) = .ok (acc, root)` for every supplied `consts`, under complete assembled `Rlp.Encodable (.list [Rlp.ofNat acc.nonce, Rlp.ofNat acc.balance.toNat, .bytes root.toBytes.toByteArray, .bytes acc.codeHash.toBytes.toByteArray])` (Q47, §3). This premise includes child and joined encoded-payload bounds; it supplies no inverse outside that domain.
 - `storageRoot σ a = emptyTrieRoot ↔ σ.storage a` is empty (given `WF`; ⇐ by definition, ⇒ needs collision freedom and is stated as "or collision").
-- `mathStateRoot` depends only on `σ.accounts` and the storage of existing accounts; it ignores `σ.code`.
+- `mathStateRoot` depends on the optional account observations and the storage
+  words at present accounts. Equal observations give equal complete actions
+  with the same constants and instances. The private proof,
+  `mathStateRoot_congr_observers` in `MathStateRoot.lean`, follows the ordered
+  account traversal and compares the selected slot lists after dropping zero
+  values. Missing, empty and zero-only storage maps have the same effect. The
+  code table and storage at absent accounts have no effect on the action.
 
 ### 7.2 Root and apply [C], [R]
 
@@ -640,7 +650,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Mathematical root agreement (SC4, Q100):** §3 supplies all four §5
   actions with the ordered-list reference. Section 7.2 supplies the private
-  selected-slot preparation and canonical storage root laws. Prove source
+  selected-slot preparation and canonical storage root laws. Section 7.1
+  supplies the private observer congruence. Prove source
   preparation agreement, generic query order, `ModelsRoot` and collision
   extraction (§7.2). EthStateFull §3 supplies the local provider and standalone root.
   Caller integration and cost checks remain open.
