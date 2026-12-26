@@ -219,10 +219,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   selected fields remain open.
 - **Remaining tower isomorphism and pairing obligations (R4).** Sections 3–4
   and 7 supply the private BLS12-381 flat product and its complete coefficient
-  equality with the multiplication model on the six canonical tower pairs.
-  The same sections supply the independent BN254 flat multiplication
-  reference. The full BLS12-381 ring isomorphism, BN254 tower correspondence
-  and the link to the pairing differential remain open.
+  equality with the multiplication model on the six canonical tower pairs. That
+  model indexes the pairs by the degree of `w` in `Fp2[w]/(w⁶ − ξ)`. The same
+  sections supply the independent BN254 flat multiplication reference. The
+  relation of the model to the §5 `Fp6`/`Fp12` layout, the full BLS12-381 ring
+  isomorphism, the BN254 tower correspondence and the link to the pairing
+  differential remain open.
 - **`sqrt?` on `Fp2`**: the algorithm (py_ecc uses `(q²+8)/16` exponent and eighth roots of unity,
   `point_compression.py:123`; RFC 9380 uses a different one) is unchosen; only its sign-fixed
   uses are normative, which must be checked at each call site (G2 decompression, SSWU).
