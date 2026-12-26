@@ -1,0 +1,10 @@
+{
+  "id": {
+    "file": "blockchain_tests/for_amsterdam/amsterdam/eip7708_eth_transfer_logs/transfer_logs/failed_inner_operation_no_log.json",
+    "testId": "tests/amsterdam/eip7708_eth_transfer_logs/test_transfer_logs.py::test_failed_inner_operation_no_log[fork_Amsterdam-call_out_of_gas_memory_expansion-blockchain_test_from_state_test]",
+    "blockIndex": 0,
+    "infoHash": "0x6a33c4401b31c3fb0b0abc54dfb7c5f4a03af9bea4dfde1553be71c989805250"
+  },
+  "inputSha256": "d5a997c34572e2a8ccea6f958679ad2a2ae9ab19ed5337651b6393dd3b98dad0",
+  "expectedSha256": "b04cec649f900f00be93b020092ec0b4f8539c1c416e5755801915693e081567"
+}

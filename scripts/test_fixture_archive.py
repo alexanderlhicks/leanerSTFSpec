@@ -997,6 +997,36 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(record, self.content_reply()["records"][0])
         self.assertEqual(digest, pin["sha256"])
 
+    def test_selected_fixture_cli_uses_explicit_selector(self):
+        explicit_output = "0x" + "01" * 43
+        pin = archive(self.path, [(FILE, case([block(), block("0x1502", explicit_output)]))],
+                      records=2, distinct=2)
+        root = self.path.parent
+        self.fixture_index_root(root, pin)
+        default = self.selected_manifest()
+        explicit = {"id": {**default["id"], "blockIndex": 1},
+                    "inputSha256": hashlib.sha256(bytes.fromhex("1502")).hexdigest(),
+                    "expectedSha256": hashlib.sha256(bytes([1]) * 43).hexdigest()}
+        default_path = root / "default.json"
+        default_path.write_text(json.dumps(default))
+        explicit_path = root / "explicit.json"
+        explicit_path.write_text(json.dumps(explicit))
+        first_record = self.content_reply()["records"][0]
+        second_record = {"id": explicit["id"], "input": "0x1502", "expected": explicit_output}
+        executable = self.parser(json.dumps({"count": 2, "records": [first_record, second_record]}))
+        arguments = ["check_selected_guest_fixture.py", str(self.path), "--lean-parser", str(executable)]
+        for options, manifest in (([], default), (["--selector", str(explicit_path)], explicit)):
+            with self.subTest(options=options), patch.object(selected, "ROOT", root), \
+                    patch.object(selected, "SELECTOR", default_path), \
+                    patch("sys.argv", arguments + options), redirect_stdout(io.StringIO()) as output, \
+                    redirect_stderr(io.StringIO()) as error:
+                self.assertEqual(selected.main(), 0, error.getvalue())
+                self.assertEqual(error.getvalue(), "")
+                self.assertEqual(json.loads(output.getvalue()), {
+                    **manifest, "archiveSha256": pin["sha256"],
+                    "leanParser": fixtures.artifact_identity(executable, root),
+                })
+
     def test_selected_fixture_authenticates_before_member_read(self):
         pin = archive(self.path, [(FILE, case([block()]))])
         self.path.write_bytes(b"changed archive")

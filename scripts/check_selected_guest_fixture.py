@@ -1,6 +1,6 @@
 #!/usr/bin/env -S uv run --no-project --python 3.12 python
 # Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
-"""Compare host and Lean extraction of the pinned early-revert call fixture."""
+"""Compare host and Lean extraction of a selected fixture from the pinned archive."""
 import argparse
 from contextlib import closing
 import hashlib
@@ -87,14 +87,16 @@ def check_selection(archive: pathlib.Path, fixtures: dict[str, Any], executable:
 
 
 def main() -> int:
-    """Check the repository selector using the existing fixture-records protocol."""
+    """Check a selector using the existing fixture-records protocol."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=pathlib.Path, help="pinned gzip tar archive")
     parser.add_argument("--lean-parser", required=True, type=pathlib.Path,
                         help="fixture-records executable")
+    parser.add_argument("--selector", type=pathlib.Path, default=SELECTOR,
+                        help="fixture selector JSON (default: early-revert CALL fixture)")
     args = parser.parse_args()
     try:
-        selection = read_selection(SELECTOR)
+        selection = read_selection(args.selector)
         fixtures = tomllib.loads((ROOT / "reference.toml").read_text())["release"]["fixtures"]
         executable = args.lean_parser.resolve(strict=True)
         artifact = artifact_identity(executable, ROOT)
