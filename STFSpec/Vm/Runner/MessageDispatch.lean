@@ -13152,4 +13152,1182 @@ private local instance : KeccakQuery Probe where
 
 end CertifiedKeccak
 
+section CertifiedSstore
+
+open STFSpec.Vm.Instructions (Handler Ops SstoreCharges opImplementation sstore sstoreCharges)
+
+/-- The reached meter keeps the state gas baseline and committed spill of the opening
+meter. -/
+private def SstoreMeterCoordinates (opening reached : GasMeter) : Prop :=
+  reached.stateGasBaseline = opening.stateGasBaseline ∧
+  reached.stateGasCommittedSpill = opening.stateGasCommittedSpill
+
+/-- Meter coordinates compose along a sequence of reached meters. -/
+private theorem sstoreCoordinatesTrans {opening middle reached : GasMeter}
+    (first : SstoreMeterCoordinates opening middle)
+    (rest : SstoreMeterCoordinates middle reached) : SstoreMeterCoordinates opening reached :=
+  ⟨rest.1.trans first.1, rest.2.trans first.2⟩
+
+/-- Add the signed refund delta of `charges` to the meter, then credit its optional state
+gas refund. This restates the first step of the private `payCharges` in
+`STFSpec/Vm/Instructions/Sstore.lean`. -/
+private def sstoreCreditedMeter (meter : GasMeter) (charges : SstoreCharges) : GasMeter :=
+  let refunded := addRefund meter charges.refundDelta
+  match charges.stateCredit with
+  | none => refunded
+  | some amount => creditStateGasRefund refunded amount
+
+/-- The refund and the optional state credit keep the meter coordinates. -/
+private theorem sstoreCreditedMeter_coordinates (opening : GasMeter) (charges : SstoreCharges) :
+    SstoreMeterCoordinates opening (sstoreCreditedMeter opening charges) := by
+  unfold sstoreCreditedMeter
+  split <;> exact ⟨rfl, rfl⟩
+
+/-- A successful execution charge keeps the meter coordinates. -/
+private theorem sstoreExecutionCharge_coordinates {opening paid : GasMeter} {price : Nat}
+    (reached : chargeGas opening price = .ok paid) : SstoreMeterCoordinates opening paid := by
+  unfold chargeGas at reached
+  split at reached
+  · contradiction
+  · cases reached
+    exact ⟨rfl, rfl⟩
+
+/-- A successful state charge keeps the meter coordinates. -/
+private theorem sstoreStateCharge_coordinates {opening paid : GasMeter} {price : Nat}
+    (reached : chargeStateGas opening price = .ok paid) : SstoreMeterCoordinates opening paid := by
+  unfold chargeStateGas at reached
+  split at reached
+  · cases reached
+    exact ⟨rfl, rfl⟩
+  · split at reached
+    · cases reached
+      exact ⟨rfl, rfl⟩
+    · contradiction
+
+/-- Apply the refund and state credit, then charge execution gas and then state gas. A
+failed charge returns its reason with the meter that the charge started from. This
+restates the private `payCharges` of `STFSpec/Vm/Instructions/Sstore.lean`. -/
+private def payStoreCharges (opening : GasMeter) (charges : SstoreCharges) :
+    Except (ExceptionalHalt × GasMeter) GasMeter :=
+  let credited := sstoreCreditedMeter opening charges
+  match chargeGas credited charges.execution with
+  | .error reason => .error (reason, credited)
+  | .ok paid =>
+    match chargeStateGas paid charges.state with
+    | .error reason => .error (reason, paid)
+    | .ok settled => .ok settled
+
+/-- The meter that `payStoreCharges` returns, on failure or on success, keeps the meter
+coordinates of the opening meter. -/
+private theorem payStoreCharges_coordinates (opening : GasMeter) (charges : SstoreCharges) :
+    match payStoreCharges opening charges with
+    | .error (_, reached) | .ok reached => SstoreMeterCoordinates opening reached := by
+  unfold payStoreCharges
+  dsimp only
+  have credited := sstoreCreditedMeter_coordinates opening charges
+  cases execution : chargeGas (sstoreCreditedMeter opening charges) charges.execution with
+  | error reason => simpa only [execution] using credited
+  | ok paid =>
+    have once := sstoreCoordinatesTrans credited (sstoreExecutionCharge_coordinates execution)
+    cases charged : chargeStateGas paid charges.state with
+    | error reason => simpa only [execution, charged] using once
+    | ok settled =>
+      simpa only [execution, charged] using
+        sstoreCoordinatesTrans once (sstoreStateCharge_coordinates charged)
+
+/-- Read the original and current values of the slot, quote the charges and pay them. A
+failed payment halts with the meter it reached. A paid store writes the slot and advances
+the PC. This restates the private `readChargeWrite` of
+`STFSpec/Vm/Instructions/Sstore.lean`. -/
+private def sstoreReadChargeWrite {m : Type → Type} [Monad m] (ctx : FrameCtx) (f : Frame)
+    (key : Bytes32) (value : U256) (cold : Bool) : VmM m (StepResult ctx) := do
+  let original ← liftState (getStorageOriginal ctx.currentTarget key)
+  let current ← liftState (getStorage ctx.currentTarget key)
+  let charges := sstoreCharges ctx.config original current value cold
+  match payStoreCharges f.gasMeter charges with
+  | .error (reason, reached) => pure (.halt { f with gasMeter := reached } reason)
+  | .ok paid =>
+    liftState (setStorage ctx.currentTarget key value)
+    pure (.continue { f with gasMeter := paid, pc := f.pc + 1 })
+
+/-- The SSTORE sentry price. It is the larger of the cold or warm access price and one
+more than the call stipend. -/
+private def sstoreSentryPrice (cfg : VmConfig) (cold : Bool) : Nat :=
+  let access :=
+    cfg.costs.zero + (if cold then cfg.costs.coldStorageAccess else cfg.costs.warmAccess)
+  max access (cfg.costs.callStipend + 1)
+
+/-- After both pops, check the sentry price before warming the slot. Then read, charge and
+write with `sstoreReadChargeWrite`. This restates the private `afterPops` of
+`STFSpec/Vm/Instructions/Sstore.lean`. -/
+private def sstoreAfterPops {m : Type → Type} [Monad m] (ctx : FrameCtx) (f : Frame)
+    (key : Bytes32) (value : U256) : VmM m (StepResult ctx) :=
+  let slot := (ctx.currentTarget, key)
+  let cold := decide (slot ∉ f.accessedStorageKeys)
+  match checkGas f.gasMeter (sstoreSentryPrice ctx.config cold) with
+  | .error reason => pure (.halt f reason)
+  | .ok () =>
+    let slots := if cold then f.accessedStorageKeys.insert slot else f.accessedStorageKeys
+    sstoreReadChargeWrite ctx { f with accessedStorageKeys := slots } key value cold
+
+/-- A pop from a nonempty stack cannot fail. -/
+private theorem sstorePopFailureImpossible (stack : Stack) (reason : ExceptionalHalt)
+    (nonempty : stack.size ≠ 0) (failed : stack.pop = .error reason) : False := by
+  have empty := ((Stack.pop_eq_error_iff stack reason).mp failed).1
+  apply nonempty
+  simp [Stack.size_eq_length_toList, empty]
+
+/-- A restatement of `sstore` over the restated helpers in this section. Static execution
+halts before the pops, and a pop from an empty stack halts with stack underflow.
+EELS `src/ethereum/forks/amsterdam/vm/instructions/storage.py:68–161` at the pin. -/
+private def sstoreModel {m : Type → Type} [Monad m] : Handler m := fun ctx f ↦
+  if ctx.isStatic then
+    pure (.halt f .writeInStaticContext)
+  else if empty : f.stack.size = 0 then
+    pure (.halt f .stackUnderflow)
+  else
+    match popped : f.stack.pop with
+    | .error reason => False.elim (sstorePopFailureImpossible f.stack reason empty popped)
+    | .ok (word, rest) =>
+      let key := word.toBeBytes32
+      if empty : rest.size = 0 then
+        pure (.halt { f with stack := rest } .stackUnderflow)
+      else
+        match popped : rest.pop with
+        | .error reason => False.elim (sstorePopFailureImpossible rest reason empty popped)
+        | .ok (value, tail) =>
+          sstoreAfterPops ctx { f with stack := tail } key value
+
+/-- `sstore` unfolds definitionally to `sstoreModel`. -/
+private theorem sstore_public_shape {m : Type → Type} [Monad m] :
+    (sstore : Handler m) = sstoreModel := rfl
+
+/-- An SSTORE step result with its `OpcodeCoordinates` certificate for `opening`. -/
+private abbrev CertifiedStoreResult (ctx : FrameCtx) (opening : Frame) :=
+  {result : StepResult ctx // OpcodeCoordinates opening result}
+
+/-- If `frame` has the meter of `opening`, a meter that keeps the coordinates of the meter
+of `frame` keeps those of the meter of `opening`. -/
+private theorem sstoreKeepMeter (opening frame : Frame) (meter : GasMeter)
+    (same : frame.gasMeter = opening.gasMeter)
+    (kept : SstoreMeterCoordinates frame.gasMeter meter) :
+    meter.stateGasBaseline = opening.gasMeter.stateGasBaseline ∧
+      meter.stateGasCommittedSpill = opening.gasMeter.stateGasCommittedSpill := by
+  rw [← same]
+  exact kept
+
+/-- `sstoreReadChargeWrite` with an `OpcodeCoordinates` certificate. `same` says that
+`frame` has the meter of `opening`. -/
+@[inline] private def certifiedReadChargeWrite {m : Type → Type} [Monad m]
+    (ctx : FrameCtx) (opening frame : Frame) (same : frame.gasMeter = opening.gasMeter)
+    (key : Bytes32) (value : U256) (cold : Bool) : VmM m (CertifiedStoreResult ctx opening) := do
+  let original ← liftState (getStorageOriginal ctx.currentTarget key)
+  let current ← liftState (getStorage ctx.currentTarget key)
+  let charges := sstoreCharges ctx.config original current value cold
+  match paid : payStoreCharges frame.gasMeter charges with
+  | .error (reason, reached) =>
+    have kept : SstoreMeterCoordinates frame.gasMeter reached := by
+      simpa only [paid] using payStoreCharges_coordinates frame.gasMeter charges
+    have opened := sstoreKeepMeter opening frame reached same kept
+    pure ⟨.halt { frame with gasMeter := reached } reason,
+      SettlementCoordinates.mk opened.1 opened.2⟩
+  | .ok settled =>
+    liftState (setStorage ctx.currentTarget key value)
+    have kept : SstoreMeterCoordinates frame.gasMeter settled := by
+      simpa only [paid] using payStoreCharges_coordinates frame.gasMeter charges
+    have opened := sstoreKeepMeter opening frame settled same kept
+    pure ⟨.continue { frame with gasMeter := settled, pc := frame.pc + 1 },
+      SettlementCoordinates.mk opened.1 opened.2⟩
+
+/-- Erasing the certificate of `certifiedReadChargeWrite` gives `sstoreReadChargeWrite`. -/
+private theorem certifiedReadChargeWrite_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening frame : Frame) (same : frame.gasMeter = opening.gasMeter)
+    (key : Bytes32) (value : U256) (cold : Bool) :
+    Subtype.val <$> certifiedReadChargeWrite (m := m) ctx opening frame same key value cold =
+      sstoreReadChargeWrite ctx frame key value cold := by
+  unfold certifiedReadChargeWrite
+  change _ = (do
+    let original ← liftState (getStorageOriginal ctx.currentTarget key)
+    let current ← liftState (getStorage ctx.currentTarget key)
+    let charges := sstoreCharges ctx.config original current value cold
+    match payStoreCharges frame.gasMeter charges with
+    | .error (reason, reached) => pure (.halt { frame with gasMeter := reached } reason)
+    | .ok paid =>
+      liftState (setStorage ctx.currentTarget key value)
+      pure (.continue
+        { frame with gasMeter := paid, pc := frame.pc + 1 }) : VmM m (StepResult ctx))
+  rw [map_bind]
+  congr 1
+  funext original
+  rw [map_bind]
+  congr 1
+  funext current
+  dsimp only
+  split
+  · rename_i paid
+    simp only [paid, map_pure]
+  · rename_i paid
+    simp only [paid, map_bind, map_pure]
+
+/-- A certified halt on `reached` with `fault`. `same` says that `reached` has the meter of
+`opening`. -/
+private def certifiedStoreHalt (ctx : FrameCtx) (opening reached : Frame)
+    (same : reached.gasMeter = opening.gasMeter) (fault : ExceptionalHalt) :
+    CertifiedStoreResult ctx opening :=
+  ⟨.halt reached fault, SettlementCoordinates.mk
+    (congrArg GasMeter.stateGasBaseline same) (congrArg GasMeter.stateGasCommittedSpill same)⟩
+
+/-- `sstoreAfterPops` with an `OpcodeCoordinates` certificate. `same` says that `frame` has
+the meter of `opening`. -/
+@[inline] private def certifiedAfterStorePops {m : Type → Type} [Monad m]
+    (ctx : FrameCtx) (opening frame : Frame) (same : frame.gasMeter = opening.gasMeter)
+    (key : Bytes32) (value : U256) : VmM m (CertifiedStoreResult ctx opening) :=
+  let slot := (ctx.currentTarget, key)
+  let cold := decide (slot ∉ frame.accessedStorageKeys)
+  match checkGas frame.gasMeter (sstoreSentryPrice ctx.config cold) with
+  | .error reason => pure (certifiedStoreHalt ctx opening frame same reason)
+  | .ok () =>
+    let slots := if cold then frame.accessedStorageKeys.insert slot else frame.accessedStorageKeys
+    certifiedReadChargeWrite ctx opening
+      { frame with accessedStorageKeys := slots } same key value cold
+
+/-- Erasing the certificate of `certifiedAfterStorePops` gives `sstoreAfterPops`. -/
+private theorem certifiedAfterStorePops_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening frame : Frame) (same : frame.gasMeter = opening.gasMeter)
+    (key : Bytes32) (value : U256) :
+    Subtype.val <$> certifiedAfterStorePops (m := m) ctx opening frame same key value =
+      sstoreAfterPops ctx frame key value := by
+  unfold certifiedAfterStorePops
+  unfold sstoreAfterPops at ⊢
+  dsimp only
+  split
+  · rename_i reason denied
+    simp only [map_pure, certifiedStoreHalt]
+  · rename_i admitted
+    simpa only [admitted] using (certifiedReadChargeWrite_erases (m := m) ctx opening
+      { frame with accessedStorageKeys :=
+          if decide ((ctx.currentTarget, key) ∉ frame.accessedStorageKeys)
+          then frame.accessedStorageKeys.insert (ctx.currentTarget, key)
+          else frame.accessedStorageKeys }
+      same key value (decide ((ctx.currentTarget, key) ∉ frame.accessedStorageKeys)))
+
+/-- `sstoreModel` with an `OpcodeCoordinates` certificate for `opening`. -/
+private def certifiedStoreBody {m : Type → Type} [Monad m]
+    (ctx : FrameCtx) (opening : Frame) : VmM m (CertifiedStoreResult ctx opening) :=
+  if ctx.isStatic then
+    pure (certifiedStoreHalt ctx opening opening rfl .writeInStaticContext)
+  else if empty : opening.stack.size = 0 then
+    pure (certifiedStoreHalt ctx opening opening rfl .stackUnderflow)
+  else
+    match popped : opening.stack.pop with
+    | .error reason => False.elim (sstorePopFailureImpossible opening.stack reason empty popped)
+    | .ok (word, rest) =>
+      if empty : rest.size = 0 then
+        pure (certifiedStoreHalt ctx opening { opening with stack := rest } rfl .stackUnderflow)
+      else
+        match popped : rest.pop with
+        | .error reason => False.elim (sstorePopFailureImpossible rest reason empty popped)
+        | .ok (value, tail) =>
+          certifiedAfterStorePops ctx opening { opening with stack := tail } rfl
+            word.toBeBytes32 value
+
+/-- The certified SSTORE producer. It runs `certifiedStoreBody` on the supplied world. -/
+private def certifyStore {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
+    VmM m (CertifiedStoreResult ctx opening) :=
+  fun world ↦ (certifiedStoreBody ctx opening).run world
+
+/-- Erasing the certificate of `certifyStore` gives `sstore`. -/
+private theorem certifyStore_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> certifyStore (m := m) ctx opening = sstore ctx opening := by
+  change Subtype.val <$> certifiedStoreBody (m := m) ctx opening = sstore ctx opening
+  rw [sstore_public_shape]
+  unfold certifiedStoreBody
+  unfold sstoreModel at ⊢
+  split
+  · rename_i static
+    simp only [map_pure, certifiedStoreHalt]
+  · rename_i static
+    split
+    · rename_i empty
+      simp only [map_pure, certifiedStoreHalt]
+    · rename_i nonempty
+      split
+      · rename_i reason failed
+        exact False.elim (sstorePopFailureImpossible opening.stack reason nonempty failed)
+      · rename_i word rest firstPopped
+        split
+        · simp only [map_pure, certifiedStoreHalt]
+        · rename_i restNonempty
+          split
+          · rename_i reason failed
+            exact False.elim (sstorePopFailureImpossible rest reason restNonempty failed)
+          · rename_i value tail secondPopped
+            exact certifiedAfterStorePops_erases (m := m) ctx opening
+              { opening with stack := tail } rfl word.toBeBytes32 value
+
+/-- Select `certifyStore` for SSTORE and defer every other opcode to `keccakOverrides`. -/
+private def sstoreOverrides {m : Type → Type} [Monad m] [KeccakQuery m] :
+    PartialCertifiedInstruction m
+  | .sstore, ctx, opening => some (certifyStore ctx opening)
+  | op, ctx, opening => keccakOverrides op ctx opening
+
+/-- `sstoreOverrides` selects exactly the opcodes that `keccakOverrides` selects and the
+byte 0x55. -/
+private theorem sstoreOverrideDomain {m : Type → Type} [Monad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    ((sstoreOverrides : PartialCertifiedInstruction m) op ctx opening).isSome =
+      (((keccakOverrides : PartialCertifiedInstruction m) op ctx opening).isSome ||
+        op.toByte == 0x55) := by
+  cases op <;> rfl
+
+/-- Erasing the certificate of any action that `sstoreOverrides` selects gives
+`opImplementation`. -/
+private theorem sstoreOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame)
+    (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
+    (found : sstoreOverrides op ctx opening = some action) :
+    Subtype.val <$> action = opImplementation op ctx opening := by
+  cases op <;> try exact keccakOverrides_erases _ _ _ _ found
+  simp only [sstoreOverrides, Option.some.injEq] at found
+  subst action
+  exact certifyStore_erases ctx opening
+
+/-- The certified fetch that tries `sstoreOverrides` before the supplied fallback. -/
+private abbrev sstoreFetch {m : Type → Type} [Monad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m) :=
+  fetchCertifiedOpcode (overrideCertifiedInstruction sstoreOverrides fallback)
+
+/-- If the fallback erases to `opImplementation` on every opcode that `sstoreOverrides`
+leaves unselected, the erased `sstoreFetch` is `step`. -/
+private theorem sstoreFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m)
+    (otherwise : ∀ op ctx opening,
+      (sstoreOverrides : PartialCertifiedInstruction m) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> sstoreFetch fallback ctx opening = step ctx opening :=
+  fetchCertifiedOpcode_erases _
+    (overrideCertifiedInstruction_erases _ _ sstoreOverrides_erases otherwise) ctx opening
+
+/-- Under the same fallback premise in `StateM`, running `step` gives the erased result of
+`sstoreFetch` with the same reached world and outer cache. -/
+private theorem sstoreFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
+    (fallback : CertifiedInstruction (StateM σ))
+    (otherwise : ∀ op ctx opening,
+      (sstoreOverrides : PartialCertifiedInstruction (StateM σ)) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
+    (((step ctx opening).run world).run).run cache =
+      let (reply, reachedCache) := ((((sstoreFetch fallback ctx opening).run world).run).run cache)
+      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld),
+        reachedCache) := by
+  have same := (congrArg (fun action : VmM (StateM σ) (StepResult ctx) ↦
+    (((action.run world).run).run cache)) (sstoreFetchErases fallback otherwise ctx opening)).symm
+  simp only [StateT.run_map, ExceptT.run_map] at same
+  cases reached : ((((sstoreFetch fallback ctx opening).run world).run).run cache) with
+  | mk reply outside =>
+    rw [reached] at same
+    exact same
+
+/-- Control helper: a KECCAK query that returns the empty code hash. -/
+private local instance : KeccakQuery Probe where
+  keccak _ := pure HashConsts.literals.emptyCodeHash
+
+#guard (selectedMcopyBytes sstoreOverrides).length == 137
+#guard (selectedMcopyBytes sstoreOverrides).filter (· != 0x55) ==
+  selectedMcopyBytes keccakOverrides
+
+end CertifiedSstore
+
+section CertifiedMemoryWords
+
+open STFSpec.Vm.Instructions
+
+/-- The three memory word instructions: MLOAD, MSTORE and MSTORE8. -/
+private inductive MemoryWordAccess where
+  | load
+  | store
+  | storeByte
+
+/-- The existing handler of each memory word instruction. -/
+private def memoryWordRaw {m : Type → Type} [Monad m] : MemoryWordAccess → Handler m
+  | .load => mload
+  | .store => mstore
+  | .storeByte => mstore8
+
+/-- A continuing or halted result whose frame keeps the state gas baseline and committed
+spill of `opening`. No other result satisfies it. -/
+private def MemoryWordCoordinates {ctx : FrameCtx} (opening : Frame) : StepResult ctx → Prop
+  | .continue reached | .halt reached _ =>
+    reached.gasMeter.stateGasBaseline = opening.gasMeter.stateGasBaseline ∧
+      reached.gasMeter.stateGasCommittedSpill = opening.gasMeter.stateGasCommittedSpill
+  | _ => False
+
+/-- A successful reply whose result satisfies `MemoryWordCoordinates`. A VM fault does not
+satisfy it. -/
+private def MemoryWordReplyCoordinates {ctx : FrameCtx} (opening : Frame) :
+    Except VmFault (StepResult ctx × VmWorld Id) → Prop
+  | .ok (result, _) => MemoryWordCoordinates opening result
+  | .error _ => False
+
+/-- A fixed `Id` world over a stub pre-state with no accounts, zero storage, empty code and
+the empty trie root. The memory word handlers do not read it. -/
+private def memoryWordProofWorld : VmWorld Id :=
+  let pre : PreState Id := ⟨fun _ ↦ .ok none, fun _ _ ↦ .ok U256.zero,
+    fun _ ↦ .ok ByteArray.empty, fun _ ↦ .ok HashConsts.literals.emptyTrieRoot⟩
+  ⟨TxState.new (BlockState.new pre HashConsts.literals)⟩
+
+/-- Run a memory word handler at `Id` against `memoryWordProofWorld`. -/
+private def evaluateMemoryWord (op : MemoryWordAccess) (ctx : FrameCtx) (opening : Frame) :=
+  ((memoryWordRaw (m := Id) op ctx opening).run memoryWordProofWorld).run
+
+/-- A halt on the opening frame with a replaced stack, returned with the proof world,
+satisfies `MemoryWordReplyCoordinates`. -/
+private theorem memoryWordHalted (stack : Stack) (fault : ExceptionalHalt) (ctx : FrameCtx)
+    (opening : Frame) (op : MemoryWordAccess)
+    (ran : evaluateMemoryWord op ctx opening =
+      .ok (.halt {opening with stack} fault, memoryWordProofWorld)) :
+    MemoryWordReplyCoordinates opening (evaluateMemoryWord op ctx opening) := by
+  rw [ran]
+  exact ⟨rfl, rfl⟩
+
+/-- A continuing result that advances the PC, replaces the stack and memory, and changes
+only the remaining gas of the meter satisfies `MemoryWordReplyCoordinates` when it is
+returned with the proof world. -/
+private theorem memoryWordPaid (opening : Frame) (ctx : FrameCtx) (op : MemoryWordAccess)
+    (stack : Stack) (memory : Memory)
+    (price : Nat) (ran : evaluateMemoryWord op ctx opening = .ok (.continue { opening with
+      pc := opening.pc + 1, stack, memory,
+      gasMeter := { opening.gasMeter with gasLeft := opening.gasMeter.gasLeft - price } },
+      memoryWordProofWorld)) :
+    MemoryWordReplyCoordinates opening (evaluateMemoryWord op ctx opening) := by
+  rw [ran]
+  exact ⟨rfl, rfl⟩
+
+/-- A failed pop fails with stack underflow. -/
+private theorem memoryWordMissing (stack : Stack) (error : ExceptionalHalt)
+    (observed : stack.pop = .error error) : stack.pop = .error .stackUnderflow := by
+  rw [observed, ((Stack.pop_eq_error_iff stack error).mp observed).2]
+
+/-- Every MLOAD reply at `Id` satisfies `MemoryWordReplyCoordinates`. -/
+private theorem memoryWordLoadRetains (ctx : FrameCtx) (opening : Frame) :
+    MemoryWordReplyCoordinates opening (evaluateMemoryWord .load ctx opening) := by
+  cases first : opening.stack.pop with
+  | error error =>
+    exact memoryWordHalted opening.stack .stackUnderflow ctx opening .load
+      (mload_run_underflow ctx opening memoryWordProofWorld (memoryWordMissing _ _ first))
+  | ok operand =>
+    rcases operand with ⟨offset, tail⟩
+    by_cases enough : ctx.config.costs.opcodeMloadBase +
+        (calculateGasExtendMemory ctx.config opening.memory [(offset, U256.ofNat 32)]).cost ≤
+          opening.gasMeter.gasLeft
+    · obtain ⟨memory, _, _, stack, _, _, _, _, _, _, ran⟩ :=
+        mload_run_success ctx opening memoryWordProofWorld offset tail first enough
+      exact memoryWordPaid opening ctx .load stack memory _ ran
+    · exact memoryWordHalted tail .outOfGas ctx opening .load
+        (mload_run_oog ctx opening memoryWordProofWorld offset tail first (by omega))
+
+/-- Every MSTORE reply at `Id` satisfies `MemoryWordReplyCoordinates`. -/
+private theorem memoryWordStoreRetains (ctx : FrameCtx) (opening : Frame) :
+    MemoryWordReplyCoordinates opening (evaluateMemoryWord .store ctx opening) := by
+  cases first : opening.stack.pop with
+  | error error =>
+    exact memoryWordHalted opening.stack .stackUnderflow ctx opening .store
+      (mstore_run_first_underflow ctx opening memoryWordProofWorld (memoryWordMissing _ _ first))
+  | ok operand =>
+    rcases operand with ⟨offset, tail⟩
+    cases second : tail.pop with
+    | error error =>
+      exact memoryWordHalted tail .stackUnderflow ctx opening .store
+        (mstore_run_second_underflow ctx opening memoryWordProofWorld offset tail first
+          (memoryWordMissing _ _ second))
+    | ok operand =>
+      rcases operand with ⟨word, rest⟩
+      by_cases enough : ctx.config.costs.opcodeMstoreBase +
+          (calculateGasExtendMemory ctx.config opening.memory [(offset, U256.ofNat 32)]).cost ≤
+            opening.gasMeter.gasLeft
+      · obtain ⟨memory, _, ran⟩ := mstore_run_success ctx opening memoryWordProofWorld
+          offset word tail rest first second enough
+        exact memoryWordPaid opening ctx .store rest memory _ ran
+      · exact memoryWordHalted rest .outOfGas ctx opening .store
+          (mstore_run_oog ctx opening memoryWordProofWorld offset word tail rest first second
+            (by omega))
+
+/-- Every MSTORE8 reply at `Id` satisfies `MemoryWordReplyCoordinates`. -/
+private theorem memoryWordStoreByteRetains (ctx : FrameCtx) (opening : Frame) :
+    MemoryWordReplyCoordinates opening (evaluateMemoryWord .storeByte ctx opening) := by
+  cases first : opening.stack.pop with
+  | error error =>
+    exact memoryWordHalted opening.stack .stackUnderflow ctx opening .storeByte
+      (mstore8_run_first_underflow ctx opening memoryWordProofWorld (memoryWordMissing _ _ first))
+  | ok operand =>
+    rcases operand with ⟨offset, tail⟩
+    cases second : tail.pop with
+    | error error =>
+      exact memoryWordHalted tail .stackUnderflow ctx opening .storeByte
+        (mstore8_run_second_underflow ctx opening memoryWordProofWorld offset tail first
+          (memoryWordMissing _ _ second))
+    | ok operand =>
+      rcases operand with ⟨word, rest⟩
+      by_cases enough : ctx.config.costs.opcodeMstore8Base +
+          (calculateGasExtendMemory ctx.config opening.memory [(offset, U256.ofNat 1)]).cost ≤
+            opening.gasMeter.gasLeft
+      · obtain ⟨memory, _, ran⟩ := mstore8_run_success ctx opening memoryWordProofWorld
+          offset word tail rest first second enough
+        exact memoryWordPaid opening ctx .storeByte rest memory _ ran
+      · exact memoryWordHalted rest .outOfGas ctx opening .storeByte
+          (mstore8_run_oog ctx opening memoryWordProofWorld offset word tail rest first second
+            (by omega))
+
+/-- Every memory word reply at `Id` satisfies `MemoryWordReplyCoordinates`. -/
+private theorem memoryWordRetains (op : MemoryWordAccess) (ctx : FrameCtx) (opening : Frame) :
+    MemoryWordReplyCoordinates opening (evaluateMemoryWord op ctx opening) := by
+  cases op
+  · exact memoryWordLoadRetains ctx opening
+  · exact memoryWordStoreRetains ctx opening
+  · exact memoryWordStoreByteRetains ctx opening
+
+/-- Package a reply that satisfies `MemoryWordReplyCoordinates` as a result with its
+`MemoryWordCoordinates` certificate. A VM fault cannot satisfy the premise. -/
+private def checkedMemoryWordReply {ctx : FrameCtx} {opening : Frame} :
+    (observation : Except VmFault (StepResult ctx × VmWorld Id)) →
+      MemoryWordReplyCoordinates opening observation →
+      {result : StepResult ctx // MemoryWordCoordinates opening result}
+  | .ok (result, _), kept => ⟨result, kept⟩
+  | .error _, impossible => False.elim impossible
+
+/-- Evaluate the world-independent memory handler at `Id` and return its result with the
+supplied world unchanged. -/
+private def certifyMemoryWord {m : Type → Type} [Monad m] (op : MemoryWordAccess)
+    (ctx : FrameCtx) (opening : Frame) :
+    VmM m {result : StepResult ctx // MemoryWordCoordinates opening result} := fun world ↦
+  ExceptT.mk (pure (.ok (checkedMemoryWordReply (evaluateMemoryWord op ctx opening)
+    (memoryWordRetains op ctx opening), world)))
+
+/-- In every monad, each memory word handler is `pure` of its result at `Id` against the
+proof world. -/
+private theorem memoryWordMonadShape {m : Type → Type} [Monad m] (op : MemoryWordAccess)
+    (ctx : FrameCtx) (opening : Frame) :
+    memoryWordRaw (m := m) op ctx opening =
+      pure (checkedMemoryWordReply (evaluateMemoryWord op ctx opening)
+        (memoryWordRetains op ctx opening)).val := by
+  cases op <;> rfl
+
+/-- Erasing the certificate of `certifyMemoryWord` gives the memory word handler. -/
+private theorem certifyMemoryWord_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (op : MemoryWordAccess) (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> certifyMemoryWord (m := m) op ctx opening = memoryWordRaw op ctx opening := by
+  change Subtype.val <$> pure (checkedMemoryWordReply (evaluateMemoryWord op ctx opening)
+    (memoryWordRetains op ctx opening)) = _
+  rw [map_pure, memoryWordMonadShape]
+
+/-- Erasing the certificate of the MLOAD producer gives `mload`. -/
+private theorem memoryWordLoadErases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> certifyMemoryWord (m := m) .load ctx opening = mload ctx opening :=
+  certifyMemoryWord_erases .load ctx opening
+
+/-- Erasing the certificate of the MSTORE producer gives `mstore`. -/
+private theorem memoryWordStoreErases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> certifyMemoryWord (m := m) .store ctx opening = mstore ctx opening :=
+  certifyMemoryWord_erases .store ctx opening
+
+/-- Erasing the certificate of the MSTORE8 producer gives `mstore8`. -/
+private theorem memoryWordStoreByteErases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> certifyMemoryWord (m := m) .storeByte ctx opening = mstore8 ctx opening :=
+  certifyMemoryWord_erases .storeByte ctx opening
+
+/-- Weaken the `MemoryWordCoordinates` certificate to `OpcodeCoordinates`. -/
+private def attachMemoryWord {ctx : FrameCtx} {opening : Frame}
+    (packed : {memoryWordRaw : StepResult ctx // MemoryWordCoordinates opening memoryWordRaw}) :
+    {memoryWordRaw : StepResult ctx // OpcodeCoordinates opening memoryWordRaw} :=
+  ⟨packed.val, by
+    rcases packed with ⟨memoryWordRaw, kept⟩
+    cases memoryWordRaw <;> first
+      | exact SettlementCoordinates.mk kept.1 kept.2
+      | exact False.elim kept⟩
+
+/-- The memory word instruction of MLOAD, MSTORE and MSTORE8. Every other opcode has
+none. -/
+private def memoryWordAccess : Ops → Option MemoryWordAccess
+  | .mload => some .load
+  | .mstore => some .store
+  | .mstore8 => some .storeByte
+  | _ => none
+
+/-- Select `certifyMemoryWord` for MLOAD, MSTORE and MSTORE8 and defer every other opcode
+to `sstoreOverrides`. -/
+private def memoryWordOverrides {m : Type → Type} [Monad m] [KeccakQuery m] :
+    PartialCertifiedInstruction m :=
+  fun op ctx opening ↦
+    match memoryWordAccess op with
+    | some access => some (attachMemoryWord <$> certifyMemoryWord access ctx opening)
+    | none => sstoreOverrides op ctx opening
+
+/-- `memoryWordOverrides` selects exactly the opcodes that `sstoreOverrides` selects and
+the bytes 0x51, 0x52 and 0x53. -/
+private theorem memoryWordOverrideDomain {m : Type → Type} [Monad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    ((memoryWordOverrides : PartialCertifiedInstruction m) op ctx opening).isSome =
+      (((sstoreOverrides : PartialCertifiedInstruction m) op ctx opening).isSome ||
+        ([0x51, 0x52, 0x53] : List UInt8).contains op.toByte) := by
+  cases op <;> rfl
+
+/-- Erasing the certificate of any action that `memoryWordOverrides` selects gives
+`opImplementation`. -/
+private theorem memoryWordOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame)
+    (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
+    (found : memoryWordOverrides op ctx opening = some action) :
+    Subtype.val <$> action = opImplementation op ctx opening := by
+  cases assignment : memoryWordAccess op with
+  | none =>
+    apply sstoreOverrides_erases op ctx opening action
+    simpa only [memoryWordOverrides, assignment] using found
+  | some access =>
+    simp only [memoryWordOverrides, assignment, Option.some.injEq] at found
+    subst action
+    rw [Functor.map_map]
+    cases op <;> simp only [memoryWordAccess, Option.some.injEq, reduceCtorEq] at assignment
+    · subst access
+      exact memoryWordLoadErases ctx opening
+    · subst access
+      exact memoryWordStoreErases ctx opening
+    · subst access
+      exact memoryWordStoreByteErases ctx opening
+
+/-- The certified fetch that tries `memoryWordOverrides` before the supplied fallback. -/
+private abbrev memoryWordFetch {m : Type → Type} [Monad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m) :=
+  fetchCertifiedOpcode (overrideCertifiedInstruction memoryWordOverrides fallback)
+
+/-- If the fallback erases to `opImplementation` on every opcode that `memoryWordOverrides`
+leaves unselected, the erased `memoryWordFetch` is `step`. -/
+private theorem memoryWordFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m)
+    (otherwise : ∀ op ctx opening,
+      (memoryWordOverrides : PartialCertifiedInstruction m) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> memoryWordFetch fallback ctx opening = step ctx opening :=
+  fetchCertifiedOpcode_erases _
+    (overrideCertifiedInstruction_erases _ _ memoryWordOverrides_erases otherwise) ctx opening
+
+/-- Under the same fallback premise in `StateM`, running `step` gives the erased result of
+`memoryWordFetch` with the same reached world and outer cache. -/
+private theorem memoryWordFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
+    (fallback : CertifiedInstruction (StateM σ))
+    (otherwise : ∀ op ctx opening,
+      (memoryWordOverrides : PartialCertifiedInstruction (StateM σ)) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
+    (((step ctx opening).run world).run).run cache =
+      let (reply, reachedCache) :=
+        ((((memoryWordFetch fallback ctx opening).run world).run).run cache)
+      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld),
+        reachedCache) := by
+  have same := (congrArg (fun action : VmM (StateM σ) (StepResult ctx) ↦
+    (((action.run world).run).run cache))
+    (memoryWordFetchErases fallback otherwise ctx opening)).symm
+  simp only [StateT.run_map, ExceptT.run_map] at same
+  cases reached : ((((memoryWordFetch fallback ctx opening).run world).run).run cache) with
+  | mk reply outside =>
+    rw [reached] at same
+    exact same
+
+/-- Control helper: a KECCAK query that returns the empty code hash. -/
+private local instance : KeccakQuery Probe where
+  keccak _ := pure HashConsts.literals.emptyCodeHash
+
+#guard (selectedMcopyBytes memoryWordOverrides).length == 140
+#guard (selectedMcopyBytes memoryWordOverrides).filter
+    (fun n ↦ !([0x51, 0x52, 0x53] : List Nat).contains n) ==
+  selectedMcopyBytes sstoreOverrides
+
+end CertifiedMemoryWords
+
+section CertifiedSelfdestruct
+
+open STFSpec.Vm.Instructions (Handler Ops opImplementation selfdestruct)
+
+/-- Emit the transfer log when the beneficiary differs from the current target. Then
+register the current target for deletion when `created` holds. This restates the private
+`recordSweep` of `STFSpec/Vm/Instructions/Selfdestruct.lean`. -/
+private def selfdestructRecordSweep (ctx : FrameCtx) (paid : Frame) (beneficiary : Address)
+    (amount : U256) (topic : Hash32) (created : Bool) : Frame :=
+  let logged :=
+    if beneficiary = ctx.currentTarget then paid
+    else emitTransferLog paid ctx.systemAddress topic ctx.currentTarget beneficiary amount
+  if created then
+    { logged with accountsToDelete := logged.accountsToDelete.insert ctx.currentTarget }
+  else logged
+
+/-- The optional transfer log keeps the meter and the PC. -/
+private theorem selfdestructLogKeepsMeterAndPc (ctx : FrameCtx) (paid : Frame)
+    (beneficiary : Address) (amount : U256) (topic : Hash32) :
+    let logged := if beneficiary = ctx.currentTarget then paid
+      else emitTransferLog paid ctx.systemAddress topic ctx.currentTarget beneficiary amount
+    logged.gasMeter = paid.gasMeter ∧ logged.pc = paid.pc := by
+  dsimp only
+  split
+  · exact ⟨rfl, rfl⟩
+  · by_cases zero : amount = U256.zero
+    · rw [zero, emitTransferLog_zero]
+      exact ⟨rfl, rfl⟩
+    · rw [emitTransferLog_of_ne_zero _ _ _ _ _ _ zero]
+      exact ⟨rfl, rfl⟩
+
+/-- `selfdestructRecordSweep` keeps the meter and the PC. -/
+private theorem selfdestructRecordSweepMeterAndPc (ctx : FrameCtx) (paid : Frame)
+    (beneficiary : Address) (amount : U256) (topic : Hash32) (created : Bool) :
+    (selfdestructRecordSweep ctx paid beneficiary amount topic created).gasMeter = paid.gasMeter ∧
+    (selfdestructRecordSweep ctx paid beneficiary amount topic created).pc = paid.pc := by
+  have inherited := selfdestructLogKeepsMeterAndPc ctx paid beneficiary amount topic
+  cases created <;> exact inherited
+
+/-- After payment, read the account of the current target and move its whole balance to
+the beneficiary. Then stop with empty output on the frame that `selfdestructRecordSweep`
+returns, with the transfer topic and created accounts of the reached world. This restates
+the private `afterPaid` of `STFSpec/Vm/Instructions/Selfdestruct.lean`. -/
+private def selfdestructAfterPaid {m : Type → Type} [Monad m] (ctx : FrameCtx) (paid : Frame)
+    (beneficiary : Address) : VmM m (StepResult ctx) :=
+  fun world ↦ ExceptT.mk do
+    let queried ← ((liftState (getAccount ctx.currentTarget)).run world).run
+    match queried with
+    | .error fault => pure (.error fault)
+    | .ok (origin, observed) =>
+      let moved ← ((liftState
+        (moveEther ctx.currentTarget beneficiary origin.balance)).run observed).run
+      pure (moved.map fun (_, reached) ↦
+        let final := selfdestructRecordSweep ctx paid beneficiary origin.balance
+          reached.tx.block.consts.transferTopic
+          (reached.tx.obs.createdAccounts.contains ctx.currentTarget)
+        (.stop final Bytes.empty, reached))
+
+/-- `selfdestructAfterPaid` unfolds definitionally to its explicit `run` form. -/
+private theorem selfdestructAfterPaid_run {m : Type → Type} [Monad m] (ctx : FrameCtx)
+    (paid : Frame) (beneficiary : Address) (world : VmWorld m) :
+    ((selfdestructAfterPaid ctx paid beneficiary).run world).run = (do
+      let queried ← ((liftState (getAccount ctx.currentTarget)).run world).run
+      match queried with
+      | .error fault => pure (.error fault)
+      | .ok (origin, observed) =>
+        let moved ← ((liftState
+          (moveEther ctx.currentTarget beneficiary origin.balance)).run observed).run
+        pure (moved.map fun (_, reached) ↦
+          let final := selfdestructRecordSweep ctx paid beneficiary origin.balance
+            reached.tx.block.consts.transferTopic
+            (reached.tx.obs.createdAccounts.contains ctx.currentTarget)
+          (.stop final Bytes.empty, reached))) := rfl
+
+/-- Return whether the sweep creates the beneficiary. That holds when the beneficiary is
+not alive and the current target has a nonzero balance. The balance is read only when the
+beneficiary is not alive. This restates the private `requiresCreation` of
+`STFSpec/Vm/Instructions/Selfdestruct.lean`. -/
+private def selfdestructRequiresCreation {m : Type → Type} [Monad m] (ctx : FrameCtx)
+    (beneficiary : Address) : VmM m Bool := do
+  let alive ← liftState (isAccountAlive beneficiary)
+  if alive then pure false else do
+    let emitter ← liftState (getAccount ctx.currentTarget)
+    pure (decide (emitter.balance ≠ U256.zero))
+
+/-- Charge execution gas, then state gas, then sweep with `selfdestructAfterPaid`. A failed
+charge halts with the meter that the charge started from. This restates the private
+`payAndSweep` of `STFSpec/Vm/Instructions/Selfdestruct.lean`. -/
+private def selfdestructPayAndSweep {m : Type → Type} [Monad m] (ctx : FrameCtx) (frame : Frame)
+    (beneficiary : Address) (execution state : Nat) : VmM m (StepResult ctx) :=
+  match chargeGas frame.gasMeter execution with
+  | .error fault => pure (.halt frame fault)
+  | .ok execMeter =>
+    match chargeStateGas execMeter state with
+    | .error fault => pure (.halt {frame with gasMeter := execMeter} fault)
+    | .ok stateMeter => selfdestructAfterPaid ctx {frame with gasMeter := stateMeter} beneficiary
+
+/-- Price the sweep, then pay and sweep. A creating sweep adds the account write price to
+`base` and charges `newAccount` state gas. Any other sweep adds `writeSeed` and charges no
+state gas. This restates the private `completeQuote` of
+`STFSpec/Vm/Instructions/Selfdestruct.lean`. -/
+private def selfdestructCompleteQuote {m : Type → Type} [Monad m] (ctx : FrameCtx) (frame : Frame)
+    (beneficiary : Address) (base writeSeed newAccount : Nat) : VmM m (StepResult ctx) := do
+  let create ← selfdestructRequiresCreation ctx beneficiary
+  let write := if create then ctx.config.costs.accountWrite else writeSeed
+  let state := if create then newAccount else 0
+  selfdestructPayAndSweep ctx frame beneficiary (base + write) state
+
+/-- After the pop, check the base price plus any cold access price before warming the
+beneficiary. Then quote, pay and sweep. This restates the private `afterPop` of
+`STFSpec/Vm/Instructions/Selfdestruct.lean`. -/
+private def selfdestructAfterPop {m : Type → Type} [Monad m] (ctx : FrameCtx) (frame : Frame)
+    (beneficiary : Address) (writeSeed newAccount : Nat) : VmM m (StepResult ctx) :=
+  let cold := !frame.accessedAddresses.contains beneficiary
+  let amount := ctx.config.costs.opcodeSelfDestructBase +
+    if cold then ctx.config.costs.coldAccountAccess else 0
+  match checkGas frame.gasMeter amount with
+  | .error fault => pure (.halt frame fault)
+  | .ok () =>
+    let warmed :=
+      if cold then {frame with accessedAddresses := frame.accessedAddresses.insert beneficiary}
+      else frame
+    selfdestructCompleteQuote ctx warmed beneficiary amount writeSeed newAccount
+
+/-- A restatement of `selfdestruct` over the restated helpers in this section. Static
+execution halts before the pop. The beneficiary is the popped word masked to an address. -/
+private def selfdestructModel {m : Type → Type} [Monad m] : Handler m :=
+  fun ctx frame ↦
+  if ctx.isStatic then pure (.halt frame .writeInStaticContext)
+  else
+    match frame.stack.pop with
+    | .error fault => pure (.halt frame fault)
+    | .ok (operand, stack) =>
+      selfdestructAfterPop ctx {frame with stack} (Address.ofU256Masked operand)
+        ctx.config.costs.zero ctx.config.stateCosts.newAccount
+
+/-- `selfdestruct` unfolds definitionally to `selfdestructModel`. -/
+private theorem selfdestruct_eq_model {m : Type → Type} [Monad m] :
+    (selfdestruct : Handler m) = selfdestructModel := rfl
+
+/-- A stop or halt whose meter potential is at most that of `opening`. No other result
+satisfies it. -/
+private def selfdestructTerminalPotential {ctx : FrameCtx} (opening : Frame) :
+    StepResult ctx → Prop
+  | .stop reached _ | .halt reached _ => reached.gasMeter.phi ≤ opening.gasMeter.phi
+  | _ => False
+
+/-- A SELFDESTRUCT step result with its `OpcodeCoordinates` certificate and its terminal
+potential bound. -/
+private abbrev SelfdestructResult (ctx : FrameCtx) (opening : Frame) :=
+  {raw : StepResult ctx //
+    OpcodeCoordinates opening raw ∧ selfdestructTerminalPotential opening raw}
+
+/-- A certified halt on `reached` with `fault`. -/
+private def selfdestructHalt {ctx : FrameCtx} (opening reached : Frame) (fault : ExceptionalHalt)
+    (kept : SettlementCoordinates opening reached)
+    (bounded : reached.gasMeter.phi ≤ opening.gasMeter.phi) :
+    SelfdestructResult ctx opening :=
+  ⟨.halt reached fault, kept, bounded⟩
+
+/-- A certified stop with empty output on the frame that `selfdestructRecordSweep` returns.
+The certificate of `paid` carries over because the sweep keeps the meter. -/
+private def selfdestructComplete {ctx : FrameCtx} (opening paid : Frame) (beneficiary : Address)
+    (amount : U256) (topic : Hash32) (created : Bool)
+    (kept : SettlementCoordinates opening paid)
+    (bounded : paid.gasMeter.phi ≤ opening.gasMeter.phi) :
+    SelfdestructResult ctx opening :=
+  let final := selfdestructRecordSweep ctx paid beneficiary amount topic created
+  have observed : final.gasMeter = paid.gasMeter :=
+    (selfdestructRecordSweepMeterAndPc ctx paid beneficiary amount topic created).1
+  ⟨.stop final Bytes.empty,
+    SettlementCoordinates.mk
+      ((congrArg GasMeter.stateGasBaseline observed).trans (SettlementCoordinates.baseline kept))
+      ((congrArg GasMeter.stateGasCommittedSpill observed).trans
+        (SettlementCoordinates.committed kept)),
+    by
+      change final.gasMeter.phi ≤ opening.gasMeter.phi
+      rwa [observed]⟩
+
+/-- `selfdestructAfterPaid` with a certified result. `kept` and `bounded` carry the
+certificate of `paid` to the stop. -/
+private def certifiedSelfdestructSweep {m : Type → Type} [Monad m] (ctx : FrameCtx)
+    (opening paid : Frame) (beneficiary : Address) (kept : SettlementCoordinates opening paid)
+    (bounded : paid.gasMeter.phi ≤ opening.gasMeter.phi) :
+    VmM m (SelfdestructResult ctx opening) :=
+  fun world ↦ ExceptT.mk do
+    let queried ← ((liftState (getAccount ctx.currentTarget)).run world).run
+    match queried with
+    | .error fault => pure (.error fault)
+    | .ok (emitterAccount, observed) =>
+      let moved ← ((liftState
+        (moveEther ctx.currentTarget beneficiary emitterAccount.balance)).run observed).run
+      pure (moved.map fun (_, reached) ↦
+        (selfdestructComplete opening paid beneficiary emitterAccount.balance
+          reached.tx.block.consts.transferTopic
+          (reached.tx.obs.createdAccounts.contains ctx.currentTarget) kept bounded, reached))
+
+/-- Erasing the certificate of `certifiedSelfdestructSweep` gives `selfdestructAfterPaid`. -/
+private theorem certifiedSelfdestructSweep_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening paid : Frame) (beneficiary : Address)
+    (kept : SettlementCoordinates opening paid)
+    (bounded : paid.gasMeter.phi ≤ opening.gasMeter.phi) :
+    Subtype.val <$> certifiedSelfdestructSweep (m := m) ctx opening paid beneficiary kept bounded =
+      selfdestructAfterPaid ctx paid beneficiary := by
+  funext world
+  apply ExceptT.ext
+  change (((Subtype.val <$>
+      certifiedSelfdestructSweep ctx opening paid beneficiary kept bounded).run world).run) =
+    ((selfdestructAfterPaid ctx paid beneficiary).run world).run
+  rw [StateT.run_map, ExceptT.run_map, selfdestructAfterPaid_run]
+  dsimp only [StateT.run, ExceptT.run, ExceptT.mk, certifiedSelfdestructSweep]
+  rw [map_bind]
+  congr 1
+  funext queried
+  rcases queried with fault | ⟨emitterAccount, observed⟩
+  · simp only [map_pure]
+    rfl
+  · rw [map_bind]
+    congr 1
+    funext moved
+    cases moved <;> simp only [map_pure] <;> rfl
+
+/-- `selfdestructPayAndSweep` with a certified result. `same` says that `frame` has the
+meter of `opening`. Each charge keeps the coordinates and does not raise the potential. -/
+private def certifiedSelfdestructPay {m : Type → Type} [Monad m] (ctx : FrameCtx)
+    (opening frame : Frame) (same : frame.gasMeter = opening.gasMeter) (beneficiary : Address)
+    (execution state : Nat) :
+    VmM m (SelfdestructResult ctx opening) :=
+  match charged : chargeGas frame.gasMeter execution with
+  | .error problem =>
+    pure (selfdestructHalt opening frame problem
+      (SettlementCoordinates.mk (congrArg GasMeter.stateGasBaseline same)
+        (congrArg GasMeter.stateGasCommittedSpill same))
+      (Nat.le_of_eq (congrArg GasMeter.phi same)))
+  | .ok executionMeter =>
+    let stable := sstoreExecutionCharge_coordinates charged
+    let executionKept : SettlementCoordinates opening { frame with gasMeter := executionMeter } :=
+      SettlementCoordinates.mk (stable.1.trans (congrArg GasMeter.stateGasBaseline same))
+        (stable.2.trans (congrArg GasMeter.stateGasCommittedSpill same))
+    have executionBound : executionMeter.phi ≤ opening.gasMeter.phi := by
+      have debit := chargeGas_phi _ _ _ charged
+      rw [same] at debit
+      omega
+    match stateCharged : chargeStateGas executionMeter state with
+    | .error problem => pure (selfdestructHalt opening
+        { frame with gasMeter := executionMeter } problem executionKept executionBound)
+    | .ok stateMeter =>
+      let final := { frame with gasMeter := stateMeter }
+      have stableState := sstoreStateCharge_coordinates stateCharged
+      have retained : SettlementCoordinates opening final :=
+        SettlementCoordinates.mk
+          (stableState.1.trans (SettlementCoordinates.baseline executionKept))
+          (stableState.2.trans (SettlementCoordinates.committed executionKept))
+      have phi : stateMeter.phi = executionMeter.phi := chargeStateGas_phi _ _ _ stateCharged
+      certifiedSelfdestructSweep ctx opening final beneficiary retained
+        (Nat.le_trans (Nat.le_of_eq phi) executionBound)
+
+/-- Erasing the certificate of `certifiedSelfdestructPay` gives `selfdestructPayAndSweep`. -/
+private theorem certifiedSelfdestructPay_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening frame : Frame) (same : frame.gasMeter = opening.gasMeter)
+    (beneficiary : Address) (execution state : Nat) :
+    Subtype.val <$>
+        certifiedSelfdestructPay (m := m) ctx opening frame same beneficiary execution state =
+      selfdestructPayAndSweep ctx frame beneficiary execution state := by
+  rw [selfdestructPayAndSweep.eq_def]
+  dsimp only [certifiedSelfdestructPay]
+  split <;> rename_i paid charged <;> (try conv => rhs; rw [charged])
+  · simp only [map_pure]
+    rfl
+  · try dsimp only
+    split <;> rename_i result reached <;> (try conv => rhs; rw [reached])
+    · simp only [map_pure]
+      rfl
+    · exact certifiedSelfdestructSweep_erases _ _ _ _ _ _
+
+/-- `selfdestructCompleteQuote` with a certified result. `same` says that `frame` has the
+meter of `opening`. -/
+private def certifiedSelfdestructQuote {m : Type → Type} [Monad m] (ctx : FrameCtx)
+    (opening frame : Frame) (same : frame.gasMeter = opening.gasMeter) (beneficiary : Address)
+    (base writeSeed newAccount : Nat) :
+    VmM m (SelfdestructResult ctx opening) := do
+  let create ← selfdestructRequiresCreation ctx beneficiary
+  let write := if create then ctx.config.costs.accountWrite else writeSeed
+  let state := if create then newAccount else 0
+  certifiedSelfdestructPay ctx opening frame same beneficiary (base + write) state
+
+/-- Erasing the certificate of `certifiedSelfdestructQuote` gives
+`selfdestructCompleteQuote`. -/
+private theorem certifiedSelfdestructQuote_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening frame : Frame) (same : frame.gasMeter = opening.gasMeter)
+    (beneficiary : Address) (base writeSeed newAccount : Nat) :
+    Subtype.val <$> certifiedSelfdestructQuote (m := m) ctx opening frame same beneficiary
+        base writeSeed newAccount =
+      selfdestructCompleteQuote ctx frame beneficiary base writeSeed newAccount := by
+  rw [selfdestructCompleteQuote.eq_def]
+  simp only [certifiedSelfdestructQuote, map_bind]
+  congr 1
+  funext create
+  exact certifiedSelfdestructPay_erases _ _ _ _ _ _ _
+
+/-- `selfdestructAfterPop` with a certified result. `same` says that `frame` has the meter
+of `opening`. -/
+private def certifiedSelfdestructAfterPop {m : Type → Type} [Monad m] (ctx : FrameCtx)
+    (opening frame : Frame) (same : frame.gasMeter = opening.gasMeter) (beneficiary : Address)
+    (writeSeed newAccount : Nat) :
+    VmM m (SelfdestructResult ctx opening) :=
+  let cold := !frame.accessedAddresses.contains beneficiary
+  let amount := ctx.config.costs.opcodeSelfDestructBase +
+    if cold then ctx.config.costs.coldAccountAccess else 0
+  match checkGas frame.gasMeter amount with
+  | .error problem =>
+    pure (selfdestructHalt opening frame problem
+      (SettlementCoordinates.mk (congrArg GasMeter.stateGasBaseline same)
+        (congrArg GasMeter.stateGasCommittedSpill same))
+      (Nat.le_of_eq (congrArg GasMeter.phi same)))
+  | .ok () =>
+    if cold then
+      certifiedSelfdestructQuote ctx opening
+        {frame with accessedAddresses := frame.accessedAddresses.insert beneficiary}
+        same beneficiary amount writeSeed newAccount
+    else certifiedSelfdestructQuote ctx opening frame same beneficiary amount writeSeed newAccount
+
+/-- Erasing the certificate of `certifiedSelfdestructAfterPop` gives
+`selfdestructAfterPop`. -/
+private theorem certifiedSelfdestructAfterPop_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening frame : Frame) (same : frame.gasMeter = opening.gasMeter)
+    (beneficiary : Address) (writeSeed newAccount : Nat) :
+    Subtype.val <$> certifiedSelfdestructAfterPop (m := m) ctx opening frame same beneficiary
+        writeSeed newAccount =
+      selfdestructAfterPop ctx frame beneficiary writeSeed newAccount := by
+  rw [selfdestructAfterPop.eq_def]
+  dsimp only [certifiedSelfdestructAfterPop]
+  split
+  · simp only [map_pure]
+    rfl
+  · cases reached : frame.accessedAddresses.contains beneficiary
+    · simp only [Bool.not_false, ite_true]
+      exact certifiedSelfdestructQuote_erases _ _ _ _ _ _ _ _
+    · simp only [Bool.not_true, Bool.false_eq_true, ite_false]
+      exact certifiedSelfdestructQuote_erases _ _ _ _ _ _ _ _
+
+/-- The certified SELFDESTRUCT producer. It follows `selfdestructModel` and certifies each
+halt and the stop with the meter coordinates and the terminal potential bound. -/
+private def certifySelfdestruct {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
+    VmM m (SelfdestructResult ctx opening) :=
+  if ctx.isStatic then
+    pure (selfdestructHalt opening opening .writeInStaticContext (SettlementCoordinates.mk rfl rfl)
+      (Nat.le_refl _))
+  else
+    match opening.stack.pop with
+    | .error problem =>
+      pure (selfdestructHalt opening opening problem (SettlementCoordinates.mk rfl rfl)
+        (Nat.le_refl _))
+    | .ok (operand, stack) =>
+      certifiedSelfdestructAfterPop ctx opening { opening with stack } rfl
+        (Address.ofU256Masked operand) ctx.config.costs.zero ctx.config.stateCosts.newAccount
+
+/-- Erasing the certificate of `certifySelfdestruct` gives `selfdestruct`. -/
+private theorem certifySelfdestruct_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> certifySelfdestruct (m := m) ctx opening = selfdestruct ctx opening := by
+  rw [selfdestruct_eq_model, selfdestructModel.eq_def]
+  unfold certifySelfdestruct
+  split
+  · simp only [map_pure]
+    rfl
+  · split
+    · simp only [map_pure]
+      rfl
+    · exact certifiedSelfdestructAfterPop_erases _ _ _ _ _ _ _
+
+/-- At `Id`, every result that `selfdestruct` returns is a stop or halt whose meter
+potential is at most that of `opening`. -/
+private theorem selfdestruct_returned_terminalPotential (ctx : FrameCtx) (opening : Frame)
+    (world reached : VmWorld Id) (result : StepResult ctx)
+    (ran : ((selfdestruct ctx opening).run world).run = .ok (result, reached)) :
+    selfdestructTerminalPotential opening result := by
+  rw [← certifySelfdestruct_erases] at ran
+  simp only [StateT.run_map, ExceptT.run_map] at ran
+  cases checked : ((certifySelfdestruct (m := Id) ctx opening).run world).run with
+  | error fault =>
+    rw [checked] at ran
+    change Except.error fault = Except.ok (result, reached) at ran
+    contradiction
+  | ok pair =>
+    rcases pair with ⟨packed, next⟩
+    rw [checked] at ran
+    change Except.ok (packed.val, next) = Except.ok (result, reached) at ran
+    have observed : packed.val = result := congrArg Prod.fst (Except.ok.inj ran)
+    rw [← observed]
+    exact packed.property.2
+
+/-- Keep the `OpcodeCoordinates` certificate of a SELFDESTRUCT result and drop its
+terminal potential bound. -/
+private def attachSelfdestruct {ctx : FrameCtx} {opening : Frame}
+    (returned : SelfdestructResult ctx opening) :
+    {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  ⟨returned.val, returned.property.1⟩
+
+/-- Select `certifySelfdestruct` without its potential bound for SELFDESTRUCT, and defer
+every other opcode to `memoryWordOverrides`. -/
+private def selfdestructOverrides {m : Type → Type} [Monad m] [KeccakQuery m] :
+    PartialCertifiedInstruction m
+  | .selfdestruct, ctx, opening => some (attachSelfdestruct <$> certifySelfdestruct ctx opening)
+  | op, ctx, opening => memoryWordOverrides op ctx opening
+
+/-- `selfdestructOverrides` selects exactly the opcodes that `memoryWordOverrides` selects
+and the byte 0xff. -/
+private theorem selfdestructOverrideDomain {m : Type → Type} [Monad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    ((selfdestructOverrides : PartialCertifiedInstruction m) op ctx opening).isSome =
+      (((memoryWordOverrides : PartialCertifiedInstruction m) op ctx opening).isSome ||
+        op.toByte == 0xff) := by
+  cases op <;> rfl
+
+/-- Erasing the certificate of any action that `selfdestructOverrides` selects gives
+`opImplementation`. -/
+private theorem selfdestructOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame)
+    (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
+    (found : selfdestructOverrides op ctx opening = some action) :
+    Subtype.val <$> action = opImplementation op ctx opening := by
+  cases op <;> try exact memoryWordOverrides_erases _ _ _ _ found
+  simp only [selfdestructOverrides, Option.some.injEq] at found
+  subst action
+  change Subtype.val <$> (attachSelfdestruct <$> certifySelfdestruct ctx opening) =
+    selfdestruct ctx opening
+  rw [Functor.map_map]
+  exact certifySelfdestruct_erases ctx opening
+
+/-- The certified fetch that tries `selfdestructOverrides` before the supplied fallback. -/
+private abbrev selfdestructFetch {m : Type → Type} [Monad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m) :=
+  fetchCertifiedOpcode (overrideCertifiedInstruction selfdestructOverrides fallback)
+
+/-- If the fallback erases to `opImplementation` on every opcode that
+`selfdestructOverrides` leaves unselected, the erased `selfdestructFetch` is `step`. -/
+private theorem selfdestructFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m)
+    (otherwise : ∀ op ctx opening,
+      (selfdestructOverrides : PartialCertifiedInstruction m) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> selfdestructFetch fallback ctx opening = step ctx opening :=
+  fetchCertifiedOpcode_erases _
+    (overrideCertifiedInstruction_erases _ _ selfdestructOverrides_erases otherwise) ctx opening
+
+/-- Under the same fallback premise in `StateM`, running `step` gives the erased result of
+`selfdestructFetch` with the same reached world and outer cache. -/
+private theorem selfdestructFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
+    (fallback : CertifiedInstruction (StateM σ))
+    (otherwise : ∀ op ctx opening,
+      (selfdestructOverrides : PartialCertifiedInstruction (StateM σ)) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
+    (((step ctx opening).run world).run).run cache =
+      let (reply, reachedCache) :=
+        ((((selfdestructFetch fallback ctx opening).run world).run).run cache)
+      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld),
+        reachedCache) := by
+  have same := (congrArg (fun action : VmM (StateM σ) (StepResult ctx) ↦
+    (((action.run world).run).run cache))
+    (selfdestructFetchErases fallback otherwise ctx opening)).symm
+  simp only [StateT.run_map, ExceptT.run_map] at same
+  cases reached : ((((selfdestructFetch fallback ctx opening).run world).run).run cache) with
+  | mk reply outside =>
+    rw [reached] at same
+    exact same
+
+/-- Control helper: a KECCAK query that returns the empty code hash. -/
+private local instance : KeccakQuery Probe where
+  keccak _ := pure HashConsts.literals.emptyCodeHash
+
+#guard (selectedMcopyBytes selfdestructOverrides).length == 141
+#guard (selectedMcopyBytes selfdestructOverrides).filter (· != 0xff) ==
+  selectedMcopyBytes memoryWordOverrides
+
+end CertifiedSelfdestruct
+
 end STFSpec.Vm.Runner.Internal
