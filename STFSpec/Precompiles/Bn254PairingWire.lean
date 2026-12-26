@@ -534,7 +534,8 @@ private theorem routeEmpty {ε P Q Product : Type} (p : Providers ε P Q Product
     rw [Bytes.size_empty, Nat.zero_div]
   simp only [observedRoute, admitted, zero, ite_true, price, quoteEmpty]
 
-/-- Successful preparation preserves the entry meter except for its exact execution debit. -/
+/-- Successful preparation preserves every meter field except execution gas,
+which does not increase. -/
 private theorem paymentMeter (cfg : VmConfig) (data : Bytes) (entry paid : GasMeter)
     (input : Admitted) (output : Bytes)
     (reached : prepare cfg data entry = .ok (paid, input)) :
@@ -555,7 +556,7 @@ private theorem paymentMeter (cfg : VmConfig) (data : Bytes) (entry paid : GasMe
   · rw [prepareDenied base perPoint data entry (Nat.lt_of_not_ge enough)] at reached
     cases reached
 
-/-- The paid route preserves `MeterOk` for every supplied provider and reached result. -/
+/-- Every route result satisfies `MeterOk` for the entry meter, for any supplied providers. -/
 private theorem routeMeterOk {ε P Q Product : Type} (providers : Providers ε P Q Product)
     (cfg : VmConfig) (data : Bytes) (entry : GasMeter) :
     MeterOk entry (route providers cfg data entry) := by
@@ -576,6 +577,7 @@ private theorem routeMeterOk {ε P Q Product : Type} (providers : Providers ε P
       | error failure => exact True.intro
       | ok product => exact paymentMeter cfg data entry paid input _ prepared
 
+/-- The raw route result paired with its `MeterOk` proof for the entry meter. -/
 private def certifiedPairingResult {ε P Q Product : Type}
     (providers : Providers ε P Q Product) (cfg : VmConfig) (data : Bytes) (entry : GasMeter) :
     {result : PrecompileResult // MeterOk entry result} :=
@@ -592,10 +594,12 @@ private theorem certifiedPairingSatisfies {m : Type → Type} [Monad m] {ε P Q 
     SatisfiesM (MeterOk entry) (certifiedPairingAction (m := m) providers cfg data entry) :=
   ⟨pure (certifiedPairingResult providers cfg data entry), rfl⟩
 
-/-- A lawful monad projects the same complete paid result as the raw route. -/
-private theorem certifiedPairingAction_eq_pure {m : Type → Type} [Monad m] [LawfulMonad m] {ε P Q Product : Type}
-    (providers : Providers ε P Q Product) (cfg : VmConfig) (data : Bytes) (entry : GasMeter) :
-    certifiedPairingAction (m := m) providers cfg data entry = pure (route providers cfg data entry) := by
+/-- In a lawful monad the action is `pure` of the raw route result. -/
+private theorem certifiedPairingAction_eq_pure {m : Type → Type} [Monad m] [LawfulMonad m]
+    {ε P Q Product : Type} (providers : Providers ε P Q Product) (cfg : VmConfig)
+    (data : Bytes) (entry : GasMeter) :
+    certifiedPairingAction (m := m) providers cfg data entry =
+      pure (route providers cfg data entry) := by
   simp only [certifiedPairingAction, map_pure, certifiedPairingResult]
 
 /-! ## Controls -/
