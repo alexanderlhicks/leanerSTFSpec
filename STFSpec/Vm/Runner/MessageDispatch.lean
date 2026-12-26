@@ -6156,8 +6156,10 @@ private def certifyPop (ctx : FrameCtx) (opening : Frame) :
         have same := (certifiedPushCharge _ _ _ charged).2
         have baseline := congrArg GasMeter.stateGasBaseline same
         have committed := congrArg GasMeter.stateGasCommittedSpill same
-        ⟨.continue { opening with pc := opening.pc + 1, stack, gasMeter := paid }, ⟨baseline, committed⟩⟩
+        ⟨.continue { opening with pc := opening.pc + 1, stack, gasMeter := paid },
+          ⟨baseline, committed⟩⟩
 
+/-- The value of `certifyPop` is a plain match on the stack pop and then the charge. -/
 private theorem certifyPop_val (ctx : FrameCtx) (opening : Frame) :
     (certifyPop ctx opening).val =
       match opening.stack.pop with
@@ -6165,7 +6167,8 @@ private theorem certifyPop_val (ctx : FrameCtx) (opening : Frame) :
       | .ok (_, stack) =>
         match chargeGas opening.gasMeter ctx.config.costs.opcodePop with
         | .error fault => .halt { opening with stack } fault
-        | .ok meter => .continue { opening with pc := opening.pc + 1, stack, gasMeter := meter } := by
+        | .ok meter =>
+          .continue { opening with pc := opening.pc + 1, stack, gasMeter := meter } := by
   unfold certifyPop
   split
   · rename_i empty
@@ -6182,6 +6185,7 @@ private theorem certifyPop_val (ctx : FrameCtx) (opening : Frame) :
       · rename_i meter charged
         conv => rhs; rw [charged]
 
+/-- Erasing the certificate from `certifyPop` gives the public `pop` handler. -/
 private theorem certifyPop_erases {m : Type → Type} [Monad m] [LawfulMonad m]
     (ctx : FrameCtx) (opening : Frame) :
     Subtype.val <$> (pure (certifyPop ctx opening) : VmM m _) = pop ctx opening := by
@@ -6203,36 +6207,44 @@ private theorem certifyPop_erases {m : Type → Type} [Monad m] [LawfulMonad m]
       rw [result]
       simp only [popped, (chargeGas_eq_error_iff _ _ _).mpr ⟨short, rfl⟩]
 
+/-- The three instructions that read a one-byte stack immediate: DUPN, SWAPN and EXCHANGE. -/
 private inductive ImmediateStackOp where
   | dupn | swapn | exchange
 
+/-- Select DUPN, SWAPN or EXCHANGE from an opcode. Every other opcode gives `none`. -/
 private def immediateStackOp : Ops → Option ImmediateStackOp
   | .dupn => some .dupn
   | .swapn => some .swapn
   | .exchange => some .exchange
   | _ => none
 
+/-- The configured opcode price of the selected immediate stack instruction. -/
 private def immediateStackPrice (ctx : FrameCtx) : ImmediateStackOp → Nat
   | .dupn => ctx.config.costs.opcodeDupn
   | .swapn => ctx.config.costs.opcodeSwapn
   | .exchange => ctx.config.costs.opcodeExchange
 
+/-- The public handler of the selected immediate stack instruction. -/
 private def immediateStackHandler {m : Type → Type} [Monad m] : ImmediateStackOp → Handler m
   | .dupn => dupn
   | .swapn => swapn
   | .exchange => exchange
 
+/-- A peek at a depth below the stack size returns a word. -/
 private theorem immediatePeekNotNone (stack : Stack) (index : Nat) (fits : index < stack.size)
     (missing : stack.peek? index = none) : False := by
   rw [Stack.peek?_eq_getElem?, List.getElem?_eq_none_iff, ← Stack.size_eq_length_toList] at missing
   omega
 
+/-- A swap whose larger depth is below the stack size returns a stack. -/
 private theorem immediateSwapNotNone (stack : Stack) (i j : Nat) (fits : max i j < stack.size)
     (missing : stack.swap? i j = none) : False := by
   rw [Stack.swap?_eq_none_iff] at missing
   rw [Nat.max_lt] at fits
   omega
 
+/-- On the paid frame, check that the stack holds depth `index` and then that it is not full.
+Push a copy of that word and advance the PC by two. -/
 private def certifyImmediateDup (ctx : FrameCtx) (opening paid : Frame)
     (kept : SettlementCoordinates opening paid) (index : Nat) :
     {result : StepResult ctx // OpcodeCoordinates opening result} :=
@@ -6244,22 +6256,28 @@ private def certifyImmediateDup (ctx : FrameCtx) (opening paid : Frame)
       | none => False.elim (immediatePeekNotNone paid.stack index fits read)
       | some word =>
         match pushed : paid.stack.push word with
-        | .error fault => False.elim (full ((Stack.push_eq_error_iff paid.stack word fault).mp pushed).1)
-        | .ok stack => ⟨.continue { paid with pc := paid.pc + 2, stack }, ⟨kept.baseline, kept.committed⟩⟩
+        | .error fault =>
+          False.elim (full ((Stack.push_eq_error_iff paid.stack word fault).mp pushed).1)
+        | .ok stack =>
+          ⟨.continue { paid with pc := paid.pc + 2, stack }, ⟨kept.baseline, kept.committed⟩⟩
   else
     ⟨.halt paid .stackUnderflow, kept⟩
 
+/-- On the paid frame, check that the stack holds depths `i` and `j`. Swap them and advance
+the PC by two. -/
 private def certifyImmediateSwap (ctx : FrameCtx) (opening paid : Frame)
     (kept : SettlementCoordinates opening paid) (i j : Nat) :
     {result : StepResult ctx // OpcodeCoordinates opening result} :=
   if fits : max i j < paid.stack.size then
     match swapped : paid.stack.swap? i j with
     | none => False.elim (immediateSwapNotNone paid.stack i j fits swapped)
-    | some stack => ⟨.continue { paid with pc := paid.pc + 2, stack }, ⟨kept.baseline, kept.committed⟩⟩
+    | some stack =>
+      ⟨.continue { paid with pc := paid.pc + 2, stack }, ⟨kept.baseline, kept.committed⟩⟩
   else
     ⟨.halt paid .stackUnderflow, kept⟩
 
-/-- An optional byte lookup followed by zero padding implements the exact Q91 Nat window of width one. -/
+/-- An optional byte lookup followed by zero padding implements the exact Q91 Nat window of
+width one. -/
 private def certifyPaidImmediate (ctx : FrameCtx) (opening paid : Frame)
     (kept : SettlementCoordinates opening paid) :
     ImmediateStackOp → {result : StepResult ctx // OpcodeCoordinates opening result}
@@ -6276,7 +6294,10 @@ private def certifyPaidImmediate (ctx : FrameCtx) (opening paid : Frame)
     | .error fault => ⟨.halt paid fault, kept⟩
     | .ok (i, j) => certifyImmediateSwap ctx opening paid kept i j
 
-private def certifyImmediateStack (ctx : FrameCtx) (opening : Frame) (selected : ImmediateStackOp) :
+/-- Charge the price of the selected instruction before decoding its immediate on the paid
+frame. A denied charge halts at the opening frame. -/
+private def certifyImmediateStack (ctx : FrameCtx) (opening : Frame)
+    (selected : ImmediateStackOp) :
     {result : StepResult ctx // OpcodeCoordinates opening result} :=
   match charged : chargeGas opening.gasMeter (immediateStackPrice ctx selected) with
   | .error fault => ⟨.halt opening fault, ⟨rfl, rfl⟩⟩
@@ -6287,11 +6308,15 @@ private def certifyImmediateStack (ctx : FrameCtx) (opening : Frame) (selected :
     certifyPaidImmediate ctx opening { opening with gasMeter := meter }
       ⟨baseline, committed⟩ selected
 
-private theorem certifyImmediateStack_paid (ctx : FrameCtx) (opening : Frame) (selected : ImmediateStackOp)
+/-- With enough gas, `certifyImmediateStack` is `certifyPaidImmediate` on the opening frame
+with the price deducted from the gas left. -/
+private theorem certifyImmediateStack_paid (ctx : FrameCtx) (opening : Frame)
+    (selected : ImmediateStackOp)
     (enough : immediateStackPrice ctx selected ≤ opening.gasMeter.gasLeft) :
     (certifyImmediateStack ctx opening selected).val =
       (certifyPaidImmediate ctx opening { opening with gasMeter := { opening.gasMeter with
-        gasLeft := opening.gasMeter.gasLeft - immediateStackPrice ctx selected } } ⟨rfl, rfl⟩ selected).val := by
+        gasLeft := opening.gasMeter.gasLeft - immediateStackPrice ctx selected } }
+        ⟨rfl, rfl⟩ selected).val := by
   unfold certifyImmediateStack
   split
   · rename_i fault charged
@@ -6302,6 +6327,7 @@ private theorem certifyImmediateStack_paid (ctx : FrameCtx) (opening : Frame) (s
     subst meter
     rfl
 
+/-- The only fault that `decodeSingle` returns is `invalidParameter`. -/
 private theorem decodeSingleImmediateFault (byte : UInt8) (fault : ExceptionalHalt)
     (bad : decodeSingle byte = .error fault) : fault = .invalidParameter := by
   rw [decodeSingle_eq] at bad
@@ -6310,6 +6336,7 @@ private theorem decodeSingleImmediateFault (byte : UInt8) (fault : ExceptionalHa
     rfl
   · contradiction
 
+/-- The only fault that `decodePair` returns is `invalidParameter`. -/
 private theorem decodePairImmediateFault (byte : UInt8) (fault : ExceptionalHalt)
     (bad : decodePair byte = .error fault) : fault = .invalidParameter := by
   rw [decodePair_eq] at bad
@@ -6318,6 +6345,8 @@ private theorem decodePairImmediateFault (byte : UInt8) (fault : ExceptionalHalt
     rfl
   · contradiction
 
+/-- Erasing the certificate from `certifyImmediateStack` gives the public handler of the
+selected instruction. -/
 private theorem certifyImmediateStack_erases {m : Type → Type} [Monad m] [LawfulMonad m]
     (ctx : FrameCtx) (opening : Frame) (selected : ImmediateStackOp) :
     Subtype.val <$> (pure (certifyImmediateStack ctx opening selected) : VmM m _) =
@@ -6346,13 +6375,16 @@ private theorem certifyImmediateStack_erases {m : Type → Type} [Monad m] [Lawf
         · have fits : depth - 1 < opening.stack.size := by omega
           by_cases full : opening.stack.size = 1024
           · rw [dupn_run_overflow ctx opening world depth enough decoded full]
-            simp only [certifyPaidImmediate, decoded, certifyImmediateDup, dite_eq_left fits, dite_eq_left full]
+            simp only [certifyPaidImmediate, decoded, certifyImmediateDup, dite_eq_left fits,
+              dite_eq_left full]
           · have bytesBound := opening.stack.size_le
             have space : opening.stack.size < 1024 := by omega
             obtain ⟨word, stack, peeked, pushed, _, reached⟩ :=
-              dupn_run_success ctx opening world depth enough decoded (Nat.le_of_not_gt short) space
+              dupn_run_success ctx opening world depth enough decoded
+                (Nat.le_of_not_gt short) space
             rw [reached]
-            simp only [certifyPaidImmediate, decoded, certifyImmediateDup, dite_eq_left fits, dite_eq_right full]
+            simp only [certifyPaidImmediate, decoded, certifyImmediateDup, dite_eq_left fits,
+              dite_eq_right full]
             split
             · rename_i missing
               rw [peeked] at missing
@@ -6381,7 +6413,8 @@ private theorem certifyImmediateStack_erases {m : Type → Type} [Monad m] [Lawf
         · obtain ⟨stack, _, _, swapped, _, _, _, reached⟩ :=
             swapn_run_success ctx opening world depth enough decoded fits
           rw [reached]
-          simp only [certifyPaidImmediate, decoded, certifyImmediateSwap, Nat.zero_max, dite_eq_left fits]
+          simp only [certifyPaidImmediate, decoded, certifyImmediateSwap, Nat.zero_max,
+            dite_eq_left fits]
           split
           · rename_i failed
             rw [swapped] at failed
@@ -6391,7 +6424,8 @@ private theorem certifyImmediateStack_erases {m : Type → Type} [Monad m] [Lawf
             subst actual
             rfl
         · rw [swapn_run_underflow ctx opening world depth enough decoded (Nat.le_of_not_gt fits)]
-          simp only [certifyPaidImmediate, decoded, certifyImmediateSwap, Nat.zero_max, dite_eq_right fits]
+          simp only [certifyPaidImmediate, decoded, certifyImmediateSwap, Nat.zero_max,
+            dite_eq_right fits]
     | exchange =>
       simp only [immediateStackPrice, immediateStackHandler] at enough ⊢
       cases decoded : decodePair ((ctx.code[opening.pc + 1]?).getD 0) with
@@ -6408,7 +6442,8 @@ private theorem certifyImmediateStack_erases {m : Type → Type} [Monad m] [Lawf
         · obtain ⟨stack, _, _, swapped, _, _, _, reached⟩ :=
             exchange_run_success ctx opening world i j enough decoded fits
           rw [reached]
-          simp only [certifyPaidImmediate, decoded, certifyImmediateSwap, rightmost, dite_eq_left fits]
+          simp only [certifyPaidImmediate, decoded, certifyImmediateSwap, rightmost,
+            dite_eq_left fits]
           split
           · rename_i failed
             rw [swapped] at failed
@@ -6418,7 +6453,8 @@ private theorem certifyImmediateStack_erases {m : Type → Type} [Monad m] [Lawf
             subst actual
             rfl
         · rw [exchange_run_underflow ctx opening world i j enough decoded (Nat.le_of_not_gt fits)]
-          simp only [certifyPaidImmediate, decoded, certifyImmediateSwap, rightmost, dite_eq_right fits]
+          simp only [certifyPaidImmediate, decoded, certifyImmediateSwap, rightmost,
+            dite_eq_right fits]
   · have short := Nat.lt_of_not_ge enough
     have denied : (certifyImmediateStack ctx opening selected).val = .halt opening .outOfGas := by
       unfold certifyImmediateStack
@@ -6436,6 +6472,7 @@ private theorem certifyImmediateStack_erases {m : Type → Type} [Monad m] [Lawf
     | swapn => exact (swapn_run_oog ctx opening world short).symm
     | exchange => exact (exchange_run_oog ctx opening world short).symm
 
+/-- Add POP, DUPN, SWAPN and EXCHANGE to the existing owner-local overrides. -/
 private def stackTailOverrides {m : Type → Type} [Monad m] : PartialCertifiedInstruction m
   | .pop, ctx, opening => some (pure (certifyPop ctx opening))
   | op, ctx, opening =>
@@ -6443,6 +6480,8 @@ private def stackTailOverrides {m : Type → Type} [Monad m] : PartialCertifiedI
     | some selected => some (pure (certifyImmediateStack ctx opening selected))
     | none => wordComparisonOverrides op ctx opening
 
+/-- The extended overrides select the opcodes of `wordComparisonOverrides`, byte 0x50 (POP)
+and bytes 0xe6 to 0xe8 (DUPN, SWAPN and EXCHANGE). -/
 private theorem stackTailOverrideDomain {m : Type → Type} [Monad m]
     (op : Ops) (ctx : FrameCtx) (opening : Frame) :
     (stackTailOverrides (m := m) op ctx opening).isSome =
@@ -6451,8 +6490,9 @@ private theorem stackTailOverrideDomain {m : Type → Type} [Monad m]
           (decide (0xe6 ≤ op.toByte.toNat) && decide (op.toByte.toNat ≤ 0xe8)))) := by
   cases op <;> rfl
 
-private theorem stackTailOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
-    (op : Ops) (ctx : FrameCtx) (opening : Frame)
+/-- Every action that `stackTailOverrides` selects erases to `opImplementation`. -/
+private theorem stackTailOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m] (op : Ops) (ctx : FrameCtx) (opening : Frame)
     (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
     (found : stackTailOverrides op ctx opening = some action) :
     Subtype.val <$> action = opImplementation op ctx opening := by
@@ -6466,17 +6506,22 @@ private theorem stackTailOverrides_erases {m : Type → Type} [Monad m] [LawfulM
       rw [← found, certifyImmediateStack_erases]
       rfl
 
-private theorem stackTailFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
-    (fallback : CertifiedInstruction m)
+/-- If the fallback erases to `opImplementation` on every opcode that the overrides leave
+out, then erasing the certified fetch gives `step`. -/
+private theorem stackTailFetchErases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m] (fallback : CertifiedInstruction m)
     (otherwise : ∀ op ctx opening, stackTailOverrides (m := m) op ctx opening = none →
       Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
     (ctx : FrameCtx) (opening : Frame) :
     eraseOpcode <$> fetchCertifiedOpcode
       (overrideCertifiedInstruction stackTailOverrides fallback) ctx opening = step ctx opening :=
   fetchCertifiedOpcode_erases _
-    (overrideCertifiedInstruction_erases stackTailOverrides fallback stackTailOverrides_erases otherwise)
+    (overrideCertifiedInstruction_erases stackTailOverrides fallback stackTailOverrides_erases
+      otherwise)
     ctx opening
 
+/-- Over `StateM σ`, the raw `step` returns the reply and cache of the certified fetch, with
+the certificate erased from the step result. -/
 private theorem stackTailFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
     (fallback : CertifiedInstruction (StateM σ))
     (otherwise : ∀ op ctx opening, stackTailOverrides (m := StateM σ) op ctx opening = none →
@@ -6484,24 +6529,32 @@ private theorem stackTailFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
     (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
     (((step ctx opening).run world).run).run cache =
       let (reply, reachedCache) :=
-        ((((fetchCertifiedOpcode (overrideCertifiedInstruction stackTailOverrides fallback) ctx opening).run world).run).run cache)
-      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld), reachedCache) := by
+        ((((fetchCertifiedOpcode (overrideCertifiedInstruction stackTailOverrides fallback)
+          ctx opening).run world).run).run cache)
+      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld),
+        reachedCache) := by
   have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) ↦
     (((action.run world).run).run cache)) (stackTailFetchErases fallback otherwise ctx opening)
   simp only [StateT.run_map, ExceptT.run_map] at run
   exact run.symm
 
+/-- Control helper: every keccak query returns the empty code hash. -/
 private local instance : KeccakQuery Probe where
   keccak _ := pure HashConsts.literals.emptyCodeHash
 
+/-- Control helper: extend `fixedStackTestModel` with tag 4 for an `invalidParameter` halt. -/
 private def stackTailTestModel {ctx : FrameCtx} (result : StepResult ctx) :=
   match result with
   | .halt frame .invalidParameter => some (4, jumpTestFrameModel frame)
   | other => fixedStackTestModel other
 
+/-- Control helper: run the certified fetch and the raw `step` at `pc`. Check that both reach tag
+`tag`, PC `reachedPc`, gas left `remaining` and stack `wanted`, and leave the world fields that
+`jumpTestWorldModel` selects and the cache unchanged. -/
 private def checkStackTail (wire : List UInt8) (pc gas : Nat) (words : List Nat)
     (tag reachedPc remaining : Nat) (wanted : List Nat)
-    (popPrice : Nat := 2) (dupnPrice : Nat := 3) (swapnPrice : Nat := 3) (exchangePrice : Nat := 3) : Bool := Id.run do
+    (popPrice : Nat := 2) (dupnPrice : Nat := 3) (swapnPrice : Nat := 3)
+    (exchangePrice : Nat := 3) : Bool := Id.run do
   let base := pushTestContext wire
   let costs := { base.config.costs with
     opcodePop := popPrice, opcodeDupn := dupnPrice, opcodeSwapn := swapnPrice,
@@ -6513,7 +6566,8 @@ private def checkStackTail (wire : List UInt8) (pc gas : Nat) (words : List Nat)
     pc := reachedPc, gasMeter := ⟨remaining, 31, 37, -3, 7, 11⟩ }
   let world := testInitial 20
   let cache := [([0xff], meterFields opening.gasMeter)]
-  let certified := fetchCertifiedOpcode (overrideCertifiedInstruction stackTailOverrides (overrideProbe true))
+  let certified :=
+    fetchCertifiedOpcode (overrideCertifiedInstruction stackTailOverrides (overrideProbe true))
   let (reply, reachedCache) := (((certified ctx opening).run world).run).run cache
   let (raw, rawCache) := (((step ctx opening).run world).run).run cache
   match reply, raw with
@@ -6528,13 +6582,16 @@ private def checkStackTail (wire : List UInt8) (pc gas : Nat) (words : List Nat)
 
 #guard checkStackTail [0, 91, 127, 80] 3 0 []
   2 3 0 []
-#guard checkStackTail [0, 91, 127, 80] 3 1 [115792089237316195423570985008687907853269984665640564039457584007913129639935, 8, 9]
+#guard checkStackTail [0, 91, 127, 80] 3 1
+  [115792089237316195423570985008687907853269984665640564039457584007913129639935, 8, 9]
   1 3 1 [8, 9]
-#guard checkStackTail [0, 91, 127, 80] 3 2 [115792089237316195423570985008687907853269984665640564039457584007913129639935, 9]
+#guard checkStackTail [0, 91, 127, 80] 3 2
+  [115792089237316195423570985008687907853269984665640564039457584007913129639935, 9]
   0 4 0 [9]
 #guard checkStackTail [0, 91, 127, 80] 3 4 (List.range 1024)
   0 4 2 ((List.range 1024).drop 1)
-#guard checkStackTail [0, 91, 127, 80] 3 2 [115792089237316195423570985008687907853269984665640564039457584007913129639935]
+#guard checkStackTail [0, 91, 127, 80] 3 2
+  [115792089237316195423570985008687907853269984665640564039457584007913129639935]
   0 4 0 []
 #guard checkStackTail [0, 91, 127, 230, 90, 255] 3 3 (List.range 235)
   0 5 0 (234 :: List.range 235)
@@ -6628,7 +6685,11 @@ private def checkStackTail (wire : List UInt8) (pc gas : Nat) (words : List Nat)
 #guard checkStackTail [0x00, 0xe8, 0x52] 1 5 [] 4 1 0 [] (exchangePrice := 5)
 #guard checkStackTail [0x00, 0x19] 1 3 [0, 8] 0 2 0 [(2^256)-1, 8]
 
-private def checkLargeStackImmediate (op : ImmediateStackOp) (words wanted : List Nat) : Bool := Id.run do
+/-- Control helper: run DUPN, SWAPN or EXCHANGE at PC 2^256 - 1, where the immediate byte is absent
+and reads as zero. Check that the certifier and the public handler both reach PC 2^256 + 1 with
+stack `wanted`. -/
+private def checkLargeStackImmediate (op : ImmediateStackOp) (words wanted : List Nat) :
+    Bool := Id.run do
   let base := pushTestContext [0x7f]
   let costs := { base.config.costs with opcodeDupn := 3, opcodeSwapn := 3, opcodeExchange := 3 }
   let ctx := { base with config.costs := costs }
@@ -6652,6 +6713,8 @@ private def checkLargeStackImmediate (op : ImmediateStackOp) (words wanted : Lis
 #guard checkLargeStackImmediate .swapn (List.range 146) (((List.range 146).set 0 145).set 145 0)
 #guard checkLargeStackImmediate .exchange (List.range 17) (((List.range 17).set 9 16).set 16 9)
 
+/-- Control helper: check that an opcode outside the overrides (0x3b) reaches the fallback probe.
+The probe's STOP and its fault both pass through, with the same recorded trace. -/
 private def checkStackTailDelegation : Bool := Id.run do
   let ctx := jumpTestContext 0x3b
   let opening := { jumpTestFrame 19 Stack.empty with gasMeter := ⟨19, 31, 37, -3, 7, 11⟩ }
