@@ -1475,28 +1475,27 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   unchanged. The private checked router passes the reached creation and call
   inputs to the supplied frame executor. It returns the entry or prepared paid
   set with the projected result. The private fetch adapter supplies the byte
-  and result routing. STOP, JUMPDEST, JUMP, JUMPI, PUSH0–PUSH32, fixed
-  DUP and SWAP, POP, DUPN, SWAPN, EXCHANGE, the eleven arithmetic opcodes
-  and the fifteen comparison and bitwise opcodes have concrete proofs under
-  a supplied producer for the other opcodes. The same private fetch covers
+  and result routing. STOP, JUMPDEST, JUMP, JUMPI, PUSH0–PUSH32, DUP1–DUP16,
+  SWAP1–SWAP16, the eleven arithmetic opcodes, the fifteen comparison and
+  bitwise opcodes, POP, DUPN, SWAPN and EXCHANGE have concrete proofs under a
+  supplied producer for the other opcodes. The same private fetch covers
   ADDRESS, ORIGIN, CALLER, CALLVALUE, COINBASE, TIMESTAMP, PREVRANDAO, CHAINID
-  and SLOTNUM. BALANCE has the same private fetch proof, including its
-  paid account read. RETURN and REVERT have private fetch proofs for the
-  ordered pops, Q92 charges and terminal output. CALLDATASIZE, CODESIZE,
-  RETURNDATASIZE and MSIZE have private fetch proofs for the Q94 and Q130
-  paid size words. TLOAD and TSTORE have private fetch proofs for the
-  ordered pops, payment and transient State action. CALLDATALOAD and
-  CALLDATACOPY have private fetch proofs for the paid padded reads and the
-  admitted copy. CODECOPY and RETURNDATACOPY have private fetch proofs
-  for ordered pops, payment, the respective source windows and the reached
-  copy or bounds fault. The same private fetch covers BLOCKHASH, BLOBHASH,
-  SELFBALANCE, EXTCODEHASH and EXTCODESIZE, including reached ancestor and
-  State effects. SLOAD has the same fetch proof for its reached storage
-  read and warmth. The private fetch also covers GASPRICE, NUMBER, GASLIMIT,
-  BASEFEE, BLOBBASEFEE, PC, GAS, MCOPY and KECCAK. Bind the remaining
-  instruction proofs and prove the pinned ordinary and system caller
-  projections with the reached reads and restored State. Q137 specifies
-  the returned set at the call boundary.
+  and SLOTNUM. BALANCE has the same private fetch proof, including its paid
+  account read. RETURN and REVERT have private fetch proofs for the ordered
+  pops, Q92 charges and terminal output. CALLDATASIZE, CODESIZE,
+  RETURNDATASIZE and MSIZE have private fetch proofs for the Q94 and Q130 paid
+  size words. TLOAD and TSTORE have private fetch proofs for the ordered pops,
+  payment and transient State action. CALLDATALOAD and CALLDATACOPY have
+  private fetch proofs for the paid padded reads and the admitted copy.
+  CODECOPY and RETURNDATACOPY have private fetch proofs for ordered pops,
+  payment, the respective source windows and the reached copy or bounds fault.
+  The same private fetch covers BLOCKHASH, BLOBHASH, SELFBALANCE, EXTCODEHASH
+  and EXTCODESIZE, including reached ancestor and State effects. SLOAD has the
+  same fetch proof for its reached storage read and warmth. The private fetch
+  also covers GASPRICE, NUMBER, GASLIMIT, BASEFEE, BLOBBASEFEE, PC, GAS, MCOPY
+  and KECCAK. Bind the remaining instruction proofs and prove the pinned
+  ordinary and system caller projections with the reached reads and restored
+  State. Q137 specifies the returned set at the call boundary.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
   exact reached outer fault at Id and the empty-list bypass. Checked forwarding

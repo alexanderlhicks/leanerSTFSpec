@@ -1,7 +1,7 @@
 # `EthVmRunner`: message-call and create execution, child frames, precompile dispatch, termination
 
-*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, raw precompile adapter, local Q138 precompile adapter, private message selection and nested creation stages, top-level value-transfer charge, authorization fold, top-level frame preparation with the shared Q132 price, local checked preparation rollback (Q137), checked post-dispatch output projection (R-TOP-3), private top dispatch, private ordinary segment, private top message settlement, private ordinary top-message continuation, private authorization commit, reached checked opening baseline, private top-level creation stages, generic checked opening, private checked top routing and private supplied-fetch scheduling and private STOP, JUMPDEST, JUMP, JUMPI, PUSH0–PUSH32, DUP1–DUP16, SWAP1–SWAP16 and arithmetic producers supplied. Date: 2026-12-25. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F3, F8, F10, F11, F12, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D13, D14, D17, D22, D23, D24, D26 · questions: B11/Q28, B12/Q4, B14, F11, Q6/Q20, Q83, Q91, Q108, Q121, Q129, Q137, Q138.*
+*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, raw precompile adapter, local Q138 precompile adapter, private message selection and nested creation stages, top-level value-transfer charge, authorization fold, top-level frame preparation with the shared Q132 price, local checked preparation rollback (Q137), checked post-dispatch output projection (R-TOP-3), private top dispatch, private ordinary segment, private top message settlement, private ordinary top-message continuation, private authorization commit, reached checked opening baseline, private top-level creation stages, generic checked opening, private checked top routing, private supplied-fetch scheduling and private instruction producers supplied, with their opcodes listed in the §10 Q137 item. Date: 2026-12-26. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Navigation: interface findings F1, F3, F8, F10, F11, F12, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D13, D14, D17, D22, D23, D24, D26 · questions: B11/Q28, B12/Q4, B14, F11, Q6/Q20, Q82, Q83, Q91, Q92, Q94, Q108, Q121, Q129, Q130, Q137, Q138.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference not yet checked by proof or execution. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -463,8 +463,8 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 | Pinned EELS source | Lean declaration | Domain, effects and ordered failures |
 |---|---|---|
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:438–448` | Private `fetchCertifiedOpcode` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Read the byte at the opening PC. At end of code return the stopped frame with empty output. At an invalid byte halt with its exact byte. A recognized opcode runs its supplied certified instruction once and transports the result, reached world and local proofs to the scheduler. |
-| `src/ethereum/forks/amsterdam/vm/instructions/control_flow.py:22–42,149–171` | Private `firstOpcodeOverrides` and `overrideCertifiedInstruction` in `STFSpec/Vm/Runner/MessageDispatch.lean` | The decoded STOP action advances the PC and stops with empty output. JUMPDEST charges the selected tariff and advances only on payment. These two rows are also selected by `jumpOpcodeOverrides`. |
-| `src/ethereum/forks/amsterdam/vm/instructions/control_flow.py:45–67,70–98` at `59c1473d` | Private `jumpOpcodeOverrides` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Pop the destination and, for JUMPI, the condition before charging execution gas. A missing operand or shortage retains the completed pops. A paid JUMPI with zero condition advances to the next byte. A paid taken branch checks the destination map, retaining the charged meter on invalid destination. These two rows are also selected by `pushOpcodeOverrides`. |
+| `src/ethereum/forks/amsterdam/vm/instructions/control_flow.py:22–42,149–171` | Private `firstOpcodeOverrides` and `overrideCertifiedInstruction` in `STFSpec/Vm/Runner/MessageDispatch.lean` | The decoded STOP action advances the PC and stops with empty output. JUMPDEST charges the selected tariff and advances only on payment. `jumpOpcodeOverrides` also selects these two opcodes. |
+| `src/ethereum/forks/amsterdam/vm/instructions/control_flow.py:45–67,70–98` at `59c1473d` | Private `jumpOpcodeOverrides` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Pop the destination and, for JUMPI, the condition before charging execution gas. A missing operand or shortage retains the completed pops. A paid JUMPI with zero condition advances to the next byte. A paid taken branch checks the destination map, retaining the charged meter on invalid destination. `pushOpcodeOverrides` also selects these two opcodes. |
 | `src/ethereum/forks/amsterdam/vm/instructions/stack.py:49–79` at `59c1473d` | Private `pushOpcodeOverrides` and `certifiedPush` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Bytes `0x5f`–`0x7f` select widths 0–32. Charge the corresponding tariff. Shortage keeps the entry frame. Paid overflow keeps the entry stack and PC with the charged meter. With stack space, push the big-endian word from the Q91 padded window at Nat offset `pc + 1` and advance by one plus the width. The fixed stack selector delegates these bytes to `pushOpcodeOverrides`. |
 | `src/ethereum/forks/amsterdam/vm/instructions/stack.py:82–141,178–210` at `59c1473d` | Private `fixedStackOpcodeOverrides` and `certifiedFixedStack` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Bytes `0x80`–`0x8f` copy the zero-based top-relative operand. Bytes `0x90`–`0x9f` exchange the top with depth one through sixteen. Both charge before checking depth. A paid stack fault keeps the original PC and stack with the charged meter. A successful stack edit advances PC by one. The caller supplies the certified action for other recognized opcodes outside the local selectors. |
 | `src/ethereum/forks/amsterdam/vm/instructions/arithmetic.py:25–229` at `59c1473d` | Private `basicArithmeticOverrides` and `certifiedBasicArithmetic` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Bytes `0x01`–`0x07` select ADD, MUL, SUB, DIV, SDIV, MOD and SMOD. Pop both words in source order before charging the selected tariff. A stack fault or shortage retains the completed pops. On payment, apply the selected word operation, push the result and advance by one byte. The first popped word is the left operand. Division or remainder by zero yields zero. SDIV truncates toward zero and wraps the signed minimum divided by −1. SMOD uses the dividend sign. Other bytes retain the existing selection path. |
@@ -485,7 +485,7 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 | `src/ethereum/forks/amsterdam/vm/instructions/block.py:22–68` at `59c1473d` | Private `ancestorAndBlobOverrides` and `certifyBlockHash` in `STFSpec/Vm/Runner/MessageDispatch.lean` | BLOCKHASH pops and pays before selecting the ancestor. An out-of-window height pushes zero. A missing in-window hash returns the existing fault. A found hash records the actual R27 age and pushes the big-endian word. |
 | `src/ethereum/forks/amsterdam/vm/instructions/environment.py:562–586` at `59c1473d` | Private `ancestorAndBlobOverrides` and `certifyBlobHash` in the same module | BLOBHASH pops and pays before comparing the full index. An in-range index pushes the selected versioned hash. An out-of-range index pushes zero. |
 | `src/ethereum/forks/amsterdam/vm/instructions/environment.py:476–510,513–536` at `59c1473d` | Private `accountWordsOverrides`, `certifySelfBalance` and `certifyExtHash` in the same module | SELFBALANCE pays before reading the current target. EXTCODEHASH pops and masks the address, adds cold warmth before charging and reads the defaulted account after payment. Account read faults propagate at the reached read. |
-| `src/ethereum/forks/amsterdam/vm/instructions/environment.py:330–361` and `src/ethereum/forks/amsterdam/state_tracker.py:174–251` at `59c1473d` | Private `externalCodeOverrides` and `certifyExternalSize` in the same module | EXTCODESIZE pops and masks the address, adds cold warmth before charging and includes the extra warm code-read price. After payment it reads the defaulted account and its raw code in that order. Either State fault propagates at its read. The successful push uses the full raw code length, including a returned designator's length. |
+| `src/ethereum/forks/amsterdam/vm/instructions/environment.py:330–361` and `src/ethereum/forks/amsterdam/state_tracker.py:174–259` at `59c1473d` | Private `externalCodeOverrides` and `certifyExternalSize` in the same module | EXTCODESIZE pops and masks the address, adds cold warmth before charging and includes the extra warm code-read price. After payment it reads the defaulted account and its raw code in that order. Either State fault propagates at its read. The successful push uses the full raw code length, including a returned designator's length. |
 | `src/ethereum/forks/amsterdam/vm/instructions/storage.py:37–65` at `59c1473d` | Private `sloadOverrides` and `sloadCertifiedLoad` in `STFSpec/Vm/Runner/MessageDispatch.lean` | SLOAD pops the slot word, records cold slot warmth and charges before reading current storage. A denied charge retains the completed pop and reached warmth. The paid read observes the current target and exact slot, and a successful push advances the PC by one. |
 | `src/ethereum/forks/amsterdam/vm/instructions/environment.py:307–327,539–559,589–610` and `src/ethereum/forks/amsterdam/vm/instructions/block.py:139–169,205–235` at `59c1473d` | Private `checkedWordOverrides` and `certifyCheckedWord` in `STFSpec/Vm/Runner/MessageDispatch.lean` | GASPRICE, NUMBER, GASLIMIT, BASEFEE and BLOBBASEFEE pay before evaluating and converting the selected value. BLOBBASEFEE checks the divisor in the paid branch. Paid conversion faults precede the stack capacity check. |
 | `src/ethereum/forks/amsterdam/vm/instructions/control_flow.py:101–122,125–146` at `59c1473d` | The same private checked word producers | PC converts the opening PC after payment. GAS converts the paid execution balance. A failed conversion uses the opcode's own site. Success pushes the full word before advancing PC. |
@@ -526,16 +526,18 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 - **Fixed DUP and SWAP producers.** Same-file controls exercise all 32 bytes
   and the exact stack order at a nonzero PC. They cover denied payment and
   paid underflow in both families, paid full-stack DUP overflow and
-  successful full-stack SWAP. Controls compare the world, outer state and
-  all meter fields. An inherited PUSH and delegated success and fault
-  exercise selection outside the fixed stack range.
+  successful full-stack SWAP. Controls compare the frame observations with
+  all meter fields, selected world fields and outer state. An inherited PUSH
+  and delegated success and fault exercise selection outside the fixed stack
+  range.
 
 - **Binary arithmetic producers.** Same-file controls check both pop failures,
   a shortage after the pops, exact payment, word wraparound, SUB operand order
   and a full opening stack. Quotient and remainder controls exercise zero
   divisors, signed operand order and signed minimum overflow. The controls
-  compare the stack, PC, meter, world and outer state. An inherited DUP and delegated success and fault
-  exercise selection outside these seven bytes.
+  compare the stack, PC, meter, selected world fields and outer state. An
+  inherited DUP and delegated success and fault exercise selection outside
+  these seven bytes.
 
 - **ADDMOD and MULMOD producers.** Same-file controls cover each missing
   operand, shortage after three pops, exact payment, zero modulus and values
@@ -591,13 +593,38 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 - **Transient storage producers.** Same-file controls check static TSTORE,
   underflow and payment precedence, exact charge, the full slot key, a
   missing read and zero erasure. They compare the reached frame, transient
-  map, selected block observations and the complete outer StateM state.
+  map, selected world observations and the complete outer StateM state.
 
 - **Call-data producers.** Same-file controls cover padded big-endian reads,
   maximum offsets, a full opening stack, all three copy underflows, exact
   payment, denied expansion and empty windows. They compare the frame,
   memory bytes and outer cache against the existing raw handlers. An
   observer checks the reached supplied action on a miss.
+
+- **Executing-code and return-data copy producers.** Same-file controls cover
+  all three underflows, padded executing-code windows, exact return-data
+  windows, maximal source offsets, zero widths at maximal offsets, distinct
+  supplied prices, denied expansion, gas denial before the bounds check and a
+  full opening stack. The paid out-of-bounds fault retains the reached stack,
+  the paid meter and the opening memory. They compare the frame, memory bytes,
+  selected world observations and outer cache for the certified fetch and the
+  raw handlers. An observer checks the reached supplied action on a miss.
+
+- **Ancestor, blob and account word producers.** Same-file controls run the
+  certified and raw fetches of BLOCKHASH, BLOBHASH, SELFBALANCE, EXTCODEHASH
+  and EXTCODESIZE. They cover underflow, gas denial that keeps the pop and
+  the inserted warm address, zero prices and full opening stacks. BLOCKHASH
+  cases cover both window edges, a missing in-window hash, a block number
+  above U256 and the R27 maximum. BLOBHASH cases cover in-range, out-of-range
+  and wide indices. The account cases cover absent, empty and overlay
+  accounts, a missing node, missing code and a 23-byte designator. They
+  compare the reached frame, the outer callback trace and selected world
+  observations.
+
+- **SLOAD producer.** The standalone instruction control
+  `STFSpec/Conformance/Vm/Instructions/SloadControls.lean` runs the raw
+  handler. The only same-file control counts the opcodes that the selection
+  covers. No control runs the SLOAD fetch.
 
 - **Checked words, MCOPY and KECCAK.** The standalone instruction controls
   `FeeWordControls.lean`, `PcGasWordControls.lean`, `MemoryCopyControls.lean`
@@ -1232,9 +1259,9 @@ successful continuation for every width. The reached frame retains the
 opening baseline and committed spill. With the delegated producer laws,
 `pushOpcodeFetchErases` and its `StateM` specialization preserve the raw
 `step` reply and reached outer state. The reply retains the reached world
-on success and the typed VM fault on error.
-The whole action agrees with the raw Nat-window instruction, and Q91
-governs the fitting-start premise for source correspondence.
+on success and the typed VM fault on error. The whole action agrees with
+the raw Nat-window instruction, and Q91 governs the fitting-start premise
+for source correspondence.
 
 **Private fixed DUP and SWAP producers (supplied).** The shared paid worker
 selects the family and bounded depth. The EthVmInstructions fixed DUP and
@@ -1317,7 +1344,8 @@ slot. The erasure proof unfolds the existing public handlers and proves
 equality through a local plain reference for their dependent stack matches.
 Both workers retain the opening settlement coordinates. With the supplied
 fallback premise, the fetch preserves the complete result, reached world
-and outer StateM state. EthState owns the surrounding transaction and snapshot rules.
+and outer StateM state. EthState owns the surrounding transaction and
+snapshot rules.
 
 **Private call-data producers (supplied).** The workers charge only after
 the required pops. CALLDATALOAD reads the complete padded word after payment.
@@ -1348,9 +1376,8 @@ obligations remain in §10.
 **Private SLOAD producer (supplied).** The paid storage read uses the
 current target and the full 32-byte slot. Erasing the certificate gives
 the existing instruction action. The fetch preserves the reached reply,
-world and outer cache under the fallback equality. Its continuing Amsterdam
-path consumes positive execution gas. The producer preserves the opening
-baseline and committed spill on a returned instruction step.
+world and outer cache under the fallback equality. The producer preserves
+the opening baseline and committed spill on a returned instruction step.
 
 **Private checked word, MCOPY and KECCAK producers (supplied).** The
 checked word workers pay before conversion and stack access. MCOPY retains
@@ -1856,28 +1883,27 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   unchanged. The private checked router passes the reached creation and call
   inputs to the supplied frame executor. It returns the entry or prepared paid
   set with the projected result. The private fetch adapter supplies the byte
-  and result routing. STOP, JUMPDEST, JUMP, JUMPI, PUSH0–PUSH32, fixed
-  DUP and SWAP, POP, DUPN, SWAPN, EXCHANGE, the eleven arithmetic opcodes
-  and the fifteen comparison and bitwise opcodes have concrete proofs under
-  a supplied producer for the other opcodes. The same private fetch covers
+  and result routing. STOP, JUMPDEST, JUMP, JUMPI, PUSH0–PUSH32, DUP1–DUP16,
+  SWAP1–SWAP16, the eleven arithmetic opcodes, the fifteen comparison and
+  bitwise opcodes, POP, DUPN, SWAPN and EXCHANGE have concrete proofs under a
+  supplied producer for the other opcodes. The same private fetch covers
   ADDRESS, ORIGIN, CALLER, CALLVALUE, COINBASE, TIMESTAMP, PREVRANDAO, CHAINID
-  and SLOTNUM. BALANCE has the same private fetch proof, including its
-  paid account read. RETURN and REVERT have private fetch proofs for the
-  ordered pops, Q92 charges and terminal output. CALLDATASIZE, CODESIZE,
-  RETURNDATASIZE and MSIZE have private fetch proofs for the Q94 and Q130
-  paid size words. TLOAD and TSTORE have private fetch proofs for the
-  ordered pops, payment and transient State action. CALLDATALOAD and
-  CALLDATACOPY have private fetch proofs for the paid padded reads and the
-  admitted copy. CODECOPY and RETURNDATACOPY have private fetch proofs
-  for ordered pops, payment, the respective source windows and the reached
-  copy or bounds fault. The same private fetch covers BLOCKHASH, BLOBHASH,
-  SELFBALANCE, EXTCODEHASH and EXTCODESIZE, including reached ancestor and
-  State effects. SLOAD has the same fetch proof for its reached storage
-  read and warmth. The private fetch also covers GASPRICE, NUMBER, GASLIMIT,
-  BASEFEE, BLOBBASEFEE, PC, GAS, MCOPY and KECCAK. Bind the remaining
-  instruction proofs and prove the pinned ordinary and system caller
-  projections with the reached reads and restored State. Q137 specifies
-  the returned set at the call boundary.
+  and SLOTNUM. BALANCE has the same private fetch proof, including its paid
+  account read. RETURN and REVERT have private fetch proofs for the ordered
+  pops, Q92 charges and terminal output. CALLDATASIZE, CODESIZE,
+  RETURNDATASIZE and MSIZE have private fetch proofs for the Q94 and Q130 paid
+  size words. TLOAD and TSTORE have private fetch proofs for the ordered pops,
+  payment and transient State action. CALLDATALOAD and CALLDATACOPY have
+  private fetch proofs for the paid padded reads and the admitted copy.
+  CODECOPY and RETURNDATACOPY have private fetch proofs for ordered pops,
+  payment, the respective source windows and the reached copy or bounds fault.
+  The same private fetch covers BLOCKHASH, BLOBHASH, SELFBALANCE, EXTCODEHASH
+  and EXTCODESIZE, including reached ancestor and State effects. SLOAD has the
+  same fetch proof for its reached storage read and warmth. The private fetch
+  also covers GASPRICE, NUMBER, GASLIMIT, BASEFEE, BLOBBASEFEE, PC, GAS, MCOPY
+  and KECCAK. Bind the remaining instruction proofs and prove the pinned
+  ordinary and system caller projections with the reached reads and restored
+  State. Q137 specifies the returned set at the call boundary.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
   exact reached outer fault at Id and the empty-list bypass. Checked forwarding
