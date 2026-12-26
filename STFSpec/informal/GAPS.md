@@ -1475,10 +1475,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   unchanged. The private checked router passes the reached creation and call
   inputs to the supplied frame executor. It returns the entry or prepared paid
   set with the projected result. The private fetch adapter supplies the byte
-  and result routing. STOP, JUMPDEST, JUMP, JUMPI, PUSH0–PUSH32, fixed
-  DUP and SWAP, POP, DUPN, SWAPN, EXCHANGE, the eleven arithmetic opcodes
-  and the fifteen comparison and bitwise opcodes have concrete proofs under
-  a supplied producer for the other opcodes. The same private fetch covers
+  and result routing. STOP, JUMPDEST, JUMP, JUMPI, PUSH0–PUSH32, DUP1–DUP16,
+  SWAP1–SWAP16, the eleven arithmetic opcodes, the fifteen comparison and
+  bitwise opcodes, POP, DUPN, SWAPN and EXCHANGE have concrete proofs under a
+  supplied producer for the other opcodes. The same private fetch covers
   ADDRESS, ORIGIN, CALLER, CALLVALUE, COINBASE, TIMESTAMP, PREVRANDAO, CHAINID
   and SLOTNUM. Bind the remaining instruction proofs and prove the pinned
   ordinary and system caller projections with the reached reads and restored
