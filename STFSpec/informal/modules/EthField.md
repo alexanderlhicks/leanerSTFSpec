@@ -478,7 +478,7 @@ checks. The carrier, multiplication, and laws are private to the leaf.
 |---|---|---|
 | `py_ecc/fields/__init__.py:78–80`, `py_ecc/fields/field_properties.py:23–27`, and `py_ecc/fields/optimized_field_elements.py:280–297` | Private `flatProduct` in `Field/BnFlatProduct.lean` | Multiply the twelve natural coefficients in ascending degree order. Reduce the degree-at-most-22 convolution by `w¹² − 18w⁶ + 82` and return twelve canonical residues modulo `Bn254.q`. |
 | R4, `py_ecc/fields/field_properties.py:23–27`, and `py_ecc/fields/optimized_field_elements.py:280–297` | Private `bnToFlat`, `towerProductCoefficient`, and `concreteFlatProduct_eq_towerCoefficient` in `Field/BnFlatProduct.lean` | Convert each of the six canonical tower pairs `(a, b)` at degree `k` to flat coefficients `a − 9b` at degree `k` and `b` at degree `k + 6`, modulo `Bn254.q`. The theorem equates every result coefficient of the flat product to the corresponding flat-basis coefficient of the tower product. |
-| R4 and the BN254 flat polynomial at `py_ecc/fields/field_properties.py:23–27` | Private `bnFromFlat` in `Field/BnFlatProduct.lean` | Recover the six canonical tower pairs. A low and high pair `(c, d)` at degrees `k` and `k + 6` becomes `(c + 9d, d)` modulo `Bn254.q`. |
+| R4, the BN254 flat polynomial at `py_ecc/fields/field_properties.py:23–27`, and the coordinate map of `twist` at `py_ecc/optimized_bn128/optimized_curve.py:166–171` | Private `bnFromFlat` in `Field/BnFlatProduct.lean` | Recover the six canonical tower pairs. A low and high pair `(c, d)` at degrees `k` and `k + 6` becomes `(c + 9d, d)` modulo `Bn254.q`. |
 
 ## 4. Tests
 
@@ -503,9 +503,11 @@ The asymmetric inputs exercise a degree-zero product and a wrap that multiplies
 by `9 + i`. A focused comparison checks both products on all 144 ordered tower
 basis pairs, twelve signed dense pairs and the two asymmetric cases against
 pinned py-ecc and an independent Python tower product in each mode.
-Two basis-conversion guards start from dense canonical coefficients near the
-base modulus. The first checks both coefficients of each recovered tower
-pair. The second checks all twelve recovered flat coefficients.
+Two basis-conversion guards check round trips. The first starts from tower
+pairs with real coefficients `2` to `7` and imaginary coefficients near the
+base modulus. It checks both coefficients of each recovered tower pair. The
+second starts from twelve flat coefficients near the base modulus and checks
+all twelve recovered flat coefficients.
 
 `ReferenceEncodeGuards.lean` checks the complete output bytes and checked
 decoder result on nine inputs through the Field facade, each under three
@@ -1302,12 +1304,13 @@ open.
   multiplication with its complete law. Concrete dictionaries, the
   remaining operations and model laws, and irreducibility for the
   selected fields remain open.
-- **Remaining tower isomorphism and pairing obligations (R4).** Sections 3–4
-  and 7 supply the private BLS12-381 and BN254 flat products and their complete
+- **Remaining tower isomorphism and pairing obligations (R4).** Sections 3–4 and
+  7 supply the private BLS12-381 and BN254 flat products and their complete
   coefficient equalities with the respective multiplication models on six
-  canonical tower pairs. The private BN254 coefficient conversion also has
-  both inverse laws. The full ring isomorphisms and the link to the pairing
-  differential remain open.
+  canonical tower pairs. The private BN254 coefficient conversion also has both
+  inverse laws. The full ring isomorphisms and the link to the pairing
+  differential remain open. The BLS12-381 and BN254 flat product modules repeat
+  the same proof structure, and a shared generic owner remains open.
 - **`sqrt?` on `Fp2`**: the algorithm (py_ecc uses `(q²+8)/16` exponent and eighth roots of unity,
   `point_compression.py:123`; RFC 9380 uses a different one) is unchosen; only its sign-fixed
   uses are normative, which must be checked at each call site (G2 decompression, SSWU).

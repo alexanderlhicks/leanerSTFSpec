@@ -532,12 +532,17 @@ private abbrev bnToFlat : Tower (Bn254.q : Int) → Flat (Bn254.q : Int) :=
 private abbrev CanonicalTower := Tower (Bn254.q : Int)
 private abbrev CanonicalFlat := Flat (Bn254.q : Int)
 
+/-- Recover a canonical BN254 tower from canonical flat coefficients. Slot `k` takes
+the coefficients `c` at degree `k` and `d` at degree `k + 6` and returns the pair
+`((c + 9d) mod Bn254.q, d)`. This undoes the coordinate map of `bnToFlat`. -/
 private def bnFromFlat (flat : CanonicalFlat) : CanonicalTower := fun slot ↦
   let low := flat (lower slot)
   let high := flat (upper slot)
   (reduce Bn254.q (by decide) (low.val + 9 * high.val), high)
 
-private theorem bnFromFlat_toFlat (tower : CanonicalTower) : bnFromFlat (bnToFlat tower) = tower := by
+/-- `bnFromFlat` after `bnToFlat` returns every canonical BN254 tower unchanged. -/
+private theorem bnFromFlat_toFlat (tower : CanonicalTower) :
+    bnFromFlat (bnToFlat tower) = tower := by
   funext slot
   unfold bnFromFlat bnToFlat
   dsimp only
@@ -549,6 +554,7 @@ private theorem bnFromFlat_toFlat (tower : CanonicalTower) : bnFromFlat (bnToFla
   rw [Int.emod_add_emod, Int.sub_add_cancel,
     Int.emod_eq_of_lt (tower slot).1.property.1 (tower slot).1.property.2]
 
+/-- `bnToFlat` after `bnFromFlat` returns every canonical BN254 flat vector unchanged. -/
 private theorem bnToFlat_fromFlat (flat : CanonicalFlat) : bnToFlat (bnFromFlat flat) = flat := by
   funext degree
   unfold bnToFlat
@@ -714,7 +720,8 @@ private def towerProductMatches (left right : CanonicalTower) (expected : Array 
 
 #guard
   let tower : CanonicalTower := fun slot ↦
-    (reduce Bn254.q (by decide) (slot.val + 2), reduce Bn254.q (by decide) (Bn254.q - slot.val - 1))
+    (reduce Bn254.q (by decide) (slot.val + 2),
+      reduce Bn254.q (by decide) (Bn254.q - slot.val - 1))
   let recovered := bnFromFlat (bnToFlat tower)
   (List.finRange 6).all fun slot ↦
     (recovered slot).1.val == (tower slot).1.val && (recovered slot).2.val == (tower slot).2.val

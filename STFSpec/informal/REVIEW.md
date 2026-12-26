@@ -1165,6 +1165,8 @@ pinned pairs and four synthetic residue pairs. Provider algebra, the
 remaining extension and tower operations, group operations and cost
 remain open. EthField §4 records the private complete-pair checks
 and controls for the supplied conjugation.
+EthField §§3, 4 and 7 supply the private BN254 flat product, the tower
+product equation for each curve and the BN254 basis inverses.
 
 The eight exact natural moduli are supplied by EthField §3, in a separate leaf
 reexported by the public Field facade. Private clients check complete `Nat` literal
