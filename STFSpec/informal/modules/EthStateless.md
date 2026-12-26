@@ -754,10 +754,9 @@ checks the complete encoded header and ordered query preimage digests. It
 observes the supplied constants, context and pre-state at one block callback
 and retains the callback's typed block error.
 
-The whole-action erasure law
-`executePreparedPayloadGasWidth_erases` in the same file also covers both
-checked error layers and the effects of the preparation and supplied block
-action.
+The whole-action erasure law `executePreparedPayloadGasWidth_erases` in the same
+file also covers both checked error layers and the effects of the preparation
+and supplied block action.
 
 **Protocol fork metadata controls.**
 `STFSpec/Conformance/Stateless/ProtocolForkCallerProofs.lean` imports the public
