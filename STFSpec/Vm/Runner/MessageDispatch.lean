@@ -7367,4 +7367,364 @@ private def checkCertifiedBalance (wire : List UInt8) (warm cold : Nat) (static 
   ⟨4, [115792089237316195423570985008687907853269984665640564039457584007913129639895,89], ⟨23,31,37,-3,7,11⟩, [197,730750818665451459101842416358141509827966274873], [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)], [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195], [(105,[107],[190,0,239])], [113], [169,0,189,255], [151,730750818665451459101842416358141509827966274873], [149], [], []⟩ 0 [730750818665451459101842416358141509827966274873]
 end CertifiedBalance
 
+section CertifiedTerminalMemory
+
+open STFSpec.Vm.Instructions (Handler Ops opImplementation
+  return_run_first_underflow return_run_second_underflow return_run_oog return_run_success
+  revert_run_first_underflow revert_run_second_underflow revert_run_oog revert_run_success)
+
+private inductive TerminalMemoryOp where
+  | return_
+  | revert
+
+private def TerminalMemoryOp.raw {m : Type → Type} [Monad m] : TerminalMemoryOp → Handler m
+  | .return_ => STFSpec.Vm.Instructions.return_
+  | .revert => STFSpec.Vm.Instructions.revert
+
+private abbrev TerminalMemoryOp.price (op : TerminalMemoryOp) (ctx : FrameCtx) (cost : Nat) : Nat :=
+  match op with
+  | .return_ => ctx.config.costs.zero + cost
+  | .revert => cost
+
+private theorem terminalMemoryWindow (ctx : FrameCtx) (memory : Memory) (offset width : U256) :
+    let quote := calculateGasExtendMemory ctx.config memory [(offset, width)]
+    let expanded := memory.expand quote.expandBy
+      (calculateGasExtendMemory_aligned ctx.config memory [(offset, width)])
+    width.toNat = 0 ∨ offset.toNat + width.toNat ≤ expanded.size := by
+  dsimp only
+  rw [← Memory.length_toBytes, Memory.toBytes_expand, List.length_append,
+    Memory.length_toBytes, List.length_replicate]
+  exact calculateGasExtendMemory_covers ctx.config memory [(offset, width)] offset width (by simp)
+
+private def terminalMemoryPopFrameReference (frame : Frame) :
+    Except (Frame × ExceptionalHalt) (U256 × Frame) :=
+  match frame.stack.pop with
+  | .error fault => .error (frame, fault)
+  | .ok (value, stack) => .ok (value, { frame with stack })
+
+/-- An empty frame retains its original stack. The nonempty arm transfers the stack. -/
+private def terminalMemoryPopFrame (frame : Frame) : Except (Frame × ExceptionalHalt) (U256 × Frame) :=
+  if nonempty : 0 < frame.stack.size then
+    match popped : frame.stack.pop with
+    | .error fault => False.elim (wordPopNotError frame.stack fault (Nat.ne_of_gt nonempty) popped)
+    | .ok (value, stack) => .ok (value, { frame with stack })
+  else
+    terminalMemoryPopFrameReference frame
+
+private theorem terminalMemoryPopFrame_eq_reference (frame : Frame) :
+    terminalMemoryPopFrame frame = terminalMemoryPopFrameReference frame := by
+  unfold terminalMemoryPopFrame
+  split
+  · rename_i nonempty
+    unfold terminalMemoryPopFrameReference
+    split
+    · rename_i fault rejected
+      exact False.elim (wordPopNotError frame.stack fault (Nat.ne_of_gt nonempty) rejected)
+    · rename_i value stack popped
+      rw [popped]
+  · rfl
+
+private theorem terminalMemoryPopFrame_meter (opening : Frame) :
+    (match terminalMemoryPopFrame opening with
+    | .error (reached, _) | .ok (_, reached) => reached.gasMeter) = opening.gasMeter := by
+  rw [terminalMemoryPopFrame_eq_reference]
+  unfold terminalMemoryPopFrameReference
+  cases opening.stack.pop with
+  | error fault => rfl
+  | ok pair =>
+    cases pair
+    rfl
+
+/-- Pop offset and width, pay the selected price, and produce the exact terminal window. -/
+private def terminalMemoryResult (op : TerminalMemoryOp) (ctx : FrameCtx) (opening : Frame) :
+    StepResult ctx :=
+  match terminalMemoryPopFrame opening with
+  | .error (reached, fault) => .halt reached fault
+  | .ok (offset, first) =>
+    match terminalMemoryPopFrame first with
+    | .error (reached, fault) => .halt reached fault
+    | .ok (width, residual) =>
+      let quote := calculateGasExtendMemory ctx.config residual.memory [(offset, width)]
+      match chargeGas residual.gasMeter (op.price ctx quote.cost) with
+      | .error fault => .halt residual fault
+      | .ok gasMeter =>
+        let memory := residual.memory.expand quote.expandBy
+          (calculateGasExtendMemory_aligned ctx.config residual.memory [(offset, width)])
+        let output := memory.readBytes offset.toNat width.toNat
+          (terminalMemoryWindow ctx residual.memory offset width)
+        let terminal := { residual with gasMeter, memory }
+        match op with
+        | .return_ => .stop terminal output
+        | .revert => .revert terminal output
+
+private def terminalMemoryPotential {ctx : FrameCtx} (opening : Frame) : StepResult ctx → Prop
+  | .stop reached _ | .revert reached _ | .halt reached _ =>
+    reached.gasMeter.phi ≤ opening.gasMeter.phi
+  | _ => False
+
+private theorem terminalMemoryResult_certifies (op : TerminalMemoryOp) (ctx : FrameCtx) (opening : Frame) :
+    OpcodeCoordinates opening (terminalMemoryResult op ctx opening) ∧
+      terminalMemoryPotential opening (terminalMemoryResult op ctx opening) := by
+  unfold terminalMemoryResult
+  split
+  · rename_i reached fault firstPop
+    have meter := terminalMemoryPopFrame_meter opening
+    rw [firstPop] at meter
+    change reached.gasMeter = opening.gasMeter at meter
+    have baseline := congrArg GasMeter.stateGasBaseline meter
+    have committed := congrArg GasMeter.stateGasCommittedSpill meter
+    exact And.intro (SettlementCoordinates.mk baseline committed) (Nat.le_of_eq (congrArg GasMeter.phi meter))
+  · rename_i offset first firstPop
+    have firstMeter := terminalMemoryPopFrame_meter opening
+    rw [firstPop] at firstMeter
+    change first.gasMeter = opening.gasMeter at firstMeter
+    split
+    · rename_i reached fault secondPop
+      have meter := terminalMemoryPopFrame_meter first
+      rw [secondPop] at meter
+      change reached.gasMeter = first.gasMeter at meter
+      have same := meter.trans firstMeter
+      have baseline := congrArg GasMeter.stateGasBaseline same
+      have committed := congrArg GasMeter.stateGasCommittedSpill same
+      exact And.intro (SettlementCoordinates.mk baseline committed) (Nat.le_of_eq (congrArg GasMeter.phi same))
+    · rename_i width residual secondPop
+      have meter := terminalMemoryPopFrame_meter first
+      rw [secondPop] at meter
+      change residual.gasMeter = first.gasMeter at meter
+      have same := meter.trans firstMeter
+      dsimp only
+      split
+      · have baseline := congrArg GasMeter.stateGasBaseline same
+        have committed := congrArg GasMeter.stateGasCommittedSpill same
+        exact And.intro (SettlementCoordinates.mk baseline committed) (Nat.le_of_eq (congrArg GasMeter.phi same))
+      · rename_i paid charged
+        have result := (certifiedPushCharge _ _ _ charged).2
+        have baseline := congrArg GasMeter.stateGasBaseline result
+        have committed := congrArg GasMeter.stateGasCommittedSpill result
+        change paid.stateGasBaseline = residual.gasMeter.stateGasBaseline at baseline
+        change paid.stateGasCommittedSpill = residual.gasMeter.stateGasCommittedSpill at committed
+        have baseline := baseline.trans (congrArg GasMeter.stateGasBaseline same)
+        have committed := committed.trans (congrArg GasMeter.stateGasCommittedSpill same)
+        have spent := chargeGas_phi _ _ _ charged
+        have bounded : paid.phi ≤ opening.gasMeter.phi := by rw [← same, ← spent]; omega
+        cases op <;> exact And.intro (SettlementCoordinates.mk baseline committed) bounded
+
+private def certifyTerminalMemory (op : TerminalMemoryOp) (ctx : FrameCtx) (opening : Frame) :
+    {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  ⟨terminalMemoryResult op ctx opening, (terminalMemoryResult_certifies op ctx opening).1⟩
+
+private def terminalMemoryInstruction {m : Type → Type} [Monad m]
+    (op : TerminalMemoryOp) (ctx : FrameCtx) (opening : Frame) :
+    VmM m {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  pure (certifyTerminalMemory op ctx opening)
+
+private theorem terminalMemoryInstruction_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (op : TerminalMemoryOp) (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> terminalMemoryInstruction (m := m) op ctx opening = op.raw ctx opening := by
+  rw [terminalMemoryInstruction, map_pure]
+  have rawReturn : TerminalMemoryOp.raw (m := m) .return_ = Instructions.return_ := rfl
+  have rawRevert : TerminalMemoryOp.raw (m := m) .revert = Instructions.revert := rfl
+  funext world
+  change pure (Except.ok (terminalMemoryResult op ctx opening, world)) =
+    ((TerminalMemoryOp.raw op ctx opening).run world).run
+  simp only [terminalMemoryResult, terminalMemoryPopFrame_eq_reference, terminalMemoryPopFrameReference]
+  cases first : opening.stack.pop with
+  | error fault =>
+    have underflow := ((Stack.pop_eq_error_iff opening.stack fault).mp first).2
+    subst fault
+    cases op
+    · simpa only [first, rawReturn] using
+        (return_run_first_underflow ctx opening world first).symm
+    · simpa only [first, rawRevert] using
+        (revert_run_first_underflow ctx opening world first).symm
+  | ok pair =>
+    rcases pair with ⟨offset, tail⟩
+    cases second : tail.pop with
+    | error fault =>
+      have underflow := ((Stack.pop_eq_error_iff tail fault).mp second).2
+      subst fault
+      cases op
+      · simpa only [first, second, rawReturn] using
+          (return_run_second_underflow ctx opening world offset tail first second).symm
+      · simpa only [first, second, rawRevert] using
+          (revert_run_second_underflow ctx opening world offset tail first second).symm
+    | ok pair =>
+      rcases pair with ⟨width, residual⟩
+      let quote := calculateGasExtendMemory ctx.config opening.memory [(offset, width)]
+      cases op
+      case return_ =>
+        by_cases enough : ctx.config.costs.zero + quote.cost ≤ opening.gasMeter.gasLeft
+        · have paid := chargeGas_of_le opening.gasMeter (ctx.config.costs.zero + quote.cost) enough
+          dsimp only [quote] at paid
+          simpa only [first, second, TerminalMemoryOp.price,
+            rawReturn, paid] using
+            (return_run_success ctx opening world offset width tail residual first second enough).symm
+        · have short := Nat.lt_of_not_ge enough
+          have denied := (chargeGas_eq_error_iff opening.gasMeter (ctx.config.costs.zero + quote.cost) .outOfGas).2
+            ⟨short, rfl⟩
+          dsimp only [quote] at denied
+          simpa only [first, second, TerminalMemoryOp.price,
+            rawReturn, denied] using
+            (return_run_oog ctx opening world offset width tail residual first second short).symm
+      case revert =>
+        by_cases enough : quote.cost ≤ opening.gasMeter.gasLeft
+        · have paid := chargeGas_of_le opening.gasMeter quote.cost enough
+          dsimp only [quote] at paid
+          simpa only [first, second, TerminalMemoryOp.price,
+            rawRevert, paid] using
+            (revert_run_success ctx opening world offset width tail residual first second enough).symm
+        · have short := Nat.lt_of_not_ge enough
+          have denied := (chargeGas_eq_error_iff opening.gasMeter quote.cost .outOfGas).2 ⟨short, rfl⟩
+          dsimp only [quote] at denied
+          simpa only [first, second, TerminalMemoryOp.price,
+            rawRevert, denied] using
+            (revert_run_oog ctx opening world offset width tail residual first second short).symm
+
+/-- Select RETURN and REVERT over the existing local producers. -/
+private def terminalMemoryOverrides {m : Type → Type} [Monad m] : PartialCertifiedInstruction m
+  | .return_, ctx, opening => some (terminalMemoryInstruction .return_ ctx opening)
+  | .revert, ctx, opening => some (terminalMemoryInstruction .revert ctx opening)
+  | other, ctx, opening => balanceOverrides other ctx opening
+
+private theorem terminalMemoryOverrideDomain {m : Type → Type} [Monad m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    (terminalMemoryOverrides (m := m) op ctx opening).isSome =
+      ((balanceOverrides (m := m) op ctx opening).isSome || op.toByte == 0xf3 || op.toByte == 0xfd) := by
+  cases op <;> rfl
+
+private theorem terminalMemoryOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame)
+    (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
+    (found : terminalMemoryOverrides op ctx opening = some action) :
+    Subtype.val <$> action = opImplementation op ctx opening := by
+  cases op <;> try exact balanceOverrides_erases _ _ _ _ found
+  · simp only [terminalMemoryOverrides, Option.some.injEq] at found
+    subst action
+    exact terminalMemoryInstruction_erases .return_ ctx opening
+  · simp only [terminalMemoryOverrides, Option.some.injEq] at found
+    subst action
+    exact terminalMemoryInstruction_erases .revert ctx opening
+
+private theorem terminalMemoryFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m)
+    (otherwise : ∀ op ctx opening, terminalMemoryOverrides (m := m) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> (fetchCertifiedOpcode
+      (overrideCertifiedInstruction terminalMemoryOverrides fallback) ctx opening) = step ctx opening :=
+  fetchCertifiedOpcode_erases _
+    (overrideCertifiedInstruction_erases terminalMemoryOverrides fallback terminalMemoryOverrides_erases otherwise)
+    ctx opening
+
+private theorem terminalMemoryFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
+    (fallback : CertifiedInstruction (StateM σ))
+    (otherwise : ∀ op ctx opening, terminalMemoryOverrides (m := StateM σ) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
+    (((step ctx opening).run world).run).run cache =
+      let (reply, reachedCache) := ((((fetchCertifiedOpcode
+        (overrideCertifiedInstruction terminalMemoryOverrides fallback) ctx opening).run world).run).run cache)
+      (reply.map fun (result, reachedWorld) => (eraseOpcode result, reachedWorld), reachedCache) := by
+  have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) =>
+    (((action.run world).run).run cache)) (terminalMemoryFetchErases fallback otherwise ctx opening)
+  simp only [StateT.run_map, ExceptT.run_map] at run
+  exact run.symm
+
+private theorem terminalMemory_nonincreasing (op : TerminalMemoryOp) (ctx : FrameCtx) (opening : Frame) :
+    terminalMemoryPotential opening (certifyTerminalMemory op ctx opening).val :=
+  (terminalMemoryResult_certifies op ctx opening).2
+
+private def terminalMemoryTestBytes : List UInt8 :=
+  (List.range 32).map (fun n ↦ UInt8.ofNat (n + 193))
+
+private def terminalMemoryTestMemory : Memory :=
+  let expanded := Memory.empty.expand 32 (by decide)
+  have size : expanded.size = 32 := by
+    rw [← Memory.length_toBytes expanded]
+    unfold expanded
+    rw [Memory.toBytes_expand, Memory.toBytes_empty]
+    rfl
+  expanded.write 0 (Bytes.ofList terminalMemoryTestBytes) (Or.inr (by
+    rw [size]
+    decide))
+
+private def terminalMemoryTestStack (words : List Nat) : Option Stack :=
+  words.reverse.foldlM (fun stack word ↦ (stack.push (U256.ofNat word)).toOption) Stack.empty
+
+private def terminalMemoryTestFrameModel (f : Frame) :=
+  (f.pc, f.stack.toList.map U256.toNat, meterFields f.gasMeter, f.memory.toBytes,
+    f.returnData.toList, f.accountsToDelete.toList.map Address.toNat,
+    f.logs.toList.map (fun entry ↦ (entry.address.toNat, entry.topics.toList.map Hash32.toNat, entry.data.toList)),
+    f.accessedAddresses.toList.map Address.toNat,
+    f.accessedStorageKeys.toList.map (fun (a, k) ↦ (a.toNat, k.toNat)))
+
+private def terminalMemoryTestResult {ctx : FrameCtx} (result : StepResult ctx) :
+    Option (Nat × Frame × List UInt8) :=
+  match result with
+  | .stop reached output => some (0, reached, output.toList)
+  | .revert reached output => some (1, reached, output.toList)
+  | .halt reached .stackUnderflow => some (2, reached, [])
+  | .halt reached .outOfGas => some (3, reached, [])
+  | _ => none
+
+private local instance : KeccakQuery Probe where
+  keccak _ := pure HashConsts.literals.emptyCodeHash
+
+private def terminalMemoryTest (op : Ops) (zeroPrice gas : Nat) (words : List Nat)
+    (tag gasAfter : Nat) (wordsAfter : List Nat) (grew : Bool) (out : List UInt8) : Bool := Id.run do
+  let some stack := terminalMemoryTestStack words | return false
+  let some desired := terminalMemoryTestStack wordsAfter | return false
+  let cfg := { preparationTestConfig with costs.zero := zeroPrice, costs.memoryPerWord := 3 }
+  let ctx := { testContext cfg none true with isStatic := true }
+  let key := (Address.ofNat 131, (FixedBytes.ofNat 137 : Bytes32))
+  let entry : Log := ⟨Address.ofNat 139, #[Hash32.ofBytes32 (FixedBytes.ofNat 149)],
+    Bytes.ofList [0x00, 0x80, 0xff]⟩
+  let opening := { testFrame gas with
+    pc := 59
+    stack
+    memory := terminalMemoryTestMemory
+    accountsToDelete := (∅ : AddrSet).insert (Address.ofNat 151)
+    accessedAddresses := (∅ : AddrSet).insert (Address.ofNat 157)
+    accessedStorageKeys := (∅ : SlotSet).insert key
+    logs := .leaf [entry] }
+  let expected := { opening with
+    stack := desired
+    gasMeter.gasLeft := gasAfter
+    memory := if grew then terminalMemoryTestMemory.expand 32 (by decide) else terminalMemoryTestMemory }
+  let some selected := terminalMemoryOverrides (m := Probe) op ctx opening | return false
+  let world := testInitial 173
+  let initialCache : List (List UInt8 × MeterFields) := [([179, 0, 181], meterFields opening.gasMeter)]
+  let compare (observed : Except VmFault (StepResult ctx × VmWorld Probe) ×
+      List (List UInt8 × MeterFields)) : Bool :=
+    match observed with
+    | (.ok (result, retained), cache) =>
+      match terminalMemoryTestResult result with
+      | some (kind, reached, output) =>
+        kind == tag && terminalMemoryTestFrameModel reached == terminalMemoryTestFrameModel expected &&
+        output == out && jumpTestWorldModel retained == jumpTestWorldModel world && cache == initialCache
+      | _ => false
+    | _ => false
+  let render (packed : {result : StepResult ctx // OpcodeCoordinates opening result}) :=
+    eraseOpcode (certifyOpcode packed)
+  let certified := ((((render <$> selected).run world).run).run initialCache)
+  let raw := (((opImplementation op ctx opening).run world).run).run initialCache
+  return compare certified && compare raw
+
+private def terminalMemoryMaxWord : Nat := 2 ^ 256 - 1
+
+#guard terminalMemoryTest .return_ 0 0 [] 2 0 [] false []
+#guard terminalMemoryTest .revert 0 0 [] 2 0 [] false []
+#guard terminalMemoryTest .return_ 0 0 [terminalMemoryMaxWord] 2 0 [] false []
+#guard terminalMemoryTest .revert 0 0 [terminalMemoryMaxWord] 2 0 [] false []
+#guard terminalMemoryTest .return_ 0 3 [31, 2, 61] 0 0 [61] true [224, 0]
+#guard terminalMemoryTest .revert 0 3 [31, 2, 61] 1 0 [61] true [224, 0]
+#guard terminalMemoryTest .return_ 7 14 [terminalMemoryMaxWord, 0, 61] 0 0 [61] false []
+#guard terminalMemoryTest .revert 7 7 [terminalMemoryMaxWord, 0, 61] 1 0 [61] false []
+#guard terminalMemoryTest .return_ 7 13 [terminalMemoryMaxWord, 0, 61] 3 13 [61] false []
+#guard terminalMemoryTest .revert 7 6 [terminalMemoryMaxWord, 0, 61] 3 6 [61] false []
+#guard terminalMemoryTest .return_ 0 123 [terminalMemoryMaxWord, 1, 61] 3 123 [61] false []
+#guard terminalMemoryTest .revert 0 123 [terminalMemoryMaxWord, 1, 61] 3 123 [61] false []
+
+end CertifiedTerminalMemory
+
 end STFSpec.Vm.Runner.Internal

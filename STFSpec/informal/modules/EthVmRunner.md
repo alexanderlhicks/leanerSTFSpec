@@ -477,6 +477,7 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 | `src/ethereum/forks/amsterdam/vm/instructions/environment.py:35–55,89–110,113–133,136–156` at `59c1473d` | Private `contextWordOverrides` and `certifyContextWord` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Select ADDRESS, ORIGIN, CALLER and CALLVALUE. Charge before checking stack capacity. Push the exact target, transaction origin, caller or frame value and advance the PC by one on success. |
 | `src/ethereum/forks/amsterdam/vm/instructions/block.py:71–102,105–136,172–202,238–265,268–298` at `59c1473d` | The same private context word producers | Select COINBASE, TIMESTAMP, PREVRANDAO, CHAINID and SLOTNUM. Use the existing unsigned widening and big-endian conversions in the EthVmInstructions context word contracts. Paid overflow retains the debit and leaves the stack and PC at entry. |
 | `src/ethereum/forks/amsterdam/vm/instructions/environment.py:58–86` at `59c1473d` | Private `balanceOverrides` and `certifyBalance` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Select BALANCE, pop and mask the address, record cold warmth before charging, and read the defaulted account after payment. A successful read pushes its balance and advances the PC by one. |
+| `src/ethereum/forks/amsterdam/vm/instructions/system.py:307–337,987–1016` at `59c1473d` | Private `terminalMemoryOverrides` and `certifyTerminalMemory` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Select RETURN and REVERT, pop offset then length, price the original memory and charge before expansion. A paid result carries the admitted window as terminal output. Q92 supplies the separate RETURN and REVERT prices. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:339–392,414–469` and `src/ethereum/forks/amsterdam/vm/instructions/system.py:133–185,402–462` | Private `runExplicitBudgetFrame`, `runExplicitBudgetCall` and `runExplicitBudgetCreation` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Run a supplied certified fetch with an explicit budget. A continuing frame and a resumed parent use the remaining parent fuel. The reached ordinary child fetch starts with a fresh budget from its entry meter. CALL uses the selected precompile result or ordinary message settlement. CREATE uses the prepared init frame, inner settlement and outer deposit or rollback before parent resume. The fetch certifies preservation of baseline and committed spill and provides the reached CALL copied-window proof. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:261–321,339–392,414–469` | Private `explicitBudgetTopExecution` and `explicitBudgetTop` in the same module | Supply frame execution to the checked top router. Calculate its first budget from the reached opening meter and forward its terminal baseline equality to the projector. The checked router retains its existing preparation, settlement and failure routing. |
 
@@ -560,6 +561,12 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   stack. They compare the reached frame, read sets, overlay balances and
   outer callback trace. Additional cases cover overlay tombstones, witness
   absence and the precise missing-root payload returned by the provider.
+
+- **RETURN and REVERT producers.** Same-file controls cover both pop
+  failures, exact payment for a cross-word read, an empty window at the
+  maximum offset with the two Q92 prices, and a denied nonempty window
+  whose endpoint exceeds U256. They compare the frame, terminal output,
+  selected world observations and outer StateM state.
 
 - **Private scheduler.** Same-file controls supply terminal, next and CALL
   actions and record the depth, PC and six meter fields for each fetch.
@@ -1246,6 +1253,16 @@ read after payment. A provider error propagates through that lift. The
 EthVmInstructions run laws identify the full raw action. With the supplied
 fallback premise, erasure preserves the complete result and StateM state.
 
+**Private RETURN and REVERT producers (supplied).** The producer pops
+offset then length, quotes on the original memory, and applies the Q92
+charge before expansion and the admitted read. On denial it retains both
+pops. On payment, RETURN gives the window to `.stop` and REVERT gives it to
+`.revert`. Both retain the PC, frame `returnData`, state-gas baseline and
+committed spill. Terminal gas potential is nonincreasing, including when
+the charge is zero. The eight public Q92 run laws identify the full
+action. With the supplied fallback premise, erasure preserves the result,
+world and outer StateM state.
+
 **Private scheduler for a certified fetch (supplied).** The fetch certifies
 that each terminal, continuing or held frame retains its opening baseline and
 committed spill. A CALL suspension also carries strict depth, stack room and a
@@ -1747,9 +1764,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   a supplied producer for the other opcodes. The same private fetch covers
   ADDRESS, ORIGIN, CALLER, CALLVALUE, COINBASE, TIMESTAMP, PREVRANDAO, CHAINID
   and SLOTNUM. BALANCE has the same private fetch proof, including its
-  paid account read. Bind the remaining instruction proofs and prove the
-  pinned ordinary and system caller projections with the reached reads and
-  restored State. Q137 specifies the returned set at the call boundary.
+  paid account read. RETURN and REVERT have private fetch proofs for the
+  ordered pops, Q92 charges and terminal output. Bind the remaining
+  instruction proofs and prove the pinned ordinary and system caller
+  projections with the reached reads and restored State. Q137 specifies
+  the returned set at the call boundary.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
   exact reached outer fault at Id and the empty-list bypass. Checked forwarding
