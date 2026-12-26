@@ -1012,13 +1012,17 @@ class ArchiveTests(unittest.TestCase):
         explicit_path = root / "explicit.json"
         explicit_path.write_text(json.dumps(explicit))
         first_record = self.content_reply()["records"][0]
-        second_record = {"id": explicit["id"], "input": "0x1502", "expected": explicit_output}
-        executable = self.parser(json.dumps({"count": 2, "records": [first_record, second_record]}))
-        arguments = ["check_selected_guest_fixture.py", str(self.path), "--lean-parser", str(executable)]
+        second_record = {"id": explicit["id"], "input": "0x1502",
+                         "expected": explicit_output}
+        executable = self.parser(
+            json.dumps({"count": 2, "records": [first_record, second_record]}))
+        arguments = ["check_selected_guest_fixture.py", str(self.path), "--lean-parser",
+                     str(executable)]
         for options, manifest in (([], default), (["--selector", str(explicit_path)], explicit)):
             with self.subTest(options=options), patch.object(selected, "ROOT", root), \
                     patch.object(selected, "SELECTOR", default_path), \
-                    patch("sys.argv", arguments + options), redirect_stdout(io.StringIO()) as output, \
+                    patch("sys.argv", arguments + options), \
+                    redirect_stdout(io.StringIO()) as output, \
                     redirect_stderr(io.StringIO()) as error:
                 self.assertEqual(selected.main(), 0, error.getvalue())
                 self.assertEqual(error.getvalue(), "")
