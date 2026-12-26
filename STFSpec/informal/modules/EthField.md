@@ -474,6 +474,12 @@ also accounts for the source constructor's initial reduction of integer
 coefficients. The Field facade includes the module for the library
 checks. The carrier, multiplication, and laws are private to the leaf.
 
+### Supplied private BN254 flat product (R4)
+
+| Pinned py-ecc 8.0.0 source | Supplied Lean operation | Complete local behavior |
+|---|---|---|
+| `py_ecc/fields/__init__.py:78–80`, `py_ecc/fields/field_properties.py:23–27`, and `py_ecc/fields/optimized_field_elements.py:280–297` | Private `flatProduct` in `Field/BnFlatProduct.lean` | Multiply the twelve natural coefficients in ascending degree order. Reduce the degree-at-most-22 convolution by `w¹² − 18w⁶ + 82` and return twelve canonical residues modulo `Bn254.q`. |
+
 ## 4. Tests
 
 `BlsFlatProduct.lean` checks the complete twelve coefficients for four
@@ -487,6 +493,13 @@ Two further guards check all twelve output coefficients on both sides of the
 private tower product equation. The inputs have unequal real and imaginary
 coefficients. The first pair stays at degree zero. The second crosses degree
 six and multiplies the wrapped coefficient by `1 + i`.
+
+`BnFlatProduct.lean` checks all twelve coefficients for no reduction,
+the first and second reductions, and degree 22. An out-of-tree comparison
+matches all 144 ordered basis products and 16 dense products against the
+pinned py-ecc 8.0.0 BN254 implementation in each Python mode, including
+natural input coefficients above the base modulus. The repository does not
+commit it.
 
 `ReferenceEncodeGuards.lean` checks the complete output bytes and checked
 decoder result on nine inputs through the Field facade, each under three
@@ -1134,6 +1147,12 @@ representation:
   `w⁶ = 1 + i`, then reducing modulo `Bls12381.q`. The proof checks agreement
   for every pair of basis monomials, extends it by bilinearity and transports it
   through modular reduction.
+- [C] R4 (supplied private BN254 flat reference). Write `c[i]` for degree
+  `i` of the ordinary convolution. The result at `k < 6` is
+  `c[k] − 82c[k+12] − 1476c[k+18]` modulo `Bn254.q`. The result
+  at `6 ≤ k < 12` is `c[k] + 18c[k+6] + 242c[k+12]` modulo the
+  same base modulus. Each residue is canonical. The two reduction
+  laws identify the multiples of `w¹² − 18w⁶ + 82` removed.
 - [C] Extension fields: componentwise laws for `add`/`sub`/`neg`; `mul` law against the
   polynomial model; `Fp12.toFlat` is a ring isomorphism onto `py_ecc`'s flat representation (R4).
 - [T] every definition total by structural recursion, with exactly the Q86 natural-reference
@@ -1269,9 +1288,11 @@ open.
 - **Remaining tower isomorphism and pairing obligations (R4).** Sections 3–4
   and 7 supply the private BLS12-381 flat product and its complete coefficient
   equality with the multiplication model on the six canonical tower pairs. That
-  model indexes the pairs by the degree of `w` in `Fp2[w]/(w⁶ − ξ)`. Its
-  relation to the §5 `Fp6`/`Fp12` layout, the full BLS12-381 ring isomorphism,
-  the BN254 correspondence and the link to the pairing differential remain open.
+  model indexes the pairs by the degree of `w` in `Fp2[w]/(w⁶ − ξ)`. The same
+  sections supply the independent BN254 flat multiplication reference. The
+  relation of the model to the §5 `Fp6`/`Fp12` layout, the full BLS12-381 ring
+  isomorphism, the BN254 tower correspondence and the link to the pairing
+  differential remain open.
 - **`sqrt?` on `Fp2`**: the algorithm (py_ecc uses `(q²+8)/16` exponent and eighth roots of unity,
   `point_compression.py:123`; RFC 9380 uses a different one) is unchosen; only its sign-fixed
   uses are normative, which must be checked at each call site (G2 decompression, SSWU).
