@@ -1,0 +1,10 @@
+{
+  "id": {
+    "file": "blockchain_tests/for_amsterdam/frontier/opcodes/call/call_memory_expands_on_early_revert.json",
+    "testId": "tests/frontier/opcodes/test_call.py::test_call_memory_expands_on_early_revert[fork_Amsterdam-blockchain_test_from_state_test]",
+    "blockIndex": 0,
+    "infoHash": "0x809e83462eabcd8a04c3943382707f32972424dfcde0936cd8daee017807e63d"
+  },
+  "inputSha256": "d711d948a45df4f2626b87fa9d404690b5aecc194a8391f2aa126be782f20a7d",
+  "expectedSha256": "18b682c3099422608f57e63b543238d0829847f0b211cb4f9ed4df84b244cee8"
+}

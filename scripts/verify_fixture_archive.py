@@ -265,6 +265,21 @@ def lean_session(executable: pathlib.Path):
                 process.wait()
 
 
+def request_lean_extraction(process: subprocess.Popen[str], name: str,
+                            path: pathlib.Path, *, content: bool) -> str:
+    """Send one fixture extraction command and require a complete reply."""
+    command = [name, str(path)] + (["content"] if content else [])
+    process.stdin.write(json.dumps(command) + "\n")
+    process.stdin.flush()
+    reply = process.stdout.readline()
+    if not reply.endswith("\n"):
+        raise FixtureError(f"Lean extraction {name}: unterminated reply {reply!r}")
+    reply = reply[:-1]
+    if reply.startswith("error "):
+        raise FixtureError(f"Lean extraction {name}: {reply}")
+    return reply
+
+
 def check_lean(path: pathlib.Path, fixtures: dict[str, Any], executable: pathlib.Path,
                counts: dict[str, int], limit: int | None, content_files=(), *, selection=None):
     """Compare a selected authenticated file set with the actual Lean CLI replies."""
@@ -288,15 +303,7 @@ def _check_lean_source(source: BinaryIO, fixtures: dict[str, Any], executable: p
                 continue
             temporary.write_bytes(raw)
             content = name in content_files
-            command = [name, str(temporary)] + (["content"] if content else [])
-            process.stdin.write(json.dumps(command) + "\n")
-            process.stdin.flush()
-            reply = process.stdout.readline()
-            if not reply.endswith("\n"):
-                raise FixtureError(f"Lean extraction {name}: unterminated reply {reply!r}")
-            reply = reply[:-1]
-            if reply.startswith("error "):
-                raise FixtureError(f"Lean extraction {name}: {reply}")
+            reply = request_lean_extraction(process, name, temporary, content=content)
             if content:
                 expected = {"count": counts[name],
                             "records": expected_content(name, raw, fixtures)}
