@@ -97,8 +97,12 @@ private theorem pairingOutput_toList (accepted : Bool) : (pairingOutput accepted
 
 /-! ## Ordered pairing fold -/
 
+/-- The number of complete 192-byte pairs in an admitted input. -/
 private abbrev count (input : Admitted) := input.val.size / 192
 
+/-- The supplied operations of the pair loop. They are the G1 and G2 point readers, the two
+subgroup predicates, the accumulator identity, the multiplication by one pair contribution and
+the final identity predicate. -/
 private structure Providers (ε P Q Product : Type) where
   decodeG1 : WireField 64 → Except ε P
   decodeG2 : WireField 128 → Except ε Q
@@ -108,6 +112,8 @@ private structure Providers (ε P Q Product : Type) where
   accumulate : Product → Q → P → Product
   equalsOne : Product → Bool
 
+/-- One stage of a pair check. The constructors follow the order in which the pinned source
+reaches the stages. -/
 private inductive Stage where
   | g1
   | g2
@@ -115,12 +121,18 @@ private inductive Stage where
   | subgroupG2
   | pairing
 
+/-- Decidable equality on stages, so that the controls can compare visited prefixes. -/
 private local instance : DecidableEq Stage := fun left right ↦ by
   cases left <;> cases right
   all_goals first | exact isTrue rfl | exact isFalse (fun same ↦ nomatch same)
 
+/-- A visited stage together with the index of its pair. -/
 private abbrev Visit := Nat × Stage
+
+/-- A pair-loop result: a value or an exceptional halt. -/
 private abbrev Read (α : Type) := Except ExceptionalHalt α
+
+/-- A pair-loop result together with the visited stages in order. -/
 private abbrev Checked (α : Type) := Read α × List Visit
 
 /-- Decode G1 and G2, check both subgroups, then multiply the pair contribution.
@@ -138,6 +150,8 @@ private def step {ε P Q Product : Type} (p : Providers ε P Q Product) (product
         else .error .outOfGas
       else .error .outOfGas
 
+/-- `step` for pair index `i` that also records the stages it reaches. A failure records the
+failed stage last, and a success records all five stages. -/
 private def observedStep {ε P Q Product : Type} (p : Providers ε P Q Product) (product : Product)
     (pair : PairFields) (i : Nat) : Checked Product :=
   match p.decodeG1 pair.g1 with
@@ -153,6 +167,7 @@ private def observedStep {ε P Q Product : Type} (p : Providers ε P Q Product) 
         else (.error .outOfGas, [(i, .g1), (i, .g2), (i, .subgroupG1), (i, .subgroupG2)])
       else (.error .outOfGas, [(i, .g1), (i, .g2), (i, .subgroupG1)])
 
+/-- Without its visited stages, `observedStep` is `step`. -/
 private theorem stepErases {ε P Q Product : Type} (p : Providers ε P Q Product) (product : Product)
     (pair : PairFields) (i : Nat) : (observedStep p product pair i).1 = step p product pair := by
   cases first : p.decodeG1 pair.g1 with
@@ -166,6 +181,8 @@ private theorem stepErases {ε P Q Product : Type} (p : Providers ε P Q Product
       | false => rfl
       | true => cases p.subgroupG2 point₂ <;> rfl
 
+/-- Run `observedStep` over the given pair indices from `init`. The fold stops at the first
+failure and concatenates the stages that each reached pair visits. -/
 private def observedFold {ε P Q Product : Type} (p : Providers ε P Q Product) (input : Admitted) :
     List (Fin (count input)) → Product → Checked Product
   | [], init => (.ok init, [])
@@ -176,9 +193,12 @@ private def observedFold {ε P Q Product : Type} (p : Providers ε P Q Product) 
       let (reply, rest) := observedFold p input later next
       (reply, reached ++ rest)
 
-private theorem observedFoldErases {ε P Q Product : Type} (p : Providers ε P Q Product) (input : Admitted)
-    (indices : List (Fin (count input))) (init : Product) :
-    (observedFold p input indices init).1 = indices.foldlM (fun product i ↦ step p product (pairFields input i)) init := by
+/-- Without its visited stages, `observedFold` is the monadic left fold of `step` over the same
+indices. -/
+private theorem observedFoldErases {ε P Q Product : Type} (p : Providers ε P Q Product)
+    (input : Admitted) (indices : List (Fin (count input))) (init : Product) :
+    (observedFold p input indices init).1 =
+      indices.foldlM (fun product i ↦ step p product (pairFields input i)) init := by
   induction indices generalizing init with
   | nil => rfl
   | cons i later ih =>
@@ -188,8 +208,10 @@ private theorem observedFoldErases {ε P Q Product : Type} (p : Providers ε P Q
     · rfl
     · exact ih product
 
-private theorem observedFoldAppend {ε P Q Product : Type} (p : Providers ε P Q Product) (input : Admitted)
-    (prior later : List (Fin (count input))) (init : Product) :
+/-- The fold over `prior ++ later` folds `prior` first. A failure in `prior` is the result.
+Otherwise the fold continues over `later` from the reached product and appends its stages. -/
+private theorem observedFoldAppend {ε P Q Product : Type} (p : Providers ε P Q Product)
+    (input : Admitted) (prior later : List (Fin (count input))) (init : Product) :
     observedFold p input (prior ++ later) init =
       match observedFold p input prior init with
       | (.error failure, atFailure) => (.error failure, atFailure)
@@ -214,28 +236,41 @@ private theorem observedFoldAppend {ε P Q Product : Type} (p : Providers ε P Q
           cases observedFold p input later value
           simp only [List.append_assoc]
 
-private theorem firstPairFailure {ε P Q Product : Type} (p : Providers ε P Q Product) (input : Admitted)
-    (prior later : List (Fin (count input))) (i : Fin (count input)) (init product : Product)
-    (failure : ExceptionalHalt) (earlierEvents events : List Visit)
+/-- Suppose that the fold over `prior` reaches `product` and that pair `i` then fails. Then the
+fold over `prior ++ i :: later` returns that failure. Its visited stages are those of `prior`
+followed by those of pair `i`, and no pair of `later` is visited. -/
+private theorem firstPairFailure {ε P Q Product : Type} (p : Providers ε P Q Product)
+    (input : Admitted) (prior later : List (Fin (count input))) (i : Fin (count input))
+    (init product : Product) (failure : ExceptionalHalt) (earlierEvents events : List Visit)
     (reached : observedFold p input prior init = (.ok product, earlierEvents))
     (failed : observedStep p product (pairFields input i) i.val = (.error failure, events)) :
-    observedFold p input (prior ++ i :: later) init = (.error failure, earlierEvents ++ events) := by
+    observedFold p input (prior ++ i :: later) init =
+      (.error failure, earlierEvents ++ events) := by
   rw [observedFoldAppend, reached]
   simp only [observedFold, failed]
 
-private def foldPairs {ε P Q Product : Type} (p : Providers ε P Q Product) (input : Admitted) : Read Product :=
+/-- Check every admitted pair in index order, starting from the accumulator identity. -/
+private def foldPairs {ε P Q Product : Type} (p : Providers ε P Q Product) (input : Admitted) :
+    Read Product :=
   Fin.foldlM (count input) (fun product i ↦ step p product (pairFields input i)) p.one
 
-private theorem foldPairsModel {ε P Q Product : Type} (p : Providers ε P Q Product) (input : Admitted) :
+/-- Without its visited stages, the observed fold over all pair indices is `foldPairs`. -/
+private theorem foldPairsModel {ε P Q Product : Type} (p : Providers ε P Q Product)
+    (input : Admitted) :
     (observedFold p input (List.finRange (count input)) p.one).1 = foldPairs p input := by
   rw [foldPairs, Fin.foldlM_eq_foldlM_finRange]
   exact observedFoldErases p input _ _
 
+/-- Map a pair-loop result to a precompile result. A halt passes through. A product gives the
+paid meter and the Boolean word of `isOne`. -/
 private def complete {Product : Type} (paid : GasMeter) (isOne : Product → Bool) :
     Read Product → PrecompileResult
   | .error failure => .halt failure
   | .ok product => .ok paid (pairingOutput (isOne product))
 
+/-- The pairing check with supplied providers. Charge for and admit the input. With no pairs,
+return the paid one word. Otherwise fold every pair and encode whether the product is one.
+EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/alt_bn128.py:206–237`. -/
 private def route {ε P Q Product : Type} (p : Providers ε P Q Product) (cfg : VmConfig)
     (data : Bytes) (entry : GasMeter) : PrecompileResult :=
   match prepare cfg data entry with
@@ -244,6 +279,8 @@ private def route {ε P Q Product : Type} (p : Providers ε P Q Product) (cfg : 
     if count input = 0 then .ok paid (pairingOutput true)
     else complete paid p.equalsOne (foldPairs p input)
 
+/-- `route` that also returns the stages that the pair fold visits. A rejected input and an
+input with no pairs visit no stage. -/
 private def observedRoute {ε P Q Product : Type} (p : Providers ε P Q Product) (cfg : VmConfig)
     (data : Bytes) (entry : GasMeter) : PrecompileResult × List Visit :=
   match prepare cfg data entry with
@@ -254,8 +291,10 @@ private def observedRoute {ε P Q Product : Type} (p : Providers ε P Q Product)
       let (reply, visits) := observedFold p input (List.finRange (count input)) p.one
       (complete paid p.equalsOne reply, visits)
 
-private theorem routeRefinesOrdered {ε P Q Product : Type} (p : Providers ε P Q Product) (cfg : VmConfig)
-    (data : Bytes) (entry : GasMeter) : (observedRoute p cfg data entry).1 = route p cfg data entry := by
+/-- Without its visited stages, `observedRoute` is `route`. -/
+private theorem routeRefinesOrdered {ε P Q Product : Type} (p : Providers ε P Q Product)
+    (cfg : VmConfig) (data : Bytes) (entry : GasMeter) :
+    (observedRoute p cfg data entry).1 = route p cfg data entry := by
   cases admitted : prepare cfg data entry with
   | error failure => simp only [observedRoute, route, admitted]
   | ok returned =>
@@ -263,19 +302,25 @@ private theorem routeRefinesOrdered {ε P Q Product : Type} (p : Providers ε P 
     simp only [observedRoute, route, admitted]
     split
     · rfl
-    · change complete paid p.equalsOne (observedFold p input (List.finRange (count input)) p.one).1 = _
+    · change complete paid p.equalsOne
+          (observedFold p input (List.finRange (count input)) p.one).1 = _
       rw [foldPairsModel]
 
+/-- The quote for an empty input is the base price. -/
 private theorem quoteEmpty (base perPoint : Nat) :
     quote base perPoint Bytes.empty.size = base := by
   change perPoint * 0 + base = base
   simp only [Nat.mul_zero, Nat.zero_add]
 
+/-- For any providers and at least the base price, the empty input returns the one word. It
+debits only the base price from the meter and visits no stage. -/
 private theorem routeEmpty {ε P Q Product : Type} (p : Providers ε P Q Product) (cfg : VmConfig)
     (entry : GasMeter) (paid : cfg.costs.precompileEcPairingBase ≤ entry.gasLeft) :
     observedRoute p cfg Bytes.empty entry =
-      (.ok { entry with gasLeft := entry.gasLeft - cfg.costs.precompileEcPairingBase } (pairingOutput true), []) := by
-  let price := quote cfg.costs.precompileEcPairingBase cfg.costs.precompileEcPairingPerPoint Bytes.empty.size
+      (.ok { entry with gasLeft := entry.gasLeft - cfg.costs.precompileEcPairingBase }
+        (pairingOutput true), []) := by
+  let price :=
+    quote cfg.costs.precompileEcPairingBase cfg.costs.precompileEcPairingPerPoint Bytes.empty.size
   have enough : price ≤ entry.gasLeft := by simpa only [price, quoteEmpty] using paid
   let admissible : Admitted := ⟨Bytes.empty, by decide⟩
   have admitted : prepare cfg Bytes.empty entry =
@@ -340,7 +385,11 @@ private theorem sentinel_size : sentinel.size = 384 := by
 
 #guard (pairingOutput false).toList == List.replicate 32 0
 
-private def testPoint (rejectSecond : Bool) : Providers Unit UInt8 UInt8 (List (UInt8 × UInt8)) where
+/-- Control helper: test providers whose readers return the first byte of each field and whose
+accumulator lists each pair as its G1 and G2 bytes. With `rejectSecond`, the G2 reader rejects a
+field that starts with 191. -/
+private def testPoint (rejectSecond : Bool) :
+    Providers Unit UInt8 UInt8 (List (UInt8 × UInt8)) where
   decodeG1 field := .ok (field.val.toList.headD 0)
   decodeG2 field :=
     let byte := field.val.toList.headD 0

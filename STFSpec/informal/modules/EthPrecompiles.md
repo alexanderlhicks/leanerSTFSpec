@@ -489,9 +489,10 @@ check both exact pair windows on two consecutive pairs and the 32-byte zero and
 one words. The out-of-tree pinned comparison checks the same charge and width
 stages, meters and bytes using the actual Amsterdam fields and a 7/11 tariff.
 Same-module fold controls also check the two indexed pairs and the exact
-visited prefix when the second pair fails G2 decoding. The pinned ordered
-comparison covers the empty result, both Boolean words, each reached decode
-and subgroup failure, and a later failure after a first non-one contribution.
+visited prefix when the second pair fails G2 decoding. An out-of-tree pinned
+ordered comparison covers the empty result, both Boolean words, each reached
+decode and subgroup failure, and a later failure after a first non-one
+contribution. The repository does not commit these comparisons.
 
 **Standalone BLS12-381 G1 map controls.**
 `STFSpec/Conformance/Precompiles/BlsAddControls.lean` checks both wrong
@@ -978,11 +979,12 @@ returns the complete meter with only the quoted execution debit and the
 original bytes. `pairFields_toList` gives the complete windows for each admitted
 index. `pairingOutput_toList` gives 31 leading zero bytes and the Boolean byte,
 and `pairingOutput_size` gives size 32. The ordered observation records both
-decodes, both subgroup tests and the pair multiplication in that order. `routeRefinesOrdered` projects its complete
-result to the executable finite fold. `firstPairFailure` gives the exact reached
-prefix and stops at the failed stage. `routeEmpty` gives the paid one word
-without consulting the supplied final predicate. Concrete subgroup, pairing
-and installed-entry laws remain open.
+decodes, both subgroup tests and the pair multiplication in that order.
+`routeRefinesOrdered` projects its complete result to the executable finite
+fold. `firstPairFailure` gives the exact reached prefix and stops at the
+failed stage. `routeEmpty` gives the paid one word without consulting the
+supplied final predicate. Concrete subgroup, pairing and installed-entry laws
+remain open.
 
 **Supplied standalone G1 map laws.** `bls12MapFpToG1` specializes the
 private stage to the named EthCurve canonical G1 bridge. Its private
