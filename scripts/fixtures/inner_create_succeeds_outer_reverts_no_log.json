@@ -1,0 +1,10 @@
+{
+  "id": {
+    "file": "blockchain_tests/for_amsterdam/amsterdam/eip7708_eth_transfer_logs/transfer_logs/inner_create_succeeds_outer_reverts_no_log.json",
+    "testId": "tests/amsterdam/eip7708_eth_transfer_logs/test_transfer_logs.py::test_inner_create_succeeds_outer_reverts_no_log[fork_Amsterdam-create_opcode_CREATE-blockchain_test_from_state_test]",
+    "blockIndex": 0,
+    "infoHash": "0x52d109987678972226d241bcac8d30a4eab979f8f2cc096d2b1c84ef39a893cb"
+  },
+  "inputSha256": "c934ef939f7043ffb3f75e6fd9c6123159885beebd95a27c51c55730cc484a84",
+  "expectedSha256": "d1a4e8ca70f182b1131913b5e65eb64f5643994abce950fea6443a24e8e165e1"
+}

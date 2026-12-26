@@ -1,0 +1,10 @@
+{
+  "id": {
+    "file": "blockchain_tests/for_amsterdam/amsterdam/eip7708_eth_transfer_logs/transfer_logs/nested_calls_log_order.json",
+    "testId": "tests/amsterdam/eip7708_eth_transfer_logs/test_transfer_logs.py::test_nested_calls_log_order[fork_Amsterdam-blockchain_test_from_state_test-depth_3]",
+    "blockIndex": 0,
+    "infoHash": "0x245a39087f605a8cfb673c8b40b5204b720a6b7e7f9dff8a9c6f634da5a30421"
+  },
+  "inputSha256": "dceb35eddeeddba03a82e2ab7753d131cdf400d6be011bb765a1561883847422",
+  "expectedSha256": "95e877c2da88d1154fb4d25c51a6175de42868bcea0608df62f0b5124edb82e5"
+}
