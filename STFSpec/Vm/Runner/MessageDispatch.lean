@@ -4710,4 +4710,317 @@ private def checkPushFallback : Bool := Id.run do
 
 end CertifiedPushOverrides
 
+section CertifiedFixedStackOverrides
+
+open STFSpec.Vm.Instructions (Handler Ops opImplementation dupN dupN_run_oog dupN_run_underflow
+  dupN_run_overflow dupN_run_success swapN swapN_run_oog swapN_run_underflow swapN_run_success)
+
+/-- A fixed stack opcode. `dup ordinal` is DUP1–DUP16 with zero-based ordinal, and
+`swap ordinal` is SWAP1–SWAP16, which exchanges the top with depth `ordinal.val + 1`. -/
+private inductive FixedStackOp where
+  | dup (ordinal : Fin 16)
+  | swap (ordinal : Fin 16)
+
+/-- Select the fixed DUP or SWAP depth from its opcode byte. -/
+private def fixedStackOp (op : Ops) : Option FixedStackOp :=
+  let byte := op.toByte.toNat
+  if inDup : 0x80 ≤ byte ∧ byte < 0x90 then
+    some (.dup ⟨byte - 0x80, by omega⟩)
+  else if inSwap : 0x90 ≤ byte ∧ byte < 0xa0 then
+    some (.swap ⟨byte - 0x90, by omega⟩)
+  else none
+
+/-- The configured DUP or SWAP tariff of the selected family. -/
+private def fixedStackPrice (ctx : FrameCtx) : FixedStackOp → Nat
+  | .dup _ => ctx.config.costs.opcodeDup
+  | .swap _ => ctx.config.costs.opcodeSwap
+
+/-- The EthVmInstructions handler `dupN` or `swapN` for the selected opcode. -/
+private def fixedStackHandler {m : Type → Type} [Monad m] : FixedStackOp → Handler m
+  | .dup ordinal => dupN ordinal
+  | .swap ordinal => swapN ordinal
+
+/-- A selected fixed stack opcode runs the same action as its `fixedStackHandler`. -/
+private theorem fixedStackOp_action {m : Type → Type} [Monad m] [KeccakQuery m]
+    (op : Ops) (selected : FixedStackOp) (ctx : FrameCtx) (opening : Frame)
+    (found : fixedStackOp op = some selected) :
+    opImplementation (m := m) op ctx opening = fixedStackHandler selected ctx opening := by
+  cases op <;>
+    first
+    | contradiction
+    | change some _ = some selected at found
+      have same := Option.some.inj found
+      subst selected
+      rfl
+
+/-- The stack edit after payment. DUP copies the word at the zero-based ordinal onto the
+top, and SWAP exchanges the top with depth `ordinal.val + 1`. A missing operand reports
+underflow, and a DUP onto a full stack reports overflow. -/
+private def fixedStackEdit (stack : Stack) : FixedStackOp → Except ExceptionalHalt Stack
+  | .dup ordinal =>
+    match stack.peek? ordinal.val with
+    | none => .error .stackUnderflow
+    | some word => stack.push word
+  | .swap ordinal =>
+    match stack.swap? 0 (ordinal.val + 1) with
+    | none => .error .stackUnderflow
+    | some swapped => .ok swapped
+
+/-- Fixed DUP and SWAP pay before inspecting the required stack depth. -/
+private def certifiedFixedStack (ctx : FrameCtx) (opening : Frame) (selected : FixedStackOp) :
+    {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  match charged : chargeGas opening.gasMeter (fixedStackPrice ctx selected) with
+  | .error fault => ⟨.halt opening fault, ⟨rfl, rfl⟩⟩
+  | .ok meter =>
+    have same := (certifiedPushCharge _ _ _ charged).2
+    have baseline := congrArg GasMeter.stateGasBaseline same
+    have committed := congrArg GasMeter.stateGasCommittedSpill same
+    let paid := { opening with gasMeter := meter }
+    match fixedStackEdit opening.stack selected with
+    | .error fault => ⟨.halt paid fault, ⟨baseline, committed⟩⟩
+    | .ok stack => ⟨.continue { paid with pc := opening.pc + 1, stack }, ⟨baseline, committed⟩⟩
+
+/-- DUP reports underflow when the stack holds at most `ordinal.val` words. -/
+private theorem fixedDupUnderflow (s : Stack) (ordinal : Fin 16) (short : s.size ≤ ordinal.val) :
+    fixedStackEdit s (.dup ordinal) = .error .stackUnderflow := by
+  have missing : s.peek? ordinal.val = none := by
+    rw [Stack.peek?_eq_getElem?, List.getElem?_eq_none_iff, ← Stack.size_eq_length_toList]
+    exact short
+  simp only [fixedStackEdit, missing]
+
+/-- With enough gas, the producer charges the tariff and applies `fixedStackEdit`. A stack
+fault halts the paid frame at the opening PC and stack, and success advances the PC by one. -/
+private theorem certifiedFixedStack_paid (ctx : FrameCtx) (opening : Frame)
+    (selected : FixedStackOp)
+    (enough : fixedStackPrice ctx selected ≤ opening.gasMeter.gasLeft) :
+    (certifiedFixedStack ctx opening selected).val =
+      let paid := { opening with gasMeter := { opening.gasMeter with
+        gasLeft := opening.gasMeter.gasLeft - fixedStackPrice ctx selected } }
+      match fixedStackEdit opening.stack selected with
+      | .error fault => .halt paid fault
+      | .ok stack => .continue { paid with pc := opening.pc + 1, stack } := by
+  unfold certifiedFixedStack
+  split
+  · rename_i fault charged
+    have denied := ((chargeGas_eq_error_iff _ _ _).mp charged).1
+    omega
+  · rename_i meter charged
+    have same := (certifiedPushCharge _ _ _ charged).2
+    subst meter
+    cases fixedStackEdit opening.stack selected <;> rfl
+
+/-- Gas shortage halts the opening frame with out of gas before any stack check. -/
+private theorem certifiedFixedStack_denied (ctx : FrameCtx) (opening : Frame)
+    (selected : FixedStackOp)
+    (short : opening.gasMeter.gasLeft < fixedStackPrice ctx selected) :
+    (certifiedFixedStack ctx opening selected).val = .halt opening .outOfGas := by
+  unfold certifiedFixedStack
+  split
+  · rename_i fault charged
+    have same := ((chargeGas_eq_error_iff _ _ _).mp charged).2
+    subst fault
+    rfl
+  · rename_i meter charged
+    have enough := (certifiedPushCharge _ _ _ charged).1
+    omega
+
+/-- The pure producer, with its proof erased, is the `fixedStackHandler` action. -/
+private theorem certifiedFixedStack_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening : Frame) (selected : FixedStackOp) :
+    Subtype.val <$> (pure (certifiedFixedStack ctx opening selected) : VmM m _) =
+      fixedStackHandler selected ctx opening := by
+  rw [map_pure]
+  funext world
+  change pure (Except.ok ((certifiedFixedStack ctx opening selected).val, world)) =
+    ((fixedStackHandler selected ctx opening).run world).run
+  by_cases enough : fixedStackPrice ctx selected ≤ opening.gasMeter.gasLeft
+  · rw [certifiedFixedStack_paid ctx opening selected enough]
+    cases selected with
+    | dup ordinal =>
+      simp only [fixedStackHandler, fixedStackPrice]
+      by_cases short : opening.stack.size ≤ ordinal.val
+      · rw [dupN_run_underflow ordinal ctx opening world enough short, fixedDupUnderflow _ _ short]
+      · by_cases full : opening.stack.size = 1024
+        · rw [dupN_run_overflow ordinal ctx opening world enough full]
+          simp only [fixedStackEdit]
+          cases peeked : opening.stack.peek? ordinal.val with
+          | none =>
+            have missing := peeked
+            rw [Stack.peek?_eq_getElem?, List.getElem?_eq_none_iff,
+              ← Stack.size_eq_length_toList] at missing
+            exact False.elim (short missing)
+          | some word =>
+            have rejected :=
+              (Stack.push_eq_error_iff opening.stack word .stackOverflow).mpr ⟨full, rfl⟩
+            simp only [rejected]
+        · have valid := Stack.size_le opening.stack
+          have space : opening.stack.size < 1024 := by omega
+          obtain ⟨word, stack, peeked, pushed, _, reached⟩ :=
+            dupN_run_success ordinal ctx opening world enough (Nat.lt_of_not_ge short) space
+          rw [reached]
+          simp only [fixedStackEdit, peeked, pushed]
+    | swap ordinal =>
+      simp only [fixedStackHandler, fixedStackPrice]
+      by_cases short : opening.stack.size ≤ ordinal.val + 1
+      · have missing :=
+          (Stack.swap?_eq_none_iff opening.stack 0 (ordinal.val + 1)).mpr (Or.inr short)
+        rw [swapN_run_underflow ordinal ctx opening world enough short]
+        simp only [fixedStackEdit, missing]
+      · obtain ⟨stack, _, _, swapped, _, _, _, _, reached⟩ :=
+          swapN_run_success ordinal ctx opening world enough (Nat.lt_of_not_ge short)
+        rw [reached]
+        simp only [fixedStackEdit, swapped]
+  · have short := Nat.lt_of_not_ge enough
+    rw [certifiedFixedStack_denied ctx opening selected short]
+    cases selected with
+    | dup ordinal => exact (dupN_run_oog ordinal ctx opening world short).symm
+    | swap ordinal => exact (swapN_run_oog ordinal ctx opening world short).symm
+
+/-- Add fixed DUP and SWAP to the existing owner-local overrides. -/
+private def fixedStackOpcodeOverrides {m : Type → Type} [Monad m] :
+    PartialCertifiedInstruction m :=
+  fun op ctx opening ↦
+    match fixedStackOp op with
+    | some selected => some (pure (certifiedFixedStack ctx opening selected))
+    | none => pushOpcodeOverrides op ctx opening
+
+/-- The fixed stack selector covers the PUSH selector domain and bytes `0x80`–`0x9f`. -/
+private theorem fixedStackOpcodeOverrideDomain {m : Type → Type} [Monad m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    (fixedStackOpcodeOverrides (m := m) op ctx opening).isSome =
+      ((pushOpcodeOverrides (m := m) op ctx opening).isSome ||
+        (decide (0x80 ≤ op.toByte.toNat) && decide (op.toByte.toNat < 0xa0))) := by
+  cases op <;> rfl
+
+/-- Every action the fixed stack selector returns erases to `opImplementation`. -/
+private theorem fixedStackOpcodeOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame)
+    (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
+    (found : fixedStackOpcodeOverrides op ctx opening = some action) :
+    Subtype.val <$> action = opImplementation op ctx opening := by
+  cases selected : fixedStackOp op with
+  | none =>
+    exact pushOpcodeOverrides_erases op ctx opening action
+      (by simpa only [fixedStackOpcodeOverrides, selected] using found)
+  | some chosen =>
+    simp only [fixedStackOpcodeOverrides, selected, Option.some.injEq] at found
+    rw [← found, certifiedFixedStack_erases, fixedStackOp_action op chosen ctx opening selected]
+
+/-- With a fallback that erases to `opImplementation` outside the selector, the certified
+fetch erases to the raw `step`. -/
+private theorem fixedStackOpcodeFetchErases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m]
+    (fallback : CertifiedInstruction m)
+    (otherwise : ∀ op ctx opening, fixedStackOpcodeOverrides (m := m) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> fetchCertifiedOpcode
+      (overrideCertifiedInstruction fixedStackOpcodeOverrides fallback) ctx opening =
+      step ctx opening :=
+  fetchCertifiedOpcode_erases _
+    (overrideCertifiedInstruction_erases fixedStackOpcodeOverrides fallback
+      fixedStackOpcodeOverrides_erases otherwise)
+    ctx opening
+
+/-- In `StateM`, the raw `step` returns the certified fetch's reply with the opcode erased,
+the same reached world and the same reached state. -/
+private theorem fixedStackOpcodeFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
+    (fallback : CertifiedInstruction (StateM σ))
+    (otherwise : ∀ op ctx opening,
+      fixedStackOpcodeOverrides (m := StateM σ) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
+    (((step ctx opening).run world).run).run cache =
+      let (reply, reachedCache) := ((((fetchCertifiedOpcode
+        (overrideCertifiedInstruction fixedStackOpcodeOverrides fallback) ctx opening).run
+          world).run).run cache)
+      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld),
+        reachedCache) := by
+  have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) ↦
+    (((action.run world).run).run cache))
+    (fixedStackOpcodeFetchErases fallback otherwise ctx opening)
+  simp only [StateT.run_map, ExceptT.run_map] at run
+  exact run.symm
+
+/-- Control helper: every keccak query in `Probe` returns the empty code hash. -/
+private local instance : KeccakQuery Probe where
+  keccak _ := pure HashConsts.literals.emptyCodeHash
+
+/-- Control helper: tag a continuing frame 0 and an out-of-gas, underflow or overflow halt
+1, 2 or 3, with the frame observations. Any other result returns no observation. -/
+private def fixedStackTestModel {ctx : FrameCtx} (result : StepResult ctx) :=
+  match result with
+  | .continue frame => some (0, jumpTestFrameModel frame)
+  | .halt frame .outOfGas => some (1, jumpTestFrameModel frame)
+  | .halt frame .stackUnderflow => some (2, jumpTestFrameModel frame)
+  | .halt frame .stackOverflow => some (3, jumpTestFrameModel frame)
+  | _ => none
+
+/-- Control helper: run `byte` at PC 1 on `words` with DUP price 3 and SWAP price 7. Check
+that the certified fetch and the raw step both reach the tagged frame with `reachedPc`,
+`remaining` gas and stack `wanted`. Both must leave the selected world fields and the outer
+state unchanged. -/
+private def checkFixedStackFetch (byte : UInt8) (gas : Nat) (words : List Nat)
+    (tag reachedPc remaining : Nat) (wanted : List Nat) : Bool := Id.run do
+  let base := pushTestContext [0x00, byte]
+  let ctx := { base with config.costs.opcodeDup := 3, config.costs.opcodeSwap := 7 }
+  let opening := { jumpTestFrame gas (pushTestStack words) with pc := 1 }
+  let target := { jumpTestFrame remaining (pushTestStack wanted) with pc := reachedPc }
+  let world := testInitial 20
+  let cache := [([0xff], meterFields opening.gasMeter)]
+  let certified := fetchCertifiedOpcode
+    (overrideCertifiedInstruction fixedStackOpcodeOverrides (overrideProbe true))
+  let (reply, reachedCache) := (((certified ctx opening).run world).run).run cache
+  let (raw, rawCache) := (((step ctx opening).run world).run).run cache
+  match reply, raw with
+  | .ok (selected, after), .ok (result, rawWorld) =>
+    let expected := some (tag, jumpTestFrameModel target)
+    fixedStackTestModel (eraseOpcode selected) == expected &&
+      fixedStackTestModel result == expected &&
+      jumpTestWorldModel after == jumpTestWorldModel world &&
+      jumpTestWorldModel rawWorld == jumpTestWorldModel world &&
+      reachedCache == cache && rawCache == cache
+  | _, _ => false
+
+#guard (List.range 16).all fun index ↦
+  let words := (List.range 17).map (· + 1)
+  checkFixedStackFetch (UInt8.ofNat (0x80 + index)) 5 words 0 2 2 ((index + 1) :: words)
+#guard (List.range 16).all fun index ↦
+  let words := (List.range 17).map (· + 1)
+  let swapped := (words.set 0 (index + 2)).set (index + 1) 1
+  checkFixedStackFetch (UInt8.ofNat (0x90 + index)) 9 words 0 2 2 swapped
+#guard checkFixedStackFetch 0x8f 2 [] 1 1 2 []
+#guard checkFixedStackFetch 0x8f 3 [1, 2] 2 1 0 [1, 2]
+#guard checkFixedStackFetch 0x9f 6 [] 1 1 6 []
+#guard checkFixedStackFetch 0x9f 7 [1, 2] 2 1 0 [1, 2]
+#guard checkFixedStackFetch 0x80 4 (List.replicate 1024 19) 3 1 1 (List.replicate 1024 19)
+#guard checkFixedStackFetch 0x90 8 (1 :: 2 :: List.replicate 1022 19) 0 2 1
+  (2 :: 1 :: List.replicate 1022 19)
+#guard checkFixedStackFetch 0x5f 6 [1] 0 2 1 [0, 1]
+
+/-- Control helper: an opcode outside the fixed stack and inherited selectors reaches the
+supplied fallback once. Its success returns the probe's STOP and keeps the selected world
+fields, and its typed fault propagates with the same recorded action. -/
+private def checkFixedStackDelegation : Bool := Id.run do
+  let ctx := jumpTestContext 0x3b
+  let opening := jumpTestFrame 19 Stack.empty
+  let initial := testInitial 20
+  let run (fault : Bool) := fetchCertifiedOpcode
+    (overrideCertifiedInstruction fixedStackOpcodeOverrides (overrideProbe fault))
+  let cache := [([0xff], meterFields opening.gasMeter)]
+  let reached := cache ++ [([0, 0], meterFields opening.gasMeter)]
+  let (success, successCache) := ((((run false) ctx opening).run initial).run).run cache
+  let (failure, failureCache) := ((((run true) ctx opening).run initial).run).run cache
+  match success, failure with
+  | .ok (selected, after), .error (.u256Overflow .refundCounter) =>
+    jumpTestStepModel (eraseOpcode selected) == some (4, jumpTestFrameModel opening, [0x3b]) &&
+      jumpTestWorldModel after == jumpTestWorldModel initial &&
+      successCache == reached && failureCache == reached
+  | _, _ => false
+
+#guard checkFixedStackDelegation
+
+end CertifiedFixedStackOverrides
+
 end STFSpec.Vm.Runner.Internal
