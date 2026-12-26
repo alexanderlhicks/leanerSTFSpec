@@ -1391,9 +1391,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   alongside the three fixed pricing helpers and their minimum law. The separate
   public `powMod` of EthField R7 remains open. The 18 address
   identifiers, three PointEvaluation constants and the admitted-input and
-  success-output wire helpers are supplied (§§3–5). The PointEvaluation action
-  still needs the raw length check, payment, versioned-hash comparison and
-  verifier. Normal forms, active-set selection, table installation, runner
+  success-output wire helpers are supplied (§§3–5). The private PointEvaluation
+  route supplies the checked width, payment, versioned-hash comparison, typed
+  result projection and meter certificate (§§3–5 and 7). The concrete verifier,
+  remaining normal forms, active-set selection, table installation, runner
   settlement and guest integration remain open. The 917-source and 926
   interpreted/native Kzg comparisons and the standalone controls leave the host,
   security and resource gates open.
@@ -1405,6 +1406,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   table installation. The private `WireField` duplicates the one in
   `STFSpec/Precompiles/PointEvaluationWire.lean`, and a shared owner remains
   open.
+
+- **Standalone BLS12-381 pairing:** The paid wire, exact slice and meter
+  stage is supplied with a caller-provided fold. The actual predicate,
+  unconditional admitted-domain correspondence and installed table
+  entry remain open.
 
 - **Standalone BLS12-381 MSM composition (Q136):** The standalone
   entries and complete source-fold equations are supplied (§§3–7).
@@ -1984,6 +1990,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **R9 tooling consolidation and report schema.** Authentication, strict JSON/path validation and pin-selected paired-byte validation remain shared in `scripts/fixture_archive.py`; `check_reference.fixture_stats` and `verify_fixture_archive.verify_archive` still traverse and count separately because the latter also verifies metadata links and emits record identities. EthConformance owns a follow-up to factor one record/count traversal and stabilize the host report schema, preserving metadata checks, pin field names, deterministic selection and extraction-only scope. The current duplicate traversal is retained for this PR, not declared consolidated or covered by a new policy exception.
 - **Source provenance and extraction cost.** The verification CLI authenticates one private snapshot. It rewinds the same open snapshot for the optional Lean scan, which starts after metadata and count checks. The standalone host and Lean checks each authenticate their input archive. Keep `verify_fixture_archive.source_provenance` for now. Its tracked-content manifest detects hidden content, mode and kind changes independently of Git index flags and makes the source digest recomputable. The digest covers all tracked worktree files. It is evidence of inputs, not of binary correspondence. EthConformance owns the follow-up to replace the `source_provenance` manifest with a smaller and equally reproducible schema, reduce duplicated selection lists and measure report size and I/O costs. Preserve the binding between the archive digest and parsed bytes, and retain the hidden-edit regressions. This retention claims neither a D18 approval nor a guest cost result.
+- **Selected fixture execution.** The early CALL and four transfer-log selectors check extraction at the pin (§4). Maintained guest execution and proof replay for those fixtures remain open.
 
 - **Engine result/error adapter.** R4 catches only EELS `InvalidBlock` (`execution_engine/new_payload.py:152–153`); `InvalidTransaction` has a separate base class (`src/ethereum/exceptions.py:13,25`). The informal `Bool × FullChain` result in §5 cannot yet express all propagated payload faults or `InternalError`. Expand its checked adapter and exception mapping before implementation; internal failures must be spec-bug verdicts, and other faults must retain the pinned handler behaviour rather than all becoming `false`.
 

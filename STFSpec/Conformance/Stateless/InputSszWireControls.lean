@@ -7542,4 +7542,44 @@ private def bodyFailed (body : ByteArray) : Bool :=
 #guard decodeMatches input45 wire45
 #guard decodeMatches input47 wire47
 
+/-- Prefix the schema ID to the bytes `raw` and admit them with `decodeAdmittedInput`.
+The result is true when the hash tree root of the admitted request equals the hex
+string `expected`, the chain ID equals `chainId`, and the witness has the state, code
+and header counts in `witnessCounts`. A list entry above 255 or a decode error gives
+false. -/
+private def requestRootMatches (raw : List Nat) (expected : String) (chainId : Nat)
+    (witnessCounts : Nat × Nat × Nat) : Bool :=
+  match Payload.bytes? raw with
+  | none => false
+  | some body =>
+    match decodeAdmittedInput (schemaIdBytes ++ body) with
+    | .error _ => false
+    | .ok admitted =>
+      let requestSchema := NewPayloadRequest.instSszSchema
+      let request := admitted.val.newPayloadRequest
+      let root := Hash32.ofBytes32
+        (Ssz.hashTreeRoot requestSchema.type (requestSchema.toValue request) admitted.property)
+      let witness := admitted.val.witness
+      root.toBytes.toList == hex expected && admitted.val.chainId.toNat == chainId &&
+        (witness.state.size, witness.codes.size, witness.headers.size) == witnessCounts
+
+/-- Retain both offsets and the complete `wire40` request. Replace the chain ID and
+take the witness bytes from `wire20`. The request occupies 2372 bytes after the
+16-byte outer head, and the witness starts at byte 620 in `wire20`. -/
+private def wire40OtherContext : List Nat :=
+  wire40.take 8 ++ [17, 0, 0, 0, 0, 0, 0, 0] ++ (wire40.drop 16).take 2372 ++ wire20.drop 620
+
+/-- The request root that pinned EELS computes for `wire40`. The `wire40` and
+`wire40OtherContext` guards both expect it. -/
+private def unequalRequestsRoot : String :=
+  "64c741ff8f4ef70b501a5874dc0676492220f08235ebd7f84e4929867e17b21b"
+
+/- Full roots from `stateless.py:210–216` after the pinned Amsterdam byte decoder. -/
+#guard requestRootMatches wire0
+  "583ba58980ecdff001613fee9d024ff64bde15dfa5d065f35f7c893dde2e3102" 0 (0, 0, 0)
+#guard requestRootMatches wire32
+  "b852876d0367e04dba02de4bfe3c855c3e82ea1bab45f3d5565b460285287f58" 0 (0, 0, 0)
+#guard requestRootMatches wire40 unequalRequestsRoot 0 (0, 0, 0)
+#guard requestRootMatches wire40OtherContext unequalRequestsRoot 17 (3, 2, 3)
+
 end STFSpec.Conformance.Stateless.InputSszWireControls

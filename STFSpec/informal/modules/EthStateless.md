@@ -747,10 +747,16 @@ The repository does not commit these controls.
 
 A `#guard` in `STFSpec/Stateless/PayloadHeader.lean` passes the maximum U64
 gas limit with an empty transaction array and checks the exact indexed
-rejection for an empty transaction wire. The whole-action erasure law
-`executePreparedPayloadGasWidth_erases` in the same file also covers both
-checked error layers and the effects of the preparation and supplied block
-action.
+rejection for an empty transaction wire. Three same-module guards check that
+a bad block hash precedes a competing unsupported envelope, and that a valid
+hash reaches an unindexed versioned-hash mismatch. The accepted max-U64 case
+checks the complete encoded header and ordered query preimage digests. It
+observes the supplied constants, context and pre-state at one block callback
+and retains the callback's typed block error.
+
+The whole-action erasure law `executePreparedPayloadGasWidth_erases` in the same
+file also covers both checked error layers and the effects of the preparation
+and supplied block action.
 
 **Protocol fork metadata controls.**
 `STFSpec/Conformance/Stateless/ProtocolForkCallerProofs.lean` imports the public
@@ -1088,6 +1094,13 @@ tags remain open under Q88. The private `admitted_node_budget` proof covers
 all accepted inputs, including empty or repeated witness members. The complete
 wire controls exercise both cases.
 
+**Registered request-root controls.** `InputSszWireControls.lean` uses
+`decodeAdmittedInput` and the actual `NewPayloadRequest` schema to compare all
+32 R3 root bytes with pinned EELS. The controls reuse the empty input, a
+33-byte block access list, and the five request arrays of lengths one through
+five. A fourth wire carries the same request with a different witness and
+chain ID and checks the same root after admission.
+
 **R3 byte admission controls.** The out-of-tree interface controls and
 a separate projection-law client check 14 pinned controls. Two exercise
 the same early typed decode errors with no reached continuation, and
@@ -1202,15 +1215,24 @@ preimages. Empty databases make no query. A failed node query stops before
 code work, and a failed code query retains the earlier node and code
 observations. The probe does not construct a witness backend.
 
-**Post-header F20 controls (R5).** Out-of-tree controls supply the R4 result.
-They check zero queries for header rejection and an empty header array.
+**Post-header F20 controls (R5).** Same-module guards supply the checked R4
+result. They select the last BPO5 header or reject an empty header array.
+On success they check ordered F20, node and code queries, including repeated
+preimages, plus retention of a truncated RLP preimage in the raw node database.
+The empty header array makes no query. Out-of-tree controls also supply the R4
+result. They check zero queries for header rejection and an empty header array.
 Both selected parent variants retain the chain ID and complete hash array.
 The oracle supplies different answers at repeated preimages. Each run
 retains the four acquired constants and builds both exact databases.
 For every reached oracle failure, the trace ends after the failed query.
 
-**Actual R4 to witness context (R5).** Four out-of-tree authenticated
-archive controls, including two transition cases, compare the selected
+**Actual R4 to witness context (R5).** Same-module guards run the encoded
+BPO5 history through R4 before preparing the witness. The linked case
+checks parent selection, the complete raw header hash inputs and the
+ordered F20 and witness query inputs. A broken link stops after both
+header hashes. A malformed later wire stops before any hash, even when
+the earlier link is broken. Four out-of-tree authenticated archive
+controls, including two transition cases, compare the selected
 parent and root, chain ID, complete header hashes and both databases with
 both pinned Python modes. They check 107 ordered query input and output pairs
 over 17,658 complete preimage bytes, including the four F20 queries in each
@@ -1219,6 +1241,16 @@ history, an empty header array, and adjacency rejection after all its header
 queries. Scripted constants differ from the literal values. Oracle failures
 stop at the reached query during header hashing, constant acquisition, node
 or code construction. The repository does not commit these controls.
+
+**Admitted guest projection controls (R3–R5).** Same-module guards run
+schema-prefixed wires from the pinned host through the byte entry. They
+compare all 43 output bytes for a linked BPO5 history, a supplied payload
+rejection, a malformed header and a short schema prefix. The linked case
+reaches two header hashes, four F20 queries and six database queries before
+the supplied payload action. Header decoding and schema prefix rejection
+reach no query and no payload action. The F14 control returns the internal
+fuel error after the same preparation and payload trace. The payload action
+is supplied for these controls.
 
 **`core` `#guard` cases.**
 - Typical: a minimal valid input (one parent header, empty block, empty witness DB except the root node) → `(root, true, 1, 0x1501)`; the expected root computed independently.
