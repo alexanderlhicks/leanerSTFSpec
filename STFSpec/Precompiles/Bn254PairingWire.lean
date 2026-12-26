@@ -147,46 +147,63 @@ private theorem g2InSubgroup_eq (point : G2) :
     g2InSubgroup point = (Proj.mulNat g2Twist point Bn254.r).isInfinity :=
   rfl
 
+/-- The 32-byte coordinate word that starts at `start` in a packed point field. -/
 private def coordinateWord {width : Nat} (data : WireField width) (start : Nat) : Bytes :=
   data.val.extract start (start + 32)
 
+/-- The coordinate word lists the 32 field bytes from `start`, or fewer past the end. -/
 private theorem coordinateWord_bytes {width : Nat} (data : WireField width) (start : Nat) :
     (coordinateWord data start).toList = (data.val.toList.drop start).take 32 := by
   simp [coordinateWord, Bytes.toList_extract]
 
-private theorem coordinateWord_size {width : Nat} (data : WireField width) (start : Nat) (fits : start + 32 ≤ width) :
+/-- A coordinate word that fits inside the field has exactly 32 bytes. -/
+private theorem coordinateWord_size {width : Nat} (data : WireField width) (start : Nat)
+    (fits : start + 32 ≤ width) :
     (coordinateWord data start).size = 32 := by
-  rw [coordinateWord, Bytes.size_extract, data.property, Nat.min_eq_left fits, Nat.add_sub_cancel_left]
+  rw [coordinateWord, Bytes.size_extract, data.property, Nat.min_eq_left fits,
+    Nat.add_sub_cancel_left]
 
+/-- Decode the big-endian coordinate word, which must be below `Bn254.q`. -/
 private def readCoordinate {width : Nat} (data : WireField width) (start : Nat) : Option Fq :=
   PrimeFieldRef.ofBytesBE? (coordinateWord data start).toByteArray
 
-private theorem readCoordinate_eq_some_iff {width : Nat} (data : WireField width) (start : Nat) (coordinate : Fq) :
+/-- A coordinate decodes exactly when its word is below `Bn254.q`, and keeps that value. -/
+private theorem readCoordinate_eq_some_iff {width : Nat} (data : WireField width) (start : Nat)
+    (coordinate : Fq) :
     readCoordinate data start = some coordinate ↔
       Uint.ofBeBytes (coordinateWord data start) < Bn254.q ∧
       coordinate.toNat = Uint.ofBeBytes (coordinateWord data start) := by
   simp only [readCoordinate, PrimeFieldRef.ofBytesBE?_eq_some_iff, Bytes.ofByteArray_toByteArray]
 
+/-- Homogeneous G1 points over the BN254 reference prime field. -/
 private abbrev G1 := Proj Fq
 
+/-- The BN254 G1 curve `y² = x³ + 3`. -/
 private def g1Curve : Weierstrass Fq := ⟨0, 3⟩
 
+/-- The homogeneous triple for two wire coordinates, with `z = 0` exactly when both are zero.
+EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/alt_bn128.py:73–77`. -/
 private def wireG1Point (x y : Fq) : G1 :=
   ⟨x, y, if x = 0 ∧ y = 0 then 0 else 1⟩
 
+/-- Read `x` then `y` from the packed 64-byte field and build the triple before the curve test.
+EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/alt_bn128.py:63–77`. -/
 private def g1Candidate (data : WireField 64) : Option G1 := do
   let x ← readCoordinate data 0
   let y ← readCoordinate data 32
   pure (wireG1Point x y)
 
 /-- Read the two canonical G1 coordinates from the admitted pair field.
-EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/alt_bn128.py:40–83,223`. -/
+EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/alt_bn128.py:40–83,223`.
+The ECADD and ECMUL entries keep a separate private decoder for the same source function
+in `STFSpec/Precompiles/Bn254G1.lean`, which also checks the raw width. -/
 private def bytesToG1 (data : WireField 64) : Except ExceptionalHalt G1 :=
   match g1Candidate data with
   | none => .error .invalidParameter
   | some point =>
     if point.isOnCurve g1Curve then .ok point else .error .invalidParameter
 
+/-- The reader succeeds exactly with a decoded candidate that passes the curve test. -/
 private theorem bytesToG1_eq_ok_iff (data : WireField 64) (point : G1) :
     bytesToG1 data = .ok point ↔
       g1Candidate data = some point ∧ Proj.isOnCurve g1Curve point = true := by
@@ -220,6 +237,7 @@ EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/alt_bn128.py:227–2
 private def g1InSubgroup (point : G1) : Bool :=
   point.inSubgroup g1Curve Bn254.r
 
+/-- The G1 subgroup test is the infinity test after multiplication by `Bn254.r`. -/
 private theorem g1InSubgroup_eq (point : G1) :
     g1InSubgroup point = (Proj.mulNat g1Curve point Bn254.r).isInfinity :=
   rfl
@@ -614,9 +632,11 @@ private def testPoint (rejectSecond : Bool) : Providers Unit UInt8 UInt8 (List (
   | _ => false
 
 
+/-- Control helper: the 32-byte big-endian word of a test coordinate, reduced modulo 2²⁵⁶. -/
 private def testCoordinate (value : Nat) : Bytes :=
   (U256.ofNat value).toBeBytes32.toBytes
 
+/-- Control helper: the packed 64-byte G1 field with words `x` and `y`. -/
 private def g1TestWire (x y : Nat) : WireField 64 :=
   ⟨testCoordinate x ++ testCoordinate y, by
     simp only [testCoordinate, Bytes.size_append, FixedBytes.size_toBytes]⟩
@@ -625,12 +645,15 @@ private def g2TestWire (xIm xRe yIm yRe : Nat) : WireField 128 :=
   ⟨testCoordinate xIm ++ testCoordinate xRe ++ testCoordinate yIm ++ testCoordinate yRe, by
     simp only [testCoordinate, Bytes.size_append, FixedBytes.size_toBytes]⟩
 
+/-- Control helper: whether the reader accepts `wire` with the expected triple and the point
+passes the subgroup test. -/
 private def g1TestAccepts (wire : WireField 64) (coordinates : List Nat) : Bool :=
   match bytesToG1 wire with
   | .error _ => false
   | .ok point =>
     [point.x.toNat, point.y.toNat, point.z.toNat] == coordinates && g1InSubgroup point
 
+/-- Control helper: whether the reader rejects `wire` with `.invalidParameter`. -/
 private def g1TestRejects (wire : WireField 64) : Bool :=
   match bytesToG1 wire with
   | .error .invalidParameter => true
@@ -700,6 +723,8 @@ private def g2TestOutsideSubgroup : WireField 128 :=
    0x033123665850406fc2428227bbb3509fc71c911cf41623de1605cd3e0a281b90,
    0x1e2c7f9d6a525b6af5dad683c5e6408661da29780860c3209b2dddcad5a88795, 1, 0]
 
+/-- Control helper: concrete point readers and subgroup tests, with an accumulator that records
+each G2 triple. -/
 private def pointTestProviders : Providers ExceptionalHalt G1 G2 (List (List Nat)) where
   decodeG1 := bytesToG1
   decodeG2 := bytesToG2
@@ -709,6 +734,7 @@ private def pointTestProviders : Providers ExceptionalHalt G1 G2 (List (List Nat
   accumulate points point _ := points ++ [g2TestCoordinates point]
   equalsOne := fun _ ↦ true
 
+/-- Control helper: two consecutive pairs built from the given G1 and G2 fields. -/
 private def testPairs (p : WireField 64) (q : WireField 128)
     (nextP : WireField 64) (nextQ : WireField 128) : Admitted :=
   ⟨p.val ++ q.val ++ nextP.val ++ nextQ.val, by

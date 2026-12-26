@@ -337,7 +337,7 @@ a shared lower owner for the tag remains open.
 | `forks/amsterdam/vm/precompiled_contracts/modexp.py::complexity` | 76 | `Modexp.complexity : Nat → Nat → Nat` | Supplied. Use the larger width and the eight-byte word count. |
 | `forks/amsterdam/vm/precompiled_contracts/modexp.py::iterations` | 102 | `Modexp.iterations : Nat → Nat → Nat` | Supplied. Complete zero-safe bit count and the exact term for exponent widths above 32. |
 | `forks/amsterdam/vm/precompiled_contracts/modexp.py::gas_cost` | 143 | `Modexp.gasCost : Nat → Nat → Nat → Nat → Nat` | Supplied. Multiply complexity by iterations and take the maximum with 500. |
-| `forks/amsterdam/vm/precompiled_contracts/alt_bn128.py::bytes_to_g1` | 40–83 | Private `bytesToG1` in `STFSpec/Precompiles/Bn254G1.lean` | The standalone entries use the checked field decoder and on-curve test. The private ECPAIRING reader uses the same canonical words and curve on the admitted 64-byte field. The public raw adapter remains open. |
+| `forks/amsterdam/vm/precompiled_contracts/alt_bn128.py::bytes_to_g1` | 40–83 | Private `bytesToG1` in `STFSpec/Precompiles/Bn254G1.lean` and private `bytesToG1` in `STFSpec/Precompiles/Bn254PairingWire.lean` | The standalone entries use the checked field decoder and on-curve test. The ECPAIRING reader uses the same canonical words and curve on the admitted 64-byte field. The two private decoders duplicate one source function. The public raw adapter remains open. |
 | `forks/amsterdam/vm/precompiled_contracts/alt_bn128.py::bytes_to_g2` | 86–137 | Private `bytesToG2` in `STFSpec/Precompiles/Bn254PairingWire.lean` | Read the four canonical field words from the packed 128-byte field, construct the exact homogeneous triple and test the twist equation. |
 | `forks/amsterdam/vm/precompiled_contracts/alt_bn128.py::alt_bn128_add` | 140–165 | `altBn128Add (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/Bn254G1.lean` | Supplied. Charge `cfg.costs.precompileEcAdd`, decode the left and right padded points in order and return the complete normalized sum. Paid point rejection gives `.outOfGas`. |
 | `forks/amsterdam/vm/precompiled_contracts/alt_bn128.py::alt_bn128_mul` | 168–193 | `altBn128Mul (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/Bn254G1.lean` | Supplied. Charge `cfg.costs.precompileEcMul`, decode the padded point, read the whole padded scalar as a natural and return the complete normalized product. Paid point rejection gives `.outOfGas`. |
@@ -1269,6 +1269,9 @@ semantics nor the configured guest.
   ordered fold, both concrete point readers and subgroup tests, and Boolean
   word encoding are supplied (§§3–5 and 7). The complete standalone action
   still needs a concrete pairing accumulator, its laws and table installation.
+  The private `bytesToG1` decoder with its field, curve and candidate helpers
+  duplicates the one in `STFSpec/Precompiles/Bn254G1.lean`, and a shared owner
+  remains open.
 
 - **Standalone BLS12-381 MSM composition (Q136):** The standalone
   entries and complete source-fold equations are supplied (§§3–7).

@@ -1402,6 +1402,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   ordered fold, both concrete point readers and subgroup tests, and Boolean
   word encoding are supplied (§§3–5 and 7). The complete standalone action
   still needs a concrete pairing accumulator, its laws and table installation.
+  The private `bytesToG1` decoder with its field, curve and candidate helpers
+  duplicates the one in `STFSpec/Precompiles/Bn254G1.lean`, and a shared owner
+  remains open.
 
 - **Standalone BLS12-381 MSM composition (Q136):** The standalone
   entries and complete source-fold equations are supplied (§§3–7).
