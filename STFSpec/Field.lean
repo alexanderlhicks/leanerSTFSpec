@@ -12,6 +12,7 @@ import STFSpec.Field.ReferenceEncode
 import STFSpec.Field.Moduli
 import STFSpec.Field.Quadratic
 import STFSpec.Field.BlsFlatProduct
+import STFSpec.Field.BnFlatProduct
 
 /-!
 # STFSpec.Field
@@ -23,7 +24,7 @@ Library `EthField`. Its allowed dependencies are listed in `scripts/boundaries.t
 basic residue arithmetic, natural powers, canonical sign, checked big-endian decoding,
 exact-width big-endian encoding, graph-specified inverse, reference division,
 eight exact natural moduli and the raw quadratic coefficient carrier are supplied.
-The BLS12-381 flat product reference is private to its owner.
+The flat product references for BLS12-381 and BN254 are private to their owners.
 Further prime-field operations, tower arithmetic and executable Montgomery
 arithmetic remain open.
 Spec guidance: `STFSpec/informal/modules/EthField.md`.
