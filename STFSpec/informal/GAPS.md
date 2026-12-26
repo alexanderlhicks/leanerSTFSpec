@@ -1401,7 +1401,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **BN254 ECPAIRING:** The private charge before width, packed pair windows,
   ordered fold and Boolean word encoding are supplied (§§3–5 and 7). The
   complete standalone action still needs concrete point readers, subgroup
-  and pairing laws, and table installation.
+  and pairing laws, and table installation. The private `WireField`
+  duplicates the one in `STFSpec/Precompiles/PointEvaluationWire.lean`, and a
+  shared owner remains open.
 
 - **Standalone BLS12-381 MSM composition (Q136):** The standalone
   entries and complete source-fold equations are supplied (§§3–7).

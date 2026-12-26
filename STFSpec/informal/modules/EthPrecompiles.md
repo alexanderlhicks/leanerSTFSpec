@@ -486,7 +486,7 @@ identify the exact configured price of each specialization.
 Same-module guards check the configured-price formula at widths from zero through
 385, shortage and paid width rejection, and the complete paid meter. They also
 check both exact pair windows on two consecutive pairs and the 32-byte zero and
-one words. The out-of-tree pinned comparison checks the same charge and width
+one words. An out-of-tree pinned comparison checks the same charge and width
 stages, meters and bytes using the actual Amsterdam fields and a 7/11 tariff.
 Same-module fold controls also check the two indexed pairs and the exact
 visited prefix when the second pair fails G2 decoding. An out-of-tree pinned
@@ -1237,7 +1237,9 @@ semantics nor the configured guest.
 - **BN254 ECPAIRING:** The private charge before width, packed pair windows,
   ordered fold and Boolean word encoding are supplied (§§3–5 and 7). The
   complete standalone action still needs concrete point readers, subgroup
-  and pairing laws, and table installation.
+  and pairing laws, and table installation. The private `WireField`
+  duplicates the one in `STFSpec/Precompiles/PointEvaluationWire.lean`, and a
+  shared owner remains open.
 
 - **Standalone BLS12-381 MSM composition (Q136):** The standalone
   entries and complete source-fold equations are supplied (§§3–7).
