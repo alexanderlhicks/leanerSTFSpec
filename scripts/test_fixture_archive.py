@@ -1039,7 +1039,8 @@ class ArchiveTests(unittest.TestCase):
         for field in ("input", "expected"):
             with self.subTest(field=field):
                 manifest = {**self.selected_manifest(), field + "Sha256": "0" * 64}
-                with self.assertRaisesRegex(selected.FixtureError, f"{field} fingerprint mismatch"):
+                with self.assertRaisesRegex(selected.FixtureError,
+                                            f"{field} fingerprint mismatch"):
                     selected.check_selection(self.path, pin, parser, manifest)
 
     def test_selected_fixture_requires_exact_lean_reply(self):

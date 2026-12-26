@@ -26,10 +26,12 @@ SELECTOR = ROOT / "scripts/fixtures/call_memory_expands_on_early_revert.json"
 def read_selection(path: pathlib.Path) -> dict[str, Any]:
     """Read the exact identity and paired byte fingerprints."""
     selection = strict_json(path.read_bytes())
-    if not isinstance(selection, dict) or selection.keys() != {"id", "inputSha256", "expectedSha256"}:
+    if not isinstance(selection, dict) or selection.keys() != {
+            "id", "inputSha256", "expectedSha256"}:
         raise FixtureError("selector requires id, inputSha256 and expectedSha256")
     identity = selection["id"]
-    if not isinstance(identity, dict) or identity.keys() != {"file", "testId", "blockIndex", "infoHash"}:
+    if not isinstance(identity, dict) or identity.keys() != {
+            "file", "testId", "blockIndex", "infoHash"}:
         raise FixtureError("selector requires a complete fixture identity")
     file = identity["file"]
     if not isinstance(file, str) or not file.endswith(".json") or archive_name(file) != file:
