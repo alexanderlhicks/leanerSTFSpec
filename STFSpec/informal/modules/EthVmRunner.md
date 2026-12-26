@@ -502,9 +502,10 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 - **Fixed DUP and SWAP producers.** Same-file controls exercise all 32 bytes
   and the exact stack order at a nonzero PC. They cover denied payment and
   paid underflow in both families, paid full-stack DUP overflow and
-  successful full-stack SWAP. Controls compare the world, outer state and
-  all meter fields. An inherited PUSH and delegated success and fault
-  exercise selection outside the fixed stack range.
+  successful full-stack SWAP. Controls compare the frame observations with
+  all meter fields, selected world fields and outer state. An inherited PUSH
+  and delegated success and fault exercise selection outside the fixed stack
+  range.
 
 - **Private scheduler.** Same-file controls supply terminal, next and CALL
   actions and record the depth, PC and six meter fields for each fetch.
@@ -1637,10 +1638,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   inputs to the supplied frame executor. It returns the entry or prepared paid
   set with the projected result. The private fetch adapter supplies the byte
   and result routing. STOP, JUMPDEST, JUMP, JUMPI, PUSH0–PUSH32 and fixed
-  DUP and SWAP have concrete proofs under a supplied producer for the other opcodes. Bind those
-  remaining instruction proofs and prove the pinned ordinary and system caller
-  projections with the reached reads and restored State. Q137 specifies the
-  returned set at the call boundary.
+  DUP and SWAP have concrete proofs under a supplied producer for the other
+  opcodes. Bind those remaining instruction proofs and prove the pinned
+  ordinary and system caller projections with the reached reads and restored
+  State. Q137 specifies the returned set at the call boundary.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
   exact reached outer fault at Id and the empty-list bypass. Checked forwarding
