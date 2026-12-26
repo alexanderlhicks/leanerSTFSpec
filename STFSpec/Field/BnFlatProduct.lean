@@ -532,6 +532,40 @@ private abbrev bnToFlat : Tower (Bn254.q : Int) → Flat (Bn254.q : Int) :=
 private abbrev CanonicalTower := Tower (Bn254.q : Int)
 private abbrev CanonicalFlat := Flat (Bn254.q : Int)
 
+private def bnFromFlat (flat : CanonicalFlat) : CanonicalTower := fun slot ↦
+  let low := flat (lower slot)
+  let high := flat (upper slot)
+  (reduce Bn254.q (by decide) (low.val + 9 * high.val), high)
+
+private theorem bnFromFlat_toFlat (tower : CanonicalTower) : bnFromFlat (bnToFlat tower) = tower := by
+  funext slot
+  unfold bnFromFlat bnToFlat
+  dsimp only
+  rw [flat_lower, flat_upper]
+  refine Prod.ext ?_ rfl
+  apply Subtype.ext
+  change ((((tower slot).1.val - 9 * (tower slot).2.val) % Bn254.q) + 9 * (tower slot).2.val) %
+      Bn254.q = (tower slot).1.val
+  rw [Int.emod_add_emod, Int.sub_add_cancel,
+    Int.emod_eq_of_lt (tower slot).1.property.1 (tower slot).1.property.2]
+
+private theorem bnToFlat_fromFlat (flat : CanonicalFlat) : bnToFlat (bnFromFlat flat) = flat := by
+  funext degree
+  unfold bnToFlat
+  by_cases low : degree.val < 6
+  · let slot : Fin 6 := ⟨degree.val, low⟩
+    have atLower : lower slot = degree := rfl
+    rw [← atLower, flat_lower]
+    apply Subtype.ext
+    change ((((flat (lower slot)).val + 9 * (flat (upper slot)).val) % Bn254.q) -
+        9 * (flat (upper slot)).val) % Bn254.q = (flat (lower slot)).val
+    rw [Int.emod_sub_emod, Int.add_sub_cancel,
+      Int.emod_eq_of_lt (flat _).property.1 (flat _).property.2]
+  · let slot : Fin 6 := ⟨degree.val - 6, by omega⟩
+    have atUpper : upper slot = degree := Fin.ext (by simp only [upper, slot]; omega)
+    rw [← atUpper, flat_upper]
+    rfl
+
 private def evenSlot (slot : Fin 6) : Fin 12 := ⟨2 * slot.val, by omega⟩
 private def oddSlot (slot : Fin 6) : Fin 12 := ⟨2 * slot.val + 1, by omega⟩
 
@@ -677,6 +711,17 @@ private def towerProductMatches (left right : CanonicalTower) (expected : Array 
 
 #guard towerProductMatches (towerMonomial 4 2 3) (towerMonomial 5 5 7)
   #[0, 0, 0, Bn254.q - 2378, 0, 0, 0, 0, 0, 250, 0, 0]
+
+#guard
+  let tower : CanonicalTower := fun slot ↦
+    (reduce Bn254.q (by decide) (slot.val + 2), reduce Bn254.q (by decide) (Bn254.q - slot.val - 1))
+  let recovered := bnFromFlat (bnToFlat tower)
+  (List.finRange 6).all fun slot ↦
+    (recovered slot).1.val == (tower slot).1.val && (recovered slot).2.val == (tower slot).2.val
+
+#guard
+  let flat : CanonicalFlat := fun degree ↦ reduce Bn254.q (by decide) (Bn254.q - degree.val - 1)
+  encodeCanonicalFlat (bnToFlat (bnFromFlat flat)) == encodeCanonicalFlat flat
 
 end BnTowerProduct
 
