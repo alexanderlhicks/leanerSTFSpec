@@ -62,12 +62,14 @@ first, `alt_bn128.py:124–125`; BLS12-381 puts `c0` first, `bls12_381/__init__.
 `w¹² − 2w⁶ + 2` (BLS12-381) [V]. These equal `(w⁶ − ξ)(w⁶ − ξ̄)` with `ξ = 9 + i` and `ξ = 1 + i`
 respectively. This factorization gives the candidate isomorphism from the tower
 `Fp2 → Fp6 = Fp2[v]/(v³ − ξ) → Fp12 = Fp6[w]/(w² − v)`. Sections 3–4 and 7
-supply private BLS12-381 and BN254 multiplication equations. The full Lean
-isomorphism proofs remain open (§10). The spec may use the tower (as ethereum/cryptography-specs
-does) because **no `Fp6`/`Fp12` value is ever
-EVM-observable**: pairings are observed only through the boolean "product equals one"
-(`EthPairing` R3). `Fp2` values *are* observable (G2 coordinates), so the `Fp2` convention is
-normative.
+supply private BLS12-381 and BN254 multiplication equations. Their private model
+indexes the six `Fp2` coefficients by the degree of `w` in `Fp2[w]/(w⁶ − ξ)`.
+The §5 `Fp6`/`Fp12` layout puts `cₗ.cⱼ` at the coefficient of `w^(2j+l)`.
+Relating the two layouts and the full Lean isomorphism proofs remain open (§10).
+The spec may use the tower (as ethereum/cryptography-specs does) because **no `Fp6`/`Fp12`
+value is ever EVM-observable**: pairings are observed only through the boolean "product
+equals one" (`EthPairing` R3). `Fp2` values *are* observable (G2 coordinates), so the `Fp2`
+convention is normative.
 
 **R5. `sgn0` and square roots.** `sgn0` on `Fp` and `Fp2` must follow RFC 9380 §4.1
 (`py_ecc` `FQ.sgn0`, `FQ2.sgn0`, `py_ecc/fields/optimized_field_elements.py:205`, `:436`) [V: definitions
@@ -477,7 +479,7 @@ checks. The carrier, multiplication, and laws are private to the leaf.
 | Pinned py-ecc 8.0.0 source | Supplied Lean operation | Complete local behavior |
 |---|---|---|
 | `py_ecc/fields/__init__.py:78–80`, `py_ecc/fields/field_properties.py:23–27`, and `py_ecc/fields/optimized_field_elements.py:280–297` | Private `flatProduct` in `Field/BnFlatProduct.lean` | Multiply the twelve natural coefficients in ascending degree order. Reduce the degree-at-most-22 convolution by `w¹² − 18w⁶ + 82` and return twelve canonical residues modulo `Bn254.q`. |
-| R4, `py_ecc/fields/field_properties.py:23–27`, and `py_ecc/fields/optimized_field_elements.py:280–297` | Private `bnToFlat`, `towerProductCoefficient`, and `concreteFlatProduct_eq_towerCoefficient` in `Field/BnFlatProduct.lean` | Convert each of the six canonical tower pairs `(a, b)` at degree `k` to flat coefficients `a − 9b` at degree `k` and `b` at degree `k + 6`, modulo `Bn254.q`. The theorem equates every result coefficient of the flat product to the corresponding flat-basis coefficient of the tower product. |
+| R4, `py_ecc/fields/field_properties.py:23–27`, `py_ecc/fields/optimized_field_elements.py:280–297`, and `py_ecc/optimized_bn128/optimized_curve.py:166–171` (`twist`, for the `(a − 9b, b)` orientation) | Private `bnToFlat`, `towerProductCoefficient`, and `concreteFlatProduct_eq_towerCoefficient` in `Field/BnFlatProduct.lean` | Convert each of the six canonical tower pairs `(a, b)` at degree `k` to flat coefficients `a − 9b` at degree `k` and `b` at degree `k + 6`, modulo `Bn254.q`. The theorem equates every result coefficient of the flat product to the corresponding flat-basis coefficient of the tower product. |
 
 ## 4. Tests
 
@@ -499,9 +501,10 @@ the pinned py-ecc BN254 implementation in each Python mode, including
 natural input coefficients above the base modulus. Two further guards check
 all twelve coefficients on both sides of the tower multiplication equation.
 The asymmetric inputs exercise a degree-zero product and a wrap that multiplies
-by `9 + i`. A focused comparison checks both products on all 144 ordered tower
-basis pairs, twelve signed dense pairs and the two asymmetric cases against
-pinned py-ecc and an independent Python tower product in each mode.
+by `9 + i`. An out-of-tree comparison checks both products on all 144 ordered
+tower basis pairs, twelve signed dense pairs and the two asymmetric cases
+against pinned py-ecc and an independent Python tower product in each mode.
+The repository does not commit it.
 
 `ReferenceEncodeGuards.lean` checks the complete output bytes and checked
 decoder result on nine inputs through the Field facade, each under three
