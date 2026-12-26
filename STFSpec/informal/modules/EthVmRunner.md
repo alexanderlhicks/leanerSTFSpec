@@ -1,7 +1,7 @@
 # `EthVmRunner`: message-call and create execution, child frames, precompile dispatch, termination
 
 *Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, raw precompile adapter, local Q138 precompile adapter, private message selection and nested creation stages, top-level value-transfer charge, authorization fold, top-level frame preparation with the shared Q132 price, local checked preparation rollback (Q137), checked post-dispatch output projection (R-TOP-3), private top dispatch, private ordinary segment, private top message settlement, private ordinary top-message continuation, private authorization commit, reached checked opening baseline, private top-level creation stages, generic checked opening, private checked top routing and private supplied-fetch scheduling and private STOP, JUMPDEST, JUMP, JUMPI, PUSH0–PUSH32, DUP1–DUP16, SWAP1–SWAP16 and arithmetic producers supplied. Date: 2026-12-25. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: interface findings F1, F3, F8, F10, F11, F12, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D13, D14, D17, D22, D23, D24, D26 · questions: B11/Q28, B12/Q4, B14, F11, Q6/Q20, Q83, Q91, Q108, Q121, Q129, Q137, Q138.*
+*Navigation: interface findings F1, F3, F8, F10, F11, F12, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D13, D14, D17, D22, D23, D24, D26 · questions: B11/Q28, B12/Q4, B14, F11, Q6/Q20, Q83, Q91, Q94, Q108, Q121, Q129, Q130, Q137, Q138.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference not yet checked by proof or execution. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
 
@@ -582,13 +582,22 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 - **Transient storage producers.** Same-file controls check static TSTORE,
   underflow and payment precedence, exact charge, the full slot key, a
   missing read and zero erasure. They compare the reached frame, transient
-  map, selected block observations and the complete outer StateM state.
+  map, selected world observations and the complete outer StateM state.
 
 - **Call-data producers.** Same-file controls cover padded big-endian reads,
   maximum offsets, a full opening stack, all three copy underflows, exact
   payment, denied expansion and empty windows. They compare the frame,
   memory bytes and outer cache against the existing raw handlers. An
   observer checks the reached supplied action on a miss.
+
+- **Executing-code and return-data copy producers.** Same-file controls cover
+  all three underflows, padded executing-code windows, exact return-data
+  windows, maximal source offsets, zero widths at maximal offsets, distinct
+  supplied prices, denied expansion, gas denial before the bounds check and a
+  full opening stack. The paid out-of-bounds fault retains the reached stack,
+  the paid meter and the opening memory. They compare the frame, memory bytes,
+  selected world observations and outer cache for the certified fetch and the
+  raw handlers. An observer checks the reached supplied action on a miss.
 
 - **Private scheduler.** Same-file controls supply terminal, next and CALL
   actions and record the depth, PC and six meter fields for each fetch.
@@ -1299,7 +1308,8 @@ slot. The erasure proof unfolds the existing public handlers and proves
 equality through a local plain reference for their dependent stack matches.
 Both workers retain the opening settlement coordinates. With the supplied
 fallback premise, the fetch preserves the complete result, reached world
-and outer StateM state. EthState owns the surrounding transaction and snapshot rules.
+and outer StateM state. EthState owns the surrounding transaction and
+snapshot rules.
 
 **Private call-data producers (supplied).** The workers charge only after
 the required pops. CALLDATALOAD reads the complete padded word after payment.
@@ -1828,9 +1838,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   admitted copy. CODECOPY and RETURNDATACOPY have private fetch proofs
   for ordered pops, payment, the respective source windows and the reached
   copy or bounds fault. Bind the remaining instruction proofs and prove the
-  pinned ordinary and system caller
-  projections with the reached reads and restored State. Q137 specifies
-  the returned set at the call boundary.
+  pinned ordinary and system caller projections with the reached reads and
+  restored State. Q137 specifies the returned set at the call boundary.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
   exact reached outer fault at Id and the empty-list bypass. Checked forwarding

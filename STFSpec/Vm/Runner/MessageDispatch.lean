@@ -7727,22 +7727,31 @@ private def terminalMemoryMaxWord : Nat := 2 ^ 256 - 1
 
 end CertifiedTerminalMemory
 
+/-- Run a pure certified producer on `opening` as a VM action. The producer is applied
+only when the action runs, and the world passes through unchanged. -/
 private def deferCertifiedOpcode {m : Type → Type} [Monad m] {ctx : FrameCtx}
-    (opening : Frame) (produce : (frame : Frame) → {result : StepResult ctx // OpcodeCoordinates frame result}) :
+    (opening : Frame)
+    (produce : (frame : Frame) → {result : StepResult ctx // OpcodeCoordinates frame result}) :
     VmM m {result : StepResult ctx // OpcodeCoordinates opening result} :=
   fun world ↦ pure (produce opening, world)
 
+/-- A deferred producer is the pure action that returns its result on `opening`. -/
 private theorem deferCertifiedOpcode_eq {m : Type → Type} [Monad m] {ctx : FrameCtx}
-    (opening : Frame) (produce : (frame : Frame) → {result : StepResult ctx // OpcodeCoordinates frame result}) :
+    (opening : Frame)
+    (produce : (frame : Frame) → {result : StepResult ctx // OpcodeCoordinates frame result}) :
     deferCertifiedOpcode (m := m) opening produce = pure (produce opening) := rfl
 
 section CertifiedSizeWords
 
-open STFSpec.Vm.Instructions (Ops Handler opImplementation calldatasize codesize returndatasize msize)
+open STFSpec.Vm.Instructions (Ops Handler opImplementation calldatasize codesize returndatasize
+  msize)
 
+/-- The four instructions that push a byte count: CALLDATASIZE, CODESIZE, RETURNDATASIZE
+and MSIZE. -/
 private inductive SizeWordOp where
   | calldatasize | codesize | returndatasize | msize
 
+/-- Select the byte-size instruction of an opcode, if it is one. -/
 private def sizeWordOp : Ops → Option SizeWordOp
   | .calldatasize => some .calldatasize
   | .codesize => some .codesize
@@ -7750,18 +7759,22 @@ private def sizeWordOp : Ops → Option SizeWordOp
   | .msize => some .msize
   | _ => none
 
+/-- The configured execution price of each byte-size instruction. -/
 private def sizeWordPrice (ctx : FrameCtx) : SizeWordOp → Nat
   | .calldatasize => ctx.config.costs.opcodeCallDataSize
   | .codesize => ctx.config.costs.opcodeCodeSize
   | .returndatasize => ctx.config.costs.opcodeReturnDataSize
   | .msize => ctx.config.costs.opcodeMsize
 
+/-- The byte count each instruction reports: the call data, the executing code, the
+return data of the opening frame or its memory. -/
 private def sizeWordCount (ctx : FrameCtx) (opening : Frame) : SizeWordOp → Nat
   | .calldatasize => ctx.callData.size
   | .codesize => ctx.code.size
   | .returndatasize => opening.returnData.size
   | .msize => opening.memory.size
 
+/-- The public EthVmInstructions handler of each byte-size instruction. -/
 private def sizeWordHandler {m : Type → Type} [Monad m] : SizeWordOp → Handler m
   | .calldatasize => calldatasize
   | .codesize => codesize
@@ -7769,7 +7782,8 @@ private def sizeWordHandler {m : Type → Type} [Monad m] : SizeWordOp → Handl
   | .msize => msize
 
 /-- Charge the selected execution price, then push the modular byte count. -/
-private def sizeWordResult (selected : SizeWordOp) (ctx : FrameCtx) (opening : Frame) : StepResult ctx :=
+private def sizeWordResult (selected : SizeWordOp) (ctx : FrameCtx) (opening : Frame) :
+    StepResult ctx :=
   match chargeGas opening.gasMeter (sizeWordPrice ctx selected) with
   | .error fault => .halt opening fault
   | .ok meter =>
@@ -7779,10 +7793,13 @@ private def sizeWordResult (selected : SizeWordOp) (ctx : FrameCtx) (opening : F
       .halt paid .stackOverflow
     else
       match pushed : paid.stack.push word with
-      | .error fault => False.elim (full ((Stack.push_eq_error_iff paid.stack word fault).mp pushed).1)
+      | .error fault =>
+        False.elim (full ((Stack.push_eq_error_iff paid.stack word fault).mp pushed).1)
       | .ok stack => .continue { paid with stack, pc := paid.pc + 1 }
 
-private theorem sizeWordResult_coordinates (selected : SizeWordOp) (ctx : FrameCtx) (opening : Frame) :
+/-- Every byte-size result keeps the settlement coordinates of the opening frame. -/
+private theorem sizeWordResult_coordinates (selected : SizeWordOp) (ctx : FrameCtx)
+    (opening : Frame) :
     OpcodeCoordinates opening (sizeWordResult selected ctx opening) := by
   unfold sizeWordResult
   split
@@ -7800,10 +7817,12 @@ private theorem sizeWordResult_coordinates (selected : SizeWordOp) (ctx : FrameC
         exact False.elim (full ((Stack.push_eq_error_iff _ _ fault).mp pushed).1)
       · exact ⟨baseline, committed⟩
 
+/-- The byte-size result packed with its settlement coordinates. -/
 private def certifySizeWord (selected : SizeWordOp) (ctx : FrameCtx) (opening : Frame) :
     {result : StepResult ctx // OpcodeCoordinates opening result} :=
   ⟨sizeWordResult selected ctx opening, sizeWordResult_coordinates selected ctx opening⟩
 
+/-- The pure certified byte-size action erases to the selected public handler. -/
 private theorem certifySizeWord_erases {m : Type → Type} [Monad m] [LawfulMonad m]
     (selected : SizeWordOp) (ctx : FrameCtx) (opening : Frame) :
     Subtype.val <$> (pure (certifySizeWord selected ctx opening) : VmM m _) =
@@ -7811,6 +7830,7 @@ private theorem certifySizeWord_erases {m : Type → Type} [Monad m] [LawfulMona
   rw [map_pure]
   cases selected <;> rfl
 
+/-- The dispatcher runs the selected public handler for a byte-size opcode. -/
 private theorem sizeWordOp_action {m : Type → Type} [Monad m] [KeccakQuery m]
     (op : Ops) (selected : SizeWordOp) (ctx : FrameCtx) (opening : Frame)
     (found : sizeWordOp op = some selected) :
@@ -7824,6 +7844,8 @@ private def sizeWordOverrides {m : Type → Type} [Monad m] : PartialCertifiedIn
     | some selected => some (deferCertifiedOpcode opening (certifySizeWord selected ctx))
     | none => terminalMemoryOverrides op ctx opening
 
+/-- The byte-size overrides select an opcode exactly when the RETURN and REVERT overrides
+select it or its byte is 0x36, 0x38, 0x3d or 0x59. -/
 private theorem sizeWordOverrideDomain {m : Type → Type} [Monad m]
     (op : Ops) (ctx : FrameCtx) (opening : Frame) :
     (sizeWordOverrides (m := m) op ctx opening).isSome =
@@ -7831,7 +7853,9 @@ private theorem sizeWordOverrideDomain {m : Type → Type} [Monad m]
         [0x36, 0x38, 0x3d, 0x59].contains op.toByte) := by
   cases op <;> rfl
 
-private theorem sizeWordOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+/-- Every action that the byte-size overrides select erases to the public opcode handler. -/
+private theorem sizeWordOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m]
     (op : Ops) (ctx : FrameCtx) (opening : Frame)
     (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
     (found : sizeWordOverrides op ctx opening = some action) :
@@ -7845,6 +7869,8 @@ private theorem sizeWordOverrides_erases {m : Type → Type} [Monad m] [LawfulMo
     rw [← found, deferCertifiedOpcode_eq, certifySizeWord_erases,
       sizeWordOp_action op chosen ctx opening selected]
 
+/-- With a fallback that erases on every opcode outside the overrides, the certified fetch
+erases to `step`. -/
 private theorem sizeWordFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
     (fallback : CertifiedInstruction m)
     (otherwise : ∀ op ctx opening, sizeWordOverrides (m := m) op ctx opening = none →
@@ -7853,9 +7879,11 @@ private theorem sizeWordFetchErases {m : Type → Type} [Monad m] [LawfulMonad m
     eraseOpcode <$> (fetchCertifiedOpcode
       (overrideCertifiedInstruction sizeWordOverrides fallback) ctx opening) = step ctx opening :=
   fetchCertifiedOpcode_erases _
-    (overrideCertifiedInstruction_erases sizeWordOverrides fallback sizeWordOverrides_erases otherwise)
+    (overrideCertifiedInstruction_erases sizeWordOverrides fallback sizeWordOverrides_erases
+      otherwise)
     ctx opening
 
+/-- In `StateM`, `step` returns the erased certified reply, reached world and outer state. -/
 private theorem sizeWordFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
     (fallback : CertifiedInstruction (StateM σ))
     (otherwise : ∀ op ctx opening, sizeWordOverrides (m := StateM σ) op ctx opening = none →
@@ -7863,20 +7891,27 @@ private theorem sizeWordFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
     (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
     (((step ctx opening).run world).run).run cache =
       let (reply, reachedCache) := ((((fetchCertifiedOpcode
-        (overrideCertifiedInstruction sizeWordOverrides fallback) ctx opening).run world).run).run cache)
-      (reply.map fun (result, reachedWorld) => (eraseOpcode result, reachedWorld), reachedCache) := by
-  have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) =>
+        (overrideCertifiedInstruction sizeWordOverrides fallback) ctx opening).run world).run).run
+          cache)
+      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld),
+        reachedCache) := by
+  have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) ↦
     (((action.run world).run).run cache)) (sizeWordFetchErases fallback otherwise ctx opening)
   simp only [StateT.run_map, ExceptT.run_map] at run
   exact run.symm
 
-private def sizeWordPayment {ctx : FrameCtx} (opening : Frame) (price : Nat) : StepResult ctx → Prop
+/-- A continuing result has paid exactly `price` from the opening potential, and a halt
+has not increased it. No other result satisfies the predicate. -/
+private def sizeWordPayment {ctx : FrameCtx} (opening : Frame) (price : Nat) :
+    StepResult ctx → Prop
   | .continue reached => reached.gasMeter.phi + price = opening.gasMeter.phi
   | .halt reached _ => reached.gasMeter.phi ≤ opening.gasMeter.phi
   | _ => False
 
+/-- Every byte-size result satisfies `sizeWordPayment` for the selected price. -/
 private theorem sizeWordResult_pays (selected : SizeWordOp) (ctx : FrameCtx) (opening : Frame) :
-    sizeWordPayment opening (sizeWordPrice ctx selected) (sizeWordResult selected ctx opening) := by
+    sizeWordPayment opening (sizeWordPrice ctx selected)
+      (sizeWordResult selected ctx opening) := by
   unfold sizeWordResult
   split
   · exact Nat.le_refl _
@@ -7891,11 +7926,16 @@ private theorem sizeWordResult_pays (selected : SizeWordOp) (ctx : FrameCtx) (op
         exact False.elim (full ((Stack.push_eq_error_iff _ _ fault).mp pushed).1)
       · exact paid
 
+/-- Control helper: answer every keccak query with the empty code hash. -/
 private local instance : KeccakQuery Probe where
   keccak _ := pure HashConsts.literals.emptyCodeHash
 
+/-- Control helper: fetch the opcode at `pc` of `code` through the byte-size overrides
+with a faulting fallback, and through `step`. Both must reach the expected tag and frame
+with an unchanged world model and outer cache. `blank` empties memory and return data. -/
 private def checkSizeWordFetch (code callData : List UInt8) (prices : Nat × Nat × Nat × Nat)
-    (blank : Bool) (depth pc gas tag reachedPc remaining : Nat) (pushed : Option Nat) : Bool := Id.run do
+    (blank : Bool) (depth pc gas tag reachedPc remaining : Nat) (pushed : Option Nat) :
+    Bool := Id.run do
   let base := pushTestContext code
   let (callPrice, codePrice, returnPrice, memoryPrice) := prices
   let ctx := { base with
@@ -7911,7 +7951,8 @@ private def checkSizeWordFetch (code callData : List UInt8) (prices : Nat × Nat
     returnData := if blank then Bytes.empty else Bytes.ofList [0, 0x80, 0xff]
     gasMeter := ⟨gas, 89, 2^256 + 31, -59, 97, 2^256 + 103⟩ }
   let expectedStack := pushTestStack (pushed.elim words (· :: words))
-  let target := { opening with pc := reachedPc, gasMeter.gasLeft := remaining, stack := expectedStack }
+  let target := { opening with
+    pc := reachedPc, gasMeter.gasLeft := remaining, stack := expectedStack }
   let world := testInitial 20
   let cache := [([0xff], meterFields opening.gasMeter)]
   let certified := fetchCertifiedOpcode
@@ -7928,11 +7969,14 @@ private def checkSizeWordFetch (code callData : List UInt8) (prices : Nat × Nat
       reachedCache == cache && rawCache == cache
   | _, _ => false
 
+/-- Control helper: on NUMBER, outside the overrides, the supplied fallback runs once.
+Its success and its typed fault both reach the caller with one recorded fetch. -/
 private def checkSizeWordFallback : Bool := Id.run do
   let ctx := pushTestContext [0x43]
   let opening := jumpTestFrame 19 Stack.empty
   let initial := testInitial 20
-  let run (fault : Bool) := fetchCertifiedOpcode (overrideCertifiedInstruction sizeWordOverrides (overrideProbe fault))
+  let run (fault : Bool) :=
+    fetchCertifiedOpcode (overrideCertifiedInstruction sizeWordOverrides (overrideProbe fault))
   let cache := [([0xff], meterFields opening.gasMeter)]
   let reached := cache ++ [([0, 0], meterFields opening.gasMeter)]
   let (success, successCache) := ((((run false) ctx opening).run initial).run).run cache
@@ -7940,14 +7984,17 @@ private def checkSizeWordFallback : Bool := Id.run do
   match success, failure with
   | .ok (selected, after), .error (.u256Overflow .refundCounter) =>
     pushTestModel (eraseOpcode selected) == some (3, jumpTestFrameModel opening, [0x43]) &&
-      jumpTestWorldModel after == jumpTestWorldModel initial && successCache == reached && failureCache == reached
+      jumpTestWorldModel after == jumpTestWorldModel initial && successCache == reached &&
+      failureCache == reached
   | _, _ => false
 
+/-- Control helper: the number of byte values whose opcode the byte-size overrides select. -/
 private def sizeWordOverrideCount : Nat :=
   let ctx := pushTestContext []
   let opening := jumpTestFrame 0 Stack.empty
-  ((List.range 256).filter fun byte =>
-    ((Ops.ofByte? (UInt8.ofNat byte)).bind fun op => sizeWordOverrides (m := Probe) op ctx opening).isSome).length
+  ((List.range 256).filter fun byte ↦
+    ((Ops.ofByte? (UInt8.ofNat byte)).bind fun op ↦
+      sizeWordOverrides (m := Probe) op ctx opening).isSome).length
 
 #guard sizeWordOverrideCount == 115
 #guard checkSizeWordFallback
@@ -7965,9 +8012,11 @@ private def sizeWordOverrideCount : Nat :=
   1024 2 0 1 2 0 none
 #guard checkSizeWordFetch [54] [] (2, 2, 2, 2) true
   3 0 2 0 1 0 (some 0)
-#guard checkSizeWordFetch [0, 91, 54, 254, 80] [0, 128, 255, 17, 34, 51, 68] (3, 5, 7, 115792089237316195423570985008687907853269984665640564039457584007913129639947) false
+#guard checkSizeWordFetch [0, 91, 54, 254, 80] [0, 128, 255, 17, 34, 51, 68]
+  (3, 5, 7, 115792089237316195423570985008687907853269984665640564039457584007913129639947) false
   2 2 3 0 3 0 (some 7)
-#guard checkSizeWordFetch [0, 91, 54, 254, 80] [0, 128, 255, 17, 34, 51, 68] (0, 5, 7, 115792089237316195423570985008687907853269984665640564039457584007913129639947) false
+#guard checkSizeWordFetch [0, 91, 54, 254, 80] [0, 128, 255, 17, 34, 51, 68]
+  (0, 5, 7, 115792089237316195423570985008687907853269984665640564039457584007913129639947) false
   3 2 0 0 3 0 (some 7)
 #guard checkSizeWordFetch [0, 91, 56, 254, 80] [0, 128, 255, 17, 34, 51, 68] (2, 2, 2, 2) false
   0 2 2 0 3 0 (some 5)
@@ -7981,9 +8030,11 @@ private def sizeWordOverrideCount : Nat :=
   1024 2 0 1 2 0 none
 #guard checkSizeWordFetch [56] [] (2, 2, 2, 2) true
   3 0 2 0 1 0 (some 1)
-#guard checkSizeWordFetch [0, 91, 56, 254, 80] [0, 128, 255, 17, 34, 51, 68] (3, 5, 7, 115792089237316195423570985008687907853269984665640564039457584007913129639947) false
+#guard checkSizeWordFetch [0, 91, 56, 254, 80] [0, 128, 255, 17, 34, 51, 68]
+  (3, 5, 7, 115792089237316195423570985008687907853269984665640564039457584007913129639947) false
   2 2 5 0 3 0 (some 5)
-#guard checkSizeWordFetch [0, 91, 56, 254, 80] [0, 128, 255, 17, 34, 51, 68] (3, 0, 7, 115792089237316195423570985008687907853269984665640564039457584007913129639947) false
+#guard checkSizeWordFetch [0, 91, 56, 254, 80] [0, 128, 255, 17, 34, 51, 68]
+  (3, 0, 7, 115792089237316195423570985008687907853269984665640564039457584007913129639947) false
   3 2 0 0 3 0 (some 5)
 #guard checkSizeWordFetch [0, 91, 61, 254, 80] [0, 128, 255, 17, 34, 51, 68] (2, 2, 2, 2) false
   0 2 2 0 3 0 (some 3)
@@ -7997,9 +8048,11 @@ private def sizeWordOverrideCount : Nat :=
   1024 2 0 1 2 0 none
 #guard checkSizeWordFetch [61] [] (2, 2, 2, 2) true
   3 0 2 0 1 0 (some 0)
-#guard checkSizeWordFetch [0, 91, 61, 254, 80] [0, 128, 255, 17, 34, 51, 68] (3, 5, 7, 115792089237316195423570985008687907853269984665640564039457584007913129639947) false
+#guard checkSizeWordFetch [0, 91, 61, 254, 80] [0, 128, 255, 17, 34, 51, 68]
+  (3, 5, 7, 115792089237316195423570985008687907853269984665640564039457584007913129639947) false
   2 2 7 0 3 0 (some 3)
-#guard checkSizeWordFetch [0, 91, 61, 254, 80] [0, 128, 255, 17, 34, 51, 68] (3, 5, 0, 115792089237316195423570985008687907853269984665640564039457584007913129639947) false
+#guard checkSizeWordFetch [0, 91, 61, 254, 80] [0, 128, 255, 17, 34, 51, 68]
+  (3, 5, 0, 115792089237316195423570985008687907853269984665640564039457584007913129639947) false
   3 2 0 0 3 0 (some 3)
 #guard checkSizeWordFetch [0, 91, 89, 254, 80] [0, 128, 255, 17, 34, 51, 68] (2, 2, 2, 2) false
   0 2 2 0 3 0 (some 32)
@@ -8013,23 +8066,27 @@ private def sizeWordOverrideCount : Nat :=
   1024 2 0 1 2 0 none
 #guard checkSizeWordFetch [89] [] (2, 2, 2, 2) true
   3 0 2 0 1 0 (some 0)
-#guard checkSizeWordFetch [0, 91, 89, 254, 80] [0, 128, 255, 17, 34, 51, 68] (3, 5, 7, 115792089237316195423570985008687907853269984665640564039457584007913129639947) false
-  2 2 115792089237316195423570985008687907853269984665640564039457584007913129639947 0 3 0 (some 32)
+#guard checkSizeWordFetch [0, 91, 89, 254, 80] [0, 128, 255, 17, 34, 51, 68]
+  (3, 5, 7, 115792089237316195423570985008687907853269984665640564039457584007913129639947) false
+  2 2 115792089237316195423570985008687907853269984665640564039457584007913129639947 0 3 0
+  (some 32)
 #guard checkSizeWordFetch [0, 91, 89, 254, 80] [0, 128, 255, 17, 34, 51, 68] (3, 5, 7, 0) false
   3 2 0 0 3 0 (some 32)
 
 end CertifiedSizeWords
 
-
 section CertifiedTransientStorage
 
 open STFSpec.Vm.Instructions (Ops Handler opImplementation tload tstore)
 
+/-- An empty stack fails to pop with a stack underflow. -/
 private theorem transientPopEmpty (stack : Stack) (empty : stack.size = 0) :
     stack.pop = .error .stackUnderflow := by
   rw [Stack.size_eq_length_toList] at empty
-  exact (Stack.pop_eq_error_iff stack .stackUnderflow).mpr ⟨List.length_eq_zero_iff.mp empty, rfl⟩
+  exact (Stack.pop_eq_error_iff stack .stackUnderflow).mpr
+    ⟨List.length_eq_zero_iff.mp empty, rfl⟩
 
+/-- A nonempty stack cannot fail to pop. -/
 private theorem transientPopNonempty (stack : Stack) (fault : ExceptionalHalt)
     (nonempty : stack.size ≠ 0) (popped : stack.pop = .error fault) : False := by
   have empty := ((Stack.pop_eq_error_iff stack fault).mp popped).1
@@ -8058,7 +8115,8 @@ private def certifyTransientLoad {m : Type → Type} [Monad m] (ctx : FrameCtx) 
           ⟨baseline, committed⟩⟩
 
 /-- Reject static execution, then pop the key and value before payment and the write. -/
-private def certifyTransientStore {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
+private def certifyTransientStore {m : Type → Type} [Monad m] (ctx : FrameCtx)
+    (opening : Frame) :
     VmM m {result : StepResult ctx // OpcodeCoordinates opening result} :=
   if ctx.isStatic then
     pure ⟨.halt opening .writeInStaticContext, ⟨rfl, rfl⟩⟩
@@ -8085,12 +8143,15 @@ private def certifyTransientStore {m : Type → Type} [Monad m] (ctx : FrameCtx)
             pure ⟨.continue { entered with pc := opening.pc + 1, gasMeter := meter },
               ⟨baseline, committed⟩⟩
 
+/-- After a successful pop, pushing one word cannot fail. -/
 private theorem transientPushNonempty (before popped : Stack) (key value : U256)
     (pop : before.pop = .ok (key, popped)) (fault : ExceptionalHalt)
     (push : popped.push value = .error fault) : False :=
   (Nat.ne_of_lt (balancePushRoom before popped key pop))
     (((Stack.push_eq_error_iff popped value fault).mp push).1)
 
+/-- A plain TLOAD handler without dependent stack matches. It is a reference for the
+erasure proof. -/
 private def transientLoadReference {m : Type → Type} [Monad m] : Handler m := fun ctx frame ↦
   match frame.stack.pop with
   | .error error => pure (.halt frame error)
@@ -8106,6 +8167,7 @@ private def transientLoadReference {m : Type → Type} [Monad m] : Handler m := 
       | .ok stack =>
         pure (.continue { entered with pc := frame.pc + 1, stack := stack, gasMeter := meter })
 
+/-- The public TLOAD handler equals the plain reference. -/
 private theorem tloadLocal_eq_reference {m : Type → Type} [Monad m] :
     (tload : Handler m) = transientLoadReference := by
   funext ctx frame
@@ -8131,7 +8193,7 @@ private theorem tloadLocal_eq_reference {m : Type → Type} [Monad m] :
       · rename_i meter charged
         conv => rhs; rw [charged]; dsimp only
         refine congrArg
-          (fun continueWith : U256 → VmM m (StepResult ctx) =>
+          (fun continueWith : U256 → VmM m (StepResult ctx) ↦
             liftState (getTransientStorage ctx.currentTarget key.toBeBytes32) >>= continueWith) ?_
         funext value
         split
@@ -8143,6 +8205,8 @@ private theorem tloadLocal_eq_reference {m : Type → Type} [Monad m] :
             rw [push]
             dsimp only
 
+/-- A plain TSTORE handler without dependent stack matches. It is a reference for the
+erasure proof. -/
 private def transientStoreReference {m : Type → Type} [Monad m] : Handler m := fun ctx frame ↦
   if ctx.isStatic then
     pure (.halt frame .writeInStaticContext)
@@ -8161,6 +8225,7 @@ private def transientStoreReference {m : Type → Type} [Monad m] : Handler m :=
           liftState (setTransientStorage ctx.currentTarget slot value)
           pure (.continue { entered with pc := frame.pc + 1, gasMeter := meter })
 
+/-- The public TSTORE handler equals the plain reference. -/
 private theorem tstoreLocal_eq_reference {m : Type → Type} [Monad m] :
     (tstore : Handler m) = transientStoreReference := by
   funext ctx frame
@@ -8187,6 +8252,7 @@ private theorem tstoreLocal_eq_reference {m : Type → Type} [Monad m] :
             conv => rhs; rw [valuePop]; dsimp only
             rfl
 
+/-- The certified TLOAD action erases to the public handler. -/
 private theorem certifyTransientLoad_erases {m : Type → Type} [Monad m] [LawfulMonad m]
     (ctx : FrameCtx) (opening : Frame) :
     Subtype.val <$> certifyTransientLoad (m := m) ctx opening = tload ctx opening := by
@@ -8208,11 +8274,12 @@ private theorem certifyTransientLoad_erases {m : Type → Type} [Monad m] [Lawfu
       · rename_i meter charged
         conv => rhs; rw [charged]
         simp only [map_bind, map_pure]
-        refine congrArg (fun continueWith : U256 → VmM m (StepResult ctx) =>
+        refine congrArg (fun continueWith : U256 → VmM m (StepResult ctx) ↦
           liftState (getTransientStorage ctx.currentTarget key.toBeBytes32) >>= continueWith) ?_
         funext value
         conv => rhs; rw [balancePushActual tail (balancePushRoom _ _ _ popped) value]; dsimp only
 
+/-- The certified TSTORE action erases to the public handler. -/
 private theorem certifyTransientStore_erases {m : Type → Type} [Monad m] [LawfulMonad m]
     (ctx : FrameCtx) (opening : Frame) :
     Subtype.val <$> certifyTransientStore (m := m) ctx opening = tstore ctx opening := by
@@ -8247,18 +8314,25 @@ private theorem certifyTransientStore_erases {m : Type → Type} [Monad m] [Lawf
               conv => rhs; rw [charged]
               simp only [map_bind, map_pure]
 
+/-- Select TLOAD and TSTORE over the byte-size overrides. -/
 private def transientStorageOverrides {m : Type → Type} [Monad m] : PartialCertifiedInstruction m
   | .tload, ctx, opening => some (certifyTransientLoad ctx opening)
   | .tstore, ctx, opening => some (certifyTransientStore ctx opening)
   | other, ctx, opening => sizeWordOverrides other ctx opening
 
+/-- The transient storage overrides select an opcode exactly when the byte-size overrides
+select it or its byte is 0x5c or 0x5d. -/
 private theorem transientStorageOverrideDomain {m : Type → Type} [Monad m]
     (op : Ops) (ctx : FrameCtx) (opening : Frame) :
     (transientStorageOverrides (m := m) op ctx opening).isSome =
-      ((sizeWordOverrides (m := m) op ctx opening).isSome || op.toByte == 0x5c || op.toByte == 0x5d) := by
+      ((sizeWordOverrides (m := m) op ctx opening).isSome || op.toByte == 0x5c ||
+        op.toByte == 0x5d) := by
   cases op <;> rfl
 
-private theorem transientStorageOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+/-- Every action that the transient storage overrides select erases to the public opcode
+handler. -/
+private theorem transientStorageOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m]
     (op : Ops) (ctx : FrameCtx) (opening : Frame)
     (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
     (found : transientStorageOverrides op ctx opening = some action) :
@@ -8271,34 +8345,47 @@ private theorem transientStorageOverrides_erases {m : Type → Type} [Monad m] [
     subst action
     exact certifyTransientStore_erases ctx opening
 
-private theorem transientStorageFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+/-- With a fallback that erases on every opcode outside the overrides, the certified fetch
+erases to `step`. -/
+private theorem transientStorageFetchErases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m]
     (fallback : CertifiedInstruction m)
     (otherwise : ∀ op ctx opening, transientStorageOverrides (m := m) op ctx opening = none →
       Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
     (ctx : FrameCtx) (opening : Frame) :
     eraseOpcode <$> (fetchCertifiedOpcode
-      (overrideCertifiedInstruction transientStorageOverrides fallback) ctx opening) = step ctx opening :=
+      (overrideCertifiedInstruction transientStorageOverrides fallback) ctx opening) =
+        step ctx opening :=
   fetchCertifiedOpcode_erases _
-    (overrideCertifiedInstruction_erases transientStorageOverrides fallback transientStorageOverrides_erases otherwise)
+    (overrideCertifiedInstruction_erases transientStorageOverrides fallback
+      transientStorageOverrides_erases otherwise)
     ctx opening
 
+/-- In `StateM`, `step` returns the erased certified reply, reached world and outer state. -/
 private theorem transientStorageFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
     (fallback : CertifiedInstruction (StateM σ))
-    (otherwise : ∀ op ctx opening, transientStorageOverrides (m := StateM σ) op ctx opening = none →
+    (otherwise : ∀ op ctx opening,
+      transientStorageOverrides (m := StateM σ) op ctx opening = none →
       Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
     (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
     (((step ctx opening).run world).run).run cache =
       let (reply, reachedCache) := ((((fetchCertifiedOpcode
-        (overrideCertifiedInstruction transientStorageOverrides fallback) ctx opening).run world).run).run cache)
-      (reply.map fun (result, reachedWorld) => (eraseOpcode result, reachedWorld), reachedCache) := by
-  have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) =>
-    (((action.run world).run).run cache)) (transientStorageFetchErases fallback otherwise ctx opening)
+        (overrideCertifiedInstruction transientStorageOverrides fallback) ctx opening).run
+          world).run).run cache)
+      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld),
+        reachedCache) := by
+  have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) ↦
+    (((action.run world).run).run cache))
+    (transientStorageFetchErases fallback otherwise ctx opening)
   simp only [StateT.run_map, ExceptT.run_map] at run
   exact run.symm
 
+/-- Control helper: answer every keccak query with the empty code hash. -/
 private local instance : KeccakQuery Probe where
   keccak _ := pure HashConsts.literals.emptyCodeHash
 
+/-- Control helper: tag a continuing result, a stack underflow, gas denial or a static write
+with its frame model. -/
 private def transientStorageTestResult {ctx : FrameCtx} (result : StepResult ctx) :=
   match result with
   | .continue frame => some (0, jumpTestFrameModel frame)
@@ -8307,11 +8394,15 @@ private def transientStorageTestResult {ctx : FrameCtx} (result : StepResult ctx
   | .halt frame .writeInStaticContext => some (3, jumpTestFrameModel frame)
   | _ => none
 
+/-- Control helper: run TLOAD or TSTORE through the overrides with a faulting fallback, and
+through `step`. Both must reach the expected tag and frame, the expected slot value and
+map size, an untouched unrelated slot, and an unchanged world model and outer cache. -/
 private def checkTransientStorage (byte : UInt8) (static : Bool) (gas : Nat) (words : List Nat)
     (slot : Nat) (initial : Option Nat) (tag pc remaining : Nat) (wanted : List Nat)
     (stored : Option Nat) : Bool := Id.run do
   let rawCtx := pushTestContext [byte]
-  let ctx := { rawCtx with isStatic := static, config.costs.opcodeTload := 7, config.costs.opcodeTstore := 11 }
+  let ctx := { rawCtx with
+    isStatic := static, config.costs.opcodeTload := 7, config.costs.opcodeTstore := 11 }
   let other := ctx.caller
   let probe := testInitial 20
   let key : Bytes32 := FixedBytes.ofNat slot
@@ -8350,25 +8441,30 @@ private def checkTransientStorage (byte : UInt8) (static : Bool) (gas : Nat) (wo
 #guard checkTransientStorage 0x5d false 10 [17, 56, 91] 17 (some 55) 2 0 10 [91] (some 55)
 #guard checkTransientStorage 0x5d false 11 [17, 56, 91] 17 (some 55) 0 1 0 [91] (some 56)
 #guard checkTransientStorage 0x5d false 11 [17, 0, 91] 17 (some 55) 0 1 0 [91] none
-#guard checkTransientStorage 0x5c false 7 [2^256 - 1, 21] (2^256 - 1) (some 47) 0 1 0 [47, 21] (some 47)
+#guard checkTransientStorage 0x5c false 7 [2^256 - 1, 21] (2^256 - 1) (some 47)
+  0 1 0 [47, 21] (some 47)
 
 end CertifiedTransientStorage
-
 
 section CertifiedCallData
 
 open STFSpec.Vm.Instructions (Ops Handler opImplementation calldataload calldatacopy)
 
-private def callDataPopReference (frame : Frame) : Except (Frame × ExceptionalHalt) (U256 × Frame) :=
+/-- Pop one word. A failed pop returns the frame unchanged with its fault. -/
+private def callDataPopReference (frame : Frame) :
+    Except (Frame × ExceptionalHalt) (U256 × Frame) :=
   match frame.stack.pop with
   | .error fault => .error (frame, fault)
   | .ok (word, stack) => .ok (word, { frame with stack })
 
+/-- A frame with a nonempty stack cannot fail to pop. -/
 private theorem callDataPop_nonempty (frame : Frame) (fault : ExceptionalHalt)
     (nonempty : 0 < frame.stack.size) (rejected : frame.stack.pop = .error fault) : False := by
   have empty := ((Stack.pop_eq_error_iff frame.stack fault).mp rejected).1
   simp [Stack.size_eq_length_toList, empty] at nonempty
 
+/-- Pop one word. The nonempty arm matches the pop with its equation, and an empty stack
+takes the reference arm. `callDataPop_eq_reference` identifies the two. -/
 private def callDataPop (frame : Frame) : Except (Frame × ExceptionalHalt) (U256 × Frame) :=
   if nonempty : 0 < frame.stack.size then
     match popped : frame.stack.pop with
@@ -8377,6 +8473,7 @@ private def callDataPop (frame : Frame) : Except (Frame × ExceptionalHalt) (U25
   else
     callDataPopReference frame
 
+/-- The guarded pop equals the plain reference. -/
 private theorem callDataPop_eq_reference (frame : Frame) :
     callDataPop frame = callDataPopReference frame := by
   unfold callDataPop
@@ -8390,6 +8487,7 @@ private theorem callDataPop_eq_reference (frame : Frame) :
       rw [popped]
   · rfl
 
+/-- A failed pop keeps the opening meter. -/
 private theorem callDataPop_halt_meter (opening residual : Frame) (fault : ExceptionalHalt)
     (popped : callDataPop opening = .error (residual, fault)) :
     residual.gasMeter = opening.gasMeter := by
@@ -8397,6 +8495,7 @@ private theorem callDataPop_halt_meter (opening residual : Frame) (fault : Excep
   unfold callDataPopReference at popped
   split at popped <;> cases popped <;> rfl
 
+/-- A successful pop keeps the opening meter. -/
 private theorem callDataPop_next_meter (opening residual : Frame) (word : U256)
     (popped : callDataPop opening = .ok (word, residual)) :
     residual.gasMeter = opening.gasMeter := by
@@ -8404,6 +8503,7 @@ private theorem callDataPop_next_meter (opening residual : Frame) (word : U256)
   unfold callDataPopReference at popped
   split at popped <;> cases popped <;> rfl
 
+/-- After a successful pop the stack has room for one push. -/
 private theorem callDataPop_room (opening residual : Frame) (word : U256)
     (popped : callDataPop opening = .ok (word, residual)) : residual.stack.size < 1024 := by
   rw [callDataPop_eq_reference] at popped
@@ -8414,40 +8514,51 @@ private theorem callDataPop_room (opening residual : Frame) (word : U256)
     cases popped
     exact balancePushRoom _ _ _ observed
 
+/-- Push one word onto a stack that has room for it. -/
 private def callDataLoadPush (stack : Stack) (word : U256) (room : stack.size < 1024) : Stack :=
   match pushed : stack.push word with
   | .ok reached => reached
   | .error fault =>
     False.elim (Nat.ne_of_lt room ((Stack.push_eq_error_iff stack word fault).mp pushed).1)
 
+/-- Continue after a paid CALLDATALOAD: push the 32-byte padded call-data word at `offset`,
+install the paid meter and advance the PC by one. -/
 private def callDataLoadPaid (ctx : FrameCtx) (frame : Frame) (room : frame.stack.size < 1024)
     (meter : GasMeter) (offset : U256) : StepResult ctx :=
   let word := U256.ofNat (Uint.ofBeBytes (bufferRead ctx.callData offset (U256.ofNat 32)))
   match frame with
   | ⟨pc, stack, memory, _, logs, deleted, returnData, addresses, slots⟩ =>
-    .continue ⟨pc + 1, callDataLoadPush stack word room, memory, meter, logs, deleted, returnData, addresses, slots⟩
+    .continue ⟨pc + 1, callDataLoadPush stack word room, memory, meter, logs, deleted, returnData,
+      addresses, slots⟩
 
+/-- Charge the CALLDATALOAD price after the offset pop. Denial halts with the popped frame. -/
 private def callDataLoadAfterPop (ctx : FrameCtx) (frame : Frame) (offset : U256)
     (room : frame.stack.size < 1024) : StepResult ctx :=
   match chargeGas frame.gasMeter ctx.config.costs.opcodeCallDataLoad with
   | .error fault => .halt frame fault
   | .ok meter => callDataLoadPaid ctx frame room meter offset
 
+/-- Pop the offset, then charge and read the padded word. -/
 private def callDataLoadResult (ctx : FrameCtx) (opening : Frame) : StepResult ctx :=
   match popped : callDataPop opening with
   | .error (residual, fault) => .halt residual fault
   | .ok (offset, residual) => callDataLoadAfterPop ctx residual offset
       (callDataPop_room opening residual offset popped)
 
+/-- CALLDATALOAD as a handler with `pure` in each branch. It bridges `callDataLoadResult`
+and the public handler. -/
 private def callDataLoadAction {m : Type → Type} [Monad m] : Handler m := fun ctx opening ↦
   match popped : callDataPop opening with
   | .error (residual, fault) => pure (.halt residual fault)
   | .ok (offset, residual) =>
     match chargeGas residual.gasMeter ctx.config.costs.opcodeCallDataLoad with
     | .error fault => pure (.halt residual fault)
-    | .ok meter => pure (callDataLoadPaid ctx residual (callDataPop_room opening residual offset popped) meter offset)
+    | .ok meter => pure (callDataLoadPaid ctx residual
+        (callDataPop_room opening residual offset popped) meter offset)
 
-private theorem callDataLoadResult_erases {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
+/-- The pure CALLDATALOAD result erases to the public handler. -/
+private theorem callDataLoadResult_erases {m : Type → Type} [Monad m] (ctx : FrameCtx)
+    (opening : Frame) :
     pure (callDataLoadResult ctx opening) = (calldataload (m := m) ctx opening) := by
   calc
     _ = callDataLoadAction ctx opening := by
@@ -8458,26 +8569,34 @@ private theorem callDataLoadResult_erases {m : Type → Type} [Monad m] (ctx : F
         split <;> rfl
     _ = _ := by rfl
 
+/-- Expanding memory by `extent` bytes adds `extent` to its size. -/
 private theorem callDataExpandedSize (memory : Memory) (extent : Nat) (aligned : extent % 32 = 0) :
     (memory.expand extent aligned).size = memory.size + extent := by
   rw [← Memory.length_toBytes, Memory.toBytes_expand, List.length_append,
     Memory.length_toBytes, List.length_replicate]
 
+/-- Expand memory by `extent`, then write the padded read of `length` bytes of `source`
+at `offset` to `destination`. -/
 private def callDataCopyWindow (source : Bytes) (destination offset length : U256)
     (memory : Memory) (extent : Nat) (aligned : extent % 32 = 0)
-    (covered : length.toNat = 0 ∨ destination.toNat + length.toNat ≤ memory.size + extent) : Memory :=
+    (covered : length.toNat = 0 ∨ destination.toNat + length.toNat ≤ memory.size + extent) :
+    Memory :=
   let expanded := memory.expand extent aligned
   let value := bufferRead source offset length
   expanded.write destination.toNat value (by
     rw [bufferRead_size, callDataExpandedSize]
     exact covered)
 
+/-- Continue with the updated memory and the paid meter, and advance the PC by one. -/
 private def callDataCopyAdvance (ctx : FrameCtx) (frame : Frame) (meter : GasMeter)
     (update : (memory : Memory) → memory = frame.memory → Memory) : StepResult ctx :=
   match frame with
   | ⟨pc, stack, memory, _, logs, deleted, returnData, addresses, slots⟩ =>
-    .continue ⟨pc + 1, stack, update memory rfl, meter, logs, deleted, returnData, addresses, slots⟩
+    .continue ⟨pc + 1, stack, update memory rfl, meter, logs, deleted, returnData, addresses,
+      slots⟩
 
+/-- Charge the CALLDATACOPY base, per-word price and destination expansion quote, then
+write the padded call-data window. Denial halts with the popped frame. -/
 private def callDataCopyAfterPops (ctx : FrameCtx) (frame : Frame)
     (destination offset length : U256) : StepResult ctx :=
   let quote := calculateGasExtendMemory ctx.config frame.memory [(destination, length)]
@@ -8493,6 +8612,7 @@ private def callDataCopyAfterPops (ctx : FrameCtx) (frame : Frame)
         (calculateGasExtendMemory_aligned ctx.config frame.memory [(destination, length)])
         (same.symm ▸ covered)
 
+/-- Pop destination, source offset and length, then charge and copy. -/
 private def callDataCopyResult (ctx : FrameCtx) (opening : Frame) : StepResult ctx :=
   match callDataPop opening with
   | .error (residual, fault) => .halt residual fault
@@ -8504,16 +8624,22 @@ private def callDataCopyResult (ctx : FrameCtx) (opening : Frame) : StepResult c
       | .error (residual, fault) => .halt residual fault
       | .ok (length, residual) => callDataCopyAfterPops ctx residual destination offset length
 
-private theorem callDataCopyResult_erases {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
+/-- The pure CALLDATACOPY result erases to the public handler. -/
+private theorem callDataCopyResult_erases {m : Type → Type} [Monad m] (ctx : FrameCtx)
+    (opening : Frame) :
     pure (callDataCopyResult ctx opening) = (calldatacopy (m := m) ctx opening) := by
   rfl
 
+/-- A frame with the opening meter keeps the settlement coordinates. -/
 private theorem callDataReachedCoordinates (opening reached : Frame)
     (same : reached.gasMeter = opening.gasMeter) : SettlementCoordinates opening reached :=
   ⟨congrArg GasMeter.stateGasBaseline same, congrArg GasMeter.stateGasCommittedSpill same⟩
 
+/-- Charging a frame that has the opening meter keeps the state gas baseline and committed
+spill. -/
 private theorem callDataPaidMeter (opening frame : Frame) (meter : GasMeter) (price : Nat)
-    (same : frame.gasMeter = opening.gasMeter) (charged : chargeGas frame.gasMeter price = .ok meter) :
+    (same : frame.gasMeter = opening.gasMeter)
+    (charged : chargeGas frame.gasMeter price = .ok meter) :
     meter.stateGasBaseline = opening.gasMeter.stateGasBaseline ∧
       meter.stateGasCommittedSpill = opening.gasMeter.stateGasCommittedSpill := by
   rw [(certifiedPushCharge _ _ _ charged).2]
@@ -8522,8 +8648,11 @@ private theorem callDataPaidMeter (opening frame : Frame) (meter : GasMeter) (pr
   rw [same]
   exact And.intro rfl rfl
 
+/-- From a frame with the opening meter, the charge and read after the offset pop keep
+the settlement coordinates. -/
 private theorem callDataLoadAfterPop_coordinates (ctx : FrameCtx) (opening residual : Frame)
-    (offset : U256) (room : residual.stack.size < 1024) (same : residual.gasMeter = opening.gasMeter) :
+    (offset : U256) (room : residual.stack.size < 1024)
+    (same : residual.gasMeter = opening.gasMeter) :
     OpcodeCoordinates opening (callDataLoadAfterPop ctx residual offset room) := by
   unfold callDataLoadAfterPop
   split
@@ -8533,6 +8662,7 @@ private theorem callDataLoadAfterPop_coordinates (ctx : FrameCtx) (opening resid
     cases residual
     exact ⟨baseline, committed⟩
 
+/-- Every CALLDATALOAD result keeps the settlement coordinates. -/
 private theorem callDataLoadResult_coordinates (ctx : FrameCtx) (opening : Frame) :
     OpcodeCoordinates opening (callDataLoadResult ctx opening) := by
   unfold callDataLoadResult
@@ -8543,6 +8673,8 @@ private theorem callDataLoadResult_coordinates (ctx : FrameCtx) (opening : Frame
     exact callDataLoadAfterPop_coordinates ctx opening residual offset _
       (callDataPop_next_meter _ _ _ popped)
 
+/-- From a frame with the opening meter, the CALLDATACOPY charge and write keep the
+settlement coordinates. -/
 private theorem callDataCopyAfterPops_coordinates (ctx : FrameCtx) (opening residual : Frame)
     (destination offset length : U256) (same : residual.gasMeter = opening.gasMeter) :
     OpcodeCoordinates opening (callDataCopyAfterPops ctx residual destination offset length) := by
@@ -8555,6 +8687,7 @@ private theorem callDataCopyAfterPops_coordinates (ctx : FrameCtx) (opening resi
     cases residual
     exact ⟨baseline, committed⟩
 
+/-- Every CALLDATACOPY result keeps the settlement coordinates. -/
 private theorem callDataCopyResult_coordinates (ctx : FrameCtx) (opening : Frame) :
     OpcodeCoordinates opening (callDataCopyResult ctx opening) := by
   unfold callDataCopyResult
@@ -8565,20 +8698,24 @@ private theorem callDataCopyResult_coordinates (ctx : FrameCtx) (opening : Frame
     have firstMeter := callDataPop_next_meter _ _ _ first
     split
     · rename_i residual fault second
-      exact callDataReachedCoordinates opening residual ((callDataPop_halt_meter _ _ _ second).trans firstMeter)
+      exact callDataReachedCoordinates opening residual
+        ((callDataPop_halt_meter _ _ _ second).trans firstMeter)
     · rename_i offset secondRest second
       have secondMeter := (callDataPop_next_meter _ _ _ second).trans firstMeter
       split
       · rename_i residual fault third
-        exact callDataReachedCoordinates opening residual ((callDataPop_halt_meter _ _ _ third).trans secondMeter)
+        exact callDataReachedCoordinates opening residual
+          ((callDataPop_halt_meter _ _ _ third).trans secondMeter)
       · rename_i length residual third
         exact callDataCopyAfterPops_coordinates ctx opening residual destination offset length
           ((callDataPop_next_meter _ _ _ third).trans secondMeter)
 
+/-- The CALLDATALOAD result packed with its settlement coordinates. -/
 private def certifyCallDataLoad (ctx : FrameCtx) (opening : Frame) :
     {result : StepResult ctx // OpcodeCoordinates opening result} :=
   ⟨callDataLoadResult ctx opening, callDataLoadResult_coordinates ctx opening⟩
 
+/-- The CALLDATACOPY result packed with its settlement coordinates. -/
 private def certifyCallDataCopy (ctx : FrameCtx) (opening : Frame) :
     {result : StepResult ctx // OpcodeCoordinates opening result} :=
   ⟨callDataCopyResult ctx opening, callDataCopyResult_coordinates ctx opening⟩
@@ -8589,6 +8726,8 @@ private def callDataOverrides {m : Type → Type} [Monad m] : PartialCertifiedIn
   | .calldatacopy, ctx, opening => some (deferCertifiedOpcode opening (certifyCallDataCopy ctx))
   | op, ctx, opening => transientStorageOverrides op ctx opening
 
+/-- The call-data overrides select an opcode exactly when the transient storage overrides
+select it or its byte is 0x35 or 0x37. -/
 private theorem callDataOverrideDomain {m : Type → Type} [Monad m]
     (op : Ops) (ctx : FrameCtx) (opening : Frame) :
     (callDataOverrides (m := m) op ctx opening).isSome =
@@ -8596,6 +8735,7 @@ private theorem callDataOverrideDomain {m : Type → Type} [Monad m]
         [0x35, 0x37].contains op.toByte) := by
   cases op <;> rfl
 
+/-- Every action that the call-data overrides select erases to the public opcode handler. -/
 private theorem callDataOverrides_erases {m : Type → Type}
     [Monad m] [LawfulMonad m] [KeccakQuery m]
     (op : Ops) (ctx : FrameCtx) (opening : Frame)
@@ -8612,6 +8752,8 @@ private theorem callDataOverrides_erases {m : Type → Type}
     rw [deferCertifiedOpcode_eq, map_pure]
     exact callDataCopyResult_erases ctx opening
 
+/-- With a fallback that erases on every opcode outside the overrides, the certified fetch
+erases to `step`. -/
 private theorem callDataFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
     (fallback : CertifiedInstruction m)
     (otherwise : ∀ op ctx opening, callDataOverrides (m := m) op ctx opening = none →
@@ -8620,9 +8762,11 @@ private theorem callDataFetchErases {m : Type → Type} [Monad m] [LawfulMonad m
     eraseOpcode <$> (fetchCertifiedOpcode
       (overrideCertifiedInstruction callDataOverrides fallback) ctx opening) = step ctx opening :=
   fetchCertifiedOpcode_erases _
-    (overrideCertifiedInstruction_erases callDataOverrides fallback callDataOverrides_erases otherwise)
+    (overrideCertifiedInstruction_erases callDataOverrides fallback callDataOverrides_erases
+      otherwise)
     ctx opening
 
+/-- In `StateM`, `step` returns the erased certified reply, reached world and outer state. -/
 private theorem callDataFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
     (fallback : CertifiedInstruction (StateM σ))
     (otherwise : ∀ op ctx opening, callDataOverrides (m := StateM σ) op ctx opening = none →
@@ -8630,16 +8774,20 @@ private theorem callDataFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
     (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
     (((step ctx opening).run world).run).run cache =
       let (reply, reachedCache) := ((((fetchCertifiedOpcode
-        (overrideCertifiedInstruction callDataOverrides fallback) ctx opening).run world).run).run cache)
-      (reply.map fun (result, reachedWorld) => (eraseOpcode result, reachedWorld), reachedCache) := by
-  have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) =>
+        (overrideCertifiedInstruction callDataOverrides fallback) ctx opening).run world).run).run
+          cache)
+      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld),
+        reachedCache) := by
+  have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) ↦
     (((action.run world).run).run cache)) (callDataFetchErases fallback otherwise ctx opening)
   simp only [StateT.run_map, ExceptT.run_map] at run
   exact run.symm
 
+/-- Control helper: answer every keccak query with the empty code hash. -/
 private local instance : KeccakQuery Probe where
   keccak _ := pure HashConsts.literals.emptyCodeHash
 
+/-- Control helper: one 32-byte memory word with 165 first, 195 last and zeros between. -/
 private def callDataTestMemory : Memory :=
   let expanded := Memory.empty.expand 32 (by decide)
   have size : expanded.size = 32 := by
@@ -8651,12 +8799,17 @@ private def callDataTestMemory : Memory :=
     rw [size]
     decide))
 
+/-- Control helper: forty distinct bytes for the call-data, code and return-data sources. -/
 private def callDataTestBytes : List UInt8 :=
   (List.range 40).map fun i ↦ UInt8.ofNat (0x80 + i * 13)
 
+/-- Control helper: run CALLDATALOAD or CALLDATACOPY through the overrides with a faulting
+fallback, and through `step`. Both must reach the expected tag, frame and memory bytes
+with an unchanged world model and outer cache. `blank` empties the call data. -/
 private def callDataTest (byte : UInt8) (blank : Bool)
     (prices : Nat × Nat × Nat × Nat × Nat) (words : List Nat)
-    (gas tag reachedPc remaining : Nat) (head : Option Nat) (memory : List UInt8) : Bool := Id.run do
+    (gas tag reachedPc remaining : Nat) (head : Option Nat) (memory : List UInt8) :
+    Bool := Id.run do
   let base := pushTestContext [0x00, 0x5b, byte, 0xfe]
   let (loadPrice, copyBase, perCopy, memoryWord, seed) := prices
   let ctx := { base with
@@ -8683,8 +8836,8 @@ private def callDataTest (byte : UInt8) (blank : Bool)
     match stepResult with
     | .continue frame => tag == 0 && jumpTestFrameModel { frame with memory := target.memory } ==
         jumpTestFrameModel target && frame.memory.toBytes == memory
-    | .halt frame .stackUnderflow => tag == 1 && jumpTestFrameModel frame == jumpTestFrameModel target &&
-        frame.memory.toBytes == memory
+    | .halt frame .stackUnderflow => tag == 1 &&
+        jumpTestFrameModel frame == jumpTestFrameModel target && frame.memory.toBytes == memory
     | .halt frame .outOfGas => tag == 2 && jumpTestFrameModel frame == jumpTestFrameModel target &&
         frame.memory.toBytes == memory
     | _ => false
@@ -8692,14 +8845,18 @@ private def callDataTest (byte : UInt8) (blank : Bool)
   | .ok (selected, after), .ok (result, rawWorld) =>
     compare (eraseOpcode selected) && compare result &&
       jumpTestWorldModel after == jumpTestWorldModel world &&
-      jumpTestWorldModel rawWorld == jumpTestWorldModel world && reachedCache == cache && rawCache == cache
+      jumpTestWorldModel rawWorld == jumpTestWorldModel world && reachedCache == cache &&
+      rawCache == cache
   | _, _ => false
 
+/-- Control helper: on NUMBER, outside the overrides, the supplied fallback runs once.
+Its success and its typed fault both reach the caller with one recorded fetch. -/
 private def checkCallDataFallback : Bool := Id.run do
   let ctx := pushTestContext [0x43]
   let opening := jumpTestFrame 19 Stack.empty
   let initial := testInitial 20
-  let run (fault : Bool) := fetchCertifiedOpcode (overrideCertifiedInstruction callDataOverrides (overrideProbe fault))
+  let run (fault : Bool) :=
+    fetchCertifiedOpcode (overrideCertifiedInstruction callDataOverrides (overrideProbe fault))
   let cache := [([0xff], meterFields opening.gasMeter)]
   let reached := cache ++ [([0, 0], meterFields opening.gasMeter)]
   let (success, successCache) := ((((run false) ctx opening).run initial).run).run cache
@@ -8707,91 +8864,131 @@ private def checkCallDataFallback : Bool := Id.run do
   match success, failure with
   | .ok (selected, after), .error (.u256Overflow .refundCounter) =>
     pushTestModel (eraseOpcode selected) == some (3, jumpTestFrameModel opening, [0x43]) &&
-      jumpTestWorldModel after == jumpTestWorldModel initial && successCache == reached && failureCache == reached
+      jumpTestWorldModel after == jumpTestWorldModel initial && successCache == reached &&
+      failureCache == reached
   | _, _ => false
 
+/-- Control helper: the number of byte values whose opcode the call-data overrides select. -/
 private def callDataOverrideCount : Nat :=
   let ctx := pushTestContext []
   let opening := jumpTestFrame 0 Stack.empty
-  ((List.range 256).filter fun byte =>
-    ((Ops.ofByte? (UInt8.ofNat byte)).bind fun op => callDataOverrides (m := Probe) op ctx opening).isSome).length
+  ((List.range 256).filter fun byte ↦
+    ((Ops.ofByte? (UInt8.ofNat byte)).bind fun op ↦
+      callDataOverrides (m := Probe) op ctx opening).isSome).length
 
 #guard callDataOverrideCount == 119
 #guard checkCallDataFallback
 #guard callDataTest 0x35 false (3, 3, 3, 3, 0) []
   0 1 2 0 none
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 #guard callDataTest 0x35 false (3, 3, 3, 3, 0) [0, 19]
   3 0 3 0 (some 58146237445076289568102377868617908839773667162342030977607678987385911707155)
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 #guard callDataTest 0x35 false (3, 3, 3, 3, 0) [8, 21]
   3 0 3 0 (some 105369472613046097637369176443802246423388413448230080378047826768234228575867)
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 #guard callDataTest 0x35 false (3, 3, 3, 3, 0) [39, 23]
   3 0 3 0 (some 55634480375741765769918871703393018226375812944819489753333136066302011506688)
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 #guard callDataTest 0x35 false (3, 3, 3, 3, 0) [40, 25]
   3 0 3 0 (some 0)
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
-#guard callDataTest 0x35 false (3, 3, 3, 3, 0) [115792089237316195423570985008687907853269984665640564039457584007913129639935, 27]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard callDataTest 0x35 false (3, 3, 3, 3, 0)
+  [115792089237316195423570985008687907853269984665640564039457584007913129639935, 27]
   3 0 3 0 (some 0)
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 #guard callDataTest 0x35 false (3, 3, 3, 3, 0) (39 :: (List.range 1023).map (· + 1))
   2 2 2 2 none
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 #guard callDataTest 0x35 false (3, 3, 3, 3, 0) (39 :: (List.range 1023).map (· + 1))
   3 0 3 0 (some 55634480375741765769918871703393018226375812944819489753333136066302011506688)
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
-#guard callDataTest 0x35 true (0, 0, 0, 0, 0) [115792089237316195423570985008687907853269984665640564039457584007913129639935, 31]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard callDataTest 0x35 true (0, 0, 0, 0, 0)
+  [115792089237316195423570985008687907853269984665640564039457584007913129639935, 31]
   0 0 3 0 (some 0)
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 #guard callDataTest 0x35 false (7, 11, 7, 5, 2) [7]
   7 0 3 0 (some 99468113342130050372653964427134586196443418184466850019606479392582850077038)
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 #guard callDataTest 0x37 false (3, 3, 3, 3, 0) []
   0 1 2 0 none
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 #guard callDataTest 0x37 false (3, 3, 3, 3, 0) [31]
   0 1 2 0 none
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 #guard callDataTest 0x37 false (3, 3, 3, 3, 0) [31, 38]
   0 1 2 0 none
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 #guard callDataTest 0x37 false (3, 3, 3, 3, 0) [1, 2, 5, 17]
   6 0 3 0 none
-  [165, 154, 167, 180, 193, 206, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 154, 167, 180, 193, 206, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 #guard callDataTest 0x37 false (3, 3, 3, 3, 0) [31, 38, 4, 19]
   9 0 3 0 none
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 110, 123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-#guard callDataTest 0x37 false (3, 3, 3, 3, 0) [5, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 4, 21]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 110,
+    123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+#guard callDataTest 0x37 false (3, 3, 3, 3, 0)
+  [5, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 4, 21]
   6 0 3 0 none
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
-#guard callDataTest 0x37 false (3, 3, 3, 3, 0) [115792089237316195423570985008687907853269984665640564039457584007913129639935, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 0, 23]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard callDataTest 0x37 false (3, 3, 3, 3, 0)
+  [115792089237316195423570985008687907853269984665640564039457584007913129639935,
+    115792089237316195423570985008687907853269984665640564039457584007913129639935, 0, 23]
   3 0 3 0 none
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 #guard callDataTest 0x37 false (3, 3, 3, 3, 0) [31, 38, 4, 25]
   8 2 2 8 none
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
-#guard callDataTest 0x37 false (3, 3, 3, 3, 0) [115792089237316195423570985008687907853269984665640564039457584007913129639935, 0, 1, 27]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard callDataTest 0x37 false (3, 3, 3, 3, 0)
+  [115792089237316195423570985008687907853269984665640564039457584007913129639935, 0, 1, 27]
   3 2 2 3 none
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
-#guard callDataTest 0x37 false (3, 3, 3, 3, 0) [1, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 29]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard callDataTest 0x37 false (3, 3, 3, 3, 0)
+  [1, 115792089237316195423570985008687907853269984665640564039457584007913129639935,
+    115792089237316195423570985008687907853269984665640564039457584007913129639935, 29]
   3 2 2 3 none
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 #guard callDataTest 0x37 false (7, 11, 7, 5, 2) [31, 38, 4, 31]
   25 0 3 0 none
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 110, 123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 110,
+    123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 #guard callDataTest 0x37 false (0, 0, 0, 0, 0) [31, 38, 4, 33]
   0 0 3 0 none
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 110, 123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 110,
+    123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
 end CertifiedCallData
-
 
 section CertifiedCodeAndReturnCopy
 
 open STFSpec.Vm.Instructions (Ops Handler opImplementation codecopy returndatacopy)
 
+/-- Pop destination, source offset and length in order, then continue with `afterPops`.
+A failed pop halts with the reached frame. -/
 @[inline] private def copyAfterOperands (ctx : FrameCtx) (opening : Frame)
     (afterPops : Frame → U256 → U256 → U256 → StepResult ctx) : StepResult ctx :=
   match callDataPop opening with
@@ -8804,9 +9001,12 @@ open STFSpec.Vm.Instructions (Ops Handler opImplementation codecopy returndataco
       | .error (residual, fault) => .halt residual fault
       | .ok (length, residual) => afterPops residual destination offset length
 
+/-- If `afterPops` keeps the settlement coordinates from every frame with the opening meter,
+every result of `copyAfterOperands` keeps them. -/
 private theorem copyAfterOperands_coordinates (ctx : FrameCtx)
     (afterPops : Frame → U256 → U256 → U256 → StepResult ctx)
-    (paidCoordinates : ∀ opening residual destination offset length, residual.gasMeter = opening.gasMeter →
+    (paidCoordinates : ∀ opening residual destination offset length,
+      residual.gasMeter = opening.gasMeter →
       OpcodeCoordinates opening (afterPops residual destination offset length))
     (opening : Frame) : OpcodeCoordinates opening (copyAfterOperands ctx opening afterPops) := by
   unfold copyAfterOperands
@@ -8817,16 +9017,20 @@ private theorem copyAfterOperands_coordinates (ctx : FrameCtx)
     have firstMeter := callDataPop_next_meter _ _ _ first
     split
     · rename_i residual fault second
-      exact callDataReachedCoordinates opening residual ((callDataPop_halt_meter _ _ _ second).trans firstMeter)
+      exact callDataReachedCoordinates opening residual
+        ((callDataPop_halt_meter _ _ _ second).trans firstMeter)
     · rename_i offset secondRest second
       have secondMeter := (callDataPop_next_meter _ _ _ second).trans firstMeter
       split
       · rename_i residual fault third
-        exact callDataReachedCoordinates opening residual ((callDataPop_halt_meter _ _ _ third).trans secondMeter)
+        exact callDataReachedCoordinates opening residual
+          ((callDataPop_halt_meter _ _ _ third).trans secondMeter)
       · rename_i length residual third
         exact paidCoordinates opening residual destination offset length
           ((callDataPop_next_meter _ _ _ third).trans secondMeter)
 
+/-- Charge the CODECOPY base, per-word price and destination expansion quote, then write
+the padded window of the executing code. Denial halts with the popped frame. -/
 private def codeCopyAfterPops (ctx : FrameCtx) (frame : Frame)
     (destination offset length : U256) : StepResult ctx :=
   let quote := calculateGasExtendMemory ctx.config frame.memory [(destination, length)]
@@ -8842,6 +9046,8 @@ private def codeCopyAfterPops (ctx : FrameCtx) (frame : Frame)
         (calculateGasExtendMemory_aligned ctx.config frame.memory [(destination, length)])
         (same.symm ▸ covered)
 
+/-- From a frame with the opening meter, the CODECOPY charge and write keep the settlement
+coordinates. -/
 private theorem codeCopyAfterPops_coordinates (ctx : FrameCtx) (opening residual : Frame)
     (destination offset length : U256) (same : residual.gasMeter = opening.gasMeter) :
     OpcodeCoordinates opening (codeCopyAfterPops ctx residual destination offset length) := by
@@ -8854,6 +9060,8 @@ private theorem codeCopyAfterPops_coordinates (ctx : FrameCtx) (opening residual
     cases residual
     exact ⟨baseline, committed⟩
 
+/-- Expand memory by `extent`, then write the `length` bytes of `source` at `offset`, which
+lie within `source`, to `destination`. -/
 private def certifiedReturnCopyWindow (source : Bytes) (destination offset length : U256)
     (memory : Memory) (extent : Nat) (aligned : extent % 32 = 0)
     (covered : length.toNat = 0 ∨ destination.toNat + length.toNat ≤ memory.size + extent)
@@ -8867,6 +9075,10 @@ private def certifiedReturnCopyWindow (source : Bytes) (destination offset lengt
     rw [size, callDataExpandedSize]
     exact covered)
 
+/-- Charge the RETURNDATACOPY base, per-word price and destination expansion quote. After
+payment, copy the window when it lies within the return data. Otherwise halt with an
+out-of-bounds read, the popped frame and the paid meter. Denial halts with the popped
+frame. -/
 private def certifiedReturnCopyAfterPops (ctx : FrameCtx) (frame : Frame)
     (destination offset length : U256) : StepResult ctx :=
   let quote := calculateGasExtendMemory ctx.config frame.memory [(destination, length)]
@@ -8879,15 +9091,20 @@ private def certifiedReturnCopyAfterPops (ctx : FrameCtx) (frame : Frame)
       have covered := calculateGasExtendMemory_covers ctx.config frame.memory
         [(destination, length)] destination length (by simp)
       callDataCopyAdvance ctx frame meter fun memory same ↦
-        certifiedReturnCopyWindow frame.returnData destination offset length memory quote.expandBy
+        certifiedReturnCopyWindow frame.returnData destination offset length memory
+          quote.expandBy
           (calculateGasExtendMemory_aligned ctx.config frame.memory [(destination, length)])
           (same.symm ▸ covered) within
     else
       .halt { frame with gasMeter := meter } .outOfBoundsRead
 
-private theorem certifiedReturnCopyAfterPops_coordinates (ctx : FrameCtx) (opening residual : Frame)
-    (destination offset length : U256) (same : residual.gasMeter = opening.gasMeter) :
-    OpcodeCoordinates opening (certifiedReturnCopyAfterPops ctx residual destination offset length) := by
+/-- From a frame with the opening meter, the RETURNDATACOPY charge, bounds check and write
+keep the settlement coordinates. -/
+private theorem certifiedReturnCopyAfterPops_coordinates (ctx : FrameCtx)
+    (opening residual : Frame) (destination offset length : U256)
+    (same : residual.gasMeter = opening.gasMeter) :
+    OpcodeCoordinates opening
+      (certifiedReturnCopyAfterPops ctx residual destination offset length) := by
   unfold certifiedReturnCopyAfterPops
   dsimp only
   split
@@ -8899,37 +9116,48 @@ private theorem certifiedReturnCopyAfterPops_coordinates (ctx : FrameCtx) (openi
       exact ⟨baseline, committed⟩
     · exact ⟨baseline, committed⟩
 
+/-- The CODECOPY result packed with its settlement coordinates. -/
 private def certifyCodeCopy (ctx : FrameCtx) (opening : Frame) :
     {result : StepResult ctx // OpcodeCoordinates opening result} :=
   ⟨copyAfterOperands ctx opening (codeCopyAfterPops ctx),
     copyAfterOperands_coordinates ctx _ (codeCopyAfterPops_coordinates ctx) opening⟩
 
+/-- The RETURNDATACOPY result packed with its settlement coordinates. -/
 private def certifyReturnDataCopy (ctx : FrameCtx) (opening : Frame) :
     {result : StepResult ctx // OpcodeCoordinates opening result} :=
   ⟨copyAfterOperands ctx opening (certifiedReturnCopyAfterPops ctx),
     copyAfterOperands_coordinates ctx _ (certifiedReturnCopyAfterPops_coordinates ctx) opening⟩
 
-private theorem certifyCodeCopy_erases {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
+/-- The pure CODECOPY result erases to the public handler. -/
+private theorem certifyCodeCopy_erases {m : Type → Type} [Monad m] (ctx : FrameCtx)
+    (opening : Frame) :
     pure (certifyCodeCopy ctx opening).val = (codecopy (m := m) ctx opening) := by
   rfl
 
+/-- The pure RETURNDATACOPY result erases to the public handler. -/
 private theorem certifyReturnDataCopy_erases {m : Type → Type} [Monad m]
     (ctx : FrameCtx) (opening : Frame) :
     pure (certifyReturnDataCopy ctx opening).val = (returndatacopy (m := m) ctx opening) := by
   rfl
 
 /-- Select the executing-code and return-data copies over the earlier local producers. -/
-private def codeAndReturnCopyOverrides {m : Type → Type} [Monad m] : PartialCertifiedInstruction m
+private def codeAndReturnCopyOverrides {m : Type → Type} [Monad m] :
+    PartialCertifiedInstruction m
   | .codecopy, ctx, opening => some (deferCertifiedOpcode opening (certifyCodeCopy ctx))
-  | .returndatacopy, ctx, opening => some (deferCertifiedOpcode opening (certifyReturnDataCopy ctx))
+  | .returndatacopy, ctx, opening =>
+    some (deferCertifiedOpcode opening (certifyReturnDataCopy ctx))
   | op, ctx, opening => callDataOverrides op ctx opening
 
+/-- The copy overrides select an opcode exactly when the call-data overrides select it or
+its byte is 0x39 or 0x3e. -/
 private theorem codeAndReturnCopyOverrideDomain {m : Type → Type} [Monad m]
     (op : Ops) (ctx : FrameCtx) (opening : Frame) :
     (codeAndReturnCopyOverrides (m := m) op ctx opening).isSome =
-      ((callDataOverrides (m := m) op ctx opening).isSome || [0x39, 0x3e].contains op.toByte) := by
+      ((callDataOverrides (m := m) op ctx opening).isSome ||
+        [0x39, 0x3e].contains op.toByte) := by
   cases op <;> rfl
 
+/-- Every action that the copy overrides select erases to the public opcode handler. -/
 private theorem codeAndReturnCopyOverrides_erases {m : Type → Type}
     [Monad m] [LawfulMonad m] [KeccakQuery m]
     (op : Ops) (ctx : FrameCtx) (opening : Frame)
@@ -8946,34 +9174,48 @@ private theorem codeAndReturnCopyOverrides_erases {m : Type → Type}
     rw [deferCertifiedOpcode_eq, map_pure]
     exact certifyReturnDataCopy_erases ctx opening
 
-private theorem codeAndReturnCopyFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+/-- With a fallback that erases on every opcode outside the overrides, the certified fetch
+erases to `step`. -/
+private theorem codeAndReturnCopyFetchErases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m]
     (fallback : CertifiedInstruction m)
     (otherwise : ∀ op ctx opening, codeAndReturnCopyOverrides (m := m) op ctx opening = none →
       Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
     (ctx : FrameCtx) (opening : Frame) :
     eraseOpcode <$> (fetchCertifiedOpcode
-      (overrideCertifiedInstruction codeAndReturnCopyOverrides fallback) ctx opening) = step ctx opening :=
+      (overrideCertifiedInstruction codeAndReturnCopyOverrides fallback) ctx opening) =
+        step ctx opening :=
   fetchCertifiedOpcode_erases _
-    (overrideCertifiedInstruction_erases codeAndReturnCopyOverrides fallback codeAndReturnCopyOverrides_erases otherwise)
+    (overrideCertifiedInstruction_erases codeAndReturnCopyOverrides fallback
+      codeAndReturnCopyOverrides_erases otherwise)
     ctx opening
 
+/-- In `StateM`, `step` returns the erased certified reply, reached world and outer state. -/
 private theorem codeAndReturnCopyFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
     (fallback : CertifiedInstruction (StateM σ))
-    (otherwise : ∀ op ctx opening, codeAndReturnCopyOverrides (m := StateM σ) op ctx opening = none →
+    (otherwise : ∀ op ctx opening,
+      codeAndReturnCopyOverrides (m := StateM σ) op ctx opening = none →
       Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
     (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
     (((step ctx opening).run world).run).run cache =
       let (reply, reachedCache) := ((((fetchCertifiedOpcode
-        (overrideCertifiedInstruction codeAndReturnCopyOverrides fallback) ctx opening).run world).run).run cache)
-      (reply.map fun (result, reachedWorld) => (eraseOpcode result, reachedWorld), reachedCache) := by
-  have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) =>
-    (((action.run world).run).run cache)) (codeAndReturnCopyFetchErases fallback otherwise ctx opening)
+        (overrideCertifiedInstruction codeAndReturnCopyOverrides fallback) ctx opening).run
+          world).run).run cache)
+      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld),
+        reachedCache) := by
+  have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) ↦
+    (((action.run world).run).run cache))
+    (codeAndReturnCopyFetchErases fallback otherwise ctx opening)
   simp only [StateT.run_map, ExceptT.run_map] at run
   exact run.symm
 
+/-- Control helper: answer every keccak query with the empty code hash. -/
 private local instance : KeccakQuery Probe where
   keccak _ := pure HashConsts.literals.emptyCodeHash
 
+/-- Control helper: run CODECOPY or RETURNDATACOPY through the overrides with a faulting
+fallback, and through `step`. Both must reach the expected tag, frame and memory bytes
+with an unchanged world model and outer cache. `blank` empties the return data. -/
 private def codeAndReturnCopyTest (byte : UInt8) (blank : Bool)
     (prices : Nat × Nat × Nat × Nat × Nat × Nat) (words : List Nat)
     (gas tag reachedPc remaining : Nat) (memory : List UInt8) : Bool := Id.run do
@@ -9020,12 +9262,15 @@ private def codeAndReturnCopyTest (byte : UInt8) (blank : Bool)
       reachedCache == cache && rawCache == cache
   | _, _ => false
 
+/-- Control helper: on NUMBER, outside the overrides, the supplied fallback runs once.
+Its success and its typed fault both reach the caller with one recorded fetch. -/
 private def checkCodeAndReturnCopyFallback : Bool := Id.run do
   let ctx := pushTestContext [0x43]
   let opening := jumpTestFrame 19 Stack.empty
   let initial := testInitial 20
   let run (fault : Bool) :=
-    fetchCertifiedOpcode (overrideCertifiedInstruction codeAndReturnCopyOverrides (overrideProbe fault))
+    fetchCertifiedOpcode
+      (overrideCertifiedInstruction codeAndReturnCopyOverrides (overrideProbe fault))
   let cache := [([0xff], meterFields opening.gasMeter)]
   let reached := cache ++ [([0, 0], meterFields opening.gasMeter)]
   let (success, successCache) := ((((run false) ctx opening).run initial).run).run cache
@@ -9033,102 +9278,158 @@ private def checkCodeAndReturnCopyFallback : Bool := Id.run do
   match success, failure with
   | .ok (selected, after), .error (.u256Overflow .refundCounter) =>
     pushTestModel (eraseOpcode selected) == some (3, jumpTestFrameModel opening, [0x43]) &&
-      jumpTestWorldModel after == jumpTestWorldModel initial && successCache == reached && failureCache == reached
+      jumpTestWorldModel after == jumpTestWorldModel initial && successCache == reached &&
+      failureCache == reached
   | _, _ => false
 
+/-- Control helper: the number of byte values whose opcode the copy overrides select. -/
 private def codeAndReturnCopyOverrideCount : Nat :=
   let ctx := pushTestContext []
   let opening := jumpTestFrame 0 Stack.empty
-  ((List.range 256).filter fun byte =>
-    ((Ops.ofByte? (UInt8.ofNat byte)).bind fun op =>
+  ((List.range 256).filter fun byte ↦
+    ((Ops.ofByte? (UInt8.ofNat byte)).bind fun op ↦
       codeAndReturnCopyOverrides (m := Probe) op ctx opening).isSome).length
 
 #guard codeAndReturnCopyOverrideCount == 121
 #guard checkCodeAndReturnCopyFallback
 #guard codeAndReturnCopyTest 0x39 false (3, 3, 3, 3, 3, 0) []
   0 1 2 0
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 #guard codeAndReturnCopyTest 0x39 false (3, 3, 3, 3, 3, 0) [31]
   0 1 2 0
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 #guard codeAndReturnCopyTest 0x39 false (3, 3, 3, 3, 3, 0) [31, 41]
   0 1 2 0
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 #guard codeAndReturnCopyTest 0x39 false (3, 3, 3, 3, 3, 0) [1, 0, 5, 17]
   6 0 3 0
-  [165, 0, 91, 57, 128, 141, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 0, 91, 57, 128, 141, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 #guard codeAndReturnCopyTest 0x39 false (3, 3, 3, 3, 3, 0) [31, 41, 4, 19]
   9 0 3 0
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 110, 123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-#guard codeAndReturnCopyTest 0x39 false (3, 3, 3, 3, 3, 0) [5, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 4, 21]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 110,
+    123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+#guard codeAndReturnCopyTest 0x39 false (3, 3, 3, 3, 3, 0)
+  [5, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 4, 21]
   6 0 3 0
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
-#guard codeAndReturnCopyTest 0x39 false (3, 3, 3, 3, 3, 0) [115792089237316195423570985008687907853269984665640564039457584007913129639935, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 0, 23]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard codeAndReturnCopyTest 0x39 false (3, 3, 3, 3, 3, 0)
+  [115792089237316195423570985008687907853269984665640564039457584007913129639935,
+    115792089237316195423570985008687907853269984665640564039457584007913129639935, 0, 23]
   3 0 3 0
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 #guard codeAndReturnCopyTest 0x39 false (3, 3, 3, 3, 3, 0) [31, 41, 4, 25]
   8 2 2 8
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
-#guard codeAndReturnCopyTest 0x39 false (3, 3, 3, 3, 3, 0) [115792089237316195423570985008687907853269984665640564039457584007913129639935, 0, 1, 27]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard codeAndReturnCopyTest 0x39 false (3, 3, 3, 3, 3, 0)
+  [115792089237316195423570985008687907853269984665640564039457584007913129639935, 0, 1, 27]
   3 2 2 3
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
-#guard codeAndReturnCopyTest 0x39 false (3, 3, 3, 3, 3, 0) [1, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 29]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard codeAndReturnCopyTest 0x39 false (3, 3, 3, 3, 3, 0)
+  [1, 115792089237316195423570985008687907853269984665640564039457584007913129639935,
+    115792089237316195423570985008687907853269984665640564039457584007913129639935, 29]
   3 2 2 3
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 #guard codeAndReturnCopyTest 0x39 false (11, 13, 7, 9, 5, 2) [31, 41, 4, 31]
   31 0 3 0
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 110, 123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 110,
+    123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 #guard codeAndReturnCopyTest 0x39 false (0, 0, 0, 0, 0, 0) [31, 41, 4, 33]
   0 0 3 0
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 110, 123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-#guard codeAndReturnCopyTest 0x39 false (3, 3, 3, 3, 3, 0) ([1, 8, 7] ++ (List.range 1021).map (· + 3))
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 110,
+    123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+#guard codeAndReturnCopyTest 0x39 false (3, 3, 3, 3, 3, 0)
+  ([1, 8, 7] ++ (List.range 1021).map (· + 3))
   6 0 3 0
-  [165, 193, 206, 219, 232, 245, 2, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 193, 206, 219, 232, 245, 2, 15, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 #guard codeAndReturnCopyTest 0x3e false (3, 3, 3, 3, 3, 0) []
   0 1 2 0
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 #guard codeAndReturnCopyTest 0x3e false (3, 3, 3, 3, 3, 0) [31]
   0 1 2 0
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 #guard codeAndReturnCopyTest 0x3e false (3, 3, 3, 3, 3, 0) [31, 36]
   0 1 2 0
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 #guard codeAndReturnCopyTest 0x3e false (3, 3, 3, 3, 3, 0) [1, 2, 5, 17]
   6 0 3 0
-  [165, 154, 167, 180, 193, 206, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 154, 167, 180, 193, 206, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 #guard codeAndReturnCopyTest 0x3e false (3, 3, 3, 3, 3, 0) [31, 36, 4, 19]
   9 0 3 0
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 84, 97, 110, 123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-#guard codeAndReturnCopyTest 0x3e false (3, 3, 3, 3, 3, 0) [115792089237316195423570985008687907853269984665640564039457584007913129639935, 40, 0, 21]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 84,
+    97, 110, 123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+#guard codeAndReturnCopyTest 0x3e false (3, 3, 3, 3, 3, 0)
+  [115792089237316195423570985008687907853269984665640564039457584007913129639935, 40, 0, 21]
   3 0 3 0
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
-#guard codeAndReturnCopyTest 0x3e true (3, 3, 3, 3, 3, 0) [115792089237316195423570985008687907853269984665640564039457584007913129639935, 0, 0, 23]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard codeAndReturnCopyTest 0x3e true (3, 3, 3, 3, 3, 0)
+  [115792089237316195423570985008687907853269984665640564039457584007913129639935, 0, 0, 23]
   3 0 3 0
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
-#guard codeAndReturnCopyTest 0x3e true (3, 3, 3, 3, 3, 0) [115792089237316195423570985008687907853269984665640564039457584007913129639935, 1, 0, 25]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard codeAndReturnCopyTest 0x3e true (3, 3, 3, 3, 3, 0)
+  [115792089237316195423570985008687907853269984665640564039457584007913129639935, 1, 0, 25]
   3 3 2 0
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 #guard codeAndReturnCopyTest 0x3e false (3, 3, 3, 3, 3, 0) [31, 37, 4, 27]
   8 2 2 8
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 #guard codeAndReturnCopyTest 0x3e false (3, 3, 3, 3, 3, 0) [31, 37, 4, 29]
   13 3 2 4
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
-#guard codeAndReturnCopyTest 0x3e false (3, 3, 3, 3, 3, 0) [1, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 1, 31]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard codeAndReturnCopyTest 0x3e false (3, 3, 3, 3, 3, 0)
+  [1, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 1, 31]
   6 3 2 0
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
-#guard codeAndReturnCopyTest 0x3e false (3, 3, 3, 3, 3, 0) [1, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 33]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+#guard codeAndReturnCopyTest 0x3e false (3, 3, 3, 3, 3, 0)
+  [1, 115792089237316195423570985008687907853269984665640564039457584007913129639935,
+    115792089237316195423570985008687907853269984665640564039457584007913129639935, 33]
   3 2 2 3
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 #guard codeAndReturnCopyTest 0x3e false (11, 13, 7, 9, 5, 2) [31, 36, 4, 35]
   23 0 3 0
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 84, 97, 110, 123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 84,
+    97, 110, 123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 #guard codeAndReturnCopyTest 0x3e false (0, 0, 0, 0, 0, 0) [31, 36, 4, 37]
   0 0 3 0
-  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 84, 97, 110, 123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-#guard codeAndReturnCopyTest 0x3e false (3, 3, 3, 3, 3, 0) ([1, 8, 7] ++ (List.range 1021).map (· + 3))
+  [165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 84,
+    97, 110, 123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+#guard codeAndReturnCopyTest 0x3e false (3, 3, 3, 3, 3, 0)
+  ([1, 8, 7] ++ (List.range 1021).map (· + 3))
   6 0 3 0
-  [165, 232, 245, 2, 15, 28, 41, 54, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
+  [165, 232, 245, 2, 15, 28, 41, 54, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195]
 
 end CertifiedCodeAndReturnCopy
 
