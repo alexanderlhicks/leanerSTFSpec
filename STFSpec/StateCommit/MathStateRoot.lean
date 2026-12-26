@@ -46,6 +46,47 @@ def storageRoot (consts : HashConsts) (σ : MathState) (a : Address) : m Hash32 
   let prepared ← storageTrieMap σ a
   mathRoot consts.emptyTrieRoot prepared
 
+private abbrev nonzeroSlots (σ : MathState) (a : Address) : Std.ExtTreeMap Bytes32 U256 :=
+  ((σ.storage[a]?).getD ∅).filter fun _ value ↦ decide (value ≠ U256.zero)
+
+private abbrev presentValue (value : U256) : Option U256 :=
+  if value = U256.zero then none else some value
+
+private theorem option_filter_nonzero (value : Option U256) :
+    value.filter (fun word ↦ decide (word ≠ U256.zero)) = presentValue (value.getD U256.zero) := by
+  cases value with
+  | none => simp [presentValue]
+  | some value => by_cases zero : value = U256.zero <;> simp [presentValue, zero]
+
+private theorem nonzeroSlots_lookup (σ : MathState) (a : Address) (k : Bytes32) :
+    (nonzeroSlots σ a)[k]? = presentValue (σ.storageAt a k) := by
+  unfold nonzeroSlots
+  rw [Std.ExtTreeMap.getElem?_filter', MathState.storageAt_eq_lookup]
+  cases σ.storage[a]? with
+  | none => simp [presentValue]
+  | some slots => exact option_filter_nonzero slots[k]?
+
+private theorem prepareSlots_dropZero {m : Type → Type} [Monad m] [KeccakQuery m]
+    (slots : List (Bytes32 × U256)) (prepared : Std.ExtTreeMap Nibbles ByteArray) :
+    (show m (Std.ExtTreeMap Nibbles ByteArray) from prepareSlots slots prepared) =
+      prepareSlots (slots.filter fun pair ↦ decide (pair.2 ≠ U256.zero)) prepared := by
+  induction slots generalizing prepared with
+  | nil => rfl
+  | cons pair tail ih =>
+    rcases pair with ⟨slot, value⟩
+    by_cases zero : value = U256.zero <;> simp [prepareSlots.eq_2, zero, ih]
+
+private theorem storageTrieMap_nonzeroSlots {m : Type → Type} [Monad m] [KeccakQuery m]
+    (σ : MathState) (a : Address) :
+    storageTrieMap (m := m) σ a = prepareSlots (nonzeroSlots σ a).toList ∅ := by
+  have actual : storageTrieMap (m := m) σ a = prepareSlots (((σ.storage[a]?).getD ∅).toList) ∅ := by
+    unfold storageTrieMap
+    cases σ.storage[a]? <;> rfl
+  rw [actual]
+  unfold nonzeroSlots
+  rw [Std.ExtTreeMap.toList_filter]
+  exact prepareSlots_dropZero (((σ.storage[a]?).getD ∅).toList) ∅
+
 private def prepareAccounts (storage : Address → m Hash32) :
     List (Address × Account) → Prepared → m Prepared
   | [], prepared => pure prepared
@@ -55,6 +96,20 @@ private def prepareAccounts (storage : Address → m Hash32) :
     let digest ← KeccakQuery.keccak address.toBytes.toByteArray
     let path := bytesToNibbleList digest.toBytes.toByteArray
     prepareAccounts storage rest (prepared.insert path leaf)
+
+private theorem prepareAccounts_congr_reached {m : Type → Type} [Monad m] [KeccakQuery m]
+    (left right : Address → m Hash32) (accounts : List (Address × Account))
+    (prepared : Std.ExtTreeMap Nibbles ByteArray)
+    (same : ∀ a account, (a, account) ∈ accounts → left a = right a) :
+    prepareAccounts left accounts prepared = prepareAccounts right accounts prepared := by
+  induction accounts generalizing prepared with
+  | nil => rfl
+  | cons current rest ih =>
+    rcases current with ⟨address, account⟩
+    have first := same address account List.mem_cons_self
+    have later (next : Std.ExtTreeMap Nibbles ByteArray) :=
+      ih next (fun a ac member ↦ same a ac (List.mem_cons_of_mem _ member))
+    simp only [prepareAccounts.eq_2, first, later]
 
 /-- Prepare present accounts in ascending address order (Q100). Each account's
 storage root precedes the address query, and the later leaf wins at a shared path.
@@ -66,6 +121,24 @@ def accountTrieMap (consts : HashConsts) (σ : MathState) : m (Std.ExtTreeMap Ni
 def mathStateRoot (consts : HashConsts) (σ : MathState) : m Hash32 := do
   let prepared ← accountTrieMap consts σ
   mathRoot consts.emptyTrieRoot prepared
+
+private theorem mathStateRoot_congr_observers {m : Type → Type} [Monad m] [KeccakQuery m]
+    (consts : HashConsts) (left right : MathState)
+    (accounts : ∀ a, left.account? a = right.account? a)
+    (storage : ∀ a account, left.account? a = some account → ∀ slot, left.storageAt a slot = right.storageAt a slot) :
+    mathStateRoot (m := m) consts left = mathStateRoot (m := m) consts right := by
+  have accountMaps : left.accounts = right.accounts := Std.ExtTreeMap.ext_getElem? accounts
+  unfold mathStateRoot accountTrieMap
+  rw [← accountMaps]
+  rw [prepareAccounts_congr_reached (storageRoot consts left) (storageRoot consts right) left.accounts.toList ∅]
+  intro address account member
+  have found : left.account? address = some account := Std.ExtTreeMap.mem_toList_iff_getElem?_eq_some.mp member
+  have slotMaps : nonzeroSlots left address = nonzeroSlots right address := by
+    apply Std.ExtTreeMap.ext_getElem?
+    intro slot
+    rw [nonzeroSlots_lookup, nonzeroSlots_lookup, storage address account found slot]
+  unfold storageRoot
+  rw [storageTrieMap_nonzeroSlots, storageTrieMap_nonzeroSlots, slotMaps]
 
 end STFSpec.StateCommit
 
