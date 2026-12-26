@@ -1403,7 +1403,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   word encoding are supplied (§§3–5 and 7). The complete standalone action
   still needs a concrete pairing accumulator, its laws and table installation.
   The private `bytesToG1` decoder with its field, curve and candidate helpers
-  duplicates the one in `STFSpec/Precompiles/Bn254G1.lean`, and a shared owner
+  duplicates the one in `STFSpec/Precompiles/Bn254G1.lean`, and the private
+  `WireField` duplicates the one in
+  `STFSpec/Precompiles/PointEvaluationWire.lean`. A shared owner for each
   remains open.
 
 - **Standalone BLS12-381 MSM composition (Q136):** The standalone
