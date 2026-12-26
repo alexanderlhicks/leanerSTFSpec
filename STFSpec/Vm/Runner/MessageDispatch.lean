@@ -6675,8 +6675,8 @@ end CertifiedStackTail
 
 section CertifiedContextWords
 
-open STFSpec.Vm.Instructions (Ops Handler opImplementation address origin caller callvalue coinbase timestamp
-  prevRandao chainId slotNumber
+open STFSpec.Vm.Instructions (Ops Handler opImplementation address origin caller callvalue
+  coinbase timestamp prevRandao chainId slotNumber
   address_run_oog address_run_overflow address_run_success
   origin_run_oog origin_run_overflow origin_run_success
   caller_run_oog caller_run_overflow caller_run_success
@@ -6687,9 +6687,13 @@ open STFSpec.Vm.Instructions (Ops Handler opImplementation address origin caller
   chainId_run_oog chainId_run_overflow chainId_run_success
   slotNumber_run_oog slotNumber_run_overflow slotNumber_run_success)
 
+/-- The nine context word opcodes that the private fetch certifies. -/
 private inductive ContextWordOp where
-  | address | origin | caller | callvalue | coinbase | timestamp | prevRandao | chainId | slotNumber
+  | address | origin | caller | callvalue | coinbase | timestamp
+  | prevRandao | chainId | slotNumber
 
+/-- Select ADDRESS, ORIGIN, CALLER, CALLVALUE, COINBASE, TIMESTAMP, PREVRANDAO, CHAINID and
+SLOTNUM. Every other opcode selects nothing. -/
 private def contextWordOp : Ops → Option ContextWordOp
   | .address => some .address
   | .origin => some .origin
@@ -6702,6 +6706,7 @@ private def contextWordOp : Ops → Option ContextWordOp
   | .slotnum => some .slotNumber
   | _ => none
 
+/-- The configured execution price of each selected opcode. -/
 private def contextWordPrice (ctx : FrameCtx) : ContextWordOp → Nat
   | .address => ctx.config.costs.opcodeAddress
   | .origin => ctx.config.costs.opcodeOrigin
@@ -6713,6 +6718,9 @@ private def contextWordPrice (ctx : FrameCtx) : ContextWordOp → Nat
   | .chainId => ctx.config.costs.opcodeChainId
   | .slotNumber => ctx.config.costs.opcodeSlotNum
 
+/-- The pushed word. The target, origin, caller and coinbase addresses and the big-endian
+PREVRANDAO bytes become words. The frame value and block time are pushed as they are, and the
+chain ID and slot number are widened. -/
 private def contextWordValue (ctx : FrameCtx) : ContextWordOp → U256
   | .address => ctx.currentTarget.toU256
   | .origin => ctx.txEnv.origin.toU256
@@ -6724,6 +6732,7 @@ private def contextWordValue (ctx : FrameCtx) : ContextWordOp → U256
   | .chainId => U256.ofNat ctx.blockEnv.chainId.toNat
   | .slotNumber => U256.ofNat ctx.blockEnv.slotNumber.toNat
 
+/-- The public EthVmInstructions handler of each selected opcode. -/
 private def contextWordHandler {m : Type → Type} [Monad m] : ContextWordOp → Handler m
   | .address => address
   | .origin => origin
@@ -6750,9 +6759,12 @@ private def certifyContextWord (ctx : FrameCtx) (opening : Frame) (selected : Co
     else
       let word := contextWordValue ctx selected
       match pushed : opening.stack.push word with
-      | .error fault => False.elim (full ((Stack.push_eq_error_iff opening.stack word fault).mp pushed).1)
+      | .error fault =>
+        False.elim (full ((Stack.push_eq_error_iff opening.stack word fault).mp pushed).1)
       | .ok stack => ⟨.continue { paid with pc := opening.pc + 1, stack }, ⟨baseline, committed⟩⟩
 
+/-- Erasing `certifyContextWord` gives the selected raw handler. The proof uses only the
+handler's out-of-gas, overflow and success run laws. -/
 private theorem certifyContextWord_erases {m : Type → Type} [Monad m] [LawfulMonad m]
     (ctx : FrameCtx) (opening : Frame) (selected : ContextWordOp) :
     Subtype.val <$> (pure (certifyContextWord ctx opening selected) : VmM m _) =
@@ -6792,13 +6804,14 @@ private theorem certifyContextWord_erases {m : Type → Type} [Monad m] [LawfulM
       | slotNumber => exact (slotNumber_run_overflow ctx opening world enough full).symm
     · have bounded := Stack.size_le opening.stack
       have space : opening.stack.size < 1024 := by omega
-      let paid := { opening.gasMeter with gasLeft := opening.gasMeter.gasLeft - contextWordPrice ctx selected }
+      let paid := { opening.gasMeter with
+        gasLeft := opening.gasMeter.gasLeft - contextWordPrice ctx selected }
       have success : ∃ stack : Stack,
           opening.stack.push (contextWordValue ctx selected) = .ok stack ∧
           stack.toList = contextWordValue ctx selected :: opening.stack.toList ∧
           ((contextWordHandler selected ctx opening).run world).run =
-            pure (.ok (StepResult.continue { opening with stack, pc := opening.pc + 1, gasMeter := paid },
-              world)) := by
+            pure (.ok (StepResult.continue
+              { opening with stack, pc := opening.pc + 1, gasMeter := paid }, world)) := by
         cases selected with
         | address => exact address_run_success ctx opening world enough space
         | origin => exact origin_run_success ctx opening world enough space
@@ -6821,6 +6834,7 @@ private theorem certifyContextWord_erases {m : Type → Type} [Monad m] [LawfulM
         subst stack
         rfl
 
+/-- On a selected opcode, `opImplementation` is the selected raw handler. -/
 private theorem contextWordOp_action {m : Type → Type} [Monad m] [KeccakQuery m]
     (op : Ops) (selected : ContextWordOp) (ctx : FrameCtx) (opening : Frame)
     (found : contextWordOp op = some selected) :
@@ -6834,6 +6848,8 @@ private def contextWordOverrides {m : Type → Type} [Monad m] : PartialCertifie
     | some selected => some (pure (certifyContextWord ctx opening selected))
     | none => stackTailOverrides op ctx opening
 
+/-- The overrides return an action exactly when `stackTailOverrides` does or the opcode byte is
+one of the nine context word bytes. -/
 private theorem contextWordOverrideDomain {m : Type → Type} [Monad m]
     (op : Ops) (ctx : FrameCtx) (opening : Frame) :
     (contextWordOverrides (m := m) op ctx opening).isSome =
@@ -6841,8 +6857,10 @@ private theorem contextWordOverrideDomain {m : Type → Type} [Monad m]
         [0x30, 0x32, 0x33, 0x34, 0x41, 0x42, 0x44, 0x46, 0x4b].contains op.toByte) := by
   cases op <;> rfl
 
-private theorem contextWordOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
-    (op : Ops) (ctx : FrameCtx) (opening : Frame)
+/-- Every override action erases to `opImplementation`, through `stackTailOverrides` or the
+selected raw handler. -/
+private theorem contextWordOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m] (op : Ops) (ctx : FrameCtx) (opening : Frame)
     (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
     (found : contextWordOverrides op ctx opening = some action) :
     Subtype.val <$> action = opImplementation op ctx opening := by
@@ -6854,17 +6872,23 @@ private theorem contextWordOverrides_erases {m : Type → Type} [Monad m] [Lawfu
     simp only [contextWordOverrides, selected, Option.some.injEq] at found
     rw [← found, certifyContextWord_erases, contextWordOp_action op chosen ctx opening selected]
 
+/-- With a fallback that erases to `opImplementation` wherever the overrides return nothing,
+erasing the overridden fetch gives `step`. -/
 private theorem contextWordFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
     (fallback : CertifiedInstruction m)
     (otherwise : ∀ op ctx opening, contextWordOverrides (m := m) op ctx opening = none →
       Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
     (ctx : FrameCtx) (opening : Frame) :
     eraseOpcode <$> fetchCertifiedOpcode
-      (overrideCertifiedInstruction contextWordOverrides fallback) ctx opening = step ctx opening :=
+        (overrideCertifiedInstruction contextWordOverrides fallback) ctx opening =
+      step ctx opening :=
   fetchCertifiedOpcode_erases _
-    (overrideCertifiedInstruction_erases contextWordOverrides fallback contextWordOverrides_erases otherwise)
+    (overrideCertifiedInstruction_erases contextWordOverrides fallback
+      contextWordOverrides_erases otherwise)
     ctx opening
 
+/-- In `StateM`, `step` gives the erased reply of the overridden fetch with the same reached
+world and outer state. -/
 private theorem contextWordFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
     (fallback : CertifiedInstruction (StateM σ))
     (otherwise : ∀ op ctx opening, contextWordOverrides (m := StateM σ) op ctx opening = none →
@@ -6872,17 +6896,22 @@ private theorem contextWordFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
     (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
     (((step ctx opening).run world).run).run cache =
       let (reply, reachedCache) := ((((fetchCertifiedOpcode
-        (overrideCertifiedInstruction contextWordOverrides fallback) ctx opening).run world).run).run cache)
-      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld), reachedCache) := by
+        (overrideCertifiedInstruction contextWordOverrides fallback) ctx opening).run
+          world).run).run cache)
+      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld),
+        reachedCache) := by
   have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) ↦
     (((action.run world).run).run cache)) (contextWordFetchErases fallback otherwise ctx opening)
   simp only [StateT.run_map, ExceptT.run_map] at run
   exact run.symm
 
-
+/-- Control helper: answer every hash query with the empty code hash. -/
 private local instance : KeccakQuery Probe where
   keccak _ := pure HashConsts.literals.emptyCodeHash
 
+/-- Control helper: a context whose code holds `byte` at PC 3. `blank` sets all nine context
+words to zero. `custom` gives the nine opcodes distinct prices from 3 to 29 instead of 2. POP
+costs 4, and unselected transaction and block fields hold fixed values. -/
 private def contextWordTestContext (byte : UInt8) (blank custom : Bool) : FrameCtx :=
   let base := pushTestContext [0x00, 0x5b, 0x7f, byte]
   let choose (n : Nat) := if blank then 0 else n
@@ -6912,9 +6941,14 @@ private def contextWordTestContext (byte : UInt8) (blank custom : Bool) : FrameC
     blockEnv.number := 117
     blockEnv.blockGasLimit := 900 }
 
+/-- Control helper: `depth` consecutive entry stack words starting at 19. -/
 private def contextTestWords (depth : Nat) : List Nat :=
   (List.range depth).map (· + 19)
 
+/-- Control helper: run the overridden fetch over a faulting fallback and the raw `step` at
+PC 3 of `contextWordTestContext byte blank custom`, with `gas` and `depth` entry words. Both must
+erase to the entry frame with the given outcome tag, PC, gas left and stack, and the other five
+meter fields unchanged. Neither may change the world or the outer state. -/
 private def checkContextWordFetch (byte : UInt8) (gas depth : Nat) (blank custom : Bool)
     (tag reachedPc remaining : Nat) (wanted : List Nat) : Bool := Id.run do
   let ctx := contextWordTestContext byte blank custom
@@ -7000,13 +7034,15 @@ private def checkContextWordFetch (byte : UInt8) (gas depth : Nat) (blank custom
 #guard checkContextWordFetch 0x44 2 1 true false 0 4 0 (0x0 :: contextTestWords 1)
 #guard checkContextWordFetch 0x46 2 0 false false 0 4 0 (0x8000000000000005 :: contextTestWords 0)
 #guard checkContextWordFetch 0x46 11 3 false false 0 4 9 (0x8000000000000005 :: contextTestWords 3)
-#guard checkContextWordFetch 0x46 2 1023 false false 0 4 0 (0x8000000000000005 :: contextTestWords 1023)
+#guard checkContextWordFetch 0x46 2 1023 false false 0 4 0
+  (0x8000000000000005 :: contextTestWords 1023)
 #guard checkContextWordFetch 0x46 8 1024 false false 3 3 6 (contextTestWords 1024)
 #guard checkContextWordFetch 0x46 1 1024 false false 1 3 1 (contextTestWords 1024)
 #guard checkContextWordFetch 0x46 2 1 true false 0 4 0 (0x0 :: contextTestWords 1)
 #guard checkContextWordFetch 0x4b 2 0 false false 0 4 0 (0xffffffffffffffff :: contextTestWords 0)
 #guard checkContextWordFetch 0x4b 11 3 false false 0 4 9 (0xffffffffffffffff :: contextTestWords 3)
-#guard checkContextWordFetch 0x4b 2 1023 false false 0 4 0 (0xffffffffffffffff :: contextTestWords 1023)
+#guard checkContextWordFetch 0x4b 2 1023 false false 0 4 0
+  (0xffffffffffffffff :: contextTestWords 1023)
 #guard checkContextWordFetch 0x4b 8 1024 false false 3 3 6 (contextTestWords 1024)
 #guard checkContextWordFetch 0x4b 1 1024 false false 1 3 1 (contextTestWords 1024)
 #guard checkContextWordFetch 0x4b 2 1 true false 0 4 0 (0x0 :: contextTestWords 1)
@@ -7017,13 +7053,17 @@ private def checkContextWordFetch (byte : UInt8) (gas depth : Nat) (blank custom
 #guard checkContextWordFetch 0x34 11 2 false true 0 4 0 ((2^256 - 3) :: contextTestWords 2)
 #guard checkContextWordFetch 0x41 13 2 false true 0 4 0 ((2^152 + 0xb3) :: contextTestWords 2)
 #guard checkContextWordFetch 0x42 17 2 false true 0 4 0 ((2^255 + 0x812) :: contextTestWords 2)
-#guard checkContextWordFetch 0x44 19 2 false true 0 4 0 ((2^248 + 2^97 + 0x10) :: contextTestWords 2)
+#guard checkContextWordFetch 0x44 19 2 false true 0 4 0
+  ((2^248 + 2^97 + 0x10) :: contextTestWords 2)
 #guard checkContextWordFetch 0x46 23 2 false true 0 4 0 ((2^63 + 5) :: contextTestWords 2)
 #guard checkContextWordFetch 0x4b 29 2 false true 0 4 0 ((2^64 - 1) :: contextTestWords 2)
 #guard checkContextWordFetch 0x46 23 1024 false true 3 3 0 (contextTestWords 1024)
 #guard checkContextWordFetch 0x4b 28 1024 false true 1 3 28 (contextTestWords 1024)
 #guard checkContextWordFetch 0x50 4 2 false true 0 4 0 [20]
 
+/-- Control helper: check that `byte` leaves the private selection. Over the successful and
+the faulting fallback, the fetch records the fallback's trace entry. Success stops at the entry
+frame with the byte as output, and failure is the fallback's refund counter overflow. -/
 private def checkContextWordDelegation (byte : UInt8) : Bool := Id.run do
   let ctx := contextWordTestContext byte false true
   let opening := { jumpTestFrame 19 Stack.empty with pc := 3, gasMeter := ⟨19, 31, 37, -3, 7, 11⟩ }
