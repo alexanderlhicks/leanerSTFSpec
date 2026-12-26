@@ -336,4 +336,87 @@ private def markUnexpectedExecution : ExecutePreparedGuest GuestEntryProbe Unit 
 
 end GuestProjectionControls
 
+section WitnessPreparationControls
+
+/-- The traced control monad. Its state lists the preimage of every hash query, newest first. -/
+private abbrev WitnessPreparationProbe := StateM (List ByteArray)
+
+/-- Each hash query records its preimage and returns its Keccak-256 hash. -/
+private local instance : KeccakQuery WitnessPreparationProbe where
+  keccak input := do
+    modify (input :: ·)
+    pure (keccak256 input)
+
+/-- Control helper: the hash whose big-endian value is `value` modulo `2 ^ 256`. -/
+private def preparationHash (value : Nat) : Hash32 := Hash32.ofBytes32 (FixedBytes.ofNat value)
+
+/-- Control helper: a BPO5 parent header with block number `number` and state root
+`preparationHash number`. Every other field is zero or empty. -/
+private def preparationParent (number : Nat) : ParentHeader :=
+  .bpo5
+    { parentHash := preparationHash 0, ommersHash := preparationHash 0
+      coinbase := Address.ofNat 0, stateRoot := preparationHash number
+      transactionsRoot := preparationHash 0, receiptRoot := preparationHash 0
+      bloom := FixedBytes.ofNat 0, difficulty := 0, number
+      gasLimit := 0, gasUsed := 0, timestamp := U256.ofNat 0
+      extraData := Bytes.ofList [], prevRandao := FixedBytes.ofNat 0, nonce := FixedBytes.ofNat 0
+      baseFeePerGas := 0, withdrawalsRoot := preparationHash 0
+      blobGasUsed := U64.ofNat 0, excessBlobGas := U64.ofNat 0
+      parentBeaconBlockRoot := preparationHash 0, requestsHash := preparationHash 0 }
+
+/-- Control helper: the truncated RLP item `0xb8`, a long-string prefix without its length byte. -/
+private def truncatedNode : ByteArray := ⟨#[0xb8]⟩
+/-- Control helper: the RLP list `0xc1 0x80` that holds one empty string. -/
+private def nestedNode : ByteArray := ⟨#[0xc1, 0x80]⟩
+/-- Control helper: the bytecode `PUSH1 1 STOP`. -/
+private def preparationCode : ByteArray := ⟨#[0x60, 0x01, 0x00]⟩
+
+/-- Control helper: a witness whose state repeats `truncatedNode` around `nestedNode` and whose
+codes repeat `preparationCode` around the empty code. It has no headers. -/
+private def preparationWitness : ExecutionWitness :=
+  ⟨#[truncatedNode, nestedNode, truncatedNode],
+   #[preparationCode, ByteArray.empty, preparationCode], #[]⟩
+
+/-- Control helper: the four F20 constant preimages in the query order of `HashConsts.query`. -/
+private def preparationConstants : List ByteArray :=
+  [ByteArray.empty, ⟨#[0x80]⟩, ⟨#[0xc0]⟩, "Transfer(address,address,uint256)".toUTF8]
+
+/-- The selected parent admits raw node bytes and records repeated preimage queries
+before code construction. The returned databases retain each complete preimage. -/
+private def selectedPreparationMatches : Bool :=
+  let hashes := #[preparationHash 8, preparationHash 9]
+  let (result, trace) :=
+    (prepareAfterHeaders (m := WitnessPreparationProbe)
+      (.ok (#[preparationParent 41, preparationParent 42], hashes))
+      (U64.ofNat 17) preparationWitness).run []
+  match result with
+  | .error _ => false
+  | .ok (context, prepared) =>
+    let consts := prepared.consts
+    let expected := preparationConstants ++ preparationWitness.state.toList ++
+      preparationWitness.codes.toList
+    let codeMatches := match prepared.codes.getCode consts (keccak256 preparationCode) with
+      | .error _ => false
+      | .ok code => code == preparationCode
+    trace.reverse == expected &&
+      context.chainId == U64.ofNat 17 && context.blockHashes == hashes &&
+      context.parentHeader.number == 42 && prepared.stateRoot == preparationHash 42 &&
+      [consts.emptyCodeHash, consts.emptyTrieRoot, consts.emptyOmmerHash, consts.transferTopic] ==
+        preparationConstants.map keccak256 &&
+      prepared.nodes.map.size == 2 &&
+      prepared.nodes.map[keccak256 truncatedNode]? == some truncatedNode &&
+      prepared.nodes.map[keccak256 nestedNode]? == some nestedNode &&
+      prepared.codes.map.size == 2 && codeMatches &&
+      prepared.codes.map[consts.emptyCodeHash]? == some ByteArray.empty
+
+#guard selectedPreparationMatches
+
+#guard
+  match (prepareAfterHeaders (m := WitnessPreparationProbe) (.ok (#[], #[]))
+      (U64.ofNat 17) preparationWitness).run [] with
+  | (.error .missingParentHeader, []) => true
+  | _ => false
+
+end WitnessPreparationControls
+
 end STFSpec.Stateless
