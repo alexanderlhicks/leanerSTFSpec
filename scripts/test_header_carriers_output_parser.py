@@ -99,7 +99,8 @@ class HeaderOutput(unittest.TestCase):
                 path.write_bytes(raw)
                 cmd = [sys.executable, "-B"] + (["-O"] if sys.flags.optimize else [])
                 cmd += [str(READER), "--check-target", str(path)]
-                proc = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                proc = subprocess.Popen(
+                    cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 try:
                     stdout, stderr = proc.communicate(timeout=30)
                 except subprocess.TimeoutExpired:
@@ -186,7 +187,8 @@ class HeaderOutput(unittest.TestCase):
         malformed("extra-json", self.good + b"{}\n")
         malformed("array", b"[]\n")
         malformed("invalid-utf8", b"\xff" + self.good)
-        malformed("duplicate-key", self.good.replace(b'"count":2810', b'"count":2810,"count":2810', 1))
+        malformed("duplicate-key", self.good.replace(
+            b'"count":2810', b'"count":2810,"count":2810', 1))
         malformed("duplicate-nested-key", self.good.replace(
             b'"position":0', b'"position":0,"position":0', 1))
         malformed("negative-zero", self.good.replace(b'"value":0', b'"value":-0', 1))
