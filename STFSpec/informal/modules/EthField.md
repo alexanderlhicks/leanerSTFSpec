@@ -457,7 +457,25 @@ integer scalar and some mixed-class operands.
 |---|---|---|
 | R4 coefficient model, conjugation sends `i` to `−i` | `Fp2.conj` in `Field/Quadratic.lean`, exported by the Field facade | Keep the real coefficient and apply the supplied base negation to the imaginary coefficient. The result uses the same dictionary. |
 
+### Supplied private BLS12-381 flat product (R4)
+
+| Pinned py-ecc 8.0.0 source | Supplied Lean operation | Complete local behavior |
+|---|---|---|
+| `py_ecc/fields/__init__.py:99–101`, `py_ecc/fields/field_properties.py:28–31`, and `py_ecc/fields/optimized_field_elements.py:235–253,280–297,453–466` | Private `flatProduct` in `Field/BlsFlatProduct.lean` | Multiply two twelve-coefficient vectors in ascending degree order. Reduce the degree-at-most-22 convolution by `w¹² − 2w⁶ + 2` and return the twelve residues modulo `Bls12381.q`. |
+
+Inputs may contain arbitrary natural coefficients. The final reduction
+also accounts for the source constructor's initial reduction of integer
+coefficients. The Field facade includes the module for the library
+checks. The carrier, multiplication, and laws are private to the leaf.
+
 ## 4. Tests
+
+`BlsFlatProduct.lean` checks the complete twelve coefficients for four
+basis products. The cases cover a product below degree 12, the first
+and second reductions, and the highest possible product degree 22.
+The focused local comparison covers all 144 ordered basis pairs and
+16 dense pairs, including coefficients above the base modulus. Both
+pinned py-ecc 8.0.0 Python modes agree on all 1,920 output coefficients.
 
 `ReferenceEncodeGuards.lean` checks the complete output bytes and checked
 decoder result on nine inputs through the Field facade, each under three
@@ -1090,6 +1108,14 @@ representation:
   The bytes are independent of the proof. A uniform modulus bound
   `p ≤ 256 ^ w` discharges `h` for all canonical values. The zero value
   admits width zero and gives the empty array.
+- [C] R4 (supplied private BLS12-381 flat reference). For every output
+  degree `k`, let `c[i]` be the coefficient at degree `i` of the ordinary
+  convolution. For `k < 6`, the result is
+  `c[k] − 2c[k+12] − 4c[k+18]` modulo `Bls12381.q`. For `6 ≤ k < 12`,
+  it is `c[k] + 2c[k+6] + 2c[k+12]` modulo the same base modulus. Each
+  result is strictly below the modulus. The private reduction laws
+  identify the exact multiples of `w¹² − 2w⁶ + 2` removed by one
+  and two reductions.
 - [C] Extension fields: componentwise laws for `add`/`sub`/`neg`; `mul` law against the
   polynomial model; `Fp12.toFlat` is a ring isomorphism onto `py_ecc`'s flat representation (R4).
 - [T] every definition total by structural recursion, with exactly the Q86 natural-reference
@@ -1222,9 +1248,9 @@ open.
   multiplication with its complete law. Concrete dictionaries, the
   remaining operations and model laws, and irreducibility for the
   selected fields remain open.
-- **Tower isomorphism unproved and untested** (R4): the explicit map between `py_ecc`'s flat
-  `Fp12` and the tower is only a hand calculation; it is needed for differential tests of
-  pairings, not for EVM outputs.
+- **Tower isomorphism unproved and untested** (R4): §§3–4 and 7 supply the
+  private BLS12-381 flat product. The explicit map between `py_ecc`'s flat
+  `Fp12` and the tower still needs a proof and tests for the pairing differential.
 - **`sqrt?` on `Fp2`**: the algorithm (py_ecc uses `(q²+8)/16` exponent and eighth roots of unity,
   `point_compression.py:123`; RFC 9380 uses a different one) is unchosen; only its sign-fixed
   uses are normative, which must be checked at each call site (G2 decompression, SSWU).
