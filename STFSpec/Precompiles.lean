@@ -5,6 +5,7 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 import STFSpec.Precompiles.Addresses
 import STFSpec.Precompiles.Blake2f
 import STFSpec.Precompiles.Bn254G1
+import STFSpec.Precompiles.Bn254PairingWire
 import STFSpec.Precompiles.Ecrecover
 import STFSpec.Precompiles.BlsAdd
 import STFSpec.Precompiles.Identity

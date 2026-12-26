@@ -1,6 +1,6 @@
 # `EthPrecompiles`: the Amsterdam precompiled contracts
 
-*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY, BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD, G2ADD, G1MSM, G2MSM, MAP_FP_TO_G1, MAP_FP2_TO_G2 and MODEXP entries and the KZG versioned-hash helper are supplied. The address identifiers, the PointEvaluation constants and private wire helpers, and private BLS map staging are supplied. Date: 2026-12-24. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. The standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, ECRECOVER, P256VERIFY, BN254 ECADD, BN254 ECMUL, BLS12-381 G1ADD, G2ADD, G1MSM, G2MSM, MAP_FP_TO_G1, MAP_FP2_TO_G2 and MODEXP entries and the KZG versioned-hash helper are supplied. The address identifiers, the PointEvaluation constants and private wire helpers, private BN254 ECPAIRING wire and charge helpers, and private BLS map staging are supplied. Date: 2026-12-25. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F3, F8, F9, F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D4, D5, D6, D7, D12, D14, D15, D17, D18, D21 · questions: B8/Q43, B13/Q40–Q42, Q19, Q46, Q73, Q83, Q135, Q136.*
 
 Tags: **[V]** verified by reading the pinned source (or running the pinned dependency);
@@ -341,7 +341,7 @@ a shared lower owner for the tag remains open.
 | `forks/amsterdam/vm/precompiled_contracts/alt_bn128.py::bytes_to_g2` | 86 | `AltBn128.bytesToG2` | imaginary part first |
 | `forks/amsterdam/vm/precompiled_contracts/alt_bn128.py::alt_bn128_add` | 140–165 | `altBn128Add (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/Bn254G1.lean` | Supplied. Charge `cfg.costs.precompileEcAdd`, decode the left and right padded points in order and return the complete normalized sum. Paid point rejection gives `.outOfGas`. |
 | `forks/amsterdam/vm/precompiled_contracts/alt_bn128.py::alt_bn128_mul` | 168–193 | `altBn128Mul (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/Bn254G1.lean` | Supplied. Charge `cfg.costs.precompileEcMul`, decode the padded point, read the whole padded scalar as a natural and return the complete normalized product. Paid point rejection gives `.outOfGas`. |
-| `forks/amsterdam/vm/precompiled_contracts/alt_bn128.py::alt_bn128_pairing_check` | 196 | `altBn128PairingCheck : Precompile` | |
+| `forks/amsterdam/vm/precompiled_contracts/alt_bn128.py::alt_bn128_pairing_check` | 196–237 | Private `prepare`, `pairFields` and `pairingOutput` in `STFSpec/Precompiles/Bn254PairingWire.lean` | The charge and width order (`:206–219`), packed pair windows (`:220–224`) and full Boolean word (`:234–237`) are discharged. The pairing entry remains open. |
 | `forks/amsterdam/vm/precompiled_contracts/blake2f.py::blake2f` | 21 | `blake2f (cfg : VmConfig) : PrecompileFn m` | Supplied, total on raw inputs. Reject a wrong length, parse 213 bytes, charge through Core, then reject an invalid flag or return the whole paid meter and the 64-byte EthHash result. The four case equations and complete byte law are discharged in §7. §4 exercises every branch. Runner dispatch and halt settlement remain open. |
 | `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::FIELD_ELEMENTS_PER_BLOB` | 27 | `PointEvaluation.fieldElementsPerBlob : Nat` | Supplied, exactly `4096`. |
 | `forks/amsterdam/vm/precompiled_contracts/point_evaluation.py::BLS_MODULUS` | 28 | `PointEvaluation.blsModulus : Nat` | Supplied as an alias of `STFSpec.Field.Bls12381.r`. |
@@ -481,6 +481,14 @@ unequal coordinates, nonunit scale and zero scale to check the complete
 normalized bytes and all six success meter fields. These are wrapper controls,
 not outputs of the actual maps or a fixture replay. The equations in §7
 identify the exact configured price of each specialization.
+
+**BN254 ECPAIRING wire and charge controls.**
+Same-module guards check the configured-price formula at widths from zero through
+385, shortage and paid width rejection, and the complete paid meter. They also
+check both exact pair windows on two consecutive pairs and the 32-byte zero and
+one words. An out-of-tree pinned comparison checks the same charge and width
+stages, meters and bytes using the actual Amsterdam fields and a 7/11 tariff.
+The repository does not commit it.
 
 **Standalone BLS12-381 G1 map controls.**
 `STFSpec/Conformance/Precompiles/BlsAddControls.lean` checks both wrong
@@ -805,6 +813,13 @@ For Kzg these are the complete authored public declarations together with the §
 byte-result law. The helper is pure and does not use the precompile monad, configuration
 or error vocabulary above.
 
+The private BN254 ECPAIRING `prepare` takes `VmConfig`, packed input and the
+entry meter. It returns `Except ExceptionalHalt` of the paid meter and the
+original bytes carrying an erased divisibility proof. `pairFields` takes an
+index below the floor pair count and returns packed 64-byte G1 and 128-byte G2
+windows with erased width proofs. `pairingOutput` encodes a supplied `Bool`.
+The point and pairing providers remain with the future entry.
+
 The configured MSM quote is private. Q136 adds no pricing diagnostic to
 `PrecompileResult`, no invariant to raw `VmConfig`, and no new table
 contract. The table sketches above do not supply the proof inputs for
@@ -948,6 +963,15 @@ the selected price debited from `gasLeft`. The `MeterOk` proof covers all
 branches. A pure lift of this result has the private Q83 witness under
 `LawfulMonad`. This stages the boundaries in `bls12_381/bls12_381_g1.py:136–149`
 and `bls12_381/bls12_381_g2.py:137–151` at `59c1473d`.
+
+**BN254 ECPAIRING wire and charge laws.** The private worker takes the
+selected base and per-point fields. The denial equation applies at any width.
+The paid width equation halts with `.outOfGas`, and the admitted equation
+returns the complete meter with only the quoted execution debit and the
+original bytes. `pairFields_toList` gives the complete windows for each admitted
+index. `pairingOutput_toList` gives 31 leading zero bytes and the Boolean byte,
+and `pairingOutput_size` gives size 32. The equations cover the wire and
+charge helpers. The subgroup, pairing and entry laws remain open.
 
 **Supplied standalone G1 map laws.** `bls12MapFpToG1` specializes the
 private stage to the named EthCurve canonical G1 bridge. Its private
@@ -1196,6 +1220,13 @@ semantics nor the configured guest.
   settlement and guest integration remain open. The 917-source and 926
   interpreted/native Kzg comparisons and the standalone controls leave the host,
   security and resource gates open.
+
+- **BN254 ECPAIRING:** The private charge before width, packed pair windows
+  and Boolean word encoding are supplied (§§3–5 and 7). The point and subgroup
+  stages, Boolean provider, complete standalone action and installed table
+  remain open. The private `WireField` duplicates the one in
+  `STFSpec/Precompiles/PointEvaluationWire.lean`, and a shared owner remains
+  open.
 
 - **Standalone BLS12-381 MSM composition (Q136):** The standalone
   entries and complete source-fold equations are supplied (§§3–7).
