@@ -478,6 +478,10 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 | `src/ethereum/forks/amsterdam/vm/instructions/block.py:71–102,105–136,172–202,238–265,268–298` at `59c1473d` | The same private context word producers | Select COINBASE, TIMESTAMP, PREVRANDAO, CHAINID and SLOTNUM. Use the existing unsigned widening and big-endian conversions in the EthVmInstructions context word contracts. Paid overflow retains the debit and leaves the stack and PC at entry. |
 | `src/ethereum/forks/amsterdam/vm/instructions/environment.py:58–86` at `59c1473d` | Private `balanceOverrides` and `certifyBalance` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Select BALANCE, pop and mask the address, record cold warmth before charging, and read the defaulted account after payment. A successful read pushes its balance and advances the PC by one. |
 | `src/ethereum/forks/amsterdam/vm/instructions/system.py:307–337,987–1016` at `59c1473d` | Private `terminalMemoryOverrides` and `certifyTerminalMemory` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Select RETURN and REVERT, pop offset then length, price the original memory and charge before expansion. A paid result carries the admitted window as terminal output. Q92 supplies the separate RETURN and REVERT prices. |
+| `src/ethereum/forks/amsterdam/vm/instructions/environment.py:185–205,246–266,411–431` and `src/ethereum/forks/amsterdam/vm/instructions/memory.py:119–139` at `59c1473d` | Private `sizeWordOverrides` and `certifySizeWord` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Select CALLDATASIZE, CODESIZE, RETURNDATASIZE and MSIZE. Charge the selected price before converting the complete Nat byte count under Q94 and Q130. A paid overflow retains the debit and the opening PC. A successful push advances the PC by one. |
+| `src/ethereum/forks/amsterdam/vm/instructions/storage.py:164–186,189–216` at `59c1473d` | Private `transientStorageOverrides`, `certifyTransientLoad` and `certifyTransientStore` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Select TLOAD and TSTORE. Reject static TSTORE before popping, preserve the reached pops on denial, and access the current target’s transient storage only after payment. A successful read pushes its word. Both successful paths advance the PC by one. |
+| `src/ethereum/forks/amsterdam/vm/instructions/environment.py:159–183,208–243` at `59c1473d` | Private `callDataOverrides`, `certifyCallDataLoad` and `certifyCallDataCopy` in `STFSpec/Vm/Runner/MessageDispatch.lean` | CALLDATALOAD pops an offset and pays before reading the 32-byte padded word. CALLDATACOPY pops destination, source and length before paying the selected base, per-word price and destination quote. A paid copy expands and writes the padded bytes. Success advances the PC by one. |
+| `src/ethereum/forks/amsterdam/vm/instructions/environment.py:269–304,434–473` at `59c1473d` | Private `codeAndReturnCopyOverrides`, `certifyCodeCopy` and `certifyReturnDataCopy` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Both copy instructions pop destination, source and length in order and pay before writing memory. CODECOPY reads padded executing-code bytes. RETURNDATACOPY checks the natural sum of source offset and length after payment. A failed bounds check retains the reached stack and paid meter with the opening memory and PC. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:339–392,414–469` and `src/ethereum/forks/amsterdam/vm/instructions/system.py:133–185,402–462` | Private `runExplicitBudgetFrame`, `runExplicitBudgetCall` and `runExplicitBudgetCreation` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Run a supplied certified fetch with an explicit budget. A continuing frame and a resumed parent use the remaining parent fuel. The reached ordinary child fetch starts with a fresh budget from its entry meter. CALL uses the selected precompile result or ordinary message settlement. CREATE uses the prepared init frame, inner settlement and outer deposit or rollback before parent resume. The fetch certifies preservation of baseline and committed spill and provides the reached CALL copied-window proof. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:261–321,339–392,414–469` | Private `explicitBudgetTopExecution` and `explicitBudgetTop` in the same module | Supply frame execution to the checked top router. Calculate its first budget from the reached opening meter and forward its terminal baseline equality to the projector. The checked router retains its existing preparation, settlement and failure routing. |
 
@@ -567,6 +571,24 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   maximum offset with the two Q92 prices, and a denied nonempty window
   whose endpoint exceeds U256. They compare the frame, terminal output,
   selected world observations and outer StateM state.
+
+- **Byte-size word producers.** Same-file controls cover the four selected
+  byte counts, distinct supplied prices, empty input, exact payment, the last
+  free stack slot, paid overflow and gas denial on a full stack. They compare
+  the reached frame and six meter fields, selected world observations and the
+  full outer cache. A separate control retains the delegated success and
+  typed fault on a miss.
+
+- **Transient storage producers.** Same-file controls check static TSTORE,
+  underflow and payment precedence, exact charge, the full slot key, a
+  missing read and zero erasure. They compare the reached frame, transient
+  map, selected block observations and the complete outer StateM state.
+
+- **Call-data producers.** Same-file controls cover padded big-endian reads,
+  maximum offsets, a full opening stack, all three copy underflows, exact
+  payment, denied expansion and empty windows. They compare the frame,
+  memory bytes and outer cache against the existing raw handlers. An
+  observer checks the reached supplied action on a miss.
 
 - **Private scheduler.** Same-file controls supply terminal, next and CALL
   actions and record the depth, PC and six meter fields for each fetch.
@@ -1263,6 +1285,39 @@ the charge is zero. The eight public Q92 run laws identify the full
 action. With the supplied fallback premise, erasure preserves the result,
 world and outer StateM state.
 
+**Private byte-size word producers (supplied).** The worker charges before
+converting the selected Nat byte count to a word. It preserves the opening
+settlement coordinates and charges the exact price from the potential of
+every continuing frame. The private erasure proof uses the public
+EthVmInstructions handlers. With the supplied fallback premise, erasure
+preserves the full result, reached world and outer StateM state.
+
+**Private transient storage producers (supplied).** The workers charge
+only after the required pops, and TSTORE checks static mode before either
+pop. The paid State actions read or update the current target’s transient
+slot. The erasure proof unfolds the existing public handlers and proves
+equality through a local plain reference for their dependent stack matches.
+Both workers retain the opening settlement coordinates. With the supplied
+fallback premise, the fetch preserves the complete result, reached world
+and outer StateM state. EthState owns the surrounding transaction and snapshot rules.
+
+**Private call-data producers (supplied).** The workers charge only after
+the required pops. CALLDATALOAD reads the complete padded word after payment.
+CALLDATACOPY writes an admitted window after expanding by exactly the quoted
+amount. On denial both retain completed pops and the opening memory. The
+private laws preserve the opening settlement coordinates and erase to the
+public actions. The fetch law identifies the complete reply, world and
+outer StateM state with the supplied fallback premise.
+
+**Private executing-code and return-data copy producers (supplied).** Both
+use the full destination expansion quote for payment. CODECOPY writes the
+padded executing-code window. RETURNDATACOPY admits its source window before
+expanding memory and writing the exact returned bytes. Both preserve the
+opening settlement coordinates and advance the PC after a successful write.
+The private fetch erases to the existing public handlers, with the supplied
+fallback premise for the remaining opcodes. The complete StateM equation
+preserves the reached world and outer cache.
+
 **Private scheduler for a certified fetch (supplied).** The fetch certifies
 that each terminal, continuing or held frame retains its opening baseline and
 committed spill. A CALL suspension also carries strict depth, stack room and a
@@ -1765,8 +1820,15 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   ADDRESS, ORIGIN, CALLER, CALLVALUE, COINBASE, TIMESTAMP, PREVRANDAO, CHAINID
   and SLOTNUM. BALANCE has the same private fetch proof, including its
   paid account read. RETURN and REVERT have private fetch proofs for the
-  ordered pops, Q92 charges and terminal output. Bind the remaining
-  instruction proofs and prove the pinned ordinary and system caller
+  ordered pops, Q92 charges and terminal output. CALLDATASIZE, CODESIZE,
+  RETURNDATASIZE and MSIZE have private fetch proofs for the Q94 and Q130
+  paid size words. TLOAD and TSTORE have private fetch proofs for the
+  ordered pops, payment and transient State action. CALLDATALOAD and
+  CALLDATACOPY have private fetch proofs for the paid padded reads and the
+  admitted copy. CODECOPY and RETURNDATACOPY have private fetch proofs
+  for ordered pops, payment, the respective source windows and the reached
+  copy or bounds fault. Bind the remaining instruction proofs and prove the
+  pinned ordinary and system caller
   projections with the reached reads and restored State. Q137 specifies
   the returned set at the call boundary.
 
