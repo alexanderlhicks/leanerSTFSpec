@@ -1001,7 +1001,11 @@ decodes, both subgroup tests and the pair multiplication in that order.
 `routeRefinesOrdered` projects its complete result to the executable finite
 fold. `firstPairFailure` gives the exact reached prefix and stops at the
 failed stage. `routeEmpty` gives the paid one word without consulting the
-supplied final predicate. Concrete pairing and installed-entry laws remain
+supplied final predicate. `routeMeterOk` proves that every successful route
+result preserves all meter fields except execution gas, which can only
+decrease. `certifiedPairingSatisfies` factors the private action through this
+result in any monad. `certifiedPairingAction_eq_pure` gives the complete raw
+result in a lawful monad. Concrete pairing and installed-entry laws remain
 open.
 
 **BN254 ECPAIRING G1 laws.** The two words use the same packed coordinate
