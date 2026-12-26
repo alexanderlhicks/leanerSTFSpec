@@ -217,12 +217,15 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   multiplication with its complete law. Concrete dictionaries, the
   remaining operations and model laws, and irreducibility for the
   selected fields remain open.
-- **Remaining tower isomorphism and pairing obligations (R4).** Sections 3–4
-  and 7 supply the private BLS12-381 and BN254 flat products and their complete
+- **Remaining tower isomorphism and pairing obligations (R4).** Sections 3–4 and
+  7 supply the private BLS12-381 and BN254 flat products and their complete
   coefficient equalities with the respective multiplication models on six
-  canonical tower pairs. Those models index the pairs by the degree of `w` in
-  `Fp2[w]/(w⁶ − ξ)`. Their relation to the §5 `Fp6`/`Fp12` layout, the full ring
-  isomorphisms and the link to the pairing differential remain open.
+  canonical tower pairs. The private BN254 coefficient conversion also has both
+  inverse laws. The models index the pairs by the degree of `w` in `Fp2[w]/(w⁶ −
+  ξ)`. Their relation to the §5 `Fp6`/`Fp12` layout, the full ring isomorphisms
+  and the link to the pairing differential remain open. The BLS12-381 and BN254
+  flat product modules repeat the same proof structure, and a shared generic
+  owner remains open.
 - **`sqrt?` on `Fp2`**: the algorithm (py_ecc uses `(q²+8)/16` exponent and eighth roots of unity,
   `point_compression.py:123`; RFC 9380 uses a different one) is unchosen; only its sign-fixed
   uses are normative, which must be checked at each call site (G2 decompression, SSWU).

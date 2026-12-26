@@ -1165,10 +1165,12 @@ pinned pairs and four synthetic residue pairs. Provider algebra, the
 remaining extension and tower operations, group operations and cost
 remain open. EthField §4 records the private complete-pair checks
 and controls for the supplied conjugation.
-EthField §§3, 4 and 7 supply the private BLS12-381 flat product
-reference with its canonical-output proof and two reduction laws.
-Four in-tree guards check complete basis products. The source
-comparison in EthField §4 is out of tree.
+EthField §§3, 4 and 7 supply private flat product references for
+BLS12-381 and BN254, each with a canonical-output proof and two
+reduction laws. They also supply the tower product equation for each
+curve and the BN254 basis inverses. In-tree guards check complete
+products and round trips. The py-ecc comparisons in EthField §4 are
+out of tree.
 
 The eight exact natural moduli are supplied by EthField §3, in a separate leaf
 reexported by the public Field facade. Private clients check complete `Nat` literal
