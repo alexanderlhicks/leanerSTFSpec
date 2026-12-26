@@ -511,8 +511,9 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   a shortage after the pops, exact payment, word wraparound, SUB operand order
   and a full opening stack. Quotient and remainder controls exercise zero
   divisors, signed operand order and signed minimum overflow. The controls
-  compare the stack, PC, meter, world and outer state. An inherited DUP and delegated success and fault
-  exercise selection outside these seven bytes.
+  compare the stack, PC, meter, selected world fields and outer state. An
+  inherited DUP and delegated success and fault exercise selection outside
+  these seven bytes.
 
 - **Private scheduler.** Same-file controls supply terminal, next and CALL
   actions and record the depth, PC and six meter fields for each fetch.
@@ -1651,9 +1652,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   unchanged. The private checked router passes the reached creation and call
   inputs to the supplied frame executor. It returns the entry or prepared paid
   set with the projected result. The private fetch adapter supplies the byte
-  and result routing. STOP, JUMPDEST, JUMP, JUMPI, PUSH0–PUSH32 and fixed
-  DUP and SWAP and seven binary arithmetic opcodes have concrete proofs
-  under a supplied producer for the other opcodes. Bind the remaining instruction proofs and prove the pinned ordinary and system caller
+  and result routing. STOP, JUMPDEST, JUMP, JUMPI, PUSH0–PUSH32, DUP1–DUP16,
+  SWAP1–SWAP16 and the seven binary arithmetic opcodes have concrete proofs
+  under a supplied producer for the other opcodes. Bind the remaining
+  instruction proofs and prove the pinned ordinary and system caller
   projections with the reached reads and restored State. Q137 specifies the
   returned set at the call boundary.
 

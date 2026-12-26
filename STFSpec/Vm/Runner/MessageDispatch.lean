@@ -4822,14 +4822,15 @@ private def checkFixedStackDelegation : Bool := Id.run do
 
 end CertifiedFixedStackOverrides
 
-
 section CertifiedBasicArithmetic
 
 open STFSpec.Vm.Instructions (Ops Handler opImplementation add sub mul div sdiv mod smod)
 
+/-- The seven binary arithmetic opcodes ADD, MUL, SUB, DIV, SDIV, MOD and SMOD. -/
 private inductive BasicArithmeticOp where
   | add | mul | sub | div | sdiv | mod | smod
 
+/-- Select the binary arithmetic opcode for bytes `0x01` through `0x07`, and `none` otherwise. -/
 private def basicArithmeticOp : Ops → Option BasicArithmeticOp
   | .add => some .add
   | .mul => some .mul
@@ -4840,6 +4841,7 @@ private def basicArithmeticOp : Ops → Option BasicArithmeticOp
   | .smod => some .smod
   | _ => none
 
+/-- The configured execution tariff of the selected arithmetic opcode. -/
 private def basicArithmeticPrice (ctx : FrameCtx) : BasicArithmeticOp → Nat
   | .add => ctx.config.costs.opcodeAdd
   | .mul => ctx.config.costs.opcodeMul
@@ -4849,6 +4851,8 @@ private def basicArithmeticPrice (ctx : FrameCtx) : BasicArithmeticOp → Nat
   | .mod => ctx.config.costs.opcodeMod
   | .smod => ctx.config.costs.opcodeSmod
 
+/-- The `U256` word operation of the selected opcode. `certifiedBasicArithmetic` passes the
+first popped word as its left operand. -/
 private def basicArithmeticWord : BasicArithmeticOp → U256 → U256 → U256
   | .add => U256.add
   | .mul => U256.mul
@@ -4858,7 +4862,9 @@ private def basicArithmeticWord : BasicArithmeticOp → U256 → U256 → U256
   | .mod => U256.mod
   | .smod => U256.smod
 
-private def basicArithmeticHandler {m : Type → Type} [Monad m] : BasicArithmeticOp → Handler m
+/-- The existing instruction handler of the selected opcode. -/
+private def basicArithmeticHandler {m : Type → Type} [Monad m] :
+    BasicArithmeticOp → Handler m
   | .add => add
   | .mul => mul
   | .sub => sub
@@ -4867,10 +4873,12 @@ private def basicArithmeticHandler {m : Type → Type} [Monad m] : BasicArithmet
   | .mod => mod
   | .smod => smod
 
+/-- When `basicArithmeticOp` selects an opcode, `opImplementation` runs its existing handler. -/
 private theorem basicArithmeticOp_action {m : Type → Type} [Monad m] [KeccakQuery m]
     (op : Ops) (selected : BasicArithmeticOp) (ctx : FrameCtx) (opening : Frame)
     (found : basicArithmeticOp op = some selected) :
-    opImplementation (m := m) op ctx opening = basicArithmeticHandler selected ctx opening := by
+    opImplementation (m := m) op ctx opening =
+      basicArithmeticHandler selected ctx opening := by
   cases op <;>
     first
     | contradiction
@@ -4879,8 +4887,14 @@ private theorem basicArithmeticOp_action {m : Type → Type} [Monad m] [KeccakQu
       subst selected
       rfl
 
+/-- Pop the left and then the right operand, charge `price`, push `word left right` and
+advance PC by one. A pop fault or gas shortage halts with the stack after the completed pops
+and the opening meter. A failed push halts with the charged meter. The charge changes only
+`gasLeft`, so the reached frame keeps the opening baseline and committed spill. EELS
+`src/ethereum/forks/amsterdam/vm/instructions/arithmetic.py:25–229` at the pin. -/
 private def certifiedBasicArithmetic (ctx : FrameCtx) (opening : Frame) (price : Nat)
-    (word : U256 → U256 → U256) : {result : StepResult ctx // OpcodeCoordinates opening result} :=
+    (word : U256 → U256 → U256) :
+    {result : StepResult ctx // OpcodeCoordinates opening result} :=
   match opening.stack.pop with
   | .error fault => ⟨.halt opening fault, ⟨rfl, rfl⟩⟩
   | .ok (left, first) =>
@@ -4894,10 +4908,14 @@ private def certifiedBasicArithmetic (ctx : FrameCtx) (opening : Frame) (price :
         have baseline := congrArg GasMeter.stateGasBaseline same
         have committed := congrArg GasMeter.stateGasCommittedSpill same
         match second.push (word left right) with
-        | .error fault => ⟨.halt { opening with stack := second, gasMeter := meter } fault, ⟨baseline, committed⟩⟩
+        | .error fault =>
+          ⟨.halt { opening with stack := second, gasMeter := meter } fault,
+            ⟨baseline, committed⟩⟩
         | .ok stack =>
-          ⟨.continue { opening with pc := opening.pc + 1, stack, gasMeter := meter }, ⟨baseline, committed⟩⟩
+          ⟨.continue { opening with pc := opening.pc + 1, stack, gasMeter := meter },
+            ⟨baseline, committed⟩⟩
 
+/-- The step result of `certifiedBasicArithmetic` without its certificate. -/
 private def basicArithmeticReference (ctx : FrameCtx) (opening : Frame) (price : Nat)
     (word : U256 → U256 → U256) : StepResult ctx :=
   match opening.stack.pop with
@@ -4911,11 +4929,14 @@ private def basicArithmeticReference (ctx : FrameCtx) (opening : Frame) (price :
       | .ok meter =>
         match second.push (word left right) with
         | .error fault => .halt { opening with stack := second, gasMeter := meter } fault
-        | .ok stack => .continue { opening with pc := opening.pc + 1, stack, gasMeter := meter }
+        | .ok stack =>
+          .continue { opening with pc := opening.pc + 1, stack, gasMeter := meter }
 
+/-- The certified worker's result is `basicArithmeticReference`. -/
 private theorem certifiedBasicArithmetic_val (ctx : FrameCtx) (opening : Frame) (price : Nat)
     (word : U256 → U256 → U256) :
-    (certifiedBasicArithmetic ctx opening price word).val = basicArithmeticReference ctx opening price word := by
+    (certifiedBasicArithmetic ctx opening price word).val =
+      basicArithmeticReference ctx opening price word := by
   unfold certifiedBasicArithmetic basicArithmeticReference
   split
   · rfl
@@ -4928,64 +4949,94 @@ private theorem certifiedBasicArithmetic_val (ctx : FrameCtx) (opening : Frame) 
         conv => rhs; rw [charged]
         split <;> rfl
 
+/-- With the selected tariff and word operation, the certified worker erases to the existing
+handler of the selected opcode. -/
 private theorem certifiedBasicArithmetic_erases {m : Type → Type} [Monad m] [LawfulMonad m]
     (ctx : FrameCtx) (opening : Frame) (selected : BasicArithmeticOp) :
-    Subtype.val <$> (pure (certifiedBasicArithmetic ctx opening (basicArithmeticPrice ctx selected)
-      (basicArithmeticWord selected)) : VmM m _) = basicArithmeticHandler selected ctx opening := by
+    Subtype.val <$> (pure (certifiedBasicArithmetic ctx opening
+        (basicArithmeticPrice ctx selected) (basicArithmeticWord selected)) : VmM m _) =
+      basicArithmeticHandler selected ctx opening := by
   rw [map_pure, certifiedBasicArithmetic_val]
   cases selected <;> rfl
 
-private def basicArithmeticOverrides {m : Type → Type} [Monad m] : PartialCertifiedInstruction m :=
+/-- Add the seven binary arithmetic opcodes to the fixed DUP and SWAP overrides. -/
+private def basicArithmeticOverrides {m : Type → Type} [Monad m] :
+    PartialCertifiedInstruction m :=
   fun op ctx opening ↦
     match basicArithmeticOp op with
-    | some selected => some (pure (certifiedBasicArithmetic ctx opening (basicArithmeticPrice ctx selected)
+    | some selected =>
+      some (pure (certifiedBasicArithmetic ctx opening (basicArithmeticPrice ctx selected)
         (basicArithmeticWord selected)))
     | none => fixedStackOpcodeOverrides op ctx opening
 
-private theorem basicArithmeticOverrideDomain {m : Type → Type} [Monad m] (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+/-- The overrides select an action exactly on the fixed stack domain and on bytes `0x01`
+through `0x07`. -/
+private theorem basicArithmeticOverrideDomain {m : Type → Type} [Monad m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
     (basicArithmeticOverrides (m := m) op ctx opening).isSome =
       ((fixedStackOpcodeOverrides (m := m) op ctx opening).isSome ||
         (decide (0x01 ≤ op.toByte.toNat) && decide (op.toByte.toNat ≤ 0x07))) := by
   cases op <;> rfl
 
-private theorem basicArithmeticOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
-    (op : Ops) (ctx : FrameCtx) (opening : Frame)
+/-- Every action that the overrides select erases to `opImplementation`. -/
+private theorem basicArithmeticOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m] (op : Ops) (ctx : FrameCtx) (opening : Frame)
     (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
     (found : basicArithmeticOverrides op ctx opening = some action) :
     Subtype.val <$> action = opImplementation op ctx opening := by
   cases selected : basicArithmeticOp op with
-  | none => exact fixedStackOpcodeOverrides_erases op ctx opening action (by simpa only [basicArithmeticOverrides, selected] using found)
+  | none =>
+    exact fixedStackOpcodeOverrides_erases op ctx opening action
+      (by simpa only [basicArithmeticOverrides, selected] using found)
   | some chosen =>
     simp only [basicArithmeticOverrides, selected, Option.some.injEq] at found
-    rw [← found, certifiedBasicArithmetic_erases, basicArithmeticOp_action op chosen ctx opening selected]
+    rw [← found, certifiedBasicArithmetic_erases,
+      basicArithmeticOp_action op chosen ctx opening selected]
 
-private theorem basicArithmeticFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
-    (fallback : CertifiedInstruction m)
+/-- With a fallback that erases to `opImplementation` outside the overrides, the certified
+fetch erases to the raw `step`. -/
+private theorem basicArithmeticFetchErases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m] (fallback : CertifiedInstruction m)
     (otherwise : ∀ op ctx opening, basicArithmeticOverrides (m := m) op ctx opening = none →
       Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
     (ctx : FrameCtx) (opening : Frame) :
     eraseOpcode <$> fetchCertifiedOpcode
-      (overrideCertifiedInstruction basicArithmeticOverrides fallback) ctx opening = step ctx opening :=
+      (overrideCertifiedInstruction basicArithmeticOverrides fallback) ctx opening =
+        step ctx opening :=
   fetchCertifiedOpcode_erases _
-    (overrideCertifiedInstruction_erases basicArithmeticOverrides fallback basicArithmeticOverrides_erases otherwise) ctx opening
+    (overrideCertifiedInstruction_erases basicArithmeticOverrides fallback
+      basicArithmeticOverrides_erases otherwise)
+    ctx opening
 
+/-- In `StateM`, the certified fetch gives the raw step's reply, reached world and outer state
+once `eraseOpcode` is applied to its result. -/
 private theorem basicArithmeticFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
     (fallback : CertifiedInstruction (StateM σ))
-    (otherwise : ∀ op ctx opening, basicArithmeticOverrides (m := StateM σ) op ctx opening = none →
-      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (otherwise : ∀ op ctx opening,
+      basicArithmeticOverrides (m := StateM σ) op ctx opening = none →
+        Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
     (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
     (((step ctx opening).run world).run).run cache =
       let (reply, reachedCache) :=
-        ((((fetchCertifiedOpcode (overrideCertifiedInstruction basicArithmeticOverrides fallback) ctx opening).run world).run).run cache)
-      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld), reachedCache) := by
+        ((((fetchCertifiedOpcode (overrideCertifiedInstruction basicArithmeticOverrides fallback)
+          ctx opening).run world).run).run cache)
+      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld),
+        reachedCache) := by
   have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) ↦
-    (((action.run world).run).run cache)) (basicArithmeticFetchErases fallback otherwise ctx opening)
+    (((action.run world).run).run cache))
+    (basicArithmeticFetchErases fallback otherwise ctx opening)
   simp only [StateT.run_map, ExceptT.run_map] at run
   exact run.symm
 
+/-- Control helper: the hash oracle that returns the empty code hash for every input. -/
 private local instance : KeccakQuery Probe where
   keccak _ := pure HashConsts.literals.emptyCodeHash
 
+/-- Control helper: run `byte` at PC 1 with `gas` and stack `words` through the certified fetch and
+the raw `step`, with ADD and SUB at tariff 3 and the other five at 5. Both must return tag `tag` (0
+continue, 1 out of gas, 2 underflow, 3 overflow) with the target frame at PC `reachedPc`,
+`remaining` gas and stack `wanted`. Both must keep the selected world fields and the outer state.
+The supplied fallback faults, so a byte outside the overrides fails the check. -/
 private def checkBasicArithmeticFetch (byte : UInt8) (gas : Nat) (words : List Nat)
     (tag reachedPc remaining : Nat) (wanted : List Nat) : Bool := Id.run do
   let base := pushTestContext [0x00, byte]
@@ -5003,7 +5054,9 @@ private def checkBasicArithmeticFetch (byte : UInt8) (gas : Nat) (words : List N
   let target := { jumpTestFrame remaining (pushTestStack wanted) with pc := reachedPc }
   let world := testInitial 20
   let cache := [([0xff], meterFields opening.gasMeter)]
-  let certified := fetchCertifiedOpcode (overrideCertifiedInstruction basicArithmeticOverrides (overrideProbe true))
+  let certified :=
+    fetchCertifiedOpcode
+      (overrideCertifiedInstruction basicArithmeticOverrides (overrideProbe true))
   let (reply, reachedCache) := (((certified ctx opening).run world).run).run cache
   let (raw, rawCache) := (((step ctx opening).run world).run).run cache
   match reply, raw with
@@ -5021,12 +5074,18 @@ private def checkBasicArithmeticFetch (byte : UInt8) (gas : Nat) (words : List N
 #guard checkBasicArithmeticFetch 0x01 0 [] 2 1 0 []
 #guard checkBasicArithmeticFetch 0x03 0 [7] 2 1 0 []
 #guard checkBasicArithmeticFetch 0x02 4 [3, 5, 11] 1 1 4 [11]
-#guard checkBasicArithmeticFetch 0x01 3 [115792089237316195423570985008687907853269984665640564039457584007913129639935, 1, 7] 0 2 0 [0, 7]
-#guard checkBasicArithmeticFetch 0x03 3 [2, 7, 9] 0 2 0 [115792089237316195423570985008687907853269984665640564039457584007913129639931, 9]
+#guard checkBasicArithmeticFetch 0x01 3
+  [115792089237316195423570985008687907853269984665640564039457584007913129639935, 1, 7]
+  0 2 0 [0, 7]
+#guard checkBasicArithmeticFetch 0x03 3 [2, 7, 9]
+  0 2 0 [115792089237316195423570985008687907853269984665640564039457584007913129639931, 9]
 #guard checkBasicArithmeticFetch 0x03 3 [7, 2, 9] 0 2 0 [5, 9]
-#guard checkBasicArithmeticFetch 0x02 5 [57896044618658097711785492504343953926634992332820282019728792003956564819968, 2, 8] 0 2 0 [0, 8]
+#guard checkBasicArithmeticFetch 0x02 5
+  [57896044618658097711785492504343953926634992332820282019728792003956564819968, 2, 8]
+  0 2 0 [0, 8]
 #guard checkBasicArithmeticFetch 0x02 8 [3, 4, 19] 0 2 3 [12, 19]
-#guard checkBasicArithmeticFetch 0x01 5 (1 :: 2 :: List.replicate 1022 7) 0 2 2 (3 :: 7 :: List.replicate 1021 7)
+#guard checkBasicArithmeticFetch 0x01 5 (1 :: 2 :: List.replicate 1022 7)
+  0 2 2 (3 :: 7 :: List.replicate 1021 7)
 #guard checkBasicArithmeticFetch 0x01 3 [0, 0] 0 2 0 [0]
 #guard checkBasicArithmeticFetch 0x02 0 [] 2 1 0 []
 #guard checkBasicArithmeticFetch 0x01 2 [8, 3, 7] 1 1 2 [7]
@@ -5035,66 +5094,88 @@ private def checkBasicArithmeticFetch (byte : UInt8) (gas : Nat) (words : List N
 #guard checkBasicArithmeticFetch 0x04 0 []
   2 1 0 []
 
-#guard checkBasicArithmeticFetch 0x05 0 [115792089237316195423570985008687907853269984665640564039457584007913129639935]
+#guard checkBasicArithmeticFetch 0x05 0
+  [115792089237316195423570985008687907853269984665640564039457584007913129639935]
   2 1 0 []
 
 #guard checkBasicArithmeticFetch 0x06 4 [17, 5, 9]
   1 1 4 [9]
 
-#guard checkBasicArithmeticFetch 0x07 4 [115792089237316195423570985008687907853269984665640564039457584007913129639919, 5, 9]
+#guard checkBasicArithmeticFetch 0x07 4
+  [115792089237316195423570985008687907853269984665640564039457584007913129639919, 5, 9]
   1 1 4 [9]
 
 #guard checkBasicArithmeticFetch 0x04 5 [17, 5, 9]
   0 2 0 [3, 9]
 
-#guard checkBasicArithmeticFetch 0x04 5 [115792089237316195423570985008687907853269984665640564039457584007913129639935, 0, 9]
+#guard checkBasicArithmeticFetch 0x04 5
+  [115792089237316195423570985008687907853269984665640564039457584007913129639935, 0, 9]
   0 2 0 [0, 9]
 
-#guard checkBasicArithmeticFetch 0x04 6 [115792089237316195423570985008687907853269984665640564039457584007913129639935, 57896044618658097711785492504343953926634992332820282019728792003956564819968, 9]
+#guard checkBasicArithmeticFetch 0x04 6
+  [115792089237316195423570985008687907853269984665640564039457584007913129639935,
+    57896044618658097711785492504343953926634992332820282019728792003956564819968, 9]
   0 2 1 [1, 9]
 
-#guard checkBasicArithmeticFetch 0x05 5 [57896044618658097711785492504343953926634992332820282019728792003956564819968, 115792089237316195423570985008687907853269984665640564039457584007913129639935, 9]
+#guard checkBasicArithmeticFetch 0x05 5
+  [57896044618658097711785492504343953926634992332820282019728792003956564819968,
+    115792089237316195423570985008687907853269984665640564039457584007913129639935, 9]
   0 2 0 [57896044618658097711785492504343953926634992332820282019728792003956564819968, 9]
 
-#guard checkBasicArithmeticFetch 0x05 5 [115792089237316195423570985008687907853269984665640564039457584007913129639919, 5, 9]
+#guard checkBasicArithmeticFetch 0x05 5
+  [115792089237316195423570985008687907853269984665640564039457584007913129639919, 5, 9]
   0 2 0 [115792089237316195423570985008687907853269984665640564039457584007913129639933, 9]
 
-#guard checkBasicArithmeticFetch 0x05 5 [17, 115792089237316195423570985008687907853269984665640564039457584007913129639931, 9]
+#guard checkBasicArithmeticFetch 0x05 5
+  [17, 115792089237316195423570985008687907853269984665640564039457584007913129639931, 9]
   0 2 0 [115792089237316195423570985008687907853269984665640564039457584007913129639933, 9]
 
-#guard checkBasicArithmeticFetch 0x05 5 [115792089237316195423570985008687907853269984665640564039457584007913129639919, 115792089237316195423570985008687907853269984665640564039457584007913129639931, 9]
+#guard checkBasicArithmeticFetch 0x05 5
+  [115792089237316195423570985008687907853269984665640564039457584007913129639919,
+    115792089237316195423570985008687907853269984665640564039457584007913129639931, 9]
   0 2 0 [3, 9]
 
-#guard checkBasicArithmeticFetch 0x05 5 [57896044618658097711785492504343953926634992332820282019728792003956564819968, 0, 9]
+#guard checkBasicArithmeticFetch 0x05 5
+  [57896044618658097711785492504343953926634992332820282019728792003956564819968, 0, 9]
   0 2 0 [0, 9]
 
 #guard checkBasicArithmeticFetch 0x06 5 [17, 5, 9]
   0 2 0 [2, 9]
 
-#guard checkBasicArithmeticFetch 0x06 5 [115792089237316195423570985008687907853269984665640564039457584007913129639935, 0, 9]
+#guard checkBasicArithmeticFetch 0x06 5
+  [115792089237316195423570985008687907853269984665640564039457584007913129639935, 0, 9]
   0 2 0 [0, 9]
 
-#guard checkBasicArithmeticFetch 0x07 5 [115792089237316195423570985008687907853269984665640564039457584007913129639919, 5, 9]
+#guard checkBasicArithmeticFetch 0x07 5
+  [115792089237316195423570985008687907853269984665640564039457584007913129639919, 5, 9]
   0 2 0 [115792089237316195423570985008687907853269984665640564039457584007913129639934, 9]
 
-#guard checkBasicArithmeticFetch 0x07 5 [17, 115792089237316195423570985008687907853269984665640564039457584007913129639931, 9]
+#guard checkBasicArithmeticFetch 0x07 5
+  [17, 115792089237316195423570985008687907853269984665640564039457584007913129639931, 9]
   0 2 0 [2, 9]
 
-#guard checkBasicArithmeticFetch 0x07 5 [115792089237316195423570985008687907853269984665640564039457584007913129639919, 115792089237316195423570985008687907853269984665640564039457584007913129639931, 9]
+#guard checkBasicArithmeticFetch 0x07 5
+  [115792089237316195423570985008687907853269984665640564039457584007913129639919,
+    115792089237316195423570985008687907853269984665640564039457584007913129639931, 9]
   0 2 0 [115792089237316195423570985008687907853269984665640564039457584007913129639934, 9]
 
-#guard checkBasicArithmeticFetch 0x07 5 [115792089237316195423570985008687907853269984665640564039457584007913129639935, 0, 9]
+#guard checkBasicArithmeticFetch 0x07 5
+  [115792089237316195423570985008687907853269984665640564039457584007913129639935, 0, 9]
   0 2 0 [0, 9]
 
 #guard checkBasicArithmeticFetch 0x04 8 (17 :: 5 :: List.replicate 1022 9)
   0 2 3 (3 :: List.replicate 1022 9)
 
+/-- Control helper: check that the supplied producer handles byte `0x3b`, which lies outside the
+overrides. Its success returns the probe's STOP with the byte as output and keeps the selected
+world fields. Its typed fault propagates. Each run records one caller action. -/
 private def checkBasicArithmeticDelegation : Bool := Id.run do
   let ctx := jumpTestContext 0x3b
   let opening := jumpTestFrame 19 Stack.empty
   let start := testInitial 20
   let run (fault : Bool) :=
-    fetchCertifiedOpcode (overrideCertifiedInstruction basicArithmeticOverrides (overrideProbe fault))
+    fetchCertifiedOpcode
+      (overrideCertifiedInstruction basicArithmeticOverrides (overrideProbe fault))
   let cache := [([0xff], meterFields opening.gasMeter)]
   let reached := cache ++ [([0, 0], meterFields opening.gasMeter)]
   let (success, successCache) := ((((run false) ctx opening).run start).run).run cache
