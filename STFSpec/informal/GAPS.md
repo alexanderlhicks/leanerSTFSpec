@@ -1513,9 +1513,12 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   private fetch proofs for the paid padded reads and the admitted copy.
   CODECOPY and RETURNDATACOPY have private fetch proofs for ordered pops,
   payment, the respective source windows and the reached copy or bounds fault.
-  Bind the remaining instruction proofs and prove the pinned ordinary and
-  system caller projections with the reached reads and restored State. Q137
-  specifies the returned set at the call boundary.
+  The same private fetch covers BLOCKHASH, BLOBHASH, SELFBALANCE, EXTCODEHASH
+  and EXTCODESIZE, including reached ancestor and State effects. SLOAD has the
+  same fetch proof for its reached storage read and warmth. Bind the remaining
+  instruction proofs and prove the pinned ordinary and system caller
+  projections with the reached reads and restored State. Q137 specifies the
+  returned set at the call boundary.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
   exact reached outer fault at Id and the empty-list bypass. Checked forwarding
