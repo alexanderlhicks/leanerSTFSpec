@@ -445,6 +445,13 @@ run laws distinguish denial from the paid bounds halt, and the Id laws
 give the positive-price continuing case for G2. See EthVmInstructions §10
 for the source and composition obligations.
 
+EthVmRunner §§3 and 7 supplies private certified fetches for BLOCKHASH,
+BLOBHASH, SELFBALANCE, EXTCODEHASH, EXTCODESIZE and SLOAD. The reached fetch erases
+to the existing raw instruction action and preserves the complete StateM
+reply, world and cache under the fallback equality. Native controls compare
+the actual raw and certified fetches for exclusive and retained stack inputs.
+The parent and child composition and complete G2 proof remain open.
+
 EthVmInstructions §§3/4/5/7 supplies MLOAD, MSTORE and MSTORE8 and seventeen
 ordinary local laws. Run equations retain all reached pops and the complete
 world, with paid memory witnesses and the exact PC. The Id equations give the

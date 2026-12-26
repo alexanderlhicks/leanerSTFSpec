@@ -482,6 +482,11 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 | `src/ethereum/forks/amsterdam/vm/instructions/storage.py:164–186,189–216` at `59c1473d` | Private `transientStorageOverrides`, `certifyTransientLoad` and `certifyTransientStore` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Select TLOAD and TSTORE. Reject static TSTORE before popping, preserve the reached pops on denial, and access the current target’s transient storage only after payment. A successful read pushes its word. Both successful paths advance the PC by one. |
 | `src/ethereum/forks/amsterdam/vm/instructions/environment.py:159–183,208–243` at `59c1473d` | Private `callDataOverrides`, `certifyCallDataLoad` and `certifyCallDataCopy` in `STFSpec/Vm/Runner/MessageDispatch.lean` | CALLDATALOAD pops an offset and pays before reading the 32-byte padded word. CALLDATACOPY pops destination, source and length before paying the selected base, per-word price and destination quote. A paid copy expands and writes the padded bytes. Success advances the PC by one. |
 | `src/ethereum/forks/amsterdam/vm/instructions/environment.py:269–304,434–473` at `59c1473d` | Private `codeAndReturnCopyOverrides`, `certifyCodeCopy` and `certifyReturnDataCopy` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Both copy instructions pop destination, source and length in order and pay before writing memory. CODECOPY reads padded executing-code bytes. RETURNDATACOPY checks the natural sum of source offset and length after payment. A failed bounds check retains the reached stack and paid meter with the opening memory and PC. |
+| `src/ethereum/forks/amsterdam/vm/instructions/block.py:22–68` at `59c1473d` | Private `ancestorAndBlobOverrides` and `certifyBlockHash` in `STFSpec/Vm/Runner/MessageDispatch.lean` | BLOCKHASH pops and pays before selecting the ancestor. An out-of-window height pushes zero. A missing in-window hash returns the existing fault. A found hash records the actual R27 age and pushes the big-endian word. |
+| `src/ethereum/forks/amsterdam/vm/instructions/environment.py:562–586` at `59c1473d` | Private `ancestorAndBlobOverrides` and `certifyBlobHash` in the same module | BLOBHASH pops and pays before comparing the full index. An in-range index pushes the selected versioned hash. An out-of-range index pushes zero. |
+| `src/ethereum/forks/amsterdam/vm/instructions/environment.py:476–510,513–536` at `59c1473d` | Private `accountWordsOverrides`, `certifySelfBalance` and `certifyExtHash` in the same module | SELFBALANCE pays before reading the current target. EXTCODEHASH pops and masks the address, adds cold warmth before charging and reads the defaulted account after payment. Account read faults propagate at the reached read. |
+| `src/ethereum/forks/amsterdam/vm/instructions/environment.py:330–361` and `src/ethereum/forks/amsterdam/state_tracker.py:174–251` at `59c1473d` | Private `externalCodeOverrides` and `certifyExternalSize` in the same module | EXTCODESIZE pops and masks the address, adds cold warmth before charging and includes the extra warm code-read price. After payment it reads the defaulted account and its raw code in that order. Either State fault propagates at its read. The successful push uses the full raw code length, including a returned designator's length. |
+| `src/ethereum/forks/amsterdam/vm/instructions/storage.py:37–65` at `59c1473d` | Private `sloadOverrides` and `sloadCertifiedLoad` in `STFSpec/Vm/Runner/MessageDispatch.lean` | SLOAD pops the slot word, records cold slot warmth and charges before reading current storage. A denied charge retains the completed pop and reached warmth. The paid read observes the current target and exact slot, and a successful push advances the PC by one. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:339–392,414–469` and `src/ethereum/forks/amsterdam/vm/instructions/system.py:133–185,402–462` | Private `runExplicitBudgetFrame`, `runExplicitBudgetCall` and `runExplicitBudgetCreation` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Run a supplied certified fetch with an explicit budget. A continuing frame and a resumed parent use the remaining parent fuel. The reached ordinary child fetch starts with a fresh budget from its entry meter. CALL uses the selected precompile result or ordinary message settlement. CREATE uses the prepared init frame, inner settlement and outer deposit or rollback before parent resume. The fetch certifies preservation of baseline and committed spill and provides the reached CALL copied-window proof. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:261–321,339–392,414–469` | Private `explicitBudgetTopExecution` and `explicitBudgetTop` in the same module | Supply frame execution to the checked top router. Calculate its first budget from the reached opening meter and forward its terminal baseline equality to the projector. The checked router retains its existing preparation, settlement and failure routing. |
 
@@ -1318,6 +1323,22 @@ The private fetch erases to the existing public handlers, with the supplied
 fallback premise for the remaining opcodes. The complete StateM equation
 preserves the reached world and outer cache.
 
+**Private ancestor, blob and account word producers (supplied).** The five
+providers preserve the opening baseline and committed spill. BLOCKHASH
+records R27 only after a successful ancestor selection. BLOBHASH executes its
+pure producer when the selected VM action runs. SELFBALANCE, EXTCODEHASH and
+EXTCODESIZE retain the existing reached State lookups and their faults. The
+private fetch equations preserve the complete reply, world and outer cache
+under the supplied fallback equality. The outer caller and general progress
+obligations remain in §10.
+
+**Private SLOAD producer (supplied).** The paid storage read uses the
+current target and the full 32-byte slot. Erasing the certificate gives
+the existing instruction action. The fetch preserves the reached reply,
+world and outer cache under the fallback equality. Its continuing Amsterdam
+path consumes positive execution gas. The producer preserves the opening
+baseline and committed spill on a returned instruction step.
+
 **Private scheduler for a certified fetch (supplied).** The fetch certifies
 that each terminal, continuing or held frame retains its opening baseline and
 committed spill. A CALL suspension also carries strict depth, stack room and a
@@ -1827,7 +1848,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   CALLDATACOPY have private fetch proofs for the paid padded reads and the
   admitted copy. CODECOPY and RETURNDATACOPY have private fetch proofs
   for ordered pops, payment, the respective source windows and the reached
-  copy or bounds fault. Bind the remaining instruction proofs and prove the
+  copy or bounds fault. The same private fetch covers BLOCKHASH, BLOBHASH,
+  SELFBALANCE, EXTCODEHASH and EXTCODESIZE, including reached ancestor and
+  State effects. SLOAD has the same fetch proof for its reached storage
+  read and warmth. Bind the remaining instruction proofs and prove the
   pinned ordinary and system caller
   projections with the reached reads and restored State. Q137 specifies
   the returned set at the call boundary.
