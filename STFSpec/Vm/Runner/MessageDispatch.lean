@@ -3898,10 +3898,13 @@ section CertifiedOpcodeOverrides
 
 open STFSpec.Vm.Instructions (Ops opImplementation jumpdest_run_oog jumpdest_run_success)
 
+/-- Partial instruction producer. For an opcode, a context and a frame, it returns either
+no action or one `VmM` action with its `OpcodeCoordinates` certificate. -/
 private abbrev PartialCertifiedInstruction (m : Type → Type) [Monad m] :=
   Ops → (ctx : FrameCtx) → (opening : Frame) →
     Option (VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
 
+/-- Run the action of `override` when it returns one and `fallback` otherwise. -/
 private def overrideCertifiedInstruction {m : Type → Type} [Monad m]
     (override : PartialCertifiedInstruction m) (fallback : CertifiedInstruction m) :
     CertifiedInstruction m := fun op ctx opening ↦
@@ -3909,6 +3912,8 @@ private def overrideCertifiedInstruction {m : Type → Type} [Monad m]
   | some action => action
   | none => fallback op ctx opening
 
+/-- The combined producer erases to `opImplementation` when every action of `override`
+erases to it and `fallback` erases to it wherever `override` returns no action. -/
 private theorem overrideCertifiedInstruction_erases {m : Type → Type}
     [Monad m] [LawfulMonad m] [KeccakQuery m]
     (override : PartialCertifiedInstruction m) (fallback : CertifiedInstruction m)
@@ -3924,21 +3929,33 @@ private theorem overrideCertifiedInstruction_erases {m : Type → Type}
   | some action =>
     simpa only [overrideCertifiedInstruction, found] using (selected op ctx opening action found)
 
+/-- Concrete certified producers for STOP and JUMPDEST. STOP advances the PC by one and
+stops with empty output. JUMPDEST charges the selected `opcodeJumpDest` tariff and advances
+the PC by one, or halts out of gas on the unchanged frame when the gas left is below the
+tariff. Every other opcode returns no action.
+EELS `src/ethereum/forks/amsterdam/vm/instructions/control_flow.py:22–42,149–171` at the pin. -/
 private def firstOpcodeOverrides {m : Type → Type} [Monad m] : PartialCertifiedInstruction m
-  | .stop, _, opening => some (pure ⟨.stop { opening with pc := opening.pc + 1 } Bytes.empty, ⟨rfl, rfl⟩⟩)
+  | .stop, _, opening =>
+    some (pure ⟨.stop { opening with pc := opening.pc + 1 } Bytes.empty, ⟨rfl, rfl⟩⟩)
   | .jumpdest, ctx, opening => some (
       if ctx.config.costs.opcodeJumpDest ≤ opening.gasMeter.gasLeft then
-        let meter := { opening.gasMeter with gasLeft := opening.gasMeter.gasLeft - ctx.config.costs.opcodeJumpDest }
+        let meter := { opening.gasMeter with
+          gasLeft := opening.gasMeter.gasLeft - ctx.config.costs.opcodeJumpDest }
         pure ⟨.continue { opening with pc := opening.pc + 1, gasMeter := meter }, ⟨rfl, rfl⟩⟩
       else pure ⟨.halt opening .outOfGas, ⟨rfl, rfl⟩⟩)
   | _, _, _ => none
 
+/-- `firstOpcodeOverrides` returns an action exactly for the opcode bytes `0x00` (STOP)
+and `0x5b` (JUMPDEST). -/
 private theorem firstOpcodeOverrideDomain {m : Type → Type} [Monad m]
     (op : Ops) (ctx : FrameCtx) (opening : Frame) :
-    (firstOpcodeOverrides (m := m) op ctx opening).isSome = (op.toByte == 0x00 || op.toByte == 0x5b) := by
+    (firstOpcodeOverrides (m := m) op ctx opening).isSome =
+      (op.toByte == 0x00 || op.toByte == 0x5b) := by
   cases op <;> rfl
 
-private theorem firstOpcodeOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+/-- Every action of `firstOpcodeOverrides` erases to `opImplementation`. -/
+private theorem firstOpcodeOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m]
     (op : Ops) (ctx : FrameCtx) (opening : Frame)
     (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
     (found : firstOpcodeOverrides op ctx opening = some action) :
@@ -3957,16 +3974,23 @@ private theorem firstOpcodeOverrides_erases {m : Type → Type} [Monad m] [Lawfu
       funext world
       exact (jumpdest_run_oog ctx opening world (Nat.lt_of_not_ge enough)).symm
 
+/-- With the STOP and JUMPDEST overrides, the erased fetch equals `step` when `fallback`
+erases to `opImplementation` wherever `firstOpcodeOverrides` returns no action. -/
 private theorem firstOpcodeFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
     (fallback : CertifiedInstruction m)
     (otherwise : ∀ op ctx opening, firstOpcodeOverrides (m := m) op ctx opening = none →
       Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
     (ctx : FrameCtx) (opening : Frame) :
     eraseOpcode <$> fetchCertifiedOpcode
-      (overrideCertifiedInstruction firstOpcodeOverrides fallback) ctx opening = step ctx opening :=
+        (overrideCertifiedInstruction firstOpcodeOverrides fallback) ctx opening =
+      step ctx opening :=
   fetchCertifiedOpcode_erases _
-    (overrideCertifiedInstruction_erases firstOpcodeOverrides fallback firstOpcodeOverrides_erases otherwise) ctx opening
+    (overrideCertifiedInstruction_erases firstOpcodeOverrides fallback
+      firstOpcodeOverrides_erases otherwise) ctx opening
 
+/-- The `StateM` form of `firstOpcodeFetchErases`. Running `step` from `world` and `cache`
+gives the run of the overridden fetch with `eraseOpcode` applied to a successful result.
+A typed VM fault, the reached world and the reached cache are the same. -/
 private theorem firstOpcodeFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
     (fallback : CertifiedInstruction (StateM σ))
     (otherwise : ∀ op ctx opening, firstOpcodeOverrides (m := StateM σ) op ctx opening = none →
@@ -3974,22 +3998,28 @@ private theorem firstOpcodeFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
     (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
     (((step ctx opening).run world).run).run cache =
       let (reply, reachedCache) :=
-        ((((fetchCertifiedOpcode (overrideCertifiedInstruction firstOpcodeOverrides fallback) ctx opening).run world).run).run cache)
-      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld), reachedCache) := by
+        ((((fetchCertifiedOpcode (overrideCertifiedInstruction firstOpcodeOverrides fallback)
+          ctx opening).run world).run).run cache)
+      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld),
+        reachedCache) := by
   have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) ↦
     (((action.run world).run).run cache)) (firstOpcodeFetchErases fallback otherwise ctx opening)
   simp only [StateT.run_map, ExceptT.run_map] at run
   exact run.symm
 
+/-- When the selected `opcodeJumpDest` tariff is positive and a `StateM` run of `jumpdest`
+continues with `reached`, the meter Φ of `reached` is strictly below that of `opening`. -/
 private theorem jumpdestStateMProgress {σ : Type}
-    (ctx : FrameCtx) (opening reached : Frame) (world after : VmWorld (StateM σ)) (cache outside : σ)
+    (ctx : FrameCtx) (opening reached : Frame) (world after : VmWorld (StateM σ))
+    (cache outside : σ)
     (positive : 0 < ctx.config.costs.opcodeJumpDest)
     (observed : (((STFSpec.Vm.Instructions.jumpdest ctx opening).run world).run).run cache =
       (.ok (.continue reached, after), outside)) :
     reached.gasMeter.phi < opening.gasMeter.phi := by
   by_cases enough : ctx.config.costs.opcodeJumpDest ≤ opening.gasMeter.gasLeft
   · rw [jumpdest_run_success ctx opening world enough] at observed
-    let paid := { opening.gasMeter with gasLeft := opening.gasMeter.gasLeft - ctx.config.costs.opcodeJumpDest }
+    let paid := { opening.gasMeter with
+      gasLeft := opening.gasMeter.gasLeft - ctx.config.costs.opcodeJumpDest }
     let next : Frame := { opening with pc := opening.pc + 1, gasMeter := paid }
     change (Except.ok (StepResult.continue (ctx := ctx) next, world), cache) = _ at observed
     have same := (Prod.mk.inj (Except.ok.inj (Prod.mk.inj observed).1)).1
@@ -4000,24 +4030,34 @@ private theorem jumpdestStateMProgress {σ : Type}
       (chargeGas_of_le _ _ enough)
     omega
   · rw [jumpdest_run_oog ctx opening world (Nat.lt_of_not_ge enough)] at observed
-    change (Except.ok (StepResult.halt (ctx := ctx) opening .outOfGas, world), cache) = _ at observed
+    change (Except.ok (StepResult.halt (ctx := ctx) opening .outOfGas, world),
+      cache) = _ at observed
     cases observed
 
+/-- Control helper: keccak at `Probe` returns the empty code hash. -/
 private local instance : KeccakQuery Probe where
   keccak _ := pure HashConsts.literals.emptyCodeHash
 
+/-- Control helper: the fallback producer. With `fault`, record the fetch and throw the
+refund counter overflow. Otherwise run `fetchProbe`. -/
 private def overrideProbe (fault : Bool) : CertifiedInstruction Probe := fun op ctx opening ↦ do
   if fault then
     schedulerTrace ctx opening
     throw (.u256Overflow .refundCounter)
   else fetchProbe op ctx opening
 
+/-- Control helper: run the overridden fetch with fallback `overrideProbe fault` at PC 0 of
+`testFrame gas` on `code`, with JUMPDEST tariff 2. Return a kind with the reached PC, gas
+left and bytes, and the recorded trace. Kind 0 is a stop with its output, 1 a continue, 2
+an invalid opcode halt with its byte, 3 an out of gas halt and 4 the refund counter fault
+with zero fields. Any other result returns no observation. -/
 private def observeOverrides (code : Bytes) (gas : Nat) (fault : Bool) :
     Option (Nat × Nat × Nat × List UInt8) × List (List UInt8 × MeterFields) :=
   let cfg := { schedulerContext.config with costs.opcodeJumpDest := 2 }
   let ctx := { schedulerContext with config := cfg, code }
   let opening := { testFrame gas with pc := 0 }
-  let fetch := fetchCertifiedOpcode (overrideCertifiedInstruction firstOpcodeOverrides (overrideProbe fault))
+  let fetch :=
+    fetchCertifiedOpcode (overrideCertifiedInstruction firstOpcodeOverrides (overrideProbe fault))
   let (reply, trace) := (((fetch ctx opening).run (testInitial 20)).run).run []
   let observed := match reply with
     | .error (.u256Overflow .refundCounter) => some (4, 0, 0, [])
@@ -4041,33 +4081,46 @@ private def observeOverrides (code : Bytes) (gas : Nat) (fault : Bool) :
 #guard observeOverrides (Bytes.ofList [0x3b]) 2 true ==
   (some (4, 0, 0, []), [([0, 0], (2, 31, 37, -3, 7, 11))])
 
-private def observeOverrideScheduler (code : Bytes) (budget : BudgetPolicy) (fuel : Nat) (fault : Bool) :
+/-- Control helper: run `runExplicitBudgetFrame` with the overridden fetch and fallback
+`overrideProbe fault` at PC 0 of `testFrame 19` on `code`, with JUMPDEST tariff 2 and the
+given budget and fuel. Return kind 0 with the depth of fuel exhaustion, kind 1 for the
+refund counter fault or kind 2 with the terminal PC and gas left, and the recorded trace.
+Any other result returns no observation. -/
+private def observeOverrideScheduler (code : Bytes) (budget : BudgetPolicy) (fuel : Nat)
+    (fault : Bool) :
     Option (Nat × Nat × Nat) × List (List UInt8 × MeterFields) :=
   let cfg := { schedulerContext.config with costs.opcodeJumpDest := 2 }
   let ctx := { schedulerContext with config := cfg, code }
   let opening := { testFrame 19 with pc := 0 }
-  let fetch := fetchCertifiedOpcode (overrideCertifiedInstruction firstOpcodeOverrides (overrideProbe fault))
-  let (reply, trace) := (runVmChecked (runExplicitBudgetFrame fetch schedulerEnv budget ctx opening fuel).run
+  let fetch :=
+    fetchCertifiedOpcode (overrideCertifiedInstruction firstOpcodeOverrides (overrideProbe fault))
+  let (reply, trace) := (runVmChecked
+    (runExplicitBudgetFrame fetch schedulerEnv budget ctx opening fuel).run
     (testInitial 20)).run []
   let observed := match reply with
     | .error (.fuelExhausted depth) => some (0, depth, 0)
     | .ok (.error (.u256Overflow .refundCounter)) => some (1, 0, 0)
-    | .ok (.ok (terminal, _)) => some (2, terminal.val.frame.pc, terminal.val.frame.gasMeter.gasLeft)
+    | .ok (.ok (terminal, _)) =>
+      some (2, terminal.val.frame.pc, terminal.val.frame.gasMeter.gasLeft)
     | _ => none
   (observed, trace)
 
-#guard observeOverrideScheduler (Bytes.ofList [0x5b, 0x00]) (constBudget 0) 2 false == (some (2, 2, 17), [])
-#guard observeOverrideScheduler (Bytes.ofList [0x5b, 0x00]) (constBudget 99) 1 false == (some (0, 0, 0), [])
+#guard observeOverrideScheduler (Bytes.ofList [0x5b, 0x00]) (constBudget 0) 2 false ==
+  (some (2, 2, 17), [])
+#guard observeOverrideScheduler (Bytes.ofList [0x5b, 0x00]) (constBudget 99) 1 false ==
+  (some (0, 0, 0), [])
 #guard observeOverrideScheduler (Bytes.ofList [0x3b]) (constBudget 0) 1 true ==
   (some (1, 0, 0), [([0, 0], (19, 31, 37, -3, 7, 11))])
-#guard observeOverrideScheduler (Bytes.ofList [0x3b]) (constBudget 99) 0 true == (some (0, 0, 0), [])
+#guard observeOverrideScheduler (Bytes.ofList [0x3b]) (constBudget 99) 0 true ==
+  (some (0, 0, 0), [])
 
 end CertifiedOpcodeOverrides
 
 section CertifiedJumpOverrides
 
-open STFSpec.Vm.Instructions (Ops opImplementation jump jumpi jump_run_empty jump_run_oog jump_run_paid
-  jumpi_run_empty jumpi_run_missing_condition jumpi_run_oog jumpi_run_paid_zero jumpi_run_paid_nonzero)
+open STFSpec.Vm.Instructions (Ops opImplementation jump jumpi jump_run_empty jump_run_oog
+  jump_run_paid jumpi_run_empty jumpi_run_missing_condition jumpi_run_oog jumpi_run_paid_zero
+  jumpi_run_paid_nonzero)
 
 /-- Settle the execution charge after the operand pops and select the reached PC. -/
 private def certifiedJumpDestination (ctx : FrameCtx) (opening : Frame) (stack : Stack)
@@ -4095,13 +4148,15 @@ private def certifiedJumpDestination (ctx : FrameCtx) (opening : Frame) (stack :
 
 /-- A paid jump exposes the shared charge's exact execution-meter update. -/
 private theorem certifiedJumpDestination_paid (ctx : FrameCtx) (opening : Frame) (stack : Stack)
-    (cost : Nat) (destination : U256) (condition : Option U256) (enough : cost ≤ opening.gasMeter.gasLeft) :
+    (cost : Nat) (destination : U256) (condition : Option U256)
+    (enough : cost ≤ opening.gasMeter.gasLeft) :
     let paid : Frame := { opening with
       stack
       gasMeter := { opening.gasMeter with gasLeft := opening.gasMeter.gasLeft - cost } }
     (certifiedJumpDestination ctx opening stack cost destination condition).val =
       (if condition.map U256.toNat = some 0 then .continue { paid with pc := opening.pc + 1 }
-        else if ctx.jumpdests.contains destination.toNat then .continue { paid with pc := destination.toNat }
+        else if ctx.jumpdests.contains destination.toNat then
+          .continue { paid with pc := destination.toNat }
         else .halt paid .invalidJumpDest) := by
   unfold certifiedJumpDestination
   split
@@ -4117,8 +4172,11 @@ private theorem certifiedJumpDestination_paid (ctx : FrameCtx) (opening : Frame)
       · simp only [ite_eq_right falls, ite_eq_left valid]
       · simp only [ite_eq_right falls, ite_eq_right valid]
 
+/-- A shortage halts out of gas with the popped stack and the opening meter, whatever the
+condition and destination. -/
 private theorem certifiedJumpDestination_short (ctx : FrameCtx) (opening : Frame) (stack : Stack)
-    (cost : Nat) (destination : U256) (condition : Option U256) (short : opening.gasMeter.gasLeft < cost) :
+    (cost : Nat) (destination : U256) (condition : Option U256)
+    (short : opening.gasMeter.gasLeft < cost) :
     (certifiedJumpDestination ctx opening stack cost destination condition).val =
       .halt { opening with stack } .outOfGas := by
   unfold certifiedJumpDestination
@@ -4132,6 +4190,9 @@ private theorem certifiedJumpDestination_short (ctx : FrameCtx) (opening : Frame
     rw [denied] at charged
     cases charged
 
+/-- The certified JUMP producer. Pop the destination, then charge `opcodeJump` and check the
+destination map through `certifiedJumpDestination`. An empty stack halts the opening frame.
+EELS `src/ethereum/forks/amsterdam/vm/instructions/control_flow.py:45–67` at the pin. -/
 private def certifiedJump (ctx : FrameCtx) (opening : Frame) :
     {result : StepResult ctx // OpcodeCoordinates opening result} :=
   match opening.stack.pop with
@@ -4139,6 +4200,10 @@ private def certifiedJump (ctx : FrameCtx) (opening : Frame) :
   | .ok (destination, stack) =>
     certifiedJumpDestination ctx opening stack ctx.config.costs.opcodeJump destination none
 
+/-- The certified JUMPI producer. Pop the destination and the condition, then charge
+`opcodeJumpi` and select the reached PC through `certifiedJumpDestination`. A missing
+condition halts with the destination already popped.
+EELS `src/ethereum/forks/amsterdam/vm/instructions/control_flow.py:70–98` at the pin. -/
 private def certifiedJumpi (ctx : FrameCtx) (opening : Frame) :
     {result : StepResult ctx // OpcodeCoordinates opening result} :=
   match opening.stack.pop with
@@ -4147,14 +4212,17 @@ private def certifiedJumpi (ctx : FrameCtx) (opening : Frame) :
     match first.pop with
     | .error fault => ⟨.halt { opening with stack := first } fault, ⟨rfl, rfl⟩⟩
     | .ok (condition, stack) =>
-      certifiedJumpDestination ctx opening stack ctx.config.costs.opcodeJumpi destination (some condition)
+      certifiedJumpDestination ctx opening stack ctx.config.costs.opcodeJumpi destination
+        (some condition)
 
+/-- The certified JUMP producer erases to the public `jump` action in every lawful monad. -/
 private theorem certifiedJump_erases {m : Type → Type} [Monad m] [LawfulMonad m]
     (ctx : FrameCtx) (opening : Frame) :
     Subtype.val <$> (pure (certifiedJump ctx opening) : VmM m _) = jump ctx opening := by
   rw [map_pure]
   funext world
-  change pure (Except.ok ((certifiedJump ctx opening).val, world)) = ((jump ctx opening).run world).run
+  change pure (Except.ok ((certifiedJump ctx opening).val, world)) =
+    ((jump ctx opening).run world).run
   cases popped : opening.stack.pop with
   | error fault =>
     obtain ⟨empty, rfl⟩ := (Stack.pop_eq_error_iff _ _).mp popped
@@ -4167,14 +4235,17 @@ private theorem certifiedJump_erases {m : Type → Type} [Monad m] [LawfulMonad 
       simp only [certifiedJump, popped, certifiedJumpDestination_paid _ _ _ _ _ _ enough,
         Option.map_none, reduceCtorEq, ↓reduceIte]
     · rw [jump_run_oog ctx opening world destination stack popped (Nat.lt_of_not_ge enough)]
-      simp only [certifiedJump, popped, certifiedJumpDestination_short _ _ _ _ _ _ (Nat.lt_of_not_ge enough)]
+      simp only [certifiedJump, popped,
+        certifiedJumpDestination_short _ _ _ _ _ _ (Nat.lt_of_not_ge enough)]
 
+/-- The certified JUMPI producer erases to the public `jumpi` action in every lawful monad. -/
 private theorem certifiedJumpi_erases {m : Type → Type} [Monad m] [LawfulMonad m]
     (ctx : FrameCtx) (opening : Frame) :
     Subtype.val <$> (pure (certifiedJumpi ctx opening) : VmM m _) = jumpi ctx opening := by
   rw [map_pure]
   funext world
-  change pure (Except.ok ((certifiedJumpi ctx opening).val, world)) = ((jumpi ctx opening).run world).run
+  change pure (Except.ok ((certifiedJumpi ctx opening).val, world)) =
+    ((jumpi ctx opening).run world).run
   cases popped : opening.stack.pop with
   | error fault =>
     obtain ⟨empty, rfl⟩ := (Stack.pop_eq_error_iff _ _).mp popped
@@ -4191,13 +4262,17 @@ private theorem certifiedJumpi_erases {m : Type → Type} [Monad m] [LawfulMonad
       obtain ⟨condition, stack⟩ := pair
       by_cases enough : ctx.config.costs.opcodeJumpi ≤ opening.gasMeter.gasLeft
       · by_cases zero : condition.toNat = 0
-        · rw [jumpi_run_paid_zero ctx opening world destination condition first stack popped tested enough zero]
-          simp only [certifiedJumpi, popped, tested, certifiedJumpDestination_paid _ _ _ _ _ _ enough,
-            Option.map_some, zero, ↓reduceIte]
-        · rw [jumpi_run_paid_nonzero ctx opening world destination condition first stack popped tested enough zero]
-          simp only [certifiedJumpi, popped, tested, certifiedJumpDestination_paid _ _ _ _ _ _ enough,
-            Option.map_some, Option.some.injEq, ite_eq_right zero]
-      · rw [jumpi_run_oog ctx opening world destination condition first stack popped tested (Nat.lt_of_not_ge enough)]
+        · rw [jumpi_run_paid_zero ctx opening world destination condition first stack popped
+            tested enough zero]
+          simp only [certifiedJumpi, popped, tested,
+            certifiedJumpDestination_paid _ _ _ _ _ _ enough, Option.map_some, zero, ↓reduceIte]
+        · rw [jumpi_run_paid_nonzero ctx opening world destination condition first stack popped
+            tested enough zero]
+          simp only [certifiedJumpi, popped, tested,
+            certifiedJumpDestination_paid _ _ _ _ _ _ enough, Option.map_some, Option.some.injEq,
+            ite_eq_right zero]
+      · rw [jumpi_run_oog ctx opening world destination condition first stack popped tested
+          (Nat.lt_of_not_ge enough)]
         simp only [certifiedJumpi, popped, tested,
           certifiedJumpDestination_short _ _ _ _ _ _ (Nat.lt_of_not_ge enough)]
 
@@ -4207,13 +4282,17 @@ private def jumpOpcodeOverrides {m : Type → Type} [Monad m] : PartialCertified
   | .jumpi, ctx, opening => some (pure (certifiedJumpi ctx opening))
   | op, ctx, opening => firstOpcodeOverrides op ctx opening
 
+/-- The extended selector supplies an action exactly for STOP, JUMPDEST, JUMP and JUMPI. -/
 private theorem jumpOpcodeOverrideDomain {m : Type → Type} [Monad m]
     (op : Ops) (ctx : FrameCtx) (opening : Frame) :
     (jumpOpcodeOverrides (m := m) op ctx opening).isSome =
       (op.toByte == 0x00 || op.toByte == 0x5b || op.toByte == 0x56 || op.toByte == 0x57) := by
   cases op <;> rfl
 
-private theorem jumpOpcodeOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+/-- Each action that the extended selector supplies erases to `opImplementation` for its
+opcode. -/
+private theorem jumpOpcodeOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m]
     (op : Ops) (ctx : FrameCtx) (opening : Frame)
     (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
     (found : jumpOpcodeOverrides op ctx opening = some action) :
@@ -4225,7 +4304,10 @@ private theorem jumpOpcodeOverrides_erases {m : Type → Type} [Monad m] [Lawful
       rw [← found]
       first | exact certifiedJump_erases ctx opening | exact certifiedJumpi_erases ctx opening
 
-private theorem jumpOpcodeFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+/-- With the extended selector and a fallback that erases outside its domain, the certified
+fetch erases to the public `step`. -/
+private theorem jumpOpcodeFetchErases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m]
     (fallback : CertifiedInstruction m)
     (otherwise : ∀ op ctx opening, jumpOpcodeOverrides (m := m) op ctx opening = none →
       Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
@@ -4233,7 +4315,8 @@ private theorem jumpOpcodeFetchErases {m : Type → Type} [Monad m] [LawfulMonad
     eraseOpcode <$> fetchCertifiedOpcode
       (overrideCertifiedInstruction jumpOpcodeOverrides fallback) ctx opening = step ctx opening :=
   fetchCertifiedOpcode_erases _
-    (overrideCertifiedInstruction_erases jumpOpcodeOverrides fallback jumpOpcodeOverrides_erases otherwise) ctx opening
+    (overrideCertifiedInstruction_erases jumpOpcodeOverrides fallback
+      jumpOpcodeOverrides_erases otherwise) ctx opening
 
 /-- The selected runner action preserves the complete reached result and outer state. -/
 private theorem jumpOpcodeFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
@@ -4243,19 +4326,26 @@ private theorem jumpOpcodeFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
     (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
     (((step ctx opening).run world).run).run cache =
       let (reply, reachedCache) :=
-        ((((fetchCertifiedOpcode (overrideCertifiedInstruction jumpOpcodeOverrides fallback) ctx opening).run world).run).run cache)
-      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld), reachedCache) := by
+        ((((fetchCertifiedOpcode (overrideCertifiedInstruction jumpOpcodeOverrides fallback)
+          ctx opening).run world).run).run cache)
+      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld),
+        reachedCache) := by
   have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) ↦
     (((action.run world).run).run cache)) (jumpOpcodeFetchErases fallback otherwise ctx opening)
   simp only [StateT.run_map, ExceptT.run_map] at run
   exact run.symm
 
+/-- Control helper: answer every keccak query in `Probe` with the empty-code hash. -/
 private local instance : KeccakQuery Probe where
   keccak _ := pure HashConsts.literals.emptyCodeHash
 
+/-- Control helper: build a stack with the first word on top. Return `none` on overflow. -/
 private def jumpTestStack (words : List Nat) : Option Stack :=
   words.reverse.foldlM (fun stack word ↦ (stack.push (U256.ofNat word)).toOption) Stack.empty
 
+/-- Control helper: the opening frame at PC 0 with `gas` left and the given stack. Memory,
+logs, the deletion set and the access sets are not empty, so the controls observe that a
+jump leaves them unchanged. -/
 private def jumpTestFrame (gas : Nat) (stack : Stack) : Frame :=
   let opening := testFrame gas
   let topic := Hash32.ofBytes32 (FixedBytes.ofNat 23)
@@ -4268,19 +4358,28 @@ private def jumpTestFrame (gas : Nat) (stack : Stack) : Frame :=
     accessedAddresses := opening.accessedAddresses.insert testTarget
     accessedStorageKeys := opening.accessedStorageKeys.insert (testCaller, FixedBytes.ofNat 3) }
 
+/-- Control helper: the PC, stack, memory, meter fields, logs, deletion set, return data and
+access sets of a frame. -/
 private def jumpTestFrameModel (frame : Frame) :=
   (frame.pc, frame.stack.toList.map U256.toNat, frame.memory.toBytes, meterFields frame.gasMeter,
-    frame.logs.toList.map (fun entry ↦ (entry.address.toNat, entry.topics.toList.map Hash32.toNat, entry.data.toList)),
+    frame.logs.toList.map (fun entry ↦
+      (entry.address.toNat, entry.topics.toList.map Hash32.toNat, entry.data.toList)),
     frame.accountsToDelete.toList.map Address.toNat, frame.returnData.toList,
     frame.accessedAddresses.toList.map Address.toNat,
     frame.accessedStorageKeys.toList.map (fun (address, key) ↦ (address.toNat, key.toNat)))
 
+/-- Control helper: the next account write-order index, the written balances of the caller and the
+target, and the read and created marks of the world. -/
 private def jumpTestWorldModel (world : VmWorld Probe) :=
   let tx := world.tx
-  let balance address := (tx.rev.accountWrites[address]?.join).map (fun account ↦ account.balance.toNat)
+  let balance address :=
+    (tx.rev.accountWrites[address]?.join).map (fun account ↦ account.balance.toNat)
   (tx.rev.accountOrder.next, balance testCaller, balance testTarget,
     tx.obs.accountReads.contains testCaller, tx.obs.createdAccounts.contains testTarget)
 
+/-- Control helper: tag a continuing frame 0, a stack underflow 1, a shortage 2, an invalid
+destination 3 and a stop 4, with the frame model and the stop output. Any other result
+returns `none`. -/
 private def jumpTestStepModel {ctx : FrameCtx} (result : StepResult ctx) :=
   match result with
   | .continue frame => some (0, jumpTestFrameModel frame, [])
@@ -4290,11 +4389,18 @@ private def jumpTestStepModel {ctx : FrameCtx} (result : StepResult ctx) :=
   | .stop frame output => some (4, jumpTestFrameModel frame, output.toList)
   | _ => none
 
+/-- Control helper: the scheduler context on code `[byte, 0x60, 0x5b, 0x00, 0x5b, 0x00]` with
+JUMP tariff 7 and JUMPI tariff 11. Offset 4 is the only valid destination because the byte
+0x5b at offset 2 is PUSH1 data. -/
 private def jumpTestContext (byte : UInt8) : FrameCtx :=
   let code := Bytes.ofList [byte, 0x60, 0x5b, 0x00, 0x5b, 0x00]
   let config := { schedulerContext.config with costs.opcodeJump := 7, costs.opcodeJumpi := 11 }
   { schedulerContext with code, jumpdests := validJumpDestinations code, config }
 
+/-- Control helper: run the certified fetch with `jumpOpcodeOverrides` and the raw `step` on
+`byte` at PC 0 with `gas` left and the stack `words`. Check that both reach the result
+`tag` with the expected PC, gas left and residual stack, and that both leave the world
+model and the outer cache unchanged. The fallback faults, so a run that reaches it fails. -/
 private def checkJumpOpcode (byte : UInt8) (gas : Nat) (words : List Nat)
     (tag pc left : Nat) (residualWords : List Nat) : Bool := Id.run do
   let some stack := jumpTestStack words | return false
@@ -4304,14 +4410,16 @@ private def checkJumpOpcode (byte : UInt8) (gas : Nat) (words : List Nat)
   let target := { jumpTestFrame left residual with pc }
   let initial := testInitial 20
   let cache := [([0xff], meterFields opening.gasMeter)]
-  let certified := fetchCertifiedOpcode (overrideCertifiedInstruction jumpOpcodeOverrides (overrideProbe true))
+  let certified :=
+    fetchCertifiedOpcode (overrideCertifiedInstruction jumpOpcodeOverrides (overrideProbe true))
   let (checked, checkedCache) := (((certified ctx opening).run initial).run).run cache
   let (raw, rawCache) := (((step ctx opening).run initial).run).run cache
   match checked, raw with
   | .ok (selected, after), .ok (result, rawWorld) =>
     let want := some (tag, jumpTestFrameModel target, [])
     jumpTestStepModel (eraseOpcode selected) == want && jumpTestStepModel result == want &&
-      jumpTestWorldModel after == jumpTestWorldModel initial && jumpTestWorldModel rawWorld == jumpTestWorldModel initial &&
+      jumpTestWorldModel after == jumpTestWorldModel initial &&
+      jumpTestWorldModel rawWorld == jumpTestWorldModel initial &&
       checkedCache == cache && rawCache == cache
   | _, _ => false
 
@@ -4325,11 +4433,16 @@ private def checkJumpOpcode (byte : UInt8) (gas : Nat) (words : List Nat)
 #guard checkJumpOpcode 0x57 12 [2, 1, 31] 3 0 1 [31]
 #guard checkJumpOpcode 0x57 13 [4, 2 ^ 256 - 1, 31] 0 4 2 [31]
 
+/-- Control helper: on EXTCODESIZE (0x3b) the certified fetch with `jumpOpcodeOverrides` runs
+the fallback once. The succeeding fallback stops with output `[0x3b]` and leaves the world
+model unchanged. The faulting fallback returns its typed VM fault. Each run records one
+fallback call in the outer cache. -/
 private def checkJumpDelegation : Bool := Id.run do
   let ctx := jumpTestContext 0x3b
   let opening := jumpTestFrame 19 Stack.empty
   let initial := testInitial 20
-  let run (fault : Bool) := fetchCertifiedOpcode (overrideCertifiedInstruction jumpOpcodeOverrides (overrideProbe fault))
+  let run (fault : Bool) :=
+    fetchCertifiedOpcode (overrideCertifiedInstruction jumpOpcodeOverrides (overrideProbe fault))
   let cache := [([0xff], meterFields opening.gasMeter)]
   let reached := cache ++ [([0, 0], meterFields opening.gasMeter)]
   let (success, successCache) := ((((run false) ctx opening).run initial).run).run cache
@@ -4337,7 +4450,8 @@ private def checkJumpDelegation : Bool := Id.run do
   match success, failure with
   | .ok (selected, after), .error (.u256Overflow .refundCounter) =>
     jumpTestStepModel (eraseOpcode selected) == some (4, jumpTestFrameModel opening, [0x3b]) &&
-       jumpTestWorldModel after == jumpTestWorldModel initial && successCache == reached && failureCache == reached
+       jumpTestWorldModel after == jumpTestWorldModel initial && successCache == reached &&
+       failureCache == reached
   | _, _ => false
 
 #guard checkJumpDelegation
@@ -4346,7 +4460,8 @@ end CertifiedJumpOverrides
 
 section CertifiedPushOverrides
 
-open STFSpec.Vm.Instructions (Ops opImplementation pushN pushN_run_oog pushN_run_overflow pushN_run_success)
+open STFSpec.Vm.Instructions
+  (Ops opImplementation pushN pushN_run_oog pushN_run_overflow pushN_run_success)
 
 /-- The selected immediate width for PUSH0 through PUSH32. -/
 private def opcodePushWidth (op : Ops) : Option (Fin 33) :=
@@ -4355,9 +4470,11 @@ private def opcodePushWidth (op : Ops) : Option (Fin 33) :=
     some ⟨byte - 0x5f, by omega⟩
   else none
 
+/-- A selected width dispatches to the EthVmInstructions PUSH handler of that width. -/
 private theorem opcodePushWidth_action {m : Type → Type} [Monad m] [KeccakQuery m]
     (op : Ops) (width : Fin 33) (ctx : FrameCtx) (opening : Frame)
-    (selected : opcodePushWidth op = some width) : opImplementation (m := m) op ctx opening = pushN width ctx opening := by
+    (selected : opcodePushWidth op = some width) :
+    opImplementation (m := m) op ctx opening = pushN width ctx opening := by
   cases op <;>
     first
     | contradiction
@@ -4366,18 +4483,22 @@ private theorem opcodePushWidth_action {m : Type → Type} [Monad m] [KeccakQuer
       subst width
       rfl
 
+/-- The configured price: the PUSH0 tariff at width zero, otherwise the PUSH tariff. -/
 private def certifiedPushPrice (ctx : FrameCtx) (width : Fin 33) : Nat :=
   if width.val = 0 then ctx.config.costs.opcodePush0 else ctx.config.costs.opcodePush
 
+/-- The big-endian word of `width` code bytes at Nat offset `pc + 1`, right-padded with zeros. -/
 private def certifiedPushWord (ctx : FrameCtx) (opening : Frame) (width : Fin 33) : U256 :=
   U256.ofNat (Uint.ofBeBytes (ctx.code.extractPadded (opening.pc + 1) width.val))
 
+/-- A successful charge is affordable and lowers only `gasLeft`, by exactly the price. -/
 private theorem certifiedPushCharge (meter paid : GasMeter) (price : Nat)
     (charged : chargeGas meter price = .ok paid) :
     price ≤ meter.gasLeft ∧ paid = { meter with gasLeft := meter.gasLeft - price } := by
   by_cases enough : price ≤ meter.gasLeft
   · exact ⟨enough, Except.ok.inj (charged.symm.trans (chargeGas_of_le _ _ enough))⟩
-  · have denied := (chargeGas_eq_error_iff meter price .outOfGas).mpr ⟨Nat.lt_of_not_ge enough, rfl⟩
+  · have denied :=
+      (chargeGas_eq_error_iff meter price .outOfGas).mpr ⟨Nat.lt_of_not_ge enough, rfl⟩
     rw [denied] at charged
     cases charged
 
@@ -4396,14 +4517,18 @@ private def certifiedPush (ctx : FrameCtx) (opening : Frame) (width : Fin 33) :
     else
       match opening.stack.push (certifiedPushWord ctx opening width) with
       | .error fault => ⟨.halt paid fault, ⟨baseline, committed⟩⟩
-      | .ok stack => ⟨.continue { paid with pc := opening.pc + 1 + width.val, stack }, ⟨baseline, committed⟩⟩
+      | .ok stack =>
+        ⟨.continue { paid with pc := opening.pc + 1 + width.val, stack }, ⟨baseline, committed⟩⟩
 
+/-- The pure producer erases to the EthVmInstructions PUSH handler of the same width. -/
 private theorem certifiedPush_erases {m : Type → Type} [Monad m] [LawfulMonad m]
     (ctx : FrameCtx) (opening : Frame) (width : Fin 33) :
-    Subtype.val <$> (pure (certifiedPush ctx opening width) : VmM m _) = pushN width ctx opening := by
+    Subtype.val <$> (pure (certifiedPush ctx opening width) : VmM m _) =
+      pushN width ctx opening := by
   rw [map_pure]
   funext world
-  change pure (Except.ok ((certifiedPush ctx opening width).val, world)) = ((pushN width ctx opening).run world).run
+  change pure (Except.ok ((certifiedPush ctx opening width).val, world)) =
+    ((pushN width ctx opening).run world).run
   unfold certifiedPush
   split
   · rename_i fault charged
@@ -4429,6 +4554,8 @@ private def pushOpcodeOverrides {m : Type → Type} [Monad m] : PartialCertified
     | some width => some (pure (certifiedPush ctx opening width))
     | none => jumpOpcodeOverrides op ctx opening
 
+/-- The PUSH selector adds exactly the bytes `0x5f` through `0x7f` to the domain of the
+control-flow selector. -/
 private theorem pushOpcodeOverrideDomain {m : Type → Type} [Monad m]
     (op : Ops) (ctx : FrameCtx) (opening : Frame) :
     (pushOpcodeOverrides (m := m) op ctx opening).isSome =
@@ -4436,19 +4563,24 @@ private theorem pushOpcodeOverrideDomain {m : Type → Type} [Monad m]
         (decide (0x5f ≤ op.toByte.toNat) && decide (op.toByte.toNat ≤ 0x7f))) := by
   cases op <;> rfl
 
-private theorem pushOpcodeOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+/-- Every action that the PUSH selector supplies erases to `opImplementation`. -/
+private theorem pushOpcodeOverrides_erases {m : Type → Type}
+    [Monad m] [LawfulMonad m] [KeccakQuery m]
     (op : Ops) (ctx : FrameCtx) (opening : Frame)
     (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
     (found : pushOpcodeOverrides op ctx opening = some action) :
     Subtype.val <$> action = opImplementation op ctx opening := by
   cases selected : opcodePushWidth op with
   | none =>
-    exact jumpOpcodeOverrides_erases op ctx opening action (by simpa only [pushOpcodeOverrides, selected] using found)
+    exact jumpOpcodeOverrides_erases op ctx opening action
+      (by simpa only [pushOpcodeOverrides, selected] using found)
   | some width =>
     simp only [pushOpcodeOverrides, selected, Option.some.injEq] at found
     rw [← found, certifiedPush_erases, opcodePushWidth_action op width ctx opening selected]
 
-private theorem pushOpcodeFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+/-- With erasure laws for the unselected opcodes, the PUSH-overridden fetch erases to `step`. -/
+private theorem pushOpcodeFetchErases {m : Type → Type}
+    [Monad m] [LawfulMonad m] [KeccakQuery m]
     (fallback : CertifiedInstruction m)
     (otherwise : ∀ op ctx opening, pushOpcodeOverrides (m := m) op ctx opening = none →
       Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
@@ -4456,8 +4588,11 @@ private theorem pushOpcodeFetchErases {m : Type → Type} [Monad m] [LawfulMonad
     eraseOpcode <$> fetchCertifiedOpcode
       (overrideCertifiedInstruction pushOpcodeOverrides fallback) ctx opening = step ctx opening :=
   fetchCertifiedOpcode_erases _
-    (overrideCertifiedInstruction_erases pushOpcodeOverrides fallback pushOpcodeOverrides_erases otherwise) ctx opening
+    (overrideCertifiedInstruction_erases pushOpcodeOverrides fallback
+      pushOpcodeOverrides_erases otherwise) ctx opening
 
+/-- At `StateM`, the PUSH-overridden fetch preserves the reached reply and outer state of
+`step`. -/
 private theorem pushOpcodeFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
     (fallback : CertifiedInstruction (StateM σ))
     (otherwise : ∀ op ctx opening, pushOpcodeOverrides (m := StateM σ) op ctx opening = none →
@@ -4465,21 +4600,29 @@ private theorem pushOpcodeFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
     (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
     (((step ctx opening).run world).run).run cache =
       let (reply, reachedCache) :=
-        ((((fetchCertifiedOpcode (overrideCertifiedInstruction pushOpcodeOverrides fallback) ctx opening).run world).run).run cache)
-      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld), reachedCache) := by
+        ((((fetchCertifiedOpcode (overrideCertifiedInstruction pushOpcodeOverrides fallback)
+          ctx opening).run world).run).run cache)
+      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld),
+        reachedCache) := by
   have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) ↦
     (((action.run world).run).run cache)) (pushOpcodeFetchErases fallback otherwise ctx opening)
   simp only [StateT.run_map, ExceptT.run_map] at run
   exact run.symm
 
+/-- Control helper: every keccak query returns the empty code hash. -/
 private local instance : KeccakQuery Probe where
   keccak _ := pure HashConsts.literals.emptyCodeHash
 
+/-- Control helper: the context running `wire`, with PUSH0 tariff 5, PUSH tariff 9 and JUMP
+tariff 7. -/
 private def pushTestContext (wire : List UInt8) : FrameCtx :=
   let code := Bytes.ofList wire
-  let config := { schedulerContext.config with costs.opcodePush0 := 5, costs.opcodePush := 9, costs.opcodeJump := 7 }
+  let config := { schedulerContext.config with
+    costs.opcodePush0 := 5, costs.opcodePush := 9, costs.opcodeJump := 7 }
   { schedulerContext with code, jumpdests := validJumpDestinations code, config }
 
+/-- Control helper: observe a step result as a tag (0 continue, 1 out of gas, 2 stack overflow, 3
+stop), the frame model and the output. -/
 private def pushTestModel {ctx : FrameCtx} (result : StepResult ctx) :=
   match result with
   | .continue frame => some (0, jumpTestFrameModel frame, [])
@@ -4488,12 +4631,18 @@ private def pushTestModel {ctx : FrameCtx} (result : StepResult ctx) :=
   | .stop frame output => some (3, jumpTestFrameModel frame, output.toList)
   | _ => none
 
+/-- Control helper: the stack with the first of `words` on top, or the empty stack if a push
+fails. -/
 private def pushTestStack (words : List Nat) : Stack :=
   (jumpTestStack words).getD Stack.empty
 
+/-- Control helper: the stack of 1024 copies of 19, at the stack limit. -/
 private def pushTestFullStack : Stack :=
   pushTestStack (List.replicate 1024 19)
 
+/-- Control helper: run the PUSH-overridden fetch and raw `step` on `wire` from `pc` with `gas` and
+`stack`. Both must reach the expected tag, PC, gas left and stack, with the world and outer state
+unchanged. The supplied fallback throws, so the local selectors must handle the opcode. -/
 private def checkPushFetch (wire : List UInt8) (pc gas : Nat) (stack : Stack)
     (tag reachedPc left : Nat) (expectedStack : Stack) : Bool := Id.run do
   let ctx := pushTestContext wire
@@ -4501,14 +4650,16 @@ private def checkPushFetch (wire : List UInt8) (pc gas : Nat) (stack : Stack)
   let target := { jumpTestFrame left expectedStack with pc := reachedPc }
   let world := testInitial 20
   let cache := [([0xff], meterFields opening.gasMeter)]
-  let certified := fetchCertifiedOpcode (overrideCertifiedInstruction pushOpcodeOverrides (overrideProbe true))
+  let certified :=
+    fetchCertifiedOpcode (overrideCertifiedInstruction pushOpcodeOverrides (overrideProbe true))
   let (reply, reachedCache) := (((certified ctx opening).run world).run).run cache
   let (raw, rawCache) := (((step ctx opening).run world).run).run cache
   match reply, raw with
   | .ok (selected, after), .ok (result, rawWorld) =>
     let want := some (tag, jumpTestFrameModel target, [])
     pushTestModel (eraseOpcode selected) == want && pushTestModel result == want &&
-      jumpTestWorldModel after == jumpTestWorldModel world && jumpTestWorldModel rawWorld == jumpTestWorldModel world &&
+      jumpTestWorldModel after == jumpTestWorldModel world &&
+      jumpTestWorldModel rawWorld == jumpTestWorldModel world &&
       reachedCache == cache && rawCache == cache
   | _, _ => false
 
@@ -4516,13 +4667,16 @@ private def checkPushFetch (wire : List UInt8) (pc gas : Nat) (stack : Stack)
 #guard (List.range 32).all fun offset ↦
   checkPushFetch [UInt8.ofNat (0x60 + offset), 0x80] 0 10 Stack.empty 0 (offset + 2) 1
     (pushTestStack [128 * 256 ^ offset])
-#guard checkPushFetch [0x00, 0x61, 0xab] 1 10 (pushTestStack [11]) 0 4 1 (pushTestStack [0xab00, 11])
+#guard checkPushFetch [0x00, 0x61, 0xab] 1 10 (pushTestStack [11]) 0 4 1
+  (pushTestStack [0xab00, 11])
 #guard checkPushFetch [0x5f] 0 4 pushTestFullStack 1 0 4 pushTestFullStack
 #guard checkPushFetch [0x5f] 0 5 pushTestFullStack 2 0 0 pushTestFullStack
 #guard checkPushFetch [0x7f, 0x80] 0 8 pushTestFullStack 1 0 8 pushTestFullStack
 #guard checkPushFetch [0x7f, 0x80] 0 9 pushTestFullStack 2 0 0 pushTestFullStack
 #guard checkPushFetch [0x56, 0x5b] 0 8 (pushTestStack [1]) 0 1 1 Stack.empty
 
+/-- Control helper: check that the width-32 producer at PC `2 ^ 300` reads only padding, pushes
+zero and advances the PC by 33. -/
 private def checkPushLargePc : Bool :=
   let pc := 2 ^ 300
   let ctx := pushTestContext [0x7f, 0x80]
@@ -4533,11 +4687,14 @@ private def checkPushLargePc : Bool :=
 
 #guard checkPushLargePc
 
+/-- Control helper: check that byte `0x80` reaches the supplied fallback. The delegated success and
+typed fault each record one fallback action. -/
 private def checkPushFallback : Bool := Id.run do
   let ctx := pushTestContext [0x80]
   let opening := jumpTestFrame 19 Stack.empty
   let initial := testInitial 20
-  let run (fault : Bool) := fetchCertifiedOpcode (overrideCertifiedInstruction pushOpcodeOverrides (overrideProbe fault))
+  let run (fault : Bool) :=
+    fetchCertifiedOpcode (overrideCertifiedInstruction pushOpcodeOverrides (overrideProbe fault))
   let cache := [([0xff], meterFields opening.gasMeter)]
   let reached := cache ++ [([0, 0], meterFields opening.gasMeter)]
   let (success, successCache) := ((((run false) ctx opening).run initial).run).run cache
@@ -4545,19 +4702,21 @@ private def checkPushFallback : Bool := Id.run do
   match success, failure with
   | .ok (selected, after), .error (.u256Overflow .refundCounter) =>
     pushTestModel (eraseOpcode selected) == some (3, jumpTestFrameModel opening, [0x80]) &&
-      jumpTestWorldModel after == jumpTestWorldModel initial && successCache == reached && failureCache == reached
+      jumpTestWorldModel after == jumpTestWorldModel initial && successCache == reached &&
+        failureCache == reached
   | _, _ => false
 
 #guard checkPushFallback
 
 end CertifiedPushOverrides
 
-
 section CertifiedFixedStackOverrides
 
 open STFSpec.Vm.Instructions (Handler Ops opImplementation dupN dupN_run_oog dupN_run_underflow
   dupN_run_overflow dupN_run_success swapN swapN_run_oog swapN_run_underflow swapN_run_success)
 
+/-- A fixed stack opcode. `dup ordinal` is DUP1–DUP16 with zero-based ordinal, and
+`swap ordinal` is SWAP1–SWAP16, which exchanges the top with depth `ordinal.val + 1`. -/
 private inductive FixedStackOp where
   | dup (ordinal : Fin 16)
   | swap (ordinal : Fin 16)
@@ -4571,14 +4730,17 @@ private def fixedStackOp (op : Ops) : Option FixedStackOp :=
     some (.swap ⟨byte - 0x90, by omega⟩)
   else none
 
+/-- The configured DUP or SWAP tariff of the selected family. -/
 private def fixedStackPrice (ctx : FrameCtx) : FixedStackOp → Nat
   | .dup _ => ctx.config.costs.opcodeDup
   | .swap _ => ctx.config.costs.opcodeSwap
 
+/-- The EthVmInstructions handler `dupN` or `swapN` for the selected opcode. -/
 private def fixedStackHandler {m : Type → Type} [Monad m] : FixedStackOp → Handler m
   | .dup ordinal => dupN ordinal
   | .swap ordinal => swapN ordinal
 
+/-- A selected fixed stack opcode runs the same action as its `fixedStackHandler`. -/
 private theorem fixedStackOp_action {m : Type → Type} [Monad m] [KeccakQuery m]
     (op : Ops) (selected : FixedStackOp) (ctx : FrameCtx) (opening : Frame)
     (found : fixedStackOp op = some selected) :
@@ -4591,6 +4753,9 @@ private theorem fixedStackOp_action {m : Type → Type} [Monad m] [KeccakQuery m
       subst selected
       rfl
 
+/-- The stack edit after payment. DUP copies the word at the zero-based ordinal onto the
+top, and SWAP exchanges the top with depth `ordinal.val + 1`. A missing operand reports
+underflow, and a DUP onto a full stack reports overflow. -/
 private def fixedStackEdit (stack : Stack) : FixedStackOp → Except ExceptionalHalt Stack
   | .dup ordinal =>
     match stack.peek? ordinal.val with
@@ -4615,6 +4780,7 @@ private def certifiedFixedStack (ctx : FrameCtx) (opening : Frame) (selected : F
     | .error fault => ⟨.halt paid fault, ⟨baseline, committed⟩⟩
     | .ok stack => ⟨.continue { paid with pc := opening.pc + 1, stack }, ⟨baseline, committed⟩⟩
 
+/-- DUP reports underflow when the stack holds at most `ordinal.val` words. -/
 private theorem fixedDupUnderflow (s : Stack) (ordinal : Fin 16) (short : s.size ≤ ordinal.val) :
     fixedStackEdit s (.dup ordinal) = .error .stackUnderflow := by
   have missing : s.peek? ordinal.val = none := by
@@ -4622,7 +4788,10 @@ private theorem fixedDupUnderflow (s : Stack) (ordinal : Fin 16) (short : s.size
     exact short
   simp only [fixedStackEdit, missing]
 
-private theorem certifiedFixedStack_paid (ctx : FrameCtx) (opening : Frame) (selected : FixedStackOp)
+/-- With enough gas, the producer charges the tariff and applies `fixedStackEdit`. A stack
+fault halts the paid frame at the opening PC and stack, and success advances the PC by one. -/
+private theorem certifiedFixedStack_paid (ctx : FrameCtx) (opening : Frame)
+    (selected : FixedStackOp)
     (enough : fixedStackPrice ctx selected ≤ opening.gasMeter.gasLeft) :
     (certifiedFixedStack ctx opening selected).val =
       let paid := { opening with gasMeter := { opening.gasMeter with
@@ -4640,7 +4809,9 @@ private theorem certifiedFixedStack_paid (ctx : FrameCtx) (opening : Frame) (sel
     subst meter
     cases fixedStackEdit opening.stack selected <;> rfl
 
-private theorem certifiedFixedStack_denied (ctx : FrameCtx) (opening : Frame) (selected : FixedStackOp)
+/-- Gas shortage halts the opening frame with out of gas before any stack check. -/
+private theorem certifiedFixedStack_denied (ctx : FrameCtx) (opening : Frame)
+    (selected : FixedStackOp)
     (short : opening.gasMeter.gasLeft < fixedStackPrice ctx selected) :
     (certifiedFixedStack ctx opening selected).val = .halt opening .outOfGas := by
   unfold certifiedFixedStack
@@ -4653,6 +4824,7 @@ private theorem certifiedFixedStack_denied (ctx : FrameCtx) (opening : Frame) (s
     have enough := (certifiedPushCharge _ _ _ charged).1
     omega
 
+/-- The pure producer, with its proof erased, is the `fixedStackHandler` action. -/
 private theorem certifiedFixedStack_erases {m : Type → Type} [Monad m] [LawfulMonad m]
     (ctx : FrameCtx) (opening : Frame) (selected : FixedStackOp) :
     Subtype.val <$> (pure (certifiedFixedStack ctx opening selected) : VmM m _) =
@@ -4674,10 +4846,12 @@ private theorem certifiedFixedStack_erases {m : Type → Type} [Monad m] [Lawful
           cases peeked : opening.stack.peek? ordinal.val with
           | none =>
             have missing := peeked
-            rw [Stack.peek?_eq_getElem?, List.getElem?_eq_none_iff, ← Stack.size_eq_length_toList] at missing
+            rw [Stack.peek?_eq_getElem?, List.getElem?_eq_none_iff,
+              ← Stack.size_eq_length_toList] at missing
             exact False.elim (short missing)
           | some word =>
-            have rejected := (Stack.push_eq_error_iff opening.stack word .stackOverflow).mpr ⟨full, rfl⟩
+            have rejected :=
+              (Stack.push_eq_error_iff opening.stack word .stackOverflow).mpr ⟨full, rfl⟩
             simp only [rejected]
         · have valid := Stack.size_le opening.stack
           have space : opening.stack.size < 1024 := by omega
@@ -4688,7 +4862,8 @@ private theorem certifiedFixedStack_erases {m : Type → Type} [Monad m] [Lawful
     | swap ordinal =>
       simp only [fixedStackHandler, fixedStackPrice]
       by_cases short : opening.stack.size ≤ ordinal.val + 1
-      · have missing := (Stack.swap?_eq_none_iff opening.stack 0 (ordinal.val + 1)).mpr (Or.inr short)
+      · have missing :=
+          (Stack.swap?_eq_none_iff opening.stack 0 (ordinal.val + 1)).mpr (Or.inr short)
         rw [swapN_run_underflow ordinal ctx opening world enough short]
         simp only [fixedStackEdit, missing]
       · obtain ⟨stack, _, _, swapped, _, _, _, _, reached⟩ :=
@@ -4702,12 +4877,14 @@ private theorem certifiedFixedStack_erases {m : Type → Type} [Monad m] [Lawful
     | swap ordinal => exact (swapN_run_oog ordinal ctx opening world short).symm
 
 /-- Add fixed DUP and SWAP to the existing owner-local overrides. -/
-private def fixedStackOpcodeOverrides {m : Type → Type} [Monad m] : PartialCertifiedInstruction m :=
+private def fixedStackOpcodeOverrides {m : Type → Type} [Monad m] :
+    PartialCertifiedInstruction m :=
   fun op ctx opening ↦
     match fixedStackOp op with
     | some selected => some (pure (certifiedFixedStack ctx opening selected))
     | none => pushOpcodeOverrides op ctx opening
 
+/-- The fixed stack selector covers the PUSH selector domain and bytes `0x80`–`0x9f`. -/
 private theorem fixedStackOpcodeOverrideDomain {m : Type → Type} [Monad m]
     (op : Ops) (ctx : FrameCtx) (opening : Frame) :
     (fixedStackOpcodeOverrides (m := m) op ctx opening).isSome =
@@ -4715,7 +4892,9 @@ private theorem fixedStackOpcodeOverrideDomain {m : Type → Type} [Monad m]
         (decide (0x80 ≤ op.toByte.toNat) && decide (op.toByte.toNat < 0xa0))) := by
   cases op <;> rfl
 
-private theorem fixedStackOpcodeOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+/-- Every action the fixed stack selector returns erases to `opImplementation`. -/
+private theorem fixedStackOpcodeOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m]
     (op : Ops) (ctx : FrameCtx) (opening : Frame)
     (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
     (found : fixedStackOpcodeOverrides op ctx opening = some action) :
@@ -4728,34 +4907,48 @@ private theorem fixedStackOpcodeOverrides_erases {m : Type → Type} [Monad m] [
     simp only [fixedStackOpcodeOverrides, selected, Option.some.injEq] at found
     rw [← found, certifiedFixedStack_erases, fixedStackOp_action op chosen ctx opening selected]
 
-private theorem fixedStackOpcodeFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+/-- With a fallback that erases to `opImplementation` outside the selector, the certified
+fetch erases to the raw `step`. -/
+private theorem fixedStackOpcodeFetchErases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m]
     (fallback : CertifiedInstruction m)
     (otherwise : ∀ op ctx opening, fixedStackOpcodeOverrides (m := m) op ctx opening = none →
       Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
     (ctx : FrameCtx) (opening : Frame) :
     eraseOpcode <$> fetchCertifiedOpcode
-      (overrideCertifiedInstruction fixedStackOpcodeOverrides fallback) ctx opening = step ctx opening :=
+      (overrideCertifiedInstruction fixedStackOpcodeOverrides fallback) ctx opening =
+      step ctx opening :=
   fetchCertifiedOpcode_erases _
-    (overrideCertifiedInstruction_erases fixedStackOpcodeOverrides fallback fixedStackOpcodeOverrides_erases otherwise)
+    (overrideCertifiedInstruction_erases fixedStackOpcodeOverrides fallback
+      fixedStackOpcodeOverrides_erases otherwise)
     ctx opening
 
+/-- In `StateM`, the raw `step` returns the certified fetch's reply with the opcode erased,
+the same reached world and the same reached state. -/
 private theorem fixedStackOpcodeFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
     (fallback : CertifiedInstruction (StateM σ))
-    (otherwise : ∀ op ctx opening, fixedStackOpcodeOverrides (m := StateM σ) op ctx opening = none →
+    (otherwise : ∀ op ctx opening,
+      fixedStackOpcodeOverrides (m := StateM σ) op ctx opening = none →
       Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
     (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
     (((step ctx opening).run world).run).run cache =
       let (reply, reachedCache) := ((((fetchCertifiedOpcode
-        (overrideCertifiedInstruction fixedStackOpcodeOverrides fallback) ctx opening).run world).run).run cache)
-      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld), reachedCache) := by
+        (overrideCertifiedInstruction fixedStackOpcodeOverrides fallback) ctx opening).run
+          world).run).run cache)
+      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld),
+        reachedCache) := by
   have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) ↦
-    (((action.run world).run).run cache)) (fixedStackOpcodeFetchErases fallback otherwise ctx opening)
+    (((action.run world).run).run cache))
+    (fixedStackOpcodeFetchErases fallback otherwise ctx opening)
   simp only [StateT.run_map, ExceptT.run_map] at run
   exact run.symm
 
+/-- Control helper: every keccak query in `Probe` returns the empty code hash. -/
 private local instance : KeccakQuery Probe where
   keccak _ := pure HashConsts.literals.emptyCodeHash
 
+/-- Control helper: tag a continuing frame 0 and an out-of-gas, underflow or overflow halt
+1, 2 or 3, with the frame observations. Any other result returns no observation. -/
 private def fixedStackTestModel {ctx : FrameCtx} (result : StepResult ctx) :=
   match result with
   | .continue frame => some (0, jumpTestFrameModel frame)
@@ -4764,6 +4957,10 @@ private def fixedStackTestModel {ctx : FrameCtx} (result : StepResult ctx) :=
   | .halt frame .stackOverflow => some (3, jumpTestFrameModel frame)
   | _ => none
 
+/-- Control helper: run `byte` at PC 1 on `words` with DUP price 3 and SWAP price 7. Check
+that the certified fetch and the raw step both reach the tagged frame with `reachedPc`,
+`remaining` gas and stack `wanted`. Both must leave the selected world fields and the outer
+state unchanged. -/
 private def checkFixedStackFetch (byte : UInt8) (gas : Nat) (words : List Nat)
     (tag reachedPc remaining : Nat) (wanted : List Nat) : Bool := Id.run do
   let base := pushTestContext [0x00, byte]
@@ -4772,7 +4969,8 @@ private def checkFixedStackFetch (byte : UInt8) (gas : Nat) (words : List Nat)
   let target := { jumpTestFrame remaining (pushTestStack wanted) with pc := reachedPc }
   let world := testInitial 20
   let cache := [([0xff], meterFields opening.gasMeter)]
-  let certified := fetchCertifiedOpcode (overrideCertifiedInstruction fixedStackOpcodeOverrides (overrideProbe true))
+  let certified := fetchCertifiedOpcode
+    (overrideCertifiedInstruction fixedStackOpcodeOverrides (overrideProbe true))
   let (reply, reachedCache) := (((certified ctx opening).run world).run).run cache
   let (raw, rawCache) := (((step ctx opening).run world).run).run cache
   match reply, raw with
@@ -4801,12 +4999,15 @@ private def checkFixedStackFetch (byte : UInt8) (gas : Nat) (words : List Nat)
   (2 :: 1 :: List.replicate 1022 19)
 #guard checkFixedStackFetch 0x5f 6 [1] 0 2 1 [0, 1]
 
+/-- Control helper: an opcode outside the fixed stack and inherited selectors reaches the
+supplied fallback once. Its success returns the probe's STOP and keeps the selected world
+fields, and its typed fault propagates with the same recorded action. -/
 private def checkFixedStackDelegation : Bool := Id.run do
   let ctx := jumpTestContext 0x3b
   let opening := jumpTestFrame 19 Stack.empty
   let initial := testInitial 20
-  let run (fault : Bool) :=
-    fetchCertifiedOpcode (overrideCertifiedInstruction fixedStackOpcodeOverrides (overrideProbe fault))
+  let run (fault : Bool) := fetchCertifiedOpcode
+    (overrideCertifiedInstruction fixedStackOpcodeOverrides (overrideProbe fault))
   let cache := [([0xff], meterFields opening.gasMeter)]
   let reached := cache ++ [([0, 0], meterFields opening.gasMeter)]
   let (success, successCache) := ((((run false) ctx opening).run initial).run).run cache
