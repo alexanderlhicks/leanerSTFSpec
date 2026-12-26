@@ -62,9 +62,12 @@ first, `alt_bn128.py:124–125`; BLS12-381 puts `c0` first, `bls12_381/__init__.
 `w¹² − 2w⁶ + 2` (BLS12-381) [V]. These equal `(w⁶ − ξ)(w⁶ − ξ̄)` with `ξ = 9 + i` and `ξ = 1 + i`
 respectively. This factorization gives the candidate isomorphism from the tower
 `Fp2 → Fp6 = Fp2[v]/(v³ − ξ) → Fp12 = Fp6[w]/(w² − v)`. Sections 3–4 and 7
-supply the private BLS12-381 multiplication equation. The full Lean isomorphism
-proofs remain open (§10). The spec may use the tower (as ethereum/cryptography-specs
-does) because **no `Fp6`/`Fp12` value is ever
+supply the private BLS12-381 multiplication equation. Its private model indexes
+the six `Fp2` coefficients by the degree of `w` in `Fp2[w]/(w⁶ − ξ)`, so slot
+`k` holds the coefficient of `wᵏ`. In the §5 `Fp12` record, the coefficient of
+`w^(2j + l)` is `c_l.c_j`. The relation between the two layouts and the full
+Lean isomorphism proofs remain open (§10). The spec may use the tower (as
+ethereum/cryptography-specs does) because **no `Fp6`/`Fp12` value is ever
 EVM-observable**: pairings are observed only through the boolean "product equals one"
 (`EthPairing` R3). `Fp2` values *are* observable (G2 coordinates), so the `Fp2` convention is
 normative.
@@ -464,7 +467,7 @@ integer scalar and some mixed-class operands.
 | Pinned py-ecc 8.0.0 source | Supplied Lean operation | Complete local behavior |
 |---|---|---|
 | `py_ecc/fields/__init__.py:99–101`, `py_ecc/fields/field_properties.py:28–31`, and `py_ecc/fields/optimized_field_elements.py:235–253,280–297,453–466` | Private `flatProduct` in `Field/BlsFlatProduct.lean` | Multiply two twelve-coefficient vectors in ascending degree order. Reduce the degree-at-most-22 convolution by `w¹² − 2w⁶ + 2` and return the twelve residues modulo `Bls12381.q`. |
-| R4, `py_ecc/fields/field_properties.py:28–31`, and `py_ecc/fields/optimized_field_elements.py:280–297` | Private `blsToFlat`, `towerProductCoefficient`, and `concreteFlatProduct_eq_towerCoefficient` in `Field/BlsFlatProduct.lean` | Convert each of the six tower pairs `(a, b)` at degree `k` to flat coefficients `a − b` at degree `k` and `b` at degree `k + 6`, modulo `Bls12381.q`. For two such inputs, the theorem equates every coefficient of `flatProduct` to the corresponding flat-basis coefficient of the tower product. |
+| R4, `py_ecc/fields/field_properties.py:28–31`, `py_ecc/fields/optimized_field_elements.py:280–297`, and `py_ecc/optimized_bls12_381/optimized_curve.py:173–179` (`twist`, for the `(a − b, b)` orientation) | Private `blsToFlat`, `towerProductCoefficient`, and `concreteFlatProduct_eq_towerCoefficient` in `Field/BlsFlatProduct.lean` | Convert each of the six tower pairs `(a, b)` at degree `k` to flat coefficients `a − b` at degree `k` and `b` at degree `k + 6`, modulo `Bls12381.q`. For two such inputs, the theorem equates every coefficient of `flatProduct` to the corresponding flat-basis coefficient of the tower product. |
 
 The flat reference accepts arbitrary natural coefficients. Its final reduction
 also accounts for the source constructor's initial reduction of integer
@@ -1264,9 +1267,10 @@ open.
   selected fields remain open.
 - **Remaining tower isomorphism and pairing obligations (R4).** Sections 3–4
   and 7 supply the private BLS12-381 flat product and its complete coefficient
-  equality with the multiplication model on the six canonical tower pairs.
-  The full BLS12-381 ring isomorphism, the BN254 correspondence and the link to
-  the pairing differential remain open.
+  equality with the multiplication model on the six canonical tower pairs. That
+  model indexes the pairs by the degree of `w` in `Fp2[w]/(w⁶ − ξ)`. Its
+  relation to the §5 `Fp6`/`Fp12` layout, the full BLS12-381 ring isomorphism,
+  the BN254 correspondence and the link to the pairing differential remain open.
 - **`sqrt?` on `Fp2`**: the algorithm (py_ecc uses `(q²+8)/16` exponent and eighth roots of unity,
   `point_compression.py:123`; RFC 9380 uses a different one) is unchosen; only its sign-fixed
   uses are normative, which must be checked at each call site (G2 decompression, SSWU).
