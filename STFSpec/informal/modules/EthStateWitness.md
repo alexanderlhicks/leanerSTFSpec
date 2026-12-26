@@ -269,6 +269,18 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
   absence leaves the root unchanged and records that absence in the
   reached tables. The ordinary laws in §7 cover the first reached failure.
 
+- **Archived mixed witness replay (W6).**
+  The private control in `STFSpec/StateWitness/WitnessBackend.lean` uses the
+  13 complete witness node preimages and reached diff of Amsterdam
+  `test_max_stack` for SSTORE at block index zero. The pinned blockchain and
+  engine records supply identical input bytes. Two supplied orders for
+  the seven implicit accounts each reach the complete archived post-state
+  root. Starting from an empty read memo, the control checks all seven
+  recorded address roots and the sole retained parent read trie. The diff
+  contains two explicit account writes and 21 ordered slots across seven
+  storage patches. The control checks the supplied-order replay on that
+  archive projection. F7 and the production provider binding remain open.
+
 - **Concrete replay finalization (W6 steps 4 and 5).**
   `StorageArchiveGuards.lean` uses the complete archived input above to
   check the entire final root and both read tables. The successful cases
