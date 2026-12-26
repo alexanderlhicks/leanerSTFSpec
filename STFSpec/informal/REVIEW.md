@@ -457,6 +457,12 @@ NUMBER, GASLIMIT, BASEFEE, BLOBBASEFEE, PC, GAS, MCOPY and KECCAK. Complete
 fetch erasure retains the raw result and reached world and cache. The
 fallback agreement still applies to the remaining opcodes.
 
+EthVmRunner §§3, 4 and 7 supplies private certified fetches for SSTORE,
+MLOAD, MSTORE, MSTORE8 and SELFDESTRUCT. The SSTORE certificate retains the
+reached transaction. The memory-word certificates retain the returned
+memory and the SELFDESTRUCT certificate bounds the terminal gas potential.
+The fallback agreement and complete runner G2 proof remain open.
+
 EthVmInstructions §§3/4/5/7 supplies MLOAD, MSTORE and MSTORE8 and seventeen
 ordinary local laws. Run equations retain all reached pops and the complete
 world, with paid memory witnesses and the exact PC. The Id equations give the
