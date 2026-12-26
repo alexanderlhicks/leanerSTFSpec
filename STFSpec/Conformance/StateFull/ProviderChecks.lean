@@ -70,6 +70,49 @@ private theorem standaloneRoot {m : Type → Type} [Monad m] [KeccakQuery m]
     (s : FullState) (consts : HashConsts) :
     s.stateRoot (m := m) consts = mathStateRoot consts s.σ := rfl
 
+/-- At `Id`, the provider's transition root is pure success with the mathematical
+root of the raw post-state, for every diff. -/
+private theorem providerRootId (full : FullState) (consts : HashConsts) (diff : BlockDiff) :
+    (full.toPreState (m := Id) consts).stateRoot diff =
+      .ok (Id.run (mathStateRoot (m := Id) consts (full.σ.apply diff))) := rfl
+
+/-- At the concrete hash constants, the provider satisfies the five clauses of
+the full backend contract `Models` (EthStateCommit). The root clause follows
+SC8 `ModelsRoot` and so keeps its `BlockDiff.WF` premise, which the proof does
+not use. `providerRootId` gives the root equation on every raw diff. -/
+private theorem concreteModelClauses (full : FullState) :
+    let pre := full.toPreState (m := Id) concrete
+    MathState.WF full.σ ∧ CodeAuthentic full.σ ∧ ModelsLookups concrete pre full.σ ∧
+      ModelsCode pre ∧
+      (∀ diff root, BlockDiff.WF full.σ diff → pre.stateRoot diff = .ok root →
+        root = Id.run (mathStateRoot (m := Id) concrete (full.σ.apply diff))) := by
+  refine ⟨full.wf, full.codeAuthentic, lookupAgreement full concrete,
+    (codeAgreement full concrete).mpr rfl, ?_⟩
+  intro diff root _ actual
+  rw [providerRootId] at actual
+  exact (Except.ok.inj actual).symm
+
+/-- A code lookup at `Id` succeeds exactly when the digest is the supplied
+empty-code hash or has an entry in the raw code table. -/
+private theorem codeProgress_iff (full : FullState) (consts : HashConsts) (digest : Hash32) :
+    (∃ code, (full.toPreState (m := Id) consts).getCode digest = .ok code) ↔
+      digest = consts.emptyCodeHash ∨ ∃ code, full.σ.code[digest]? = some code := by
+  by_cases reserved : digest = consts.emptyCodeHash
+  · subst digest
+    simp only [true_or]
+    exact ⟨fun _ ↦ trivial, fun _ ↦ ⟨ByteArray.empty, codeReserved full consts⟩⟩
+  · simp only [reserved, false_or]
+    have stored := MathState.code?_of_ne full.σ consts digest reserved
+    constructor
+    · rintro ⟨code, actual⟩
+      exact ⟨code, stored ▸ codeSuccess full consts digest code actual⟩
+    · rintro ⟨code, found⟩
+      refine ⟨code, ?_⟩
+      change (match full.σ.code? consts digest with
+        | some bytes => Except.ok bytes
+        | none => Except.error (WitnessError.missing (WitnessItem.code digest))) = .ok code
+      rw [stored, found]
+
 private def hash (n : Nat) : Hash32 := Hash32.ofBytes32 (FixedBytes.ofNat n)
 private def owner : Address := Address.ofNat (2 ^ 159 + 67)
 private def absent : Address := Address.ofNat 131
