@@ -337,7 +337,7 @@ a shared lower owner for the tag remains open.
 | `forks/amsterdam/vm/precompiled_contracts/modexp.py::complexity` | 76 | `Modexp.complexity : Nat → Nat → Nat` | Supplied. Use the larger width and the eight-byte word count. |
 | `forks/amsterdam/vm/precompiled_contracts/modexp.py::iterations` | 102 | `Modexp.iterations : Nat → Nat → Nat` | Supplied. Complete zero-safe bit count and the exact term for exponent widths above 32. |
 | `forks/amsterdam/vm/precompiled_contracts/modexp.py::gas_cost` | 143 | `Modexp.gasCost : Nat → Nat → Nat → Nat → Nat` | Supplied. Multiply complexity by iterations and take the maximum with 500. |
-| `forks/amsterdam/vm/precompiled_contracts/alt_bn128.py::bytes_to_g1` | 40–83 | Private `bytesToG1` in `STFSpec/Precompiles/Bn254G1.lean` | The standalone entries use the checked field decoder and on-curve test. The private ECPAIRING reader uses the same canonical words and curve on the admitted 64-byte field. The public raw adapter remains open. |
+| `forks/amsterdam/vm/precompiled_contracts/alt_bn128.py::bytes_to_g1` | 40–83 | Private `bytesToG1` in `STFSpec/Precompiles/Bn254G1.lean` and private `bytesToG1` in `STFSpec/Precompiles/Bn254PairingWire.lean` | The standalone entries use the checked field decoder and on-curve test. The ECPAIRING reader uses the same canonical words and curve on the admitted 64-byte field. The two private decoders duplicate one source function. The public raw adapter remains open. |
 | `forks/amsterdam/vm/precompiled_contracts/alt_bn128.py::bytes_to_g2` | 86–137 | Private `bytesToG2` in `STFSpec/Precompiles/Bn254PairingWire.lean` | Read the four canonical field words from the packed 128-byte field, construct the exact homogeneous triple and test the twist equation. |
 | `forks/amsterdam/vm/precompiled_contracts/alt_bn128.py::alt_bn128_add` | 140–165 | `altBn128Add (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/Bn254G1.lean` | Supplied. Charge `cfg.costs.precompileEcAdd`, decode the left and right padded points in order and return the complete normalized sum. Paid point rejection gives `.outOfGas`. |
 | `forks/amsterdam/vm/precompiled_contracts/alt_bn128.py::alt_bn128_mul` | 168–193 | `altBn128Mul (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/Bn254G1.lean` | Supplied. Charge `cfg.costs.precompileEcMul`, decode the padded point, read the whole padded scalar as a natural and return the complete normalized product. Paid point rejection gives `.outOfGas`. |
@@ -486,8 +486,13 @@ identify the exact configured price of each specialization.
 Same-module guards check the configured-price formula at widths from zero through
 385, shortage and paid width rejection, and the complete paid meter. They also
 check both exact pair windows on two consecutive pairs and the 32-byte zero and
-one words. The out-of-tree pinned comparison checks the same charge and width
+one words. An out-of-tree pinned comparison checks the same charge and width
 stages, meters and bytes using the actual Amsterdam fields and a 7/11 tariff.
+Same-module fold controls also check the two indexed pairs and the exact
+visited prefix when the second pair fails G2 decoding. An out-of-tree pinned
+ordered comparison covers the empty result, both Boolean words, each reached
+decode and subgroup failure, and a later failure after a first non-one
+contribution. The repository does not commit these comparisons.
 
 **BN254 ECPAIRING G1 controls.**
 Same-module guards check the generator and infinity triples and subgroup results,
@@ -502,10 +507,6 @@ canonical words. A pinned on-curve point passes the reader before the
 separate subgroup stage (§2.3). The ordered fold uses the reader on two
 packed pairs. It records the exact stop at a rejected second G2 field and at
 a decoded second point that fails the G2 subgroup test.
-Same-module fold controls also check the two indexed pairs and the exact
-visited prefix when the second pair fails G2 decoding. The pinned ordered
-comparison covers the empty result, both Boolean words, each reached decode
-and subgroup failure, and a later failure after a first non-one contribution.
 
 **Standalone BLS12-381 G1 map controls.**
 `STFSpec/Conformance/Precompiles/BlsAddControls.lean` checks both wrong
@@ -996,15 +997,16 @@ returns the complete meter with only the quoted execution debit and the
 original bytes. `pairFields_toList` gives the complete windows for each admitted
 index. `pairingOutput_toList` gives 31 leading zero bytes and the Boolean byte,
 and `pairingOutput_size` gives size 32. The ordered observation records both
-decodes, both subgroup tests and the pair multiplication in that order. `routeRefinesOrdered` projects its complete
-result to the executable finite fold. `firstPairFailure` gives the exact reached
-prefix and stops at the failed stage. `routeEmpty` gives the paid one word
-without consulting the supplied final predicate. `routeMeterOk` proves that
-every successful route result preserves all meter fields except execution gas,
-which can only decrease. `certifiedPairingSatisfies` factors the private action
-through this result in any monad. `certifiedPairingAction_eq_pure` gives the
-complete raw result in a lawful monad. Concrete pairing and installed-entry
-laws remain open.
+decodes, both subgroup tests and the pair multiplication in that order.
+`routeRefinesOrdered` projects its complete result to the executable finite
+fold. `firstPairFailure` gives the exact reached prefix and stops at the
+failed stage. `routeEmpty` gives the paid one word without consulting the
+supplied final predicate. `routeMeterOk` proves that every successful route
+result preserves all meter fields except execution gas, which can only
+decrease. `certifiedPairingSatisfies` factors the private action through this
+result in any monad. `certifiedPairingAction_eq_pure` gives the complete raw
+result in a lawful monad. Concrete pairing and installed-entry laws remain
+open.
 
 **BN254 ECPAIRING G1 laws.** The two words use the same packed coordinate
 reader as G2. On success `bytesToG1_eq_ok_iff` gives the decoded triple and
@@ -1273,6 +1275,11 @@ semantics nor the configured guest.
   ordered fold, both concrete point readers and subgroup tests, and Boolean
   word encoding are supplied (§§3–5 and 7). The complete standalone action
   still needs a concrete pairing accumulator, its laws and table installation.
+  The private `bytesToG1` decoder with its field, curve and candidate helpers
+  duplicates the one in `STFSpec/Precompiles/Bn254G1.lean`, and the private
+  `WireField` duplicates the one in
+  `STFSpec/Precompiles/PointEvaluationWire.lean`. A shared owner for each
+  remains open.
 
 - **Standalone BLS12-381 MSM composition (Q136):** The standalone
   entries and complete source-fold equations are supplied (§§3–7).

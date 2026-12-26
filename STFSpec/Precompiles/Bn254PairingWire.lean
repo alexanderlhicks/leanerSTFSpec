@@ -25,13 +25,19 @@ namespace STFSpec.Precompiles.Bn254PairingWire
 
 open STFSpec.Base STFSpec.Vm.Core
 
+/-- Packed input bytes whose size is a whole number of 192-byte pairs. -/
 private abbrev Admitted := { bytes : Bytes // bytes.size % 192 = 0 }
+/-- Packed bytes whose size is exactly `width`. -/
 private abbrev WireField (width : Nat) := { bytes : Bytes // bytes.size = width }
 
+/-- The packed G1 and G2 windows of one pair, at widths 64 and 128. -/
 private structure PairFields where
   g1 : WireField 64
   g2 : WireField 128
 
+/-- The execution charge for `length` input bytes: `perPoint` for each complete 192-byte
+pair, plus `base`.
+EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/alt_bn128.py:209–215`. -/
 private def quote (base perPoint length : Nat) : Nat := perPoint * (length / 192) + base
 
 /-- Charge the floor pair count before rejecting an incomplete pair.
@@ -44,24 +50,32 @@ private def prepareWithPrices (base perPoint : Nat) (data : Bytes) (entry : GasM
     if width : data.size % 192 = 0 then .ok (charged, ⟨data, width⟩)
     else .error .outOfGas
 
+/-- `prepareWithPrices` at the configured `precompileEcPairingBase` and
+`precompileEcPairingPerPoint` prices. -/
 private def prepare (cfg : VmConfig) (data : Bytes) (entry : GasMeter) :
     Except ExceptionalHalt (GasMeter × Admitted) :=
-  prepareWithPrices cfg.costs.precompileEcPairingBase cfg.costs.precompileEcPairingPerPoint data entry
+  prepareWithPrices cfg.costs.precompileEcPairingBase cfg.costs.precompileEcPairingPerPoint
+    data entry
 
+/-- Gas below the quote halts with `.outOfGas` at any input width. -/
 private theorem prepareDenied (base perPoint : Nat) (data : Bytes) (entry : GasMeter)
     (short : entry.gasLeft < quote base perPoint data.size) :
     prepareWithPrices base perPoint data entry = .error .outOfGas := by
   simp only [prepareWithPrices, (chargeGas_eq_error_iff _ _ _).2 ⟨short, rfl⟩]
 
+/-- With the quote paid, a width that is not a multiple of 192 halts with `.outOfGas`. -/
 private theorem preparePaidWrongWidth (base perPoint : Nat) (data : Bytes) (entry : GasMeter)
     (enough : quote base perPoint data.size ≤ entry.gasLeft) (wrong : data.size % 192 ≠ 0) :
     prepareWithPrices base perPoint data entry = .error .outOfGas := by
   simp only [prepareWithPrices, chargeGas_of_le _ _ enough, dite_eq_right wrong]
 
+/-- With the quote paid and a width that is a multiple of 192, the result is the entry meter
+with only `gasLeft` debited by the quote, together with the original bytes. -/
 private theorem preparePaid (base perPoint : Nat) (data : Bytes) (entry : GasMeter)
     (enough : quote base perPoint data.size ≤ entry.gasLeft) (width : data.size % 192 = 0) :
     prepareWithPrices base perPoint data entry =
-      .ok ({ entry with gasLeft := entry.gasLeft - quote base perPoint data.size }, ⟨data, width⟩) := by
+      .ok ({ entry with gasLeft := entry.gasLeft - quote base perPoint data.size },
+        ⟨data, width⟩) := by
   simp only [prepareWithPrices, chargeGas_of_le _ _ enough, dite_eq_left width]
 
 /-- Each admitted pair consists of the original 64-byte G1 window and 128-byte G2 window.
@@ -80,6 +94,8 @@ private def pairFields (input : Admitted) (index : Fin (input.val.size / 192)) :
       rw [Bytes.size_extract, Nat.min_eq_left complete]
       omega⟩ }
 
+/-- The G1 window holds the 64 bytes from `192 * index`, and the G2 window holds the next
+128 bytes. -/
 private theorem pairFields_toList (input : Admitted) (index : Fin (input.val.size / 192)) :
     let fields := pairFields input index
     let start := 192 * index.val
@@ -90,11 +106,14 @@ private theorem pairFields_toList (input : Admitted) (index : Fin (input.val.siz
 
 /-- The Boolean pairing result as a 32-byte big-endian word.
 EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/alt_bn128.py:234–237`. -/
-private def pairingOutput (accepted : Bool) : Bytes := (U256.ofNat accepted.toNat).toBeBytes32.toBytes
+private def pairingOutput (accepted : Bool) : Bytes :=
+  (U256.ofNat accepted.toNat).toBeBytes32.toBytes
 
+/-- The result word has 32 bytes. -/
 private theorem pairingOutput_size (accepted : Bool) : (pairingOutput accepted).size = 32 :=
   FixedBytes.size_toBytes _
 
+/-- The result word is 31 zero bytes followed by `accepted.toNat` as one byte. -/
 private theorem pairingOutput_toList (accepted : Bool) : (pairingOutput accepted).toList =
     List.replicate 31 0 ++ [UInt8.ofNat accepted.toNat] := by
   cases accepted <;> decide
@@ -103,30 +122,42 @@ private theorem pairingOutput_toList (accepted : Bool) : (pairingOutput accepted
 
 open STFSpec.Curve STFSpec.Field
 
+/-- The BN254 base modulus with no square-root exponent. -/
 private local instance : FieldModulus Bn254.q where
   one_lt := by decide
   sqrtExp? := none
 
+/-- The BN254 base field as the canonical residue reference. -/
 private abbrev Fq := PrimeFieldRef Bn254.q
 
+/-- A numeral in `Fq` is its residue modulo `Bn254.q`. -/
 private local instance (n : Nat) : OfNat Fq n := ⟨PrimeFieldRef.ofNat n⟩
 
+/-- The quadratic extension adjoins `i` with `i * i = -1`, as the py-ecc `FQ2` modulus does. -/
 private local instance : QuadNonResidue Fq where
   beta := -1
 
+/-- The BN254 quadratic field, stored as real and imaginary coefficients. -/
 private abbrev Fq2 := Fp2 Fq
+/-- A homogeneous point over the BN254 quadratic field. -/
 private abbrev G2 := Proj Fq2
 
+/-- A numeral in `Fq2` is its residue as the real coefficient, with zero imaginary part. -/
 private local instance (n : Nat) : OfNat Fq2 n := ⟨⟨PrimeFieldRef.ofNat n, 0⟩⟩
+/-- Addition in `Fq2` adds the coefficients pairwise. -/
 private local instance : Add Fq2 := ⟨Fp2.add⟩
+/-- Subtraction in `Fq2` subtracts the coefficients pairwise. -/
 private local instance : Sub Fq2 := ⟨Fp2.sub⟩
+/-- Multiplication in `Fq2` uses the direct quadratic formula with `beta = -1`. -/
 private local instance : Mul Fq2 := ⟨Fp2.mul⟩
 
+/-- Two `Fq2` values are equal exactly when both coefficients agree. -/
 private theorem fq2Ext (a b : Fq2) : a = b ↔ a.c0 = b.c0 ∧ a.c1 = b.c1 := by
   cases a
   cases b
   simp
 
+/-- Decide `Fq2` equality by comparing both coefficients. -/
 private local instance : DecidableEq Fq2 := fun a b ↦
   decidable_of_iff (a.c0 = b.c0 ∧ a.c1 = b.c1) (fq2Ext a b).symm
 
@@ -136,6 +167,7 @@ private def g2Twist : Weierstrass Fq2 :=
   ⟨0, ⟨19485874751759354771024239261021720505790618469301721065564631296452457478373,
         266929791119991161246907387137283842545076965332900288569378510910307636690⟩⟩
 
+/-- The twist coefficient times `9 + i` is `3`, the defining equation of py-ecc `b2`. -/
 private theorem g2Twist_coefficient : g2Twist.b * (⟨9, 1⟩ : Fq2) = 3 := by decide
 
 /-- Test the decoded point at the G2 subgroup stage.
@@ -143,50 +175,68 @@ EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/alt_bn128.py:229–2
 private def g2InSubgroup (point : G2) : Bool :=
   point.inSubgroup g2Twist Bn254.r
 
+/-- The subgroup test multiplies by the group order on the twist and tests infinity. -/
 private theorem g2InSubgroup_eq (point : G2) :
     g2InSubgroup point = (Proj.mulNat g2Twist point Bn254.r).isInfinity :=
   rfl
 
+/-- The 32-byte coordinate word that starts at `start` in a packed point field. -/
 private def coordinateWord {width : Nat} (data : WireField width) (start : Nat) : Bytes :=
   data.val.extract start (start + 32)
 
+/-- The coordinate word lists the 32 field bytes from `start`, or fewer past the end. -/
 private theorem coordinateWord_bytes {width : Nat} (data : WireField width) (start : Nat) :
     (coordinateWord data start).toList = (data.val.toList.drop start).take 32 := by
   simp [coordinateWord, Bytes.toList_extract]
 
-private theorem coordinateWord_size {width : Nat} (data : WireField width) (start : Nat) (fits : start + 32 ≤ width) :
+/-- A coordinate word that fits inside the field has exactly 32 bytes. -/
+private theorem coordinateWord_size {width : Nat} (data : WireField width) (start : Nat)
+    (fits : start + 32 ≤ width) :
     (coordinateWord data start).size = 32 := by
-  rw [coordinateWord, Bytes.size_extract, data.property, Nat.min_eq_left fits, Nat.add_sub_cancel_left]
+  rw [coordinateWord, Bytes.size_extract, data.property, Nat.min_eq_left fits,
+    Nat.add_sub_cancel_left]
 
+/-- Decode the big-endian coordinate word, which must be below `Bn254.q`. -/
 private def readCoordinate {width : Nat} (data : WireField width) (start : Nat) : Option Fq :=
   PrimeFieldRef.ofBytesBE? (coordinateWord data start).toByteArray
 
-private theorem readCoordinate_eq_some_iff {width : Nat} (data : WireField width) (start : Nat) (coordinate : Fq) :
+/-- A coordinate decodes exactly when its word is below `Bn254.q`, and keeps that value. -/
+private theorem readCoordinate_eq_some_iff {width : Nat} (data : WireField width) (start : Nat)
+    (coordinate : Fq) :
     readCoordinate data start = some coordinate ↔
       Uint.ofBeBytes (coordinateWord data start) < Bn254.q ∧
       coordinate.toNat = Uint.ofBeBytes (coordinateWord data start) := by
   simp only [readCoordinate, PrimeFieldRef.ofBytesBE?_eq_some_iff, Bytes.ofByteArray_toByteArray]
 
+/-- Homogeneous G1 points over the BN254 reference prime field. -/
 private abbrev G1 := Proj Fq
 
+/-- The BN254 G1 curve `y² = x³ + 3`. -/
 private def g1Curve : Weierstrass Fq := ⟨0, 3⟩
 
+/-- The homogeneous triple for two wire coordinates, with `z = 0` exactly when both are zero.
+EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/alt_bn128.py:73–77`. -/
 private def wireG1Point (x y : Fq) : G1 :=
   ⟨x, y, if x = 0 ∧ y = 0 then 0 else 1⟩
 
+/-- Read `x` then `y` from the packed 64-byte field and build the triple before the curve test.
+EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/alt_bn128.py:63–77`. -/
 private def g1Candidate (data : WireField 64) : Option G1 := do
   let x ← readCoordinate data 0
   let y ← readCoordinate data 32
   pure (wireG1Point x y)
 
 /-- Read the two canonical G1 coordinates from the admitted pair field.
-EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/alt_bn128.py:40–83,223`. -/
+EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/alt_bn128.py:40–83,223`.
+The ECADD and ECMUL entries keep a separate private decoder for the same source function
+in `STFSpec/Precompiles/Bn254G1.lean`, which also checks the raw width. -/
 private def bytesToG1 (data : WireField 64) : Except ExceptionalHalt G1 :=
   match g1Candidate data with
   | none => .error .invalidParameter
   | some point =>
     if point.isOnCurve g1Curve then .ok point else .error .invalidParameter
 
+/-- The reader succeeds exactly with a decoded candidate that passes the curve test. -/
 private theorem bytesToG1_eq_ok_iff (data : WireField 64) (point : G1) :
     bytesToG1 data = .ok point ↔
       g1Candidate data = some point ∧ Proj.isOnCurve g1Curve point = true := by
@@ -220,15 +270,21 @@ EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/alt_bn128.py:227–2
 private def g1InSubgroup (point : G1) : Bool :=
   point.inSubgroup g1Curve Bn254.r
 
+/-- The G1 subgroup test is the infinity test after multiplication by `Bn254.r`. -/
 private theorem g1InSubgroup_eq (point : G1) :
     g1InSubgroup point = (Proj.mulNat g1Curve point Bn254.r).isInfinity :=
   rfl
 
+/-- Build the homogeneous triple from the four coefficients in wire order. The third
+coordinate is zero when both `x` and `y` are zero and one otherwise.
+EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/alt_bn128.py:124–131`. -/
 private def wireG2Point (xIm xRe yIm yRe : Fq) : G2 :=
   let x : Fq2 := ⟨xRe, xIm⟩
   let y : Fq2 := ⟨yRe, yIm⟩
   ⟨x, y, if x = 0 ∧ y = 0 then 0 else 1⟩
 
+/-- The triple stores each real and imaginary coefficient in place, and its third
+coordinate is zero exactly for zero `x` and `y`. -/
 private theorem wireG2Point_coordinates (xIm xRe yIm yRe : Fq) :
     let p := wireG2Point xIm xRe yIm yRe
     p.x.c0 = xRe ∧ p.x.c1 = xIm ∧ p.y.c0 = yRe ∧ p.y.c1 = yIm ∧
@@ -237,8 +293,12 @@ private theorem wireG2Point_coordinates (xIm xRe yIm yRe : Fq) :
   by_cases zero : (⟨xRe, xIm⟩ : Fq2) = 0 ∧ (⟨yRe, yIm⟩ : Fq2) = 0 <;>
     simp only [wireG2Point, zero]
 
+/-- Four zero words give the all-zero triple. -/
 private theorem wireG2Point_allZero : wireG2Point 0 0 0 0 = (⟨0, 0, 0⟩ : G2) := rfl
 
+/-- Read the four coefficient words in order, rejecting any word at or above `Bn254.q`,
+and build the triple before the curve test.
+EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/alt_bn128.py:109–131`. -/
 private def g2Candidate (data : WireField 128) : Option G2 := do
   let xIm ← readCoordinate data 0
   let xRe ← readCoordinate data 32
@@ -246,6 +306,7 @@ private def g2Candidate (data : WireField 128) : Option G2 := do
   let yRe ← readCoordinate data 96
   pure (wireG2Point xIm xRe yIm yRe)
 
+/-- A candidate exists exactly when all four reads succeed, and it is their triple. -/
 private theorem g2Candidate_eq_some_iff (data : WireField 128) (point : G2) :
     g2Candidate data = some point ↔ ∃ xIm xRe yIm yRe : Fq,
       readCoordinate data 0 = some xIm ∧ readCoordinate data 32 = some xRe ∧
@@ -267,6 +328,7 @@ private def bytesToG2 (data : WireField 128) : Except ExceptionalHalt G2 :=
   | some point =>
     if Proj.isOnCurve g2Twist point then .ok point else .error .invalidParameter
 
+/-- The reader returns a point exactly when the candidate is that point on the twist. -/
 private theorem bytesToG2_eq_ok_iff (data : WireField 128) (point : G2) :
     bytesToG2 data = .ok point ↔
       g2Candidate data = some point ∧ Proj.isOnCurve g2Twist point = true := by
@@ -295,6 +357,8 @@ private theorem bytesToG2_eq_ok_iff (data : WireField 128) (point : G2) :
       cases same
       rw [ite_eq_left valid]
 
+/-- The reader rejects with `.invalidParameter` exactly when some word is out of range or
+the candidate is off the twist. -/
 private theorem bytesToG2_eq_error_iff (data : WireField 128) :
     bytesToG2 data = .error .invalidParameter ↔
       g2Candidate data = none ∨
@@ -302,7 +366,7 @@ private theorem bytesToG2_eq_error_iff (data : WireField 128) :
   cases candidate : g2Candidate data with
   | none =>
     rw [bytesToG2, candidate]
-    exact ⟨fun _ => Or.inl rfl, fun _ => rfl⟩
+    exact ⟨fun _ ↦ Or.inl rfl, fun _ ↦ rfl⟩
   | some point =>
     rw [bytesToG2, candidate]
     change (if Proj.isOnCurve g2Twist point then (.ok point : Except ExceptionalHalt G2)
@@ -320,6 +384,9 @@ private theorem bytesToG2_eq_error_iff (data : WireField 128) :
         cases same
         rw [invalid] <;> rfl
 
+/-- The reader returns a point exactly when all four words are below `Bn254.q`, the
+coefficients equal their big-endian values, the triple is that point and it lies on the
+twist. -/
 private theorem bytesToG2_read_graph (data : WireField 128) (point : G2) :
     bytesToG2 data = .ok point ↔
       (∃ xIm xRe yIm yRe : Fq,
@@ -345,8 +412,12 @@ private theorem bytesToG2_read_graph (data : WireField 128) (point : G2) :
 
 /-! ## Ordered pairing fold -/
 
+/-- The number of complete 192-byte pairs in an admitted input. -/
 private abbrev count (input : Admitted) := input.val.size / 192
 
+/-- The supplied operations of the pair loop. They are the G1 and G2 point readers, the two
+subgroup predicates, the accumulator identity, the multiplication by one pair contribution and
+the final identity predicate. -/
 private structure Providers (ε P Q Product : Type) where
   decodeG1 : WireField 64 → Except ε P
   decodeG2 : WireField 128 → Except ε Q
@@ -356,6 +427,8 @@ private structure Providers (ε P Q Product : Type) where
   accumulate : Product → Q → P → Product
   equalsOne : Product → Bool
 
+/-- One stage of a pair check. The constructors follow the order in which the pinned source
+reaches the stages. -/
 private inductive Stage where
   | g1
   | g2
@@ -363,12 +436,18 @@ private inductive Stage where
   | subgroupG2
   | pairing
 
+/-- Decidable equality on stages, so that the controls can compare visited prefixes. -/
 private local instance : DecidableEq Stage := fun left right ↦ by
   cases left <;> cases right
   all_goals first | exact isTrue rfl | exact isFalse (fun same ↦ nomatch same)
 
+/-- A visited stage together with the index of its pair. -/
 private abbrev Visit := Nat × Stage
+
+/-- A pair-loop result: a value or an exceptional halt. -/
 private abbrev Read (α : Type) := Except ExceptionalHalt α
+
+/-- A pair-loop result together with the visited stages in order. -/
 private abbrev Checked (α : Type) := Read α × List Visit
 
 /-- Decode G1 and G2, check both subgroups, then multiply the pair contribution.
@@ -386,6 +465,8 @@ private def step {ε P Q Product : Type} (p : Providers ε P Q Product) (product
         else .error .outOfGas
       else .error .outOfGas
 
+/-- `step` for pair index `i` that also records the stages it reaches. A failure records the
+failed stage last, and a success records all five stages. -/
 private def observedStep {ε P Q Product : Type} (p : Providers ε P Q Product) (product : Product)
     (pair : PairFields) (i : Nat) : Checked Product :=
   match p.decodeG1 pair.g1 with
@@ -401,6 +482,7 @@ private def observedStep {ε P Q Product : Type} (p : Providers ε P Q Product) 
         else (.error .outOfGas, [(i, .g1), (i, .g2), (i, .subgroupG1), (i, .subgroupG2)])
       else (.error .outOfGas, [(i, .g1), (i, .g2), (i, .subgroupG1)])
 
+/-- Without its visited stages, `observedStep` is `step`. -/
 private theorem stepErases {ε P Q Product : Type} (p : Providers ε P Q Product) (product : Product)
     (pair : PairFields) (i : Nat) : (observedStep p product pair i).1 = step p product pair := by
   cases first : p.decodeG1 pair.g1 with
@@ -414,6 +496,8 @@ private theorem stepErases {ε P Q Product : Type} (p : Providers ε P Q Product
       | false => rfl
       | true => cases p.subgroupG2 point₂ <;> rfl
 
+/-- Run `observedStep` over the given pair indices from `init`. The fold stops at the first
+failure and concatenates the stages that each reached pair visits. -/
 private def observedFold {ε P Q Product : Type} (p : Providers ε P Q Product) (input : Admitted) :
     List (Fin (count input)) → Product → Checked Product
   | [], init => (.ok init, [])
@@ -424,9 +508,12 @@ private def observedFold {ε P Q Product : Type} (p : Providers ε P Q Product) 
       let (reply, rest) := observedFold p input later next
       (reply, reached ++ rest)
 
-private theorem observedFoldErases {ε P Q Product : Type} (p : Providers ε P Q Product) (input : Admitted)
-    (indices : List (Fin (count input))) (init : Product) :
-    (observedFold p input indices init).1 = indices.foldlM (fun product i ↦ step p product (pairFields input i)) init := by
+/-- Without its visited stages, `observedFold` is the monadic left fold of `step` over the same
+indices. -/
+private theorem observedFoldErases {ε P Q Product : Type} (p : Providers ε P Q Product)
+    (input : Admitted) (indices : List (Fin (count input))) (init : Product) :
+    (observedFold p input indices init).1 =
+      indices.foldlM (fun product i ↦ step p product (pairFields input i)) init := by
   induction indices generalizing init with
   | nil => rfl
   | cons i later ih =>
@@ -436,8 +523,10 @@ private theorem observedFoldErases {ε P Q Product : Type} (p : Providers ε P Q
     · rfl
     · exact ih product
 
-private theorem observedFoldAppend {ε P Q Product : Type} (p : Providers ε P Q Product) (input : Admitted)
-    (prior later : List (Fin (count input))) (init : Product) :
+/-- The fold over `prior ++ later` folds `prior` first. A failure in `prior` is the result.
+Otherwise the fold continues over `later` from the reached product and appends its stages. -/
+private theorem observedFoldAppend {ε P Q Product : Type} (p : Providers ε P Q Product)
+    (input : Admitted) (prior later : List (Fin (count input))) (init : Product) :
     observedFold p input (prior ++ later) init =
       match observedFold p input prior init with
       | (.error failure, atFailure) => (.error failure, atFailure)
@@ -462,28 +551,41 @@ private theorem observedFoldAppend {ε P Q Product : Type} (p : Providers ε P Q
           cases observedFold p input later value
           simp only [List.append_assoc]
 
-private theorem firstPairFailure {ε P Q Product : Type} (p : Providers ε P Q Product) (input : Admitted)
-    (prior later : List (Fin (count input))) (i : Fin (count input)) (init product : Product)
-    (failure : ExceptionalHalt) (earlierEvents events : List Visit)
+/-- Suppose that the fold over `prior` reaches `product` and that pair `i` then fails. Then the
+fold over `prior ++ i :: later` returns that failure. Its visited stages are those of `prior`
+followed by those of pair `i`, and no pair of `later` is visited. -/
+private theorem firstPairFailure {ε P Q Product : Type} (p : Providers ε P Q Product)
+    (input : Admitted) (prior later : List (Fin (count input))) (i : Fin (count input))
+    (init product : Product) (failure : ExceptionalHalt) (earlierEvents events : List Visit)
     (reached : observedFold p input prior init = (.ok product, earlierEvents))
     (failed : observedStep p product (pairFields input i) i.val = (.error failure, events)) :
-    observedFold p input (prior ++ i :: later) init = (.error failure, earlierEvents ++ events) := by
+    observedFold p input (prior ++ i :: later) init =
+      (.error failure, earlierEvents ++ events) := by
   rw [observedFoldAppend, reached]
   simp only [observedFold, failed]
 
-private def foldPairs {ε P Q Product : Type} (p : Providers ε P Q Product) (input : Admitted) : Read Product :=
+/-- Check every admitted pair in index order, starting from the accumulator identity. -/
+private def foldPairs {ε P Q Product : Type} (p : Providers ε P Q Product) (input : Admitted) :
+    Read Product :=
   Fin.foldlM (count input) (fun product i ↦ step p product (pairFields input i)) p.one
 
-private theorem foldPairsModel {ε P Q Product : Type} (p : Providers ε P Q Product) (input : Admitted) :
+/-- Without its visited stages, the observed fold over all pair indices is `foldPairs`. -/
+private theorem foldPairsModel {ε P Q Product : Type} (p : Providers ε P Q Product)
+    (input : Admitted) :
     (observedFold p input (List.finRange (count input)) p.one).1 = foldPairs p input := by
   rw [foldPairs, Fin.foldlM_eq_foldlM_finRange]
   exact observedFoldErases p input _ _
 
+/-- Map a pair-loop result to a precompile result. A halt passes through. A product gives the
+paid meter and the Boolean word of `isOne`. -/
 private def complete {Product : Type} (paid : GasMeter) (isOne : Product → Bool) :
     Read Product → PrecompileResult
   | .error failure => .halt failure
   | .ok product => .ok paid (pairingOutput (isOne product))
 
+/-- The pairing check with supplied providers. Charge for and admit the input. With no pairs,
+return the paid one word. Otherwise fold every pair and encode whether the product is one.
+EELS `src/ethereum/forks/amsterdam/vm/precompiled_contracts/alt_bn128.py:206–237`. -/
 private def route {ε P Q Product : Type} (p : Providers ε P Q Product) (cfg : VmConfig)
     (data : Bytes) (entry : GasMeter) : PrecompileResult :=
   match prepare cfg data entry with
@@ -492,6 +594,8 @@ private def route {ε P Q Product : Type} (p : Providers ε P Q Product) (cfg : 
     if count input = 0 then .ok paid (pairingOutput true)
     else complete paid p.equalsOne (foldPairs p input)
 
+/-- `route` that also returns the stages that the pair fold visits. A rejected input and an
+input with no pairs visit no stage. -/
 private def observedRoute {ε P Q Product : Type} (p : Providers ε P Q Product) (cfg : VmConfig)
     (data : Bytes) (entry : GasMeter) : PrecompileResult × List Visit :=
   match prepare cfg data entry with
@@ -502,8 +606,10 @@ private def observedRoute {ε P Q Product : Type} (p : Providers ε P Q Product)
       let (reply, visits) := observedFold p input (List.finRange (count input)) p.one
       (complete paid p.equalsOne reply, visits)
 
-private theorem routeRefinesOrdered {ε P Q Product : Type} (p : Providers ε P Q Product) (cfg : VmConfig)
-    (data : Bytes) (entry : GasMeter) : (observedRoute p cfg data entry).1 = route p cfg data entry := by
+/-- Without its visited stages, `observedRoute` is `route`. -/
+private theorem routeRefinesOrdered {ε P Q Product : Type} (p : Providers ε P Q Product)
+    (cfg : VmConfig) (data : Bytes) (entry : GasMeter) :
+    (observedRoute p cfg data entry).1 = route p cfg data entry := by
   cases admitted : prepare cfg data entry with
   | error failure => simp only [observedRoute, route, admitted]
   | ok returned =>
@@ -511,19 +617,25 @@ private theorem routeRefinesOrdered {ε P Q Product : Type} (p : Providers ε P 
     simp only [observedRoute, route, admitted]
     split
     · rfl
-    · change complete paid p.equalsOne (observedFold p input (List.finRange (count input)) p.one).1 = _
+    · change complete paid p.equalsOne
+          (observedFold p input (List.finRange (count input)) p.one).1 = _
       rw [foldPairsModel]
 
+/-- The quote for an empty input is the base price. -/
 private theorem quoteEmpty (base perPoint : Nat) :
     quote base perPoint Bytes.empty.size = base := by
   change perPoint * 0 + base = base
   simp only [Nat.mul_zero, Nat.zero_add]
 
+/-- For any providers and at least the base price, the empty input returns the one word. It
+debits only the base price from the meter and visits no stage. -/
 private theorem routeEmpty {ε P Q Product : Type} (p : Providers ε P Q Product) (cfg : VmConfig)
     (entry : GasMeter) (paid : cfg.costs.precompileEcPairingBase ≤ entry.gasLeft) :
     observedRoute p cfg Bytes.empty entry =
-      (.ok { entry with gasLeft := entry.gasLeft - cfg.costs.precompileEcPairingBase } (pairingOutput true), []) := by
-  let price := quote cfg.costs.precompileEcPairingBase cfg.costs.precompileEcPairingPerPoint Bytes.empty.size
+      (.ok { entry with gasLeft := entry.gasLeft - cfg.costs.precompileEcPairingBase }
+        (pairingOutput true), []) := by
+  let price :=
+    quote cfg.costs.precompileEcPairingBase cfg.costs.precompileEcPairingPerPoint Bytes.empty.size
   have enough : price ≤ entry.gasLeft := by simpa only [price, quoteEmpty] using paid
   let admissible : Admitted := ⟨Bytes.empty, by decide⟩
   have admitted : prepare cfg Bytes.empty entry =
@@ -604,8 +716,12 @@ private theorem certifiedPairingAction_eq_pure {m : Type → Type} [Monad m] [La
 
 /-! ## Controls -/
 
+/-- Control helper: a meter with `gas` execution gas and distinct values in the other five
+fields. -/
 private def entry (gas : Nat) : GasMeter := ⟨gas, 13, 17, -19, 23, 29⟩
 
+/-- Control helper: whether `prepareWithPrices` halts with `.outOfGas` on `length` zero bytes
+from `entry gas`. -/
 private def isOutOfGas (base perPoint length gas : Nat) : Bool :=
   match prepareWithPrices base perPoint (Bytes.generate length (fun _ ↦ 0)) (entry gas) with
   | .error .outOfGas => true
@@ -623,6 +739,8 @@ private def isOutOfGas (base perPoint length gas : Nat) : Bool :=
 #guard isOutOfGas 7 11 193 17
 #guard isOutOfGas 7 11 193 19
 
+/-- Control helper: whether `meter` has `gas` execution gas left and the other five fields of
+`entry`. -/
 private def hasPaidMeter (meter : GasMeter) (gas : Nat) : Bool :=
   meter.gasLeft == gas && meter.stateGasLeft == 13 && meter.stateGasBaseline == 17 &&
     meter.refundCounter == -19 && meter.stateGasSpilled == 23 && meter.stateGasCommittedSpill == 29
@@ -639,16 +757,21 @@ private def hasPaidMeter (meter : GasMeter) (gas : Nat) : Bool :=
   | .error _ => false
   | .ok (meter, input) => hasPaidMeter meter 1 && input.val.toList == bytes.toList
 
+/-- Control helper: two pairs of marker bytes, 0 up to 191 in the first pair, then 255 down
+to 64. -/
 private def sentinel : Bytes :=
   Bytes.generate 192 UInt8.ofNat ++ Bytes.generate 192 (fun i ↦ UInt8.ofNat (255 - i))
 
+/-- Control helper: the sentinel has 384 bytes, two whole pairs. -/
 private theorem sentinel_size : sentinel.size = 384 := by
   simp only [sentinel, Bytes.size_append, Bytes.size_generate]
 
 #guard
   let input : Admitted := ⟨sentinel, by rw [sentinel_size] <;> decide⟩
-  let first := pairFields input ⟨0, by change 0 < sentinel.size / 192; rw [sentinel_size] <;> decide⟩
-  let second := pairFields input ⟨1, by change 1 < sentinel.size / 192; rw [sentinel_size] <;> decide⟩
+  let first := pairFields input
+    ⟨0, by change 0 < sentinel.size / 192; rw [sentinel_size] <;> decide⟩
+  let second := pairFields input
+    ⟨1, by change 1 < sentinel.size / 192; rw [sentinel_size] <;> decide⟩
   first.g1.val.toList == (List.range' 0 64).map UInt8.ofNat &&
     first.g2.val.toList == (List.range' 64 128).map UInt8.ofNat &&
     second.g1.val.toList == (List.range' 0 64).map (fun i ↦ UInt8.ofNat (255 - i)) &&
@@ -656,7 +779,11 @@ private theorem sentinel_size : sentinel.size = 384 := by
 
 #guard (pairingOutput false).toList == List.replicate 32 0
 
-private def testPoint (rejectSecond : Bool) : Providers Unit UInt8 UInt8 (List (UInt8 × UInt8)) where
+/-- Control helper: test providers whose readers return the first byte of each field and whose
+accumulator lists each pair as its G1 and G2 bytes. With `rejectSecond`, the G2 reader rejects a
+field that starts with 191. -/
+private def testPoint (rejectSecond : Bool) :
+    Providers Unit UInt8 UInt8 (List (UInt8 × UInt8)) where
   decodeG1 field := .ok (field.val.toList.headD 0)
   decodeG2 field :=
     let byte := field.val.toList.headD 0
@@ -681,24 +808,29 @@ private def testPoint (rejectSecond : Bool) : Providers Unit UInt8 UInt8 (List (
       [(0, .g1), (0, .g2), (0, .subgroupG1), (0, .subgroupG2), (0, .pairing), (1, .g1), (1, .g2)])
   | _ => false
 
-
+/-- Control helper: the 32-byte big-endian word of a test coordinate, reduced modulo 2²⁵⁶. -/
 private def testCoordinate (value : Nat) : Bytes :=
   (U256.ofNat value).toBeBytes32.toBytes
 
+/-- Control helper: the packed 64-byte G1 field with words `x` and `y`. -/
 private def g1TestWire (x y : Nat) : WireField 64 :=
   ⟨testCoordinate x ++ testCoordinate y, by
     simp only [testCoordinate, Bytes.size_append, FixedBytes.size_toBytes]⟩
 
+/-- Control helper: a packed G2 field of four 32-byte big-endian words in wire order. -/
 private def g2TestWire (xIm xRe yIm yRe : Nat) : WireField 128 :=
   ⟨testCoordinate xIm ++ testCoordinate xRe ++ testCoordinate yIm ++ testCoordinate yRe, by
     simp only [testCoordinate, Bytes.size_append, FixedBytes.size_toBytes]⟩
 
+/-- Control helper: whether the reader accepts `wire` with the expected triple and the point
+passes the subgroup test. -/
 private def g1TestAccepts (wire : WireField 64) (coordinates : List Nat) : Bool :=
   match bytesToG1 wire with
   | .error _ => false
   | .ok point =>
     [point.x.toNat, point.y.toNat, point.z.toNat] == coordinates && g1InSubgroup point
 
+/-- Control helper: whether the reader rejects `wire` with `.invalidParameter`. -/
 private def g1TestRejects (wire : WireField 64) : Bool :=
   match bytesToG1 wire with
   | .error .invalidParameter => true
@@ -710,32 +842,42 @@ private def g1TestRejects (wire : WireField 64) : Bool :=
 #guard g1TestRejects (g1TestWire 1 Bn254.q)
 #guard g1TestRejects (g1TestWire 2 1)
 
+/-- Control helper: the six coefficients of a triple, each real before imaginary, in `x`, `y`, `z`
+order. -/
 private def g2TestCoordinates (point : G2) : List Nat :=
   [point.x.c0.toNat, point.x.c1.toNat, point.y.c0.toNat, point.y.c1.toNat,
     point.z.c0.toNat, point.z.c1.toNat]
 
+/-- Control helper: whether the reader accepts the field and returns exactly the given
+coefficients. -/
 private def g2TestReads (wire : WireField 128) (coordinates : List Nat) : Bool :=
   match bytesToG2 wire with
   | .error _ => false
   | .ok point => g2TestCoordinates point == coordinates
 
+/-- Control helper: whether some word is out of range and the reader rejects with
+`.invalidParameter`. -/
 private def g2TestFieldRejects (wire : WireField 128) : Bool :=
   match g2Candidate wire, bytesToG2 wire with
   | none, .error .invalidParameter => true
   | _, _ => false
 
+/-- Control helper: whether all four words are canonical, the candidate is off the twist and
+the reader rejects with `.invalidParameter`. -/
 private def g2TestCurveRejects (wire : WireField 128) : Bool :=
   match g2Candidate wire, bytesToG2 wire with
   | some point, .error .invalidParameter => !Proj.isOnCurve g2Twist point
   | _, _ => false
 
-/- EELS `tests/byzantium/eip197_ec_pairing/spec.py:48–57` at the pin. -/
+/-- Control helper: the G2 generator wire from EELS
+`tests/byzantium/eip197_ec_pairing/spec.py:49–58` at the pin. -/
 private def g2TestGenerator : WireField 128 :=
   g2TestWire 0x198e9393920d483a7260bfb731fb5d25f1aa493335a9e71297e485b7aef312c2
     0x1800deef121f1e76426a00665e5c4479674322d4f75edadd46debd5cd992f6ed
     0x090689d0585ff075ec9e99ad690c3395bc4b313370b38ef355acdadcd122975b
     0x12c85ea5db8c6deb4aab71808dcb408fe3d1e7690c43d37b4ce6cc0166fa7daa
 
+/-- Control helper: the generator coefficients in `g2TestCoordinates` order. -/
 private def g2TestGeneratorCoordinates : List Nat :=
   [0x1800deef121f1e76426a00665e5c4479674322d4f75edadd46debd5cd992f6ed,
     0x198e9393920d483a7260bfb731fb5d25f1aa493335a9e71297e485b7aef312c2,
@@ -756,8 +898,9 @@ private def g2TestGeneratorCoordinates : List Nat :=
   0x090689d0585ff075ec9e99ad690c3395bc4b313370b38ef355acdadcd122975b
   0x12c85ea5db8c6deb4aab71808dcb408fe3d1e7690c43d37b4ce6cc0166fa7daa)
 
-/- This point from `test_ecpairing_fuzzed.py:2946–2952` passes the curve test
-   and fails the subsequent subgroup test. -/
+/-- Control helper: a point from EELS
+`tests/byzantium/eip197_ec_pairing/test_ecpairing_fuzzed.py:2946–2952` at the pin. It passes the
+curve test and fails the later subgroup test. -/
 private def g2TestOutsideSubgroup : WireField 128 :=
   g2TestWire 0xff0a69a42c284614e3d7de26b3f9b2f3c71ff6 0
     0x1e2c7f9d6a525b6af5dad683c5e6408661da29780860c3209b2dddcad5a88795
@@ -768,6 +911,8 @@ private def g2TestOutsideSubgroup : WireField 128 :=
    0x033123665850406fc2428227bbb3509fc71c911cf41623de1605cd3e0a281b90,
    0x1e2c7f9d6a525b6af5dad683c5e6408661da29780860c3209b2dddcad5a88795, 1, 0]
 
+/-- Control helper: concrete point readers and subgroup tests, with an accumulator that records
+each G2 triple. -/
 private def pointTestProviders : Providers ExceptionalHalt G1 G2 (List (List Nat)) where
   decodeG1 := bytesToG1
   decodeG2 := bytesToG2
@@ -777,11 +922,13 @@ private def pointTestProviders : Providers ExceptionalHalt G1 G2 (List (List Nat
   accumulate points point _ := points ++ [g2TestCoordinates point]
   equalsOne := fun _ ↦ true
 
+/-- Control helper: two consecutive pairs built from the given G1 and G2 fields. -/
 private def testPairs (p : WireField 64) (q : WireField 128)
     (nextP : WireField 64) (nextQ : WireField 128) : Admitted :=
   ⟨p.val ++ q.val ++ nextP.val ++ nextQ.val, by
     simp only [Bytes.size_append, p.property, q.property, nextP.property, nextQ.property]⟩
 
+/-- Control helper: two packed pairs with zero G1 fields and the given G2 fields. -/
 private def g2TestPairs (first second : WireField 128) : Admitted :=
   let infinity := g1TestWire 0 0
   testPairs infinity first infinity second
