@@ -7605,4 +7605,567 @@ private def checkContextWordDelegation (byte : UInt8) : Bool := Id.run do
 
 end CertifiedContextWords
 
+section CertifiedBalance
+
+open STFSpec.Vm.Instructions (Ops opImplementation balance balance_run_underflow
+  balance_run_warm_oog balance_run_cold_oog balance_run_paid)
+
+/-- A successful pop leaves room for one push. The tail is one word shorter than a stack of
+at most 1024 words. -/
+private theorem balancePushRoom (stack tail : Stack) (word : U256)
+    (popped : stack.pop = .ok (word, tail)) : tail.size < 1024 := by
+  have bounded := stack.size_le
+  rw [Stack.size_eq_length_toList, (Stack.pop_eq_ok_iff stack tail word).mp popped,
+    List.length_cons] at bounded
+  rw [Stack.size_eq_length_toList]
+  omega
+
+/-- Push `word` onto a stack with room. The room proof rules out the overflow branch. -/
+private def balancePush (tail : Stack) (room : tail.size < 1024) (word : U256) : Stack :=
+  match pushed : tail.push word with
+  | .error fault =>
+    False.elim ((Nat.ne_of_lt room) ((Stack.push_eq_error_iff tail word fault).mp pushed).1)
+  | .ok stack => stack
+
+/-- `balancePush` is the successful result of `Stack.push`. -/
+private theorem balancePushActual (tail : Stack) (room : tail.size < 1024) (word : U256) :
+    tail.push word = .ok (balancePush tail room word) := by
+  unfold balancePush
+  split
+  · rename_i fault pushed
+    exact False.elim ((Nat.ne_of_lt room) ((Stack.push_eq_error_iff tail word fault).mp pushed).1)
+  · assumption
+
+/-- Pop the address, record its warmth, then pay before reading the account. -/
+private def certifyBalance {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
+    VmM m {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  if empty : opening.stack.size = 0 then
+    pure ⟨.halt opening .stackUnderflow, ⟨rfl, rfl⟩⟩
+  else
+    match popped : opening.stack.pop with
+    | .error fault => False.elim (wordPopNotError opening.stack fault empty popped)
+    | .ok (word, tail) =>
+      let address := Address.ofU256Masked word
+      let warm := address ∈ opening.accessedAddresses
+      let addresses :=
+        if warm then opening.accessedAddresses else opening.accessedAddresses.insert address
+      let price := if warm then ctx.config.costs.warmAccess else ctx.config.costs.coldAccountAccess
+      match charged : chargeGas opening.gasMeter price with
+      | .error fault =>
+        pure ⟨.halt { opening with stack := tail, accessedAddresses := addresses } fault,
+          ⟨rfl, rfl⟩⟩
+      | .ok meter => do
+        let account ← liftState (getAccount address)
+        let stack := balancePush tail (balancePushRoom _ _ _ popped) account.balance
+        have same := (certifiedPushCharge _ _ _ charged).2
+        have baseline := congrArg GasMeter.stateGasBaseline same
+        have committed := congrArg GasMeter.stateGasCommittedSpill same
+        pure ⟨.continue { opening with
+            pc := opening.pc + 1, stack, accessedAddresses := addresses, gasMeter := meter },
+          ⟨baseline, committed⟩⟩
+
+/-- Dropping the certificate from `certifyBalance` gives the public `balance` handler. -/
+private theorem certifyBalance_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> certifyBalance (m := m) ctx opening = balance ctx opening := by
+  unfold certifyBalance
+  split
+  · rename_i empty
+    rw [map_pure]
+    funext world
+    exact (balance_run_underflow ctx opening world (wordStackEmpty opening.stack empty)).symm
+  · rename_i nonempty
+    split
+    · rename_i fault popped
+      exact False.elim (wordPopNotError opening.stack fault nonempty popped)
+    · rename_i word tail popped
+      dsimp only
+      split
+      · rename_i fault charged
+        obtain ⟨short, rfl⟩ := (chargeGas_eq_error_iff _ _ _).mp charged
+        rw [map_pure]
+        funext world
+        by_cases warm : Address.ofU256Masked word ∈ opening.accessedAddresses
+        · simp only [warm, ite_true] at short ⊢
+          exact (balance_run_warm_oog ctx opening world word tail popped warm short).symm
+        · simp only [warm, ite_false] at short ⊢
+          exact (balance_run_cold_oog ctx opening world word tail popped warm short).symm
+      · rename_i meter charged
+        obtain ⟨enough, same⟩ := certifiedPushCharge _ _ _ charged
+        subst meter
+        simp only [map_bind, map_pure]
+        funext world
+        obtain ⟨push, pushed, ran⟩ := balance_run_paid ctx opening world word tail popped enough
+        have samePush : push = balancePush tail (balancePushRoom _ _ _ popped) := by
+          funext value
+          exact Except.ok.inj ((pushed value).symm.trans (balancePushActual tail _ value))
+        subst push
+        exact ran.symm
+
+/-- Add the BALANCE producer to the context word overrides. -/
+private def balanceOverrides {m : Type → Type} [Monad m] : PartialCertifiedInstruction m :=
+  fun op ctx opening ↦ match op with
+    | .balance => some (certifyBalance ctx opening)
+    | other => contextWordOverrides other ctx opening
+
+/-- The overrides select an opcode exactly when the context word overrides do or its byte is
+`0x31` (BALANCE). -/
+private theorem balanceOverrideDomain {m : Type → Type} [Monad m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    (balanceOverrides (m := m) op ctx opening).isSome =
+      ((contextWordOverrides (m := m) op ctx opening).isSome || op.toByte == 0x31) := by
+  cases op <;> rfl
+
+/-- Every action that the overrides select erases to the opcode implementation. -/
+private theorem balanceOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame)
+    (action : VmM m {result : StepResult ctx // OpcodeCoordinates opening result})
+    (found : balanceOverrides op ctx opening = some action) :
+    Subtype.val <$> action = opImplementation op ctx opening := by
+  cases op <;> try exact contextWordOverrides_erases _ _ _ _ found
+  simp only [balanceOverrides, Option.some.injEq] at found
+  subst action
+  exact certifyBalance_erases ctx opening
+
+/-- With a fallback that erases to the opcode implementation wherever the overrides select
+nothing, the overridden certified fetch erases to `step`. -/
+private theorem balanceFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m)
+    (otherwise : ∀ op ctx opening, balanceOverrides (m := m) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> fetchCertifiedOpcode
+      (overrideCertifiedInstruction balanceOverrides fallback) ctx opening = step ctx opening :=
+  fetchCertifiedOpcode_erases _
+    (overrideCertifiedInstruction_erases balanceOverrides fallback balanceOverrides_erases
+      otherwise) ctx opening
+
+/-- Under the fallback premise of `balanceFetchErases`, `step` and the overridden certified
+fetch at `StateM σ` give the same reply, reached world and final state once the opcode is
+erased. -/
+private theorem balanceFetchStateM {σ : Type} [KeccakQuery (StateM σ)]
+    (fallback : CertifiedInstruction (StateM σ))
+    (otherwise : ∀ op ctx opening, balanceOverrides (m := StateM σ) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) (world : VmWorld (StateM σ)) (cache : σ) :
+    (((step ctx opening).run world).run).run cache =
+      let (reply, reachedCache) := ((((fetchCertifiedOpcode
+        (overrideCertifiedInstruction balanceOverrides fallback)
+        ctx opening).run world).run).run cache)
+      (reply.map fun (result, reachedWorld) ↦ (eraseOpcode result, reachedWorld),
+        reachedCache) := by
+  have run := congrArg (fun action : VmM (StateM σ) (StepResult ctx) ↦
+    (((action.run world).run).run cache)) (balanceFetchErases fallback otherwise ctx opening)
+  simp only [StateT.run_map, ExceptT.run_map] at run
+  exact run.symm
+
+/-- Control helper: the keccak oracle returns the empty code hash for every input. -/
+private local instance : KeccakQuery Probe where
+  keccak _ := pure HashConsts.literals.emptyCodeHash
+
+/-- Control helper: a record of a frame and its world. The first nine fields give a frame's PC,
+stack words (top first), meter, warm addresses, warm storage keys, memory bytes, logs, deleted
+accounts and return data. The last four give the transaction and block account read sets and their
+account write overlays, where `none` marks a deleted account. -/
+private structure BalanceControlFrame where
+  pc : Nat
+  stack : List Nat
+  meter : GasMeter
+  warm : List Nat
+  warmSlots : List (Nat × Nat)
+  memory : List UInt8
+  logs : List (Nat × List Nat × List UInt8)
+  deleted : List Nat
+  returnData : List UInt8
+  txReads : List Nat
+  blockReads : List Nat
+  txWrites : List (Nat × Option Nat)
+  blockWrites : List (Nat × Option Nat)
+
+/-- Control helper: the frame of a record. Memory is 32 zero bytes with the record's bytes written
+at offset 0 when they fit. The world fields of the record are not used. -/
+private def balanceControlFrame (data : BalanceControlFrame) : Frame :=
+  let memory := Memory.empty.expand 32 (by decide)
+  let bytes := Bytes.ofList data.memory
+  let written :=
+    if fits : 0 + bytes.size ≤ memory.size then memory.write 0 bytes (.inr fits) else memory
+  { pc := data.pc
+    stack := pushTestStack data.stack
+    gasMeter := data.meter
+    memory := written
+    logs := .leaf (data.logs.map fun (a, topics, bytes) ↦
+      ⟨Address.ofNat a, (topics.map (fun n ↦ Hash32.ofBytes32 (FixedBytes.ofNat n))).toArray,
+        Bytes.ofList bytes⟩)
+    accessedAddresses := data.warm.foldl (fun set a ↦ set.insert (Address.ofNat a)) ∅
+    accessedStorageKeys := data.warmSlots.foldl (fun set (a, k) ↦
+      set.insert (Address.ofNat a, FixedBytes.ofNat k)) ∅
+    accountsToDelete := data.deleted.foldl (fun set a ↦ set.insert (Address.ofNat a)) ∅
+    returnData := Bytes.ofList data.returnData }
+
+/-- Control helper: an account with nonce 7, the given balance and the empty code hash. -/
+private def balanceControlAccount (amount : Nat) : Account :=
+  ⟨7, U256.ofNat amount, HashConsts.literals.emptyCodeHash⟩
+
+/-- Control helper: an account write overlay from address and balance pairs. A `none` balance
+writes a deleted account. -/
+private def balanceControlWrites (entries : List (Nat × Option Nat)) :
+    Std.ExtTreeMap Address (Option Account) :=
+  entries.foldl (fun map (a, value) ↦
+    map.insert (Address.ofNat a) (value.map balanceControlAccount)) ∅
+
+/-- Control helper: the world of a record. Every provider account read appends the address to the
+trace. It fails with a missing node at `missing` when that is set and otherwise returns `value` as
+an optional control account. Storage reads return zero, code reads return empty code and the state
+root is the empty code hash. The record's read sets and write overlays are installed at the block
+and transaction levels. -/
+private def balanceControlWorld (data : BalanceControlFrame) (value : Option Nat)
+    (missing : Option Hash32) : VmWorld Probe :=
+  let provider : PreState Probe :=
+    ⟨fun address trace ↦
+      let reply := match missing with
+        | some root => .error (.missing (.node root))
+        | none => .ok (value.map balanceControlAccount)
+      (reply, trace ++ [(address.toBytes.toList, (0, 0, 0, 0, 0, 0))]),
+      fun _ _ ↦ pure (.ok U256.zero), fun _ ↦ pure (.ok ByteArray.empty),
+      fun _ ↦ pure (.ok HashConsts.literals.emptyCodeHash)⟩
+  let block := BlockState.new provider HashConsts.literals
+  let block := { block with
+    accountReads := data.blockReads.foldl (fun keys key ↦ keys.insert (Address.ofNat key))
+      block.accountReads
+    accountWrites := balanceControlWrites data.blockWrites }
+  let tx := TxState.new block
+  let obs := { tx.obs with
+    accountReads := data.txReads.foldl (fun keys key ↦ keys.insert (Address.ofNat key))
+      tx.obs.accountReads }
+  let rev := { tx.rev with accountWrites := balanceControlWrites data.txWrites }
+  ⟨{ tx with obs, rev }⟩
+
+/-- Control helper: an account write overlay as address and balance pairs in map order. -/
+private def balanceControlWritesModel (entries : Std.ExtTreeMap Address (Option Account)) :
+    List (Nat × Option Nat) :=
+  entries.toList.map (fun (a, data) ↦ (a.toNat, data.map (fun account ↦ account.balance.toNat)))
+
+/-- Control helper: check that the world's sorted transaction and block account read sets and its
+two write overlays match the record. -/
+private def balanceControlWorldMatches (world : VmWorld Probe) (data : BalanceControlFrame) :
+    Bool :=
+  ((world.tx.obs.accountReads.toList.map Address.toNat).mergeSort (· ≤ ·)) == data.txReads &&
+    ((world.tx.block.accountReads.toList.map Address.toNat).mergeSort (· ≤ ·)) ==
+      data.blockReads &&
+    balanceControlWritesModel world.tx.rev.accountWrites == data.txWrites &&
+    balanceControlWritesModel world.tx.block.accountWrites == data.blockWrites
+
+/-- Control helper: tag a continuing step 0, a stack underflow 1 and an out-of-gas halt 2, with its
+frame. Any other result is `none`. -/
+private def balanceControlResult {ctx : FrameCtx} (result : StepResult ctx) :
+    Option (Nat × Frame) :=
+  match result with
+  | .continue frame => some (0, frame)
+  | .halt frame .stackUnderflow => some (1, frame)
+  | .halt frame .outOfGas => some (2, frame)
+  | _ => none
+
+/-- Control helper: run the overridden certified fetch and `step` from the opening record with the
+given warm and cold tariffs, static flag, provider balance and missing root. A fallback that the
+fetch reaches records the depth, PC and meter and throws. The built frame and world must reproduce
+the opening record, and both runs must leave the start entry followed by one entry for each listed
+provider call. A step result must have tag `tag` and the reached frame and world in both runs. A
+missing node must be the configured root in both runs, with tag 3. Any other outcome fails. -/
+private def checkCertifiedBalance (wire : List UInt8) (warm cold : Nat) (static : Bool)
+    (value : Option Nat) (missing : Option Nat) (opening reached : BalanceControlFrame)
+    (tag : Nat) (providerCalls : List Nat) : Bool := Id.run do
+  let base := pushTestContext wire
+  let ctx := { base with
+    config.costs.warmAccess := warm, config.costs.coldAccountAccess := cold, isStatic := static }
+  let frame := balanceControlFrame opening
+  let wanted := balanceControlFrame reached
+  let missingHash := missing.map (fun n ↦ Hash32.ofBytes32 (FixedBytes.ofNat n))
+  let world := balanceControlWorld opening value missingHash
+  let start := [([0xff], meterFields frame.gasMeter)]
+  let callbacks := start ++ providerCalls.map (fun a ↦
+    ((Address.ofNat a).toBytes.toList, (0, 0, 0, 0, 0, 0)))
+  let action := fetchCertifiedOpcode
+    (overrideCertifiedInstruction balanceOverrides (overrideProbe true)) ctx frame
+  let (certified, certState) := ((action.run world).run).run start
+  let (raw, rawState) := (((step ctx frame).run world).run).run start
+  unless frame.stack.toList.map U256.toNat == opening.stack &&
+      frame.memory.toBytes == opening.memory && balanceControlWorldMatches world opening &&
+      certState == callbacks && rawState == callbacks do
+    return false
+  match certified, raw with
+  | .ok (packed, after), .ok (result, observed) =>
+    let expected := some (tag, jumpTestFrameModel wanted)
+    let model := fun value ↦ (balanceControlResult value).map (fun (kind, frame) ↦
+      (kind, jumpTestFrameModel frame))
+    return model (eraseOpcode packed) == expected && model result == expected &&
+      balanceControlWorldMatches after reached && balanceControlWorldMatches observed reached
+  | .error (.state (.witness (.missing (.node a)))),
+      .error (.state (.witness (.missing (.node b)))) =>
+    return tag == 3 && some a == missingHash && some b == missingHash
+  | _, _ => return false
+
+/-- Control helper: the 1023 words below the top of the full-stack controls. Word `k` is
+`2 ^ 256 - 1 - k` for even `k` and `257 + k` for odd `k`. -/
+private def balanceFullTail : List Nat :=
+  (List.range 1023).map fun k ↦ if k % 2 = 0 then 2 ^ 256 - 1 - k else 257 + k
+
+-- underflow
+#guard checkCertifiedBalance [49,254] 100 3000 true none
+  (some 108072616621495115728666252674775380663051985687931193103493745074052254330606)
+  ⟨0, [], ⟨3000,31,37,-3,7,11⟩, [197],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255], [151], [149], [], []⟩
+  ⟨0, [], ⟨3000,31,37,-3,7,11⟩, [197],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255], [151], [149], [], []⟩ 1 []
+
+-- warmDenied
+#guard checkCertifiedBalance [0,91,254,49,254] 100 3000 true none
+  (some 108072616621495115728666252674775380663051985687931193103493745074052254330606)
+  ⟨3, [57896044618658097713354767938921374936259391147724041040112522374900539723065,23],
+    ⟨99,31,37,-3,7,11⟩, [197,730750818665451459101842416358141509827966274873],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255], [151], [149], [], []⟩
+  ⟨3, [23], ⟨99,31,37,-3,7,11⟩, [197,730750818665451459101842416358141509827966274873],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255], [151], [149], [], []⟩ 2 []
+
+-- coldDenied
+#guard checkCertifiedBalance [91,49,254] 100 3000 true none
+  (some 108072616621495115728666252674775380663051985687931193103493745074052254330606)
+  ⟨1, [57896044618658097713354767938921374936259391147724041040112522374900539723065,29,31],
+    ⟨2999,31,37,-3,7,11⟩, [197],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255], [151], [149], [], []⟩
+  ⟨1, [29,31], ⟨2999,31,37,-3,7,11⟩, [197,730750818665451459101842416358141509827966274873],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255], [151], [149], [], []⟩ 2 []
+
+-- coldExactProvided
+#guard checkCertifiedBalance [0,91,254,49,254] 100 3000 true
+  (some 115792089237316195423570985008687907853269984665640564039457584007913129639895) none
+  ⟨3, [57896044618658097713354767938921374936259391147724041040112522374900539723065],
+    ⟨3000,31,37,-3,7,11⟩, [197],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255], [151], [149], [], []⟩
+  ⟨4, [115792089237316195423570985008687907853269984665640564039457584007913129639895],
+    ⟨0,31,37,-3,7,11⟩, [197,730750818665451459101842416358141509827966274873],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255],
+    [151,730750818665451459101842416358141509827966274873], [149], [], []⟩
+  0 [730750818665451459101842416358141509827966274873]
+
+-- warmExactProvided
+#guard checkCertifiedBalance [49,254] 100 3000 true
+  (some 115792089237316195423570985008687907853269984665640564039457584007913129639895) none
+  ⟨0, [57896044618658097713354767938921374936259391147724041040112522374900539723065,41],
+    ⟨100,31,37,-3,7,11⟩, [197,730750818665451459101842416358141509827966274873],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255], [151], [149], [], []⟩
+  ⟨1, [115792089237316195423570985008687907853269984665640564039457584007913129639895,41],
+    ⟨0,31,37,-3,7,11⟩, [197,730750818665451459101842416358141509827966274873],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255],
+    [151,730750818665451459101842416358141509827966274873], [149], [], []⟩
+  0 [730750818665451459101842416358141509827966274873]
+
+-- fullStack
+#guard checkCertifiedBalance [0,91,254,49,254] 100 3000 false
+  (some 115792089237316195423570985008687907853269984665640564039457584007913129639895) none
+  ⟨3, 57896044618658097713354767938921374936259391147724041040112522374900539723065 ::
+      balanceFullTail, ⟨101,31,37,-3,7,11⟩, [197,730750818665451459101842416358141509827966274873],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255], [151], [149], [], []⟩
+  ⟨4, 115792089237316195423570985008687907853269984665640564039457584007913129639895 ::
+      balanceFullTail, ⟨1,31,37,-3,7,11⟩, [197,730750818665451459101842416358141509827966274873],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255],
+    [151,730750818665451459101842416358141509827966274873], [149], [], []⟩
+  0 [730750818665451459101842416358141509827966274873]
+
+-- fullColdDenied
+#guard checkCertifiedBalance [0,91,254,49,254] 100 3000 true none
+  (some 108072616621495115728666252674775380663051985687931193103493745074052254330606)
+  ⟨3, 57896044618658097713354767938921374936259391147724041040112522374900539723065 ::
+      balanceFullTail, ⟨2999,31,37,-3,7,11⟩, [197],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255], [151], [149], [], []⟩
+  ⟨3, balanceFullTail, ⟨2999,31,37,-3,7,11⟩,
+    [197,730750818665451459101842416358141509827966274873],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255], [151], [149], [], []⟩ 2 []
+
+-- txBeatsBlock
+#guard checkCertifiedBalance [0,91,254,49,254] 100 3000 true
+  (some 115792089237316195423570985008687907853269984665640564039457584007913129639895) none
+  ⟨3, [57896044618658097713354767938921374936259391147724041040112522374900539723065,43],
+    ⟨3059,31,37,-3,7,11⟩, [197],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255], [151], [149],
+    [(131,(some 7)),(730750818665451459101842416358141509827966274873,(some 701))],
+    [(137,(some 11)),(730750818665451459101842416358141509827966274873,(some 709))]⟩
+  ⟨4, [701,43], ⟨59,31,37,-3,7,11⟩, [197,730750818665451459101842416358141509827966274873],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255],
+    [151,730750818665451459101842416358141509827966274873], [149],
+    [(131,(some 7)),(730750818665451459101842416358141509827966274873,(some 701))],
+    [(137,(some 11)),(730750818665451459101842416358141509827966274873,(some 709))]⟩ 0 []
+
+-- blockBeatsWitness
+#guard checkCertifiedBalance [0,91,254,49,254] 100 3000 true
+  (some 115792089237316195423570985008687907853269984665640564039457584007913129639895) none
+  ⟨3, [57896044618658097713354767938921374936259391147724041040112522374900539723065,47],
+    ⟨101,31,37,-3,7,11⟩, [197,730750818665451459101842416358141509827966274873],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255], [151], [149], [(131,(some 7))],
+    [(137,(some 11)),(730750818665451459101842416358141509827966274873,(some 709))]⟩
+  ⟨4, [709,47], ⟨1,31,37,-3,7,11⟩, [197,730750818665451459101842416358141509827966274873],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255],
+    [151,730750818665451459101842416358141509827966274873], [149], [(131,(some 7))],
+    [(137,(some 11)),(730750818665451459101842416358141509827966274873,(some 709))]⟩ 0 []
+
+-- txTombstone
+#guard checkCertifiedBalance [0,91,254,49,254] 100 3000 true
+  (some 115792089237316195423570985008687907853269984665640564039457584007913129639895) none
+  ⟨3, [57896044618658097713354767938921374936259391147724041040112522374900539723065,53],
+    ⟨3000,31,37,-3,7,11⟩, [197],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255], [151], [149],
+    [(131,(some 7)),(730750818665451459101842416358141509827966274873,none)],
+    [(730750818665451459101842416358141509827966274873,(some 709))]⟩
+  ⟨4, [0,53], ⟨0,31,37,-3,7,11⟩, [197,730750818665451459101842416358141509827966274873],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255],
+    [151,730750818665451459101842416358141509827966274873], [149],
+    [(131,(some 7)),(730750818665451459101842416358141509827966274873,none)],
+    [(730750818665451459101842416358141509827966274873,(some 709))]⟩ 0 []
+
+-- blockTombstone
+#guard checkCertifiedBalance [0,91,254,49,254] 100 3000 true none
+  (some 108072616621495115728666252674775380663051985687931193103493745074052254330606)
+  ⟨3, [57896044618658097713354767938921374936259391147724041040112522374900539723065,59],
+    ⟨100,31,37,-3,7,11⟩, [197,730750818665451459101842416358141509827966274873],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255], [151], [149], [],
+    [(137,(some 11)),(730750818665451459101842416358141509827966274873,none)]⟩
+  ⟨4, [0,59], ⟨0,31,37,-3,7,11⟩, [197,730750818665451459101842416358141509827966274873],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255],
+    [151,730750818665451459101842416358141509827966274873], [149], [],
+    [(137,(some 11)),(730750818665451459101842416358141509827966274873,none)]⟩ 0 []
+
+-- absentWitness
+#guard checkCertifiedBalance [0,91,254,49,254] 100 3000 true none none
+  ⟨3, [57896044618658097713354767938921374936259391147724041040112522374900539723065,61],
+    ⟨3021,31,37,-3,7,11⟩, [197],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255], [151], [149], [], []⟩
+  ⟨4, [0,61], ⟨21,31,37,-3,7,11⟩, [197,730750818665451459101842416358141509827966274873],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255],
+    [151,730750818665451459101842416358141509827966274873], [149], [], []⟩
+  0 [730750818665451459101842416358141509827966274873]
+
+-- presentZero
+#guard checkCertifiedBalance [0,91,254,49,254] 100 3000 true (some 0) none
+  ⟨3, [57896044618658097713354767938921374936259391147724041040112522374900539723065,67,71],
+    ⟨100,31,37,-3,7,11⟩, [197,730750818665451459101842416358141509827966274873],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255], [151], [149], [], []⟩
+  ⟨4, [0,67,71], ⟨0,31,37,-3,7,11⟩, [197,730750818665451459101842416358141509827966274873],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255],
+    [151,730750818665451459101842416358141509827966274873], [149], [], []⟩
+  0 [730750818665451459101842416358141509827966274873]
+
+-- coldMissingRoot
+#guard checkCertifiedBalance [0,91,254,49,254] 100 3000 true none
+  (some 108072616621495115728666252674775380663051985687931193103493745074052254330606)
+  ⟨3, [57896044618658097713354767938921374936259391147724041040112522374900539723065,73],
+    ⟨3021,31,37,-3,7,11⟩, [197],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255], [151], [149], [], []⟩
+  ⟨3, [73], ⟨21,31,37,-3,7,11⟩, [197,730750818665451459101842416358141509827966274873],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255],
+    [151,730750818665451459101842416358141509827966274873], [149], [], []⟩
+  3 [730750818665451459101842416358141509827966274873]
+
+-- warmMissingRoot
+#guard checkCertifiedBalance [0,91,254,49,254] 100 3000 true none
+  (some 108072616621495115728666252674775380663051985687931193103493745074052254330606)
+  ⟨3, [57896044618658097713354767938921374936259391147724041040112522374900539723065,79],
+    ⟨101,31,37,-3,7,11⟩, [197,730750818665451459101842416358141509827966274873],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255], [151], [149], [], []⟩
+  ⟨3, [79], ⟨1,31,37,-3,7,11⟩, [197,730750818665451459101842416358141509827966274873],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255],
+    [151,730750818665451459101842416358141509827966274873], [149], [], []⟩
+  3 [730750818665451459101842416358141509827966274873]
+
+-- zeroWarmTariff
+#guard checkCertifiedBalance [0,91,254,49,254] 0 19 true none none
+  ⟨3, [57896044618658097713354767938921374936259391147724041040112522374900539723065,83],
+    ⟨0,31,37,-3,7,11⟩, [197,730750818665451459101842416358141509827966274873],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255], [151], [149], [], []⟩
+  ⟨4, [0,83], ⟨0,31,37,-3,7,11⟩, [197,730750818665451459101842416358141509827966274873],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255],
+    [151,730750818665451459101842416358141509827966274873], [149], [], []⟩
+  0 [730750818665451459101842416358141509827966274873]
+
+-- wideColdTariff
+#guard checkCertifiedBalance [0,91,254,49,254] 17
+  115792089237316195423570985008687907853269984665640564039457584007913129640047 true
+  (some 115792089237316195423570985008687907853269984665640564039457584007913129639895) none
+  ⟨3, [57896044618658097713354767938921374936259391147724041040112522374900539723065,89],
+    ⟨115792089237316195423570985008687907853269984665640564039457584007913129640070,31,37,-3,7,11⟩,
+    [197], [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255], [151], [149], [], []⟩
+  ⟨4, [115792089237316195423570985008687907853269984665640564039457584007913129639895,89],
+    ⟨23,31,37,-3,7,11⟩, [197,730750818665451459101842416358141509827966274873],
+    [(131,115792089237316195423570985008687907853269984665640564039457584007913129639799)],
+    [165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,195],
+    [(105,[107],[190,0,239])], [113], [169,0,189,255],
+    [151,730750818665451459101842416358141509827966274873], [149], [], []⟩
+  0 [730750818665451459101842416358141509827966274873]
+
+end CertifiedBalance
+
 end STFSpec.Vm.Runner.Internal

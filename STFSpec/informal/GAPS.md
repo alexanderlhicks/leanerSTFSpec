@@ -1504,7 +1504,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   bitwise opcodes, POP, DUPN, SWAPN and EXCHANGE have concrete proofs under a
   supplied producer for the other opcodes. The same private fetch covers
   ADDRESS, ORIGIN, CALLER, CALLVALUE, COINBASE, TIMESTAMP, PREVRANDAO, CHAINID
-  and SLOTNUM. Bind the remaining instruction proofs and prove the pinned
+  and SLOTNUM. BALANCE has the same private fetch proof, including its paid
+  account read. Bind the remaining instruction proofs and prove the pinned
   ordinary and system caller projections with the reached reads and restored
   State. Q137 specifies the returned set at the call boundary.
 
