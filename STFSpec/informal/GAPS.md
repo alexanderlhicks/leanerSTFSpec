@@ -1398,6 +1398,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   interpreted/native Kzg comparisons and the standalone controls leave the host,
   security and resource gates open.
 
+- **Standalone BLS12-381 pairing:** The paid wire, exact slice and meter
+  stage is supplied with a caller-provided fold. The actual predicate,
+  unconditional admitted-domain correspondence and installed table
+  entry remain open.
+
 - **Standalone BLS12-381 MSM composition (Q136):** The standalone
   entries and complete source-fold equations are supplied (§§3–7).
   Q83 certification, table installation, full runner/guest composition
