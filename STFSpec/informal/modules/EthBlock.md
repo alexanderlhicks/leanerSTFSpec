@@ -1739,10 +1739,11 @@ separate obligations.
   does not commit the observer or these controls.
 
   The certified entry's projection law transfers the complete raw
-  result. Focused controls cover matching and mismatched typed chain
-  IDs, the successor BAL index, the appended transaction value and
-  the unchanged incoming receipts. The receipt values may already
-  be populated before the entry.
+  result. Out-of-tree focused controls cover matching and mismatched
+  typed chain IDs, the successor BAL index, the appended transaction
+  value and the unchanged incoming receipts. The receipt values may
+  already be populated before the entry. The repository does not
+  commit these controls.
 
 - **Block admission and initialization (R-EB).** An out-of-tree observer
   compares five Lean and pinned EELS results in both interpreter modes.
@@ -2895,9 +2896,10 @@ the new position and chain-ID evidence to the supplied processor.
 decode branch from the final index bound. The system prelude preserves
 the starting position. `applyIndexedReceiptBodyThrough` uses that scan
 and supplies the reached receipt sequence to the existing body suffix.
-Its erasure law holds when the supplied processors agree on each
-reached action, including errors. Installing the R-CT and paid
-continuation in the maintained block caller remains open.
+Its erasure law assumes that the supplied processors agree after
+projection at every index, accumulator, transaction and bound,
+including on errors. Installing the R-CT and paid continuation in the
+maintained block caller remains open.
 EELS `fork.py:815–850,1034–1049` and `transactions.py:860–875`.
 
 **Block commitments after body execution (R-EB steps 6–9).** The private
