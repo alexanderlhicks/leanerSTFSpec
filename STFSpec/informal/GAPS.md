@@ -857,9 +857,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   actions with the ordered-list reference. Section 7.2 supplies the private
   selected-slot preparation and canonical storage root laws. Section 7.1
   supplies the private observer congruence. Prove source
-  preparation agreement, generic query order, `ModelsRoot` and collision
-  extraction (§7.2). EthStateFull §3 supplies the local provider and standalone root.
-  Caller integration and cost checks remain open.
+  preparation agreement, generic query order, witness root agreement and
+  collision extraction (§7.2). Section 3 supplies `ModelsRoot` and
+  `Models`, and EthStateFull §7 proves the concrete full provider
+  contract. Caller integration and cost checks remain open.
 
 - **Leaf decoding integration:** local lenient account SC5, strict storage SC6 and conditional account/nonzero storage SC10 are discharged in §3. Complete RLP-first order, storage typed admission, statically sequential account-field order, coarse `.malformed .leaf` results and malformed-wire regressions are supplied; account bounded/reference proofs remain separate. Triggered backend lookup/root contexts, authentication/progress, collision-guarded agreement, shared error adaptation/granularity and the remaining X1 failure ledger are open.
 - **Falsy empty lists** in account leaves (SC5) look accidental; not reported upstream (P2/§6 discrepancy policy).
@@ -874,9 +875,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   standalone root, account and storage setters and certified diff application.
   Actual diff certificate transport, full-state `stateTransition` wiring, account
   update caller integration and operational equality remain open.
-  The private concrete Id model clauses are supplied in §7. Source root
-  correspondence, generic coupling, the public `Models` and `ModelsRoot`
-  interfaces, and reachable progress remain open.
+  Section 7 supplies `FullState.models` and `FullState.progress` at the
+  concrete Id interpretation. Source root correspondence, generic coupling
+  and availability at the block caller remain open.
 
 - **Full-state code insertion:** §§3–5 and §7 supply the F21 action,
   complete projection law and local conformance. Caller construction,
