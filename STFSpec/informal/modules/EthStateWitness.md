@@ -510,7 +510,15 @@ The historical storage baseline repeats work that the source shares by root
   finalization in that order. Each failed phase stops the composition
   with its reached tables. F7 governs selection of the production order.
 
-- [C] **Private ordered W3 address observation (W8).** `tracedSuppliedImplicit` records each key after successful original-parent read-trie acquisition. Erasing the keys gives the complete replay result and reached read tables. A failed prefix returns only its reached keys, error and tables. A successful prefix appends the remaining observations. A sound memo and a successful fresh parent acquisition give the exact key for that address. Source correspondence still requires matching preparation, first reached typed results and the supplied schedule. Q55 owns the separate full query trace.
+- [C] **Private ordered W3 address observation (W8).**
+  `tracedSuppliedImplicit` records each key after successful
+  original-parent read-trie acquisition. Erasing the keys gives the
+  complete replay result and reached read tables. A failed prefix returns
+  only its reached keys, error and tables. A successful prefix appends the
+  remaining observations. A sound memo and a successful fresh parent
+  acquisition give the exact key for that address. Source correspondence
+  still requires matching preparation, first reached typed results and the
+  supplied schedule. Q55 owns the separate full query trace.
 
 - [C] **Concrete replay finalization (W6 steps 4 and 5).**
   `finalizeBlockDiff` takes the trie and read tables reached after step 3.
