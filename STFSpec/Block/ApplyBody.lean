@@ -1010,14 +1010,18 @@ private theorem finalBodyIndex_exact (count : Nat) (fits : count + 1 < 2 ^ 32) :
   U32.toNat_ofNat_of_lt fits
 
 /-- The sender and intrinsic cost of an admitted static transaction. -/
-private structure AcceptedIntrinsic {m : Type → Type} [Monad m] (cfg : BlockConfig m) (tx : Transaction) where
+private structure AcceptedIntrinsic {m : Type → Type} [Monad m] (cfg : BlockConfig m)
+    (tx : Transaction) where
   sender : Address
   cost : IntrinsicGasCost
   admitted : validateTransaction cfg tx sender = .ok cost
 
+/-- Pass a recovery error through, or check static admission for the recovered sender and
+start the transaction state. A static rejection carries the transaction index. -/
 private def finishStaticAdmission {m : Type → Type} [Monad m]
     (cfg : BlockConfig m) (tx : Transaction) (index : Nat) (block : BlockState m)
-    (recovered : Except BlockError Address) : Except BlockError (AcceptedIntrinsic cfg tx × TxState m) :=
+    (recovered : Except BlockError Address) :
+    Except BlockError (AcceptedIntrinsic cfg tx × TxState m) :=
   match recovered with
   | .error problem => .error problem
   | .ok sender =>
@@ -1030,16 +1034,19 @@ EELS `src/ethereum/forks/amsterdam/fork.py:538–540` at the pin. -/
 private def beginTransactionAdmission {m : Type → Type} [Monad m]
     (cfg : BlockConfig m) (expected : U64) (tx : Transaction) (index : Nat) (block : BlockState m)
     (chain : admitTransactionChainId expected index tx = .ok ())
-    (recover : (candidate : Transaction) → admitTransactionChainId expected index candidate = .ok () →
-      m (Except BlockError Address)) : m (Except BlockError (AcceptedIntrinsic cfg tx × TxState m)) := do
+    (recover : (candidate : Transaction) →
+      admitTransactionChainId expected index candidate = .ok () → m (Except BlockError Address)) :
+    m (Except BlockError (AcceptedIntrinsic cfg tx × TxState m)) := do
   let recovered ← recover tx chain
   pure (finishStaticAdmission cfg tx index block recovered)
 
+/-- The complete admission action: run the recovery once, return its error, or return the
+static admission result for the recovered sender. -/
 private theorem beginTransactionAdmission_eq {m : Type → Type} [Monad m]
     (cfg : BlockConfig m) (expected : U64) (tx : Transaction) (index : Nat) (block : BlockState m)
     (chain : admitTransactionChainId expected index tx = .ok ())
-    (recover : (candidate : Transaction) → admitTransactionChainId expected index candidate = .ok () →
-      m (Except BlockError Address)) :
+    (recover : (candidate : Transaction) →
+      admitTransactionChainId expected index candidate = .ok () → m (Except BlockError Address)) :
     beginTransactionAdmission cfg expected tx index block chain recover =
       (do
         match ← recover tx chain with
@@ -1053,9 +1060,12 @@ private theorem beginTransactionAdmission_eq {m : Type → Type} [Monad m]
   funext recovered
   cases recovered <;> rfl
 
+/-- A successful admission came from the recovered sender and starts `TxState.new` on the
+original block. -/
 private theorem finishStaticAdmission_ok {m : Type → Type} [Monad m]
     (cfg : BlockConfig m) (tx : Transaction) (index : Nat) (block : BlockState m)
-    (recovered : Except BlockError Address) (accepted : AcceptedIntrinsic cfg tx) (tracker : TxState m)
+    (recovered : Except BlockError Address) (accepted : AcceptedIntrinsic cfg tx)
+    (tracker : TxState m)
     (result : finishStaticAdmission cfg tx index block recovered = .ok (accepted, tracker)) :
     recovered = .ok accepted.sender ∧ tracker = TxState.new block := by
   cases recovered with
