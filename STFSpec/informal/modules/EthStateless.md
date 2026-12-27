@@ -2200,8 +2200,15 @@ an outcome as input, makes no queries and selects no validation phase.
   validation flag is true. It identifies the actual successful preparation,
   reached intermediate state and successful payload result at the final state.
   It recovers the prepared root and chain ID from the complete serialized
-  output. The traced empty-wire control checks the complete 43-byte sentinel
-  and observes no hash query or payload call.
+  output. `runGuestCheckedThrough_decodeFailed` returns the complete sentinel
+  before any payload call whenever the raw decoder returns an error. For a
+  state-backed caller, `runGuestCheckedThrough_admittedFields` proves that every
+  completed byte reply after admission contains the original request root,
+  input chain ID and Amsterdam schema ID. The validation flag records success
+  or typed rejection. `runGuestCheckedThrough_sentinel_iff` characterizes the
+  sentinel exactly by raw decoder failure for a state-backed caller. The
+  traced empty-wire control checks the complete 43-byte sentinel and observes
+  no hash query or payload call.
 - [R] **L-constants** (F20): the local R5 action supplies acquisition and
   preservation through witness preparation. Prove that the actual guest
   preserves one record through the witness backend, both payload-header
