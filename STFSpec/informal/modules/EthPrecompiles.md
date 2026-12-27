@@ -1014,8 +1014,11 @@ a list of indices. Each chunk passes the G1 decoder and subgroup test
 before reaching G2, then supplies both points to the caller's fold. The
 output law fixes the 32-byte width for either Boolean. The complete
 `MeterOk` law limits successful payment to the execution balance, and the
-configured price law depends only on the two BLS pairing tariffs. The
-concrete pairing predicate and configured table entry remain open.
+configured price law depends only on the two BLS pairing tariffs.
+`certifiedBlsPairingSatisfies` factors the supplied fold's configured action
+through `MeterOk` in any monad. In a lawful monad,
+`certifiedBlsPairingAction_eq_pure` gives the complete configured wire result.
+The concrete pairing predicate and configured table entry remain open.
 
 **Supplied private BLS12-381 map stages.** The private specializations use
 the 64-byte width and `cfg.costs.precompileBlsG1Map` for G1 and the 128-byte
