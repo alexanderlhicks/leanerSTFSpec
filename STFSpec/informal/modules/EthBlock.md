@@ -1240,11 +1240,6 @@ separate obligations.
 
 ## 4. Tests
 
-The seven out-of-tree R-CT Lean controls run the supplied static and
-capacity workers. They cover execution, state and blob rejection order
-and a successful first sender read. Four pinned EELS observations
-compare the ordered capacity and read prefix.
-
 - **Q125 controls.** `TrieValueControls.lean` uses the Block facade
   and checks the four complete laws, local dictionary selection and
   absence of global inference. It checks all legacy fields, both
@@ -1380,6 +1375,15 @@ compare the ordered capacity and read prefix.
   beyond the carrier maximum and a 301-bit value. The pinned comparison
   checks both exact exception messages and the complete equality result.
   EELS `src/ethereum/forks/amsterdam/transactions.py:850–857` at `59c1473d`.
+
+- **Capacity and first sender read (R-CT, Q110).** Seven out-of-tree Lean
+  controls run the supplied static and capacity workers. They cover the
+  execution, state and blob rejection order and a successful first sender
+  read. Pinned EELS observations in both interpreter modes compare the
+  ordered capacity checks and the first sender read, with a supplied
+  sender recovery and account provider. The repository does not commit
+  these controls or observations. EELS
+  `src/ethereum/forks/amsterdam/fork.py:542–546` at `59c1473d`.
 
 - **Effective gas price (Q106).** `EffectiveGasPriceControls.lean` checks
   47 complete results through the Block facade. Both plain variants cover
@@ -3539,8 +3543,7 @@ interpretation of host limits. EELS
   three counter bounds and the selected maximum. Its rejection equation
   returns the exact indexed capacity error. Its success equation reaches
   the first account read and retains the returned account and tracker.
-  EELS `src/ethereum/forks/amsterdam/fork.py:542–546`.
-
+  EELS `src/ethereum/forks/amsterdam/fork.py:542–546`. [R][T]
 - **Order.** `validateHeader` returns the error of the first failing check in R-VH order, and similarly for R-VT, R-CT and R-EB. State these as equations that unfold one check at a time. The private R-PT entry supplies the BAL index and dense trie value before chain-ID admission, and its whole-result equation gives the first chain-ID failure. The production continuation to R-CT and order through settlement remain open. [R]
 - **Sender recovery (unimplemented).** On the domain admitted by R-PT 3, prove agreement with the reached R-SIG and R-SENDER source operations under the signing-encoding, oracle and curve-adapter premises. Preserve the order of signature checks, the complete signing digest and recovery inputs, and the address hash on the full unprefixed key after successful recovery. [C][R]
 - **Seam.** `executeBlock cfg consts b ps ctx` depends on `ps` only through the `PreState m` operations. At `m := Id`, a **successful witness execution** over `ps` is simulated by a progressive full backend of σ, assuming `Models ps σ`, code authenticity, reachable caller invariants, and agreement on every successful answer; the post-state root agrees or yields a named hash collision. This is the directional block-level agreement obligation for EthSecurity (COMPOSITION §5), not equality of success and failure for arbitrary `Models` providers. [R][S] The oracle coupling at generic `m` is open (D5).
