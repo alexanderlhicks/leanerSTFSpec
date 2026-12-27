@@ -309,6 +309,84 @@ private theorem runGuestCheckedThrough_empty {m : Type → Type} {α : Type}
     map_pure]
   rfl
 
+private theorem guestStateRunBind {σ α β : Type} (head : StateM σ α) (next : α → StateM σ β)
+    (start : σ) : (head >>= next).run start =
+      let (reply, reached) := head.run start
+      (next reply).run reached := rfl
+
+/-- A reached preparation rejection has a false validation flag. -/
+private theorem prepareGuestInput_reachedRejected {σ : Type} [KeccakQuery (StateM σ)]
+    (wire : ByteArray) (start : σ) (rejected : GuestOutcome)
+    (reaches : ((prepareGuestInput (m := StateM σ) wire).run start).1 = .error rejected) :
+    rejected.toResult.successfulValidation = false := by
+  rw [prepareGuestInput_eq] at reaches
+  cases decoded : decodeAdmittedInput wire with
+  | error problem =>
+    rw [decoded] at reaches
+    cases reaches
+    rfl
+  | ok admitted =>
+    rcases admitted with ⟨input, rootable⟩
+    rw [decoded] at reaches
+    dsimp only at reaches
+    rw [guestStateRunBind] at reaches
+    rcases observed : (prepareWitnessContext (m := StateM σ) input.chainId input.witness).run start with
+      ⟨problem | ⟨context, witness⟩, reached⟩
+    · rw [observed] at reaches
+      cases reaches
+      rfl
+    · rw [observed] at reaches
+      cases reaches
+
+/-- A serialized result with a true validation flag records successful preparation and payload
+execution at the states reached by those actions. The full result contains the prepared root
+and chain ID. -/
+private theorem runGuestCheckedThrough_valid_iff {σ α : Type} [KeccakQuery (StateM σ)]
+    (execute : ExecutePreparedGuest (StateM σ) α) (wire : ByteArray) (start finish : σ)
+    (expected : StatelessValidationResult) (validated : expected.successfulValidation = true) :
+    (runGuestCheckedThrough execute wire).run start = (.ok (serializeStatelessOutput expected), finish) ↔
+      ∃ (prepared : PreparedGuestInput) (middle : σ) (accepted : α),
+        (prepareGuestInput (m := StateM σ) wire).run start = (.ok prepared, middle) ∧
+        (execute prepared).run middle = (.ok (.ok accepted), finish) ∧
+        expected = (GuestOutcome.valid prepared.root prepared.context.chainId).toResult := by
+  have runMap {β γ : Type} (action : StateM σ β) (f : β → γ) :
+      (f <$> action).run start = (let (value, reached) := action.run start; (f value, reached)) := rfl
+  rw [runGuestCheckedThrough_eq, runMap, classifyGuestThrough_eq, guestStateRunBind]
+  constructor
+  · intro observed
+    rcases prepared : (prepareGuestInput (m := StateM σ) wire).run start with ⟨rejected | ready, middle⟩
+    · rw [prepared] at observed
+      change (Except.ok (serializeStatelessOutput rejected.toResult), middle) = _ at observed
+      have agrees := serializeStatelessOutput_inj.mp (Except.ok.inj (Prod.mk.inj observed).1)
+      have rejectedFlag := prepareGuestInput_reachedRejected wire start rejected (congrArg Prod.fst prepared)
+      rw [← agrees, rejectedFlag] at validated
+      cases validated
+    · rw [prepared] at observed
+      dsimp only at observed
+      rw [guestStateRunBind] at observed
+      rcases executed : (execute ready).run middle with ⟨internal | (problem | accepted), reached⟩
+      · rw [executed] at observed
+        cases observed
+      · rw [executed] at observed
+        change (Except.ok (serializeStatelessOutput
+          (GuestOutcome.invalid ready.root ready.context.chainId problem).toResult), reached) = _ at observed
+        have agrees := serializeStatelessOutput_inj.mp (Except.ok.inj (Prod.mk.inj observed).1)
+        have rejectedFlag :
+            (GuestOutcome.invalid ready.root ready.context.chainId problem).toResult.successfulValidation = false := rfl
+        rw [← agrees, rejectedFlag] at validated
+        cases validated
+      · rw [executed] at observed
+        change (Except.ok (serializeStatelessOutput
+          (GuestOutcome.valid ready.root ready.context.chainId).toResult), reached) = _ at observed
+        have reachedState := (Prod.mk.inj observed).2
+        have agrees := serializeStatelessOutput_inj.mp (Except.ok.inj (Prod.mk.inj observed).1)
+        exact ⟨ready, middle, accepted, rfl, executed.trans (congrArg _ reachedState), agrees.symm⟩
+  · rintro ⟨ready, middle, accepted, prepared, executed, agrees⟩
+    rw [prepared]
+    dsimp only
+    rw [guestStateRunBind, executed, agrees]
+    rfl
+
 section GuestProjectionControls
 
 /-- The traced control monad. Its state lists the recorded events, newest first: `true` for a
