@@ -150,7 +150,8 @@ EthPrecompiles owns `VERSIONED_HASH_VERSION_KZG` (`:54`) in `STFSpec.Precompiles
 ### Supplied private KZG scalar reference
 
 `Pairing/Internal/KzgScalarReference.lean` implements the R5 scalar step on
-exact 32-byte words. All its declarations stay private, so the Pairing facade
+exact 32-byte words and the ordered preparation of the four KZG inputs with a
+supplied G1 decoder. All its declarations stay private, so the Pairing facade
 exposes no operation from it. `EthField` owns the untyped decode
 `PrimeFieldRef.ofBytesBE?` on a `ByteArray` (`EthField` §3). This module
 supplies the typed 32-byte adapter. It applies the same admission,
@@ -160,6 +161,7 @@ supplies the typed 32-byte adapter. It applies the same admission,
 | Source | Lean declaration | Complete local behavior |
 |---|---|---|
 | `crypto/kzg.py:96–104` | `bytesToBlsField` | Read the word as an unsigned big-endian value. Accept a value below r as the scalar with that value, and return `fieldElementTooLarge` otherwise. `bytesToBlsField_eq_ok_iff` states this condition. |
+| `crypto/kzg.py:139–149` | Private `prepareKzgInputs` | With the G1 decoder supplied and the four widths carried by their inputs, validate the commitment, z, y and the proof in that order. `prepareKzgInputs_eq` gives the first reached failure or the four decoded values. |
 
 ## 4. Tests
 
@@ -184,7 +186,10 @@ supplies the typed 32-byte adapter. It applies the same admission,
   - private scalar reference (R5): the owner module checks the complete value
     at 0, 1, `0x0102` read from explicit bytes, 2²⁴⁸, the 32-byte word
     `0x5400…ee`, r − 2 and r − 1. It checks `fieldElementTooLarge` at r,
-    r + 1, 2²⁵⁵ and 2²⁵⁶ − 1.
+    r + 1, 2²⁵⁵ and 2²⁵⁶ − 1. Five ordering guards with a control G1 decoder
+    check a commitment failure before the scalar and proof failures, a z
+    failure and a y failure each before a proof failure, a proof failure
+    after both scalars succeed, and all four decoded values on success.
   - G1 wire constants (R6): `KzgG1ConstantsControls` checks both prescribed widths and
     the complete 48-byte infinity encoding through the public facade;
   - fixed setup bytes (R7): `KzgSetupBytesControls` checks the exact width and all pinned bytes
@@ -378,8 +383,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   conformance runtime (the number of pairings in the corpus has not been counted).
 - **KZG scalar validation (R5).** The private scalar reference preserves the
   unsigned big-endian value below `r` and returns `fieldElementTooLarge`
-  otherwise on exact 32-byte inputs. The concrete carrier and integration
-  into the ordered KZG admission sequence remain open.
+  otherwise on exact 32-byte inputs. The private `prepareKzgInputs` applies
+  it to z and y in source order, after the supplied commitment decoder and
+  before the proof decoder. The concrete G1 decoder (R6) and the concrete
+  carrier remain open.
 - **KZG G1 validation (R6).** The two wire widths, canonical infinity bytes
   and validation diagnostic carrier are supplied. The validators, decoded
   commitment and proof types, and caller checks remain open.
