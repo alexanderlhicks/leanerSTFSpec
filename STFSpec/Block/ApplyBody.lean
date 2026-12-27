@@ -7,6 +7,7 @@ import STFSpec.Block.BlockAcc
 import STFSpec.Block.BlockAccessListGasLimit
 import STFSpec.Block.BlockConfig
 import STFSpec.Block.ReceiptEnvelope
+import STFSpec.Block.StaticAdmission
 import STFSpec.Block.SystemAddrs
 import STFSpec.Block.TransactionEnvelope
 import STFSpec.Block.WithdrawalRlp
@@ -1007,5 +1008,65 @@ private theorem applyIndexedReceiptBodyThrough_eq {m : Type → Type} [Monad m] 
 private theorem finalBodyIndex_exact (count : Nat) (fits : count + 1 < 2 ^ 32) :
     (U32.ofNat (count + 1)).toNat = count + 1 :=
   U32.toNat_ofNat_of_lt fits
+
+/-- The sender and intrinsic cost of an admitted static transaction. -/
+private structure AcceptedIntrinsic {m : Type → Type} [Monad m] (cfg : BlockConfig m) (tx : Transaction) where
+  sender : Address
+  cost : IntrinsicGasCost
+  admitted : validateTransaction cfg tx sender = .ok cost
+
+private def finishStaticAdmission {m : Type → Type} [Monad m]
+    (cfg : BlockConfig m) (tx : Transaction) (index : Nat) (block : BlockState m)
+    (recovered : Except BlockError Address) : Except BlockError (AcceptedIntrinsic cfg tx × TxState m) :=
+  match recovered with
+  | .error problem => .error problem
+  | .ok sender =>
+    match admitted : validateTransaction cfg tx sender with
+    | .error problem => .error (.invalidTransaction index problem)
+    | .ok cost => .ok (⟨sender, cost, admitted⟩, TxState.new block)
+
+/-- Recover the admitted sender, check static admission and start the transaction state.
+EELS `src/ethereum/forks/amsterdam/fork.py:538–540` at the pin. -/
+private def beginTransactionAdmission {m : Type → Type} [Monad m]
+    (cfg : BlockConfig m) (expected : U64) (tx : Transaction) (index : Nat) (block : BlockState m)
+    (chain : admitTransactionChainId expected index tx = .ok ())
+    (recover : (candidate : Transaction) → admitTransactionChainId expected index candidate = .ok () →
+      m (Except BlockError Address)) : m (Except BlockError (AcceptedIntrinsic cfg tx × TxState m)) := do
+  let recovered ← recover tx chain
+  pure (finishStaticAdmission cfg tx index block recovered)
+
+private theorem beginTransactionAdmission_eq {m : Type → Type} [Monad m]
+    (cfg : BlockConfig m) (expected : U64) (tx : Transaction) (index : Nat) (block : BlockState m)
+    (chain : admitTransactionChainId expected index tx = .ok ())
+    (recover : (candidate : Transaction) → admitTransactionChainId expected index candidate = .ok () →
+      m (Except BlockError Address)) :
+    beginTransactionAdmission cfg expected tx index block chain recover =
+      (do
+        match ← recover tx chain with
+        | .error problem => pure (.error problem)
+        | .ok sender =>
+          pure (match admitted : validateTransaction cfg tx sender with
+            | .error problem => .error (.invalidTransaction index problem)
+            | .ok cost => .ok (⟨sender, cost, admitted⟩, TxState.new block))) := by
+  unfold beginTransactionAdmission
+  congr 1
+  funext recovered
+  cases recovered <;> rfl
+
+private theorem finishStaticAdmission_ok {m : Type → Type} [Monad m]
+    (cfg : BlockConfig m) (tx : Transaction) (index : Nat) (block : BlockState m)
+    (recovered : Except BlockError Address) (accepted : AcceptedIntrinsic cfg tx) (tracker : TxState m)
+    (result : finishStaticAdmission cfg tx index block recovered = .ok (accepted, tracker)) :
+    recovered = .ok accepted.sender ∧ tracker = TxState.new block := by
+  cases recovered with
+  | error problem => simp [finishStaticAdmission] at result
+  | ok sender =>
+    simp only [finishStaticAdmission] at result
+    split at result
+    next problem _ => cases result
+    next cost admitted =>
+      have same := Except.ok.inj result
+      cases same
+      exact ⟨rfl, rfl⟩
 
 end STFSpec.Block
