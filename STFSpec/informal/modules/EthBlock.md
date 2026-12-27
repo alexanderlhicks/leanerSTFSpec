@@ -8,7 +8,7 @@ Block access list records have forward RLP models and a typed hash. The BAL buil
 The raw block output, accumulator, raw block chain, recent hash helper and raw chain context are supplied. The transaction access entry, five decoded transaction records and two transaction sums are supplied.
 The raw block configuration with the F8 deposit event topic and request tags, runner environment projection and raw intrinsic gas cost carrier are supplied. The Q141 typed header readers, Q144 produced-receipt certificate and configured deposit parser are supplied.
 Calldata token count, deposit extraction, requests hash, logs bloom, both execution gas-fee calculations and the standalone header gas-limit and base-fee helpers are supplied.
-Standalone intrinsic pricing, static admission, receipt production and envelope codecs, the nonce check, access-list classification, and transaction envelope codecs and hashes are supplied. Private checked entry and commitment composition is supplied around a caller-supplied body. The private transaction entry supplies R-PT steps 1–3. Complete block execution remains open.
+Standalone intrinsic pricing, static admission, receipt production and envelope codecs, the nonce check, access-list classification, and transaction envelope codecs and hashes are supplied. Private checked entry and commitment composition is supplied around a caller-supplied body. The private transaction entry supplies R-PT steps 1–3 and retains the receipt certificate. Complete block execution remains open.
 Date: 2026-12-22. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F8, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D14, D18, D22, D23, D24, D25, D26, D27 · questions: B1, B8 (Q1), B14 (Q2), Q3, Q8, Q9, Q46, Q47, Q53, Q54, Q69, Q83, Q96, Q97, Q98, Q99, Q101, Q103, Q104, Q106, Q110, Q111, Q112, Q113, Q114, Q118, Q119, Q121, Q125, Q134, Q141, Q144.*
 
@@ -373,7 +373,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::process_general_purpose_requests` | 855–920 | Private `processGeneralPurposeRequestsThrough` in `STFSpec/Block/ApplyBody.lean` | EIP-7685 and EIP-8282. The supplied runner gets the configured checked calls in order after the certified deposit scan. |
 | `forks/amsterdam/fork.py::update_sender_state` | 924 | `updateSenderState` |  |
 | `forks/amsterdam/fork.py::disburse_gas_fees` | 965 | `disburseGasFees` |  |
-| `forks/amsterdam/fork.py::process_transaction` | 1034–1049 | Private `prepareIndexedTransaction` in `STFSpec/Block/ApplyBody.lean` | Supplies R-PT steps 1–3. Registration sets the index and appends the dense transaction value before the chain-ID guard. R-CT and the production body binding remain open (§§4 and 7). |
+| `forks/amsterdam/fork.py::process_transaction` | 1034–1049 | Private `prepareIndexedTransaction` and `prepareIndexedReceiptTransaction` in `STFSpec/Block/ApplyBody.lean` | Supply R-PT steps 1–3. Registration sets the index and appends the dense transaction value before the chain-ID guard. The receipt form carries the certificate and successful chain-ID equation. R-CT and the production body binding remain open (§§4 and 7). |
 | `forks/amsterdam/fork.py::process_withdrawals` | 1096–1115 | `processWithdrawals` and private `applyWithdrawalBatch` | The private worker supplies ordered withdrawal values and credits, one BAL update at the supplied index, and one incorporation. The private suffix supplies the bounded index `n + 1` and attaches the encoded array. The complete body caller supplies the scale and index bound (§§4 and 7). |
 | `forks/amsterdam/fork.py::check_gas_limit` | 1118 | `STFSpec.Block.checkGasLimit` | Discharged on the Q103 positive-factor domain. See the source-to-Lean row below. |
 | `forks/amsterdam/blocks.py::Withdrawal` | 38–66 | `Withdrawal` | raw carrier, forward RLP model and certified SSZ dictionary supplied below |
@@ -1738,6 +1738,13 @@ separate obligations.
   variants. These probes stop before sender recovery. The repository
   does not commit the observer or these controls.
 
+  The certified entry's projection law transfers the complete raw
+  result. Out-of-tree focused controls cover matching and mismatched
+  typed chain IDs, the successor BAL index, the appended transaction
+  value and the unchanged incoming receipts. The receipt values may
+  already be populated before the entry. The repository does not
+  commit these controls.
+
 - **Block admission and initialization (R-EB).** An out-of-tree observer
   compares five Lean and pinned EELS results in both interpreter modes.
   The cases reach fresh state, nonempty ommers, a parent-hash mismatch,
@@ -2877,10 +2884,23 @@ prepares that accumulator before reading and comparing the chain ID.
 `prepareIndexedTransaction_eq` gives the whole result. The first admission
 error is returned without the accumulator, and success returns the
 registered accumulator. `prepareIndexedTransaction_ok` states the success
-case as an equivalence. R-CT and the production body binding remain open.
-The binding must call the entry with `transactionValues.size = index`, so
-that the pushed value sits at key `rlp(index)`. EELS `fork.py:1034–1049`
-and `transactions.py:860–875`.
+case as an equivalence. `prepareIndexedReceiptTransaction` reuses that
+result with the existing Q144 certificate. It returns the same
+failure or the registered receipt accumulator with the successful
+chain-ID equation. Erasure gives the whole raw result, and success
+preserves the complete ordered receipt array. `IndexedReceipt` carries
+`transactionValues.size = index` at each reached scan position. The
+registration appends the transaction at key `rlp(index)` and passes
+the new position and chain-ID evidence to the supplied processor.
+`foldIndexedReceiptTransactions` derives the U32 bound in the reached
+decode branch from the final index bound. The system prelude preserves
+the starting position. `applyIndexedReceiptBodyThrough` uses that scan
+and supplies the reached receipt sequence to the existing body suffix.
+Its erasure law assumes that the supplied processors agree after
+projection at every index, accumulator, transaction and bound,
+including on errors. Installing the R-CT and paid continuation in the
+maintained block caller remains open.
+EELS `fork.py:815–850,1034–1049` and `transactions.py:860–875`.
 
 **Block commitments after body execution (R-EB steps 6–9).** The private
 `checkBlockExecutionResult` extracts the reached accumulator's block diff
@@ -3969,8 +3989,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   passes the admitted state and final BAL index proof to a supplied
   body. It checks the reached accumulator only on body success
   (§§3–4 and 7). The private body suffix accepts the final-index proof.
-  Bind it to the checked block composition and the actual transaction fold.
+  The indexed receipt scan and body suffix accept a supplied paid processor.
+  Install that processor in the checked block composition.
   Source trie and witness-root correspondence, provider coherence and the
   public checked and guest entries remain open.
-- **Sender recovery and block execution (P1, O5, X16).** The private R-PT entry supplies registration and the indexed chain-ID guard (§§3–4 and 7). Wire the production continuation to R-CT, implement sender recovery and discharge the remaining pipeline laws. The D26 curve adapter and the refinement of signature failures to indexed transaction errors remain open. For a direct `recover_sender` call with `v < 35` outside `{27, 28}`, bad `r` or `s` still fails at its own guard. With valid scalars the source raises `AssertionError` in normal Python and `OverflowError` from checked subtraction with assertions disabled. R-PT 3 excludes these direct cases and also rejects a legacy chain ID that overflows U64 before recovery. The total completion and precise diagnostic for direct calls with malformed `v` remain open. EELS `transactions.py:860–875,892–906` and `fork.py:1044–1051` [V at `59c1473d`].
+- **Sender recovery and block execution (P1, O5, X16).** The private R-PT entry supplies registration and the indexed chain-ID guard (§§3–4 and 7). The receipt-certified form includes the unchanged receipt sequence and the chain-ID admission equation. Wire the production continuation to R-CT, implement sender recovery and discharge the remaining pipeline laws. The D26 curve adapter and the refinement of signature failures to indexed transaction errors remain open. For a direct `recover_sender` call with `v < 35` outside `{27, 28}`, bad `r` or `s` still fails at its own guard. With valid scalars the source raises `AssertionError` in normal Python and `OverflowError` from checked subtraction with assertions disabled. R-PT 3 excludes these direct cases and also rejects a legacy chain ID that overflows U64 before recovery. The total completion and precise diagnostic for direct calls with malformed `v` remain open. EELS `transactions.py:860–875,892–906` and `fork.py:1044–1051` [V at `59c1473d`].
 - **Ancestor tracking (X16).** `apply_body` no longer calls `track_ancestor_access` after the EIP-2935 system call (PR #3657; EthState §10). R-AB gives the current call sequence.
