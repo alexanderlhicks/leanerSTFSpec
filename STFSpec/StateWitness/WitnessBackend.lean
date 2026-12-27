@@ -2193,25 +2193,30 @@ private def maxStackSstoreReplayControl : Bool :=
 #guard maxStackSstoreReplayControl
 
 /-- W6.1 runs an original-account read only for an uncleared address with no recorded root.
-The W3 key is reached only after acquisition. EELS `witness_state.py:151–161`. -/
-private def preparationReadKey (ctx : ReadContext) (parent : Hash32) (patch : OrderedStoragePatch)
-    (cache : ProviderReadCache) : List ByteArray :=
+The W3 key is reached only after acquisition.
+EELS `src/ethereum/forks/amsterdam/witness_state.py:151–161` at the pin. -/
+private def preparationReadKey (ctx : ReadContext) (parent : Hash32)
+    (patch : OrderedStoragePatch) (cache : ProviderReadCache) : List ByteArray :=
   if patch.cleared then []
   else match cache.addresses[patch.address]? with
   | some _ => []
   | none => reachedReadKey ctx parent patch.address cache
 
+/-- A cleared patch contributes no address key. -/
 private theorem preparationReadKey_clear (ctx : ReadContext) (parent : Hash32)
     (patch : OrderedStoragePatch) (cache : ProviderReadCache) (clear : patch.cleared = true) :
     preparationReadKey ctx parent patch cache = [] := by
   simp only [preparationReadKey, clear, ite_true]
 
+/-- An uncleared patch whose address has a recorded root contributes no address key. -/
 private theorem preparationReadKey_recorded (ctx : ReadContext) (parent : Hash32)
     (patch : OrderedStoragePatch) (cache : ProviderReadCache) (clear : patch.cleared = false)
     (root : Hash32) (recorded : cache.addresses[patch.address]? = some root) :
     preparationReadKey ctx parent patch cache = [] := by
   simp only [preparationReadKey, clear, Bool.false_eq_true, ite_false, recorded]
 
+/-- An uncleared patch whose address has no recorded root contributes the key reached by the
+original-account read. -/
 private theorem preparationReadKey_cold (ctx : ReadContext) (parent : Hash32)
     (patch : OrderedStoragePatch) (cache : ProviderReadCache) (clear : patch.cleared = false)
     (unrecorded : cache.addresses[patch.address]? = none) :
@@ -2232,8 +2237,10 @@ private def tracedOrderedStorage (ctx : ReadContext) (parent : Hash32) :
         (roots.insert patch.address root) reached
       (keys ++ tailKeys, result)
 
+/-- Erasing the address keys gives the maintained ordered storage replay. -/
 private theorem tracedOrderedStorage_erases (ctx : ReadContext) (parent : Hash32)
-    (patches : List OrderedStoragePatch) (roots : ComputedStorageRoots) (cache : ProviderReadCache) :
+    (patches : List OrderedStoragePatch) (roots : ComputedStorageRoots)
+    (cache : ProviderReadCache) :
     (tracedOrderedStorage ctx parent patches roots cache).2 =
       (replayOrderedStorage ctx parent patches roots).run cache := by
   induction patches generalizing roots cache with
@@ -2249,7 +2256,8 @@ private theorem tracedOrderedStorage_erases (ctx : ReadContext) (parent : Hash32
 /-- After the storage observations, fresh parent acquisition adds no W3 address key. -/
 private def tracedReplayPreparation (ctx : ReadContext) (parent : Hash32) (diff : BlockDiff)
     (cache : ProviderReadCache) :
-    List ByteArray × (Except PreparationFailure (ComputedStorageRoots × IncrementalMPT) × ProviderReadCache) :=
+    List ByteArray ×
+      (Except PreparationFailure (ComputedStorageRoots × IncrementalMPT) × ProviderReadCache) :=
   let (keys, observed, reached) := tracedOrderedStorage ctx parent
     (materializeStoragePatches diff diff.storageAddressOrder) ∅ cache
   match observed with
@@ -2258,6 +2266,7 @@ private def tracedReplayPreparation (ctx : ReadContext) (parent : Hash32) (diff 
     let acquired := acquireReplayTrie ctx parent
     (keys, ((acquired.map (roots, ·)).mapError (.parentAcquisition parent), reached))
 
+/-- Erasing the address keys gives the maintained replay preparation. -/
 private theorem tracedReplayPreparation_erases (ctx : ReadContext) (parent : Hash32)
     (diff : BlockDiff) (cache : ProviderReadCache) :
     (tracedReplayPreparation ctx parent diff cache).2 =
@@ -2268,8 +2277,9 @@ private theorem tracedReplayPreparation_erases (ctx : ReadContext) (parent : Has
     (materializeStoragePatches diff diff.storageAddressOrder) ∅ cache
   simp only [StateT.run] at erased
   rw [← erased]
-  rcases tracedOrderedStorage ctx parent (materializeStoragePatches diff diff.storageAddressOrder) ∅ cache
-    with ⟨keys, observed, reached⟩
+  rcases tracedOrderedStorage ctx parent
+      (materializeStoragePatches diff diff.storageAddressOrder) ∅ cache with
+    ⟨keys, observed, reached⟩
   cases observed <;> rfl
 
 /-- Collect the W3 address keys reached in preparation and the supplied implicit order.
@@ -2281,7 +2291,8 @@ private def tracedSuppliedRoot (ctx : ReadContext) (parent : Hash32) (diff : Blo
   match prepared with
   | .error problem => (keys, (.error (.preparation problem), reached))
   | .ok (roots, accounts) =>
-    let (implicitKeys, observed, after) := tracedSuppliedImplicit ctx parent roots schedule accounts reached
+    let (implicitKeys, observed, after) :=
+      tracedSuppliedImplicit ctx parent roots schedule accounts reached
     match observed with
     | .error problem => (keys ++ implicitKeys, (.error (.implicitAccount problem), after))
     | .ok changed =>
@@ -2310,8 +2321,15 @@ private theorem tracedSuppliedRoot_erases (ctx : ReadContext) (parent : Hash32) 
       ⟨implicitKeys, observed, after⟩
     cases observed <;> rfl
 
+/-- Control helper: a block diff whose only storage patch writes no slot at `address` and
+clears its storage. -/
 private def clearsOneAddress (address : Address) : BlockDiff :=
-  ⟨∅, [], ∅, [address], ∅, ∅, (∅ : Std.ExtTreeSet Address).insert address⟩
+  ⟨∅, [], (∅ : Std.ExtTreeMap Address (Std.ExtTreeMap Bytes32 U256)).insert address ∅,
+    [address], ∅, ∅, (∅ : Std.ExtTreeSet Address).insert address⟩
+
+/-- Control helper: the same storage patch without the clear. -/
+private def patchesOneAddress (address : Address) : BlockDiff :=
+  { clearsOneAddress address with storageClears := ∅ }
 
 #guard
   let consts := HashConsts.query (m := Id)
@@ -2334,8 +2352,25 @@ private def clearsOneAddress (address : Address) : BlockDiff :=
   let address := Address.ofNat 23
   let cache := ProviderReadCache.empty
   match tracedSuppliedRoot ctx missing (clearsOneAddress address) [address] cache with
-  | ([], (.error (.preparation (.parentAcquisition requested (.missing (.node root)))), reached)) =>
+  | ([], (.error (.preparation (.parentAcquisition requested (.missing (.node root)))),
+      reached)) =>
     requested == missing && root == missing && reached.addresses.isEmpty && reached.tries.isEmpty
   | _ => false
+
+#guard
+  let consts := HashConsts.query (m := Id)
+  let ctx : ReadContext := ⟨consts, ⟨∅⟩⟩
+  let address := Address.ofNat 23
+  let recorded : ProviderReadCache :=
+    ⟨(∅ : AddressRoots).insert address consts.emptyTrieRoot, ∅⟩
+  let cold := tracedReplayPreparation ctx consts.emptyTrieRoot (patchesOneAddress address)
+    ProviderReadCache.empty
+  let warm := tracedReplayPreparation ctx consts.emptyTrieRoot (patchesOneAddress address) recorded
+  match cold, warm with
+  | ([key], (.ok _, afterCold)), ([], (.ok _, afterWarm)) =>
+    key == address.toBytes.toByteArray &&
+      afterCold.addresses[address]? == some consts.emptyTrieRoot &&
+      afterWarm.addresses[address]? == some consts.emptyTrieRoot
+  | _, _ => false
 
 end STFSpec.StateWitness.WitnessBackend

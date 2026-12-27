@@ -159,10 +159,13 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
   or the exact typed missing-code hash and leaves the query trace unchanged.
 - **`core` `#guard` cases:** a malformed storage trie never accessed (accepted); a malformed account-trie node off every path (rejected, even for a block that reads no account before root computation); a storage read of an account without storage (no decode); account-trie delete whose collapse needs a stub sibling, with the insertion ordered before and after it (W8 step 4); a pure storage clear of an untouched-account address (step 3); `getAccount?` failure surfacing first in `getStorage`; missing code; history condition: a root computation whose `accountChanges` address was never looked up (EELS uses `EMPTY_TRIE_ROOT`; documents why W7's precondition matters).
 - **F7 comparisons (W8).** For matching schedules, record the reached preparation and the process's filtered step-3 order. Compare the exact first reached typed result at the corresponding stage and the ordered address-key projection after successful original W3 read-trie acquisition. Retain the full traces. For differing complete schedules, use the complete root or guest O4 outcome as the comparison on the stated reached domain.
-- **W8 preparation and root observation.** A clear-only patch skips the
-  original-account read during preparation. Its supplied implicit address
+- **W8 preparation and root observation.** A cleared storage patch with no
+  slot writes skips the original-account read during preparation and
+  leaves the address table empty. Its supplied implicit address
   contributes one complete key, and the empty parent root is returned.
-  A missing parent stops during fresh acquisition and retains empty
+  The same patch without the clear reads the account once and records the
+  empty root. On a cache that already records that root it contributes no
+  key. A missing parent stops during fresh acquisition and retains empty
   observations and read tables.
 - **W8 address observation.** A control reads two absent accounts in their supplied order, compares both complete address keys and checks both recorded empty roots. A missing original parent stops at the first address before any key and keeps both initially empty tables.
 - **Differential:** against `EthStateFull` on complete witnesses (identical roots); against EELS `WitnessState` on random pruned witnesses (bug-finding).
