@@ -183,15 +183,19 @@ private def controlDecodeG1 (wire : FixedBytes 48) : Except KzgError Nat :=
   | .ok (c, pointZ, pointY, p) => (c, pointZ.toNat, pointY.toNat, p) == (2, 5, 11, 17)
   | _ => false
 
-/-- A supplied decoder with separate compressed, infinity and subgroup outcomes. -/
+/-- Control helper: a supplied decoder with separate compressed, infinity and subgroup
+outcomes. -/
 private def controlPoint (wire : FixedBytes 48) : Except CompressError Nat :=
   match wire.toNat with
   | 0 => .error .noCFlag
   | value => .ok value
 
+/-- Control helper: admission with infinity `99`, decoded infinity `1` and subgroup members
+above `2`. -/
 private def controlValidateG1 : FixedBytes 48 → Except KzgError Nat :=
   validateKzgG1With 99 controlPoint (· == 1) (· > 2)
 
+/-- Control helper: the canonical 48-byte infinity encoding `0xc0 ‖ 0⁴⁷`. -/
 private def controlInfinityWord : FixedBytes 48 := FixedBytes.ofNat (0xc0 * 256 ^ (47 : Nat))
 
 #guard

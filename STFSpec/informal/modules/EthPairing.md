@@ -156,7 +156,9 @@ exposes no operation from it. `EthField` owns the untyped decode
 `PrimeFieldRef.ofBytesBE?` on a `ByteArray` (`EthField` §3). This module
 supplies the typed 32-byte adapter. It applies the same admission,
 `PrimeFieldRef.ofNat?`, to the value of the word and maps `none` to
-`fieldElementTooLarge`. On an exact 48-byte word, `validateKzgG1With` accepts the canonical infinity directly. The finite path invokes the supplied Curve decoder once.
+`fieldElementTooLarge`. On an exact 48-byte word, `validateKzgG1With`
+accepts the canonical infinity directly. The finite path invokes the
+supplied Curve decoder once.
 
 | Source | Lean declaration | Complete local behavior |
 |---|---|---|
