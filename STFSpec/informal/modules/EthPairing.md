@@ -64,7 +64,7 @@ pairing).
 2. validate the commitment (`bytes_to_kzg_commitment`, `:88–93`), then `z` and `y`
    (`bytes_to_bls_field`, `:96–104`), then the proof (`:107–112`). `EthField` owns the untyped
    decode `PrimeFieldRef.ofBytesBE?`, and EthPairing supplies the private 32-byte KZG adapter
-   (§3, "Supplied private KZG scalar reference"). Argument evaluation order is commitment, z,
+   (§3, "Supplied private KZG input reference"). Argument evaluation order is commitment, z,
    y, proof, and **all failures are `AssertionError`s**, which the caller maps to one error
    (`point_evaluation.py:59–62`), so the order is unobservable;
 3. compute (`verify_kzg_proof_impl`, `:152–176`)
@@ -107,7 +107,7 @@ where EELS raises, `.ok false` where the pairing check fails.
 | `crypto/kzg.py::BYTES_PER_PROOF` | 56 | `Kzg.bytesPerProof : Nat` | Supplied, 48 bytes |
 | `crypto/kzg.py::G1_POINT_AT_INFINITY` | 58 | `Kzg.g1PointAtInfinity : ByteArray` | Supplied, `0xc0 ‖ 0⁴⁷` |
 | `crypto/kzg.py::KZG_SETUP_G2_MONOMIAL_1` | 62, 164 | `Kzg.setupG2Monomial1Bytes`, private `tauReference` and `tauReference_certificate` | R7 supplies the bytes and reference certificate. Public `Kzg.tauG2 : Bls12381.G2Proj` remains planned. |
-| `crypto/kzg.py::validate_kzg_g1` | 77 | `Kzg.validateKzgG1 : ByteArray → Except KzgError Bls12381.G1Proj` | R6 |
+| `crypto/kzg.py::validate_kzg_g1` | 77–85 | Private `validateKzgG1With` for fixed-width input | R6 supplies admission with a caller-provided decoder and finite subgroup checks. The public validator waits for the selected Curve provider. |
 | `crypto/kzg.py::bytes_to_kzg_commitment` | 88 | `Kzg.bytesToKzgCommitment` | |
 | `crypto/kzg.py::bytes_to_kzg_proof` | 107 | `Kzg.bytesToKzgProof` | |
 | `crypto/kzg.py::pairing_check` | 115 | `Bls12381.pairingCheckMiller : (G1Proj × G2Proj) → (G1Proj × G2Proj) → Bool` | one final exponentiation |
@@ -147,7 +147,7 @@ EthPrecompiles owns `VERSIONED_HASH_VERSION_KZG` (`:54`) in `STFSpec.Precompiles
 - `py_ecc.bls.G2ProofOfPossession.KeyValidate`, `g2_primitives.{pubkey_to_G1, signature_to_G2}`
   (via `EthCurve` R9).
 
-### Supplied private KZG scalar reference
+### Supplied private KZG input reference
 
 `Pairing/Internal/KzgScalarReference.lean` implements the R5 scalar step on
 exact 32-byte words and the ordered preparation of the four KZG inputs with a
@@ -156,11 +156,12 @@ exposes no operation from it. `EthField` owns the untyped decode
 `PrimeFieldRef.ofBytesBE?` on a `ByteArray` (`EthField` §3). This module
 supplies the typed 32-byte adapter. It applies the same admission,
 `PrimeFieldRef.ofNat?`, to the value of the word and maps `none` to
-`fieldElementTooLarge`.
+`fieldElementTooLarge`. On an exact 48-byte word, `validateKzgG1With` accepts the canonical infinity directly. The finite path invokes the supplied Curve decoder once.
 
 | Source | Lean declaration | Complete local behavior |
 |---|---|---|
 | `crypto/kzg.py:96–104` | `bytesToBlsField` | Read the word as an unsigned big-endian value. Accept a value below r as the scalar with that value, and return `fieldElementTooLarge` otherwise. `bytesToBlsField_eq_ok_iff` states this condition. |
+| `crypto/kzg.py:77–85` | Private `validateKzgG1With` | Accept the exact canonical infinity. Otherwise retain a reached Curve decoding diagnostic, reject decoded infinity or a failed subgroup check, or return the exact decoded point. The success law distinguishes the two admitted cases. |
 | `crypto/kzg.py:139–149` | Private `prepareKzgInputs` | With the G1 decoder supplied and the four widths carried by their inputs, validate the commitment, z, y and the proof in that order. `prepareKzgInputs_eq` gives the first reached failure or the four decoded values. |
 
 ## 4. Tests
@@ -192,6 +193,9 @@ supplies the typed 32-byte adapter. It applies the same admission,
     after both scalars succeed, and all four decoded values on success.
   - G1 wire constants (R6): `KzgG1ConstantsControls` checks both prescribed widths and
     the complete 48-byte infinity encoding through the public facade;
+  - private G1 admission (R6): the owner applies its supplied decoder to the ordered inputs.
+    The controls check the exact canonical infinity, first compression or scalar failure,
+    decoded noncanonical infinity and a reached subgroup rejection.
   - fixed setup bytes (R7): `KzgSetupBytesControls` checks the exact width and all pinned bytes
     through the public facade;
   - fixed setup reference point (R7): an out-of-tree focused control compares all 96
@@ -387,9 +391,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   it to z and y in source order, after the supplied commitment decoder and
   before the proof decoder. The concrete G1 decoder (R6) and the concrete
   carrier remain open.
-- **KZG G1 validation (R6).** The two wire widths, canonical infinity bytes
-  and validation diagnostic carrier are supplied. The validators, decoded
-  commitment and proof types, and caller checks remain open.
+- **KZG G1 validation (R6).** The private fixed-width admission action, its
+  success law and supplied-decoder controls are available (§§3–4). The public
+  validator, selected Curve provider, decoded commitment and proof types, and
+  concrete verifier wiring remain open.
 - **Setup certificate and assumptions** (R7, Q42). The private reference certificate is
   supplied. The complete pinned-decoder comparison is out of tree. The repository does not
   commit it. Prove ordinate uniqueness in the corresponding quadratic field model. Materialize

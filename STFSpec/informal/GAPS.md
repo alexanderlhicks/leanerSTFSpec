@@ -351,9 +351,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   it to z and y in source order, after the supplied commitment decoder and
   before the proof decoder. The concrete G1 decoder (R6) and the concrete
   carrier remain open.
-- **KZG G1 validation (R6).** The two wire widths, canonical infinity bytes
-  and validation diagnostic carrier are supplied. The validators, decoded
-  commitment and proof types, and caller checks remain open.
+- **KZG G1 validation (R6).** The private fixed-width admission action, its
+  success law and supplied-decoder controls are available (§§3–4). The public
+  validator, selected Curve provider, decoded commitment and proof types, and
+  concrete verifier wiring remain open.
 - **Setup certificate and assumptions** (R7, Q42). The private reference certificate is
   supplied. The complete pinned-decoder comparison is out of tree. The repository does not
   commit it. Prove ordinate uniqueness in the corresponding quadratic field model. Materialize
