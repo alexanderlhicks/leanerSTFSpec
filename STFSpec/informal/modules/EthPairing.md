@@ -128,8 +128,8 @@ The supplied `Kzg.setupG2Monomial1Bytes : ByteArray` is a closed constant in
 [`KzgSetup.lean`](../../Pairing/KzgSetup.lean). It gives all 96 pinned bytes in source order.
 The operation takes no inputs, has no effects and cannot fail. The `KzgSetupBytesControls`
 width and complete literal guards discharge the byte contract in R7. The same module stores
-the six canonical coefficients in a private `Proj (Fp2 (PrimeFieldRef Bls12381.q))`.
-The proof-only reference certificate is in §7.
+the six canonical coefficients in the executable private
+`tauReference : Proj (Fp2 (PrimeFieldRef Bls12381.q))`. The reference certificate is in §7.
 
 The KZG items owned elsewhere: the versioned-hash items (need SHA-256) are in `EthPrecompiles`;
 the scalar-field items are in `EthField`; the point-type aliases are in `EthCurve`.
@@ -194,9 +194,10 @@ supplies the typed 32-byte adapter. It applies the same admission,
     the complete 48-byte infinity encoding through the public facade;
   - fixed setup bytes (R7): `KzgSetupBytesControls` checks the exact width and all pinned bytes
     through the public facade;
-  - fixed setup reference point (R7): an out-of-tree focused control compares all 96
-    recompressed bytes and all six canonical projective coefficients with the EELS setup
-    decoder at `59c1473d`. The repository does not commit this control. The committed private
+  - fixed setup reference point (R7): the owner guard executes `tauReference` and checks
+    its six canonical coefficients, real part first, against the literal values. An
+    out-of-tree control compares these values and all 96 recompressed bytes with the pinned
+    setup decoder at `59c1473d`. The repository does not commit this control. The private
     certificate checks the recompression and the finite, curve and order conditions on the
     reference point. The selected-carrier comparison remains open;
   - adversarial: KZG commitment/proof that is on the curve but outside G1; non-canonical infinity

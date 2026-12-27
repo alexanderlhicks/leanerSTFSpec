@@ -27,11 +27,11 @@ def setupG2Monomial1Bytes : ByteArray :=
 open STFSpec.Base STFSpec.Curve STFSpec.Field
 
 /-- The BLS12-381 base field modulus, with no square-root exponent. -/
-private noncomputable local instance : FieldModulus Bls12381.q := ⟨by decide, none⟩
+private local instance : FieldModulus Bls12381.q := ⟨by decide, none⟩
 /-- The reference BLS12-381 base field. -/
 private abbrev Fq := PrimeFieldRef Bls12381.q
 /-- The quadratic extension uses `i ^ 2 = -1`. -/
-private noncomputable local instance : QuadNonResidue Fq := ⟨-PrimeFieldRef.one⟩
+private local instance : QuadNonResidue Fq := ⟨-PrimeFieldRef.one⟩
 /-- The reference quadratic extension field of the G2 coordinates. -/
 private abbrev Fq2 := Fp2 Fq
 
@@ -60,12 +60,12 @@ private noncomputable def g2Curve : Weierstrass Fq2 :=
   ⟨0, ⟨PrimeFieldRef.ofNat 4, PrimeFieldRef.ofNat 4⟩⟩
 
 /-- The base field element of a canonical value below `Bls12381.q`. -/
-private noncomputable def canonicalCoefficient (value : Nat) (fits : value < Bls12381.q) : Fq :=
+private def canonicalCoefficient (value : Nat) (fits : value < Bls12381.q) : Fq :=
   (PrimeFieldRef.ofNat? value).get (by simp [PrimeFieldRef.ofNat?, fits])
 
 /-- The pinned setup point in reference coordinates, with each real coefficient first.
 EELS `src/ethereum/crypto/kzg.py:62,164` at the pin. -/
-private noncomputable def tauReference : Proj Fq2 where
+private def tauReference : Proj Fq2 where
   x :=
     ⟨canonicalCoefficient
        0x185cbfee53492714734429b7b38608e23926c911cceceac9a36851477ba4c60b087041de621000edc98edada20c1def2
@@ -196,5 +196,18 @@ private theorem tauReference_certificate : FixedSetupCertificate where
   recompression := by
     apply Bytes.ext
     decide
+
+-- Execute the fixed reference and compare all six coefficients in source order.
+#guard
+  let point := tauReference
+  #[point.x.c0.toNat, point.x.c1.toNat, point.y.c0.toNat, point.y.c1.toNat,
+    point.z.c0.toNat, point.z.c1.toNat] ==
+    #[
+      0x185cbfee53492714734429b7b38608e23926c911cceceac9a36851477ba4c60b087041de621000edc98edada20c1def2,
+      0x15bfd7dd8cdeb128843bc287230af38926187075cbfbefa81009a2ce615ac53d2914e5870cb452d2afaaab24f3499f72,
+      0x14353bdb96b626dd7d5ee8599d1fca2131569490e28de18e82451a496a9c9794ce26d105941f383ee689bfbbb832a99,
+      0x1666c54b0a32529503432fcae0181b4bef79de09fc63671fda5ed1ba9bfa07899495346f3d7ac9cd23048ef30d0a154f,
+      0x1,
+      0x0]
 
 end STFSpec.Pairing.Kzg
