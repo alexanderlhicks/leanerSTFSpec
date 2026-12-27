@@ -16,6 +16,7 @@ import STFSpec.State.Code
 import STFSpec.State.EtherUpdates
 import STFSpec.State.Incorporation
 import STFSpec.State.TransactionInitialization
+import STFSpec.Vm.Core.BlockGasCapacity
 import STFSpec.Vm.Core.Environments
 import STFSpec.Vm.Core.World
 import STFSpec.Vm.Runner.Output
@@ -1078,5 +1079,134 @@ private theorem finishStaticAdmission_ok {m : Type → Type} [Monad m]
       have same := Except.ok.inj result
       cases same
       exact ⟨rfl, rfl⟩
+
+private theorem acceptedBlobCount {m : Type → Type} [Monad m] (cfg : BlockConfig m) (tx : BlobTransaction)
+    (sender : Address) (cost : IntrinsicGasCost)
+    (accepted : validateTransaction cfg (.blob tx) sender = .ok cost) :
+    tx.blobVersionedHashes.size ≤ cfg.tx.blobCountLimit := by
+  apply Nat.le_of_not_gt
+  intro exceeds
+  rw [validateTransaction_eq] at accepted
+  by_cases nonce : 2 ^ 64 - 1 ≤ tx.nonce.toNat
+  · simp [nonce, Bind.bind, Except.bind] at accepted
+  by_cases gas : cfg.gas.txMaxTotalGasLimit < tx.gas
+  · simp [nonce, gas, Bind.bind, Except.bind] at accepted
+  by_cases fee : tx.maxFeePerGas < tx.maxPriorityFeePerGas
+  · simp [nonce, gas, fee, Bind.bind, Except.bind] at accepted
+    change (Except.error .priorityFeeGreaterThanMaxFee : Except TxError IntrinsicGasCost) = .ok cost at accepted
+    cases accepted
+  have nonempty : tx.blobVersionedHashes.size ≠ 0 := by omega
+  simp [nonce, gas, fee, nonempty, exceeds, Bind.bind, Except.bind] at accepted
+  change (Except.error .blobCountExceeded : Except TxError IntrinsicGasCost) = .ok cost at accepted
+  cases accepted
+
+private abbrev admittedBlobGasWord (perBlob : U64) (count : Nat) : U64 := U64.ofNat (perBlob.toNat * count)
+
+private theorem admittedBlobGas_eq_checked (perBlob : U64) (count : Nat)
+    (countFits : count < 2 ^ 64) (productFits : perBlob.toNat * count < 2 ^ 64) :
+    (U64.ofNat? count).bind (U64.checkedMul perBlob) = some (admittedBlobGasWord perBlob count) := by
+  have countValue := U64.toNat_ofNat_of_lt countFits
+  have countOk := (U64.ofNat?_eq_some_iff _ _).mpr ⟨countFits, countValue⟩
+  have productOk : U64.checkedMul perBlob (U64.ofNat count) = some (admittedBlobGasWord perBlob count) := by
+    apply (U64.checkedMul_eq_some_iff _ _ _).mpr
+    rw [countValue]
+    exact ⟨productFits, U64.toNat_ofNat_of_lt productFits⟩
+  rw [countOk]
+  exact productOk
+
+private theorem admittedBlobGas_of_accepted {m : Type → Type} [Monad m] (cfg : BlockConfig m)
+    (tx : BlobTransaction) (sender : Address) (cost : IntrinsicGasCost)
+    (accepted : validateTransaction cfg (.blob tx) sender = .ok cost)
+    (countLimitFits : cfg.tx.blobCountLimit < 2 ^ 64)
+    (productLimitFits : cfg.gas.perBlob.toNat * cfg.tx.blobCountLimit < 2 ^ 64) :
+    let count := tx.blobVersionedHashes.size
+    let blob := admittedBlobGasWord cfg.gas.perBlob count
+    (U64.ofNat? count).bind (U64.checkedMul cfg.gas.perBlob) = some blob ∧
+      blob.toNat = cfg.gas.perBlob.toNat * count := by
+  dsimp only
+  have count := acceptedBlobCount cfg tx sender cost accepted
+  have product := Nat.lt_of_le_of_lt (Nat.mul_le_mul_left cfg.gas.perBlob.toNat count) productLimitFits
+  exact ⟨admittedBlobGas_eq_checked _ _ (Nat.lt_of_le_of_lt count countLimitFits) product,
+    U64.toNat_ofNat_of_lt product⟩
+
+private def BlobRequestFits {m : Type → Type} [Monad m] (cfg : BlockConfig m) : Transaction → Prop
+  | .blob _ => cfg.tx.blobCountLimit < 2 ^ 64 ∧ cfg.gas.perBlob.toNat * cfg.tx.blobCountLimit < 2 ^ 64
+  | _ => True
+
+private def CheckedBlobRequest {m : Type → Type} [Monad m] (cfg : BlockConfig m) (gas : U64) : Transaction → Prop
+  | .blob tx => (U64.ofNat? tx.blobVersionedHashes.size).bind (U64.checkedMul cfg.gas.perBlob) = some gas
+  | _ => gas = U64.zero
+
+/-- Compute the reached execution and blob requests. The static blob-count
+guard and the caller's schedule bounds certify the two U64 operations. -/
+private def admittedGasRequests {m : Type → Type} [Monad m] (cfg : BlockConfig m) :
+    (tx : Transaction) → AcceptedIntrinsic cfg tx → BlobRequestFits cfg tx →
+      Nat × {gas : U64 // CheckedBlobRequest cfg gas tx}
+  | .legacy tx, _, _ => (tx.gas, ⟨U64.zero, rfl⟩)
+  | .accessList tx, _, _ => (tx.gas, ⟨U64.zero, rfl⟩)
+  | .feeMarket tx, _, _ => (tx.gas, ⟨U64.zero, rfl⟩)
+  | .setCode tx, _, _ => (tx.gas, ⟨U64.zero, rfl⟩)
+  | .blob tx, admitted, fits =>
+    (tx.gas, ⟨admittedBlobGasWord cfg.gas.perBlob tx.blobVersionedHashes.size,
+      (admittedBlobGas_of_accepted cfg tx admitted.sender admitted.cost admitted.admitted fits.1 fits.2).1⟩)
+
+private def capacityErrorAt (index : Nat) : CapacityError → BlockError
+  | .executionLimit => .invalidTransaction index (.gasUsedExceedsLimit .execution)
+  | .stateLimit => .invalidTransaction index (.gasUsedExceedsLimit .state)
+  | .blobLimit => .invalidTransaction index .blobGasLimitExceeded
+
+private def currentBlockGas (output : BlockOutput) : BlockGasCounters :=
+  ⟨output.blockGasUsed, output.blockStateGasUsed, output.blobGasUsed⟩
+
+/-- Run the reached capacity check before observing the sender account.
+EELS `src/ethereum/forks/amsterdam/fork.py:542–546` at the pin. -/
+private def checkCapacityThenRead {m : Type → Type} [Monad m]
+    (cfg : BlockConfig m) (blobMaximum : U64) (env : BlockEnvironment) (output : BlockOutput)
+    (tx : Transaction) (index : Nat) (admitted : AcceptedIntrinsic cfg tx) (started : TxState m)
+    (width : BlobRequestFits cfg tx) (executionFits : output.blockGasUsed ≤ env.blockGasLimit)
+    (stateFits : output.blockStateGasUsed ≤ env.blockGasLimit)
+    (blobFits : output.blobGasUsed.toNat ≤ blobMaximum.toNat) :
+    m (Except BlockError (U64 × Account × TxState m)) := do
+  let (execution, blobs) := admittedGasRequests cfg tx admitted width
+  match checkBlockGasCapacity cfg.gas blobMaximum env (currentBlockGas output) execution blobs.val
+      executionFits stateFits blobFits with
+  | .error problem => pure (.error (capacityErrorAt index problem))
+  | .ok () =>
+    match ← ((getAccount admitted.sender).run started).run with
+    | .error problem => pure (.error (BlockError.ofStateError problem))
+    | .ok (account, reached) => pure (.ok (blobs.val, account, reached))
+
+private theorem checkCapacityThenRead_reject {m : Type → Type} [Monad m]
+    (cfg : BlockConfig m) (blobMaximum : U64) (env : BlockEnvironment) (output : BlockOutput)
+    (tx : Transaction) (index : Nat) (admitted : AcceptedIntrinsic cfg tx) (started : TxState m)
+    (width : BlobRequestFits cfg tx) (executionFits : output.blockGasUsed ≤ env.blockGasLimit)
+    (stateFits : output.blockStateGasUsed ≤ env.blockGasLimit)
+    (blobFits : output.blobGasUsed.toNat ≤ blobMaximum.toNat) (fault : CapacityError)
+    (rejected : let requested := admittedGasRequests cfg tx admitted width
+      checkBlockGasCapacity cfg.gas blobMaximum env (currentBlockGas output) requested.1 requested.2.val
+        executionFits stateFits blobFits = .error fault) :
+    checkCapacityThenRead cfg blobMaximum env output tx index admitted started width executionFits stateFits blobFits =
+      pure (.error (capacityErrorAt index fault)) := by
+  unfold checkCapacityThenRead
+  dsimp only at rejected ⊢
+  rw [rejected]
+
+private theorem checkCapacityThenRead_accepted {m : Type → Type} [Monad m]
+    (cfg : BlockConfig m) (blobMaximum : U64) (env : BlockEnvironment) (output : BlockOutput)
+    (tx : Transaction) (index : Nat) (admitted : AcceptedIntrinsic cfg tx) (started : TxState m)
+    (width : BlobRequestFits cfg tx) (executionFits : output.blockGasUsed ≤ env.blockGasLimit)
+    (stateFits : output.blockStateGasUsed ≤ env.blockGasLimit)
+    (blobFits : output.blobGasUsed.toNat ≤ blobMaximum.toNat)
+    (accepted : let requested := admittedGasRequests cfg tx admitted width
+      checkBlockGasCapacity cfg.gas blobMaximum env (currentBlockGas output) requested.1 requested.2.val
+        executionFits stateFits blobFits = .ok ()) :
+    checkCapacityThenRead cfg blobMaximum env output tx index admitted started width executionFits stateFits blobFits =
+      (do
+        match ← ((getAccount admitted.sender).run started).run with
+        | .error problem => pure (.error (BlockError.ofStateError problem))
+        | .ok (account, reached) => pure (.ok ((admittedGasRequests cfg tx admitted width).2.val, account, reached))) := by
+  unfold checkCapacityThenRead
+  dsimp only at accepted ⊢
+  rw [accepted]
 
 end STFSpec.Block

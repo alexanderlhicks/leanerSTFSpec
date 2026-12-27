@@ -837,7 +837,7 @@ The guest caller needs the field transport proofs in EthVmCore R-EXC-2.
 | Raw block accumulator | EELS `src/ethereum/forks/amsterdam/fork.py:301–321,813–852` at `59c1473d`. `BlockAcc` in `STFSpec/Block/BlockAcc.lean` carries the three body values explicitly. | `BlockAccControls.lean` checks the entire product through the Block facade for an arbitrary type constructor. |
 | Transaction envelope | EELS `src/ethereum/forks/amsterdam/transactions.py:535–554` at `59c1473d`. `encodeTransaction` in `STFSpec/Block/TransactionEnvelope.lean`. | `TransactionEnvelopeControls.lean` and EthBlock §4 check complete legacy payloads and every typed envelope byte. Section 7 retains whole-item Q47 for source wire agreement. |
 | Indexed transaction entry | EELS `src/ethereum/forks/amsterdam/fork.py:1034–1049` and `src/ethereum/forks/amsterdam/transactions.py:860–875` at `59c1473d`. Private `prepareIndexedTransaction` and `prepareIndexedReceiptTransaction` in `STFSpec/Block/ApplyBody.lean`. | EthBlock §§3–4 and 7 give complete raw and certificate-erasure equations, whole receipt-array preservation, and 18 out-of-tree comparisons of positional keys, complete wires, index and chain-ID result. The private indexed scan carries dense transaction positions through registration and the supplied paid continuation. Its erasure preserves the prelude, decode order and reached result. The production continuation to R-CT remains open. |
-| Registered static admission | EELS `src/ethereum/forks/amsterdam/fork.py:538–540` at `59c1473d`. Private `beginTransactionAdmission` and `finishStaticAdmission` in `STFSpec/Block/ApplyBody.lean`. | EthBlock §§3 and 7 give the whole-action equation `beginTransactionAdmission_eq` and the success projection `finishStaticAdmission_ok`. The supplied recovery consumes the R-PT chain-ID proof, a static rejection carries the transaction index, and `AcceptedIntrinsic` carries the exact validation result. Production recovery, the capacity check and the remaining R-CT steps remain open. |
+| Registered static admission | EELS `src/ethereum/forks/amsterdam/fork.py:538–540` at `59c1473d`. Private `beginTransactionAdmission` and `finishStaticAdmission` in `STFSpec/Block/ApplyBody.lean`. | EthBlock §§3 and 7 give the whole-action equation `beginTransactionAdmission_eq` and the success projection `finishStaticAdmission_ok`. The supplied recovery consumes the R-PT chain-ID proof, a static rejection carries the transaction index, and `AcceptedIntrinsic` carries the exact validation result. Production recovery and the later R-CT caller obligations remain open. |
 | Header forward RLP | EELS `blocks.py:72–270` (Amsterdam) and `blocks.py:71–247` (bpo5) at `59c1473d`. The three dictionaries in `STFSpec/Block/HeaderRlp.lean`. | EthBlock §4 records the 133 interpreted mathematical cases and 12 native and interpreted complete-wire observations on six source-admitted typed inputs. The existing header parser checks every expected byte. `header_forward_rlp_source.py --eels EELS --check` rebuilds the vectors file from the pinned source in memory and compares it byte for byte with the committed file. The Q141 typed readers are supplied (EthBlock §§3, 5 and 7). General source and host correspondence remain open. |
 | Block chain history | EELS `fork.py:155–163,188–225` at `59c1473d`. `BlockChain` and `getLast256BlockHashes` in `STFSpec/Block/BlockChain.lean`. | `BlockChainControls.lean` and EthBlock §4 check record readback, the complete result and each query for empty and bounded suffixes, including a recorded oracle failure. |
 | Raw chain context | EELS `fork.py:138–150` at `59c1473d`. `ChainContext` in `STFSpec/Block/ChainContext.lean`. | `ChainContextControls.lean` and EthBlock §4 check complete independent fields and both parent variants. |
@@ -1071,10 +1071,11 @@ EthVmCore §§3–5 and 7 supply the Q110 gas-capacity helper and complete
 law on the three subtraction bounds. Private controls check the capped
 execution request, full state and blob requests, comparison priority,
 exact fits and unused policy fields. Source evidence checks the three
-earlier subtractions (EthVmCore §4). The R-CT caller needs the actual
-counter-transition proofs, B8 maximum transport, ordered sender read
-and indexed failure mapping (EthBlock §§2.5/2.12). Caller composition
-remains open.
+earlier subtractions (EthVmCore §4). The private R-CT caller carries the
+admitted blob request, supplied maximum and counter bounds into the
+capacity check. Its equations give the indexed failure and the first
+sender read after success (EthBlock §§2.5 and 7). The actual counter
+transitions and B8 maximum transport remain open.
 
 EthBlock §§3–5 and 7 supply the raw `IntrinsicGasCost` carrier through the
 Block facade. Private clients check exact construction, both projections and
