@@ -570,8 +570,10 @@ The historical storage baseline repeats work that the source shares by root
   cache, whether replay succeeds or fails. `orderedExplicitRootAfterImplicit`
   gives the same storage-root selection before and after implicit replay at
   each listed explicit write. Its premise is that every address in the
-  implicit order has no explicit account change. EELS records roots by
-  address and uses the table as a fallback during explicit replay
+  implicit order has no explicit account change. In EELS the premise holds
+  by construction, because the implicit loop skips each address in
+  `account_changes` (line 182). EELS records roots by address and uses the
+  table as a fallback during explicit replay
   (`src/ethereum/forks/amsterdam/witness_state.py:102–110,180–200` at `59c1473d`).
 - [C] **Order laws.** Prove the reached F7 comparison for step 3 under W8 and establish step-1 independence. Slot iteration uses the diff's stored order within the nonzero and zero groups.
 
