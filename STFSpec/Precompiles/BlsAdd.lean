@@ -1887,6 +1887,32 @@ private theorem pairingWireMeterOk {R : Type} (initial : R)
   · rw [pairingWireWith, preparePairing_wrongWidth _ _ _ _ width]
     trivial
 
+/-- The configured pairing wire result with the meter certificate for its entry. -/
+private def certifiedBlsPairingResult {R : Type} (cfg : VmConfig) (initial : R)
+    (step : R → Proj Fq → Proj Fq2 → R) (isOne : R → Bool) (data : Bytes) (entry : GasMeter) :
+    {result : PrecompileResult // MeterOk entry result} :=
+  ⟨pairingWireConfigured cfg initial step isOne data entry,
+    pairingWireMeterOk initial step isOne cfg.costs.blsPairingBase cfg.costs.blsPairingPerPair data entry⟩
+
+/-- Use the configured pairing wire result as a certified precompile action. -/
+private def certifiedBlsPairingAction {m : Type → Type} [Monad m] {R : Type} (cfg : VmConfig)
+    (initial : R) (step : R → Proj Fq → Proj Fq2 → R) (isOne : R → Bool) : PrecompileFn m :=
+  fun data entry ↦ Subtype.val <$> (pure (certifiedBlsPairingResult cfg initial step isOne data entry) : m _)
+
+/-- The action factors through the shared meter predicate for every supplied monad. -/
+private theorem certifiedBlsPairingSatisfies {m : Type → Type} [Monad m] {R : Type} (cfg : VmConfig)
+    (initial : R) (step : R → Proj Fq → Proj Fq2 → R) (isOne : R → Bool) (data : Bytes) (entry : GasMeter) :
+    SatisfiesM (MeterOk entry) (certifiedBlsPairingAction (m := m) cfg initial step isOne data entry) :=
+  ⟨pure (certifiedBlsPairingResult cfg initial step isOne data entry), rfl⟩
+
+/-- In a lawful monad the action returns the exact configured result. -/
+private theorem certifiedBlsPairingAction_eq_pure {m : Type → Type} [Monad m] [LawfulMonad m] {R : Type}
+    (cfg : VmConfig) (initial : R) (step : R → Proj Fq → Proj Fq2 → R) (isOne : R → Bool)
+    (data : Bytes) (entry : GasMeter) :
+    certifiedBlsPairingAction (m := m) cfg initial step isOne data entry =
+      pure (pairingWireConfigured cfg initial step isOne data entry) := by
+  simp only [certifiedBlsPairingAction, map_pure, certifiedBlsPairingResult]
+
 /-- A guard meter with `gas` execution gas and distinct marker values in the other five
 fields. -/
 private def pairingTestEntry (gas : Nat) : GasMeter := ⟨gas, 13, 17, -19, 23, 29⟩
