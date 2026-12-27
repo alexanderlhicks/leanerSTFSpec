@@ -2035,8 +2035,12 @@ an outcome as input, makes no queries and selects no validation phase.
 - [T] **L-root**: prove that the reached request-root computation covers
   admitted decoded values and discharges both source failure sites at
   `stateless.py:216`. The local `Rootable` proof supplies the Lean SSZ
-  call's domain. O2 source-host correspondence and resource obligations
-  remain open. DECISIONS §3 O2 governs a constructor if the proof fails.
+  call's domain. The private `accepted_request_progressiveBounds` also
+  derives the strict `2 ^ 32` bound for each of the eight request counts,
+  each transaction byte length and the BAL byte length from the later
+  witness start in the admitted input. O2 source-host correspondence
+  and resource obligations remain open. DECISIONS §3 O2 governs a
+  constructor if the proof fails.
 - [T] **L-internal** ([REVIEW §7](../REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks) G7): `∀ input, ∃ out, runStatelessGuestChecked input = .ok out`. Discharged from `EthVmRunner` fuel sufficiency plus the absence of any other `InternalError` source here. Consumers refine the public function through it: `runStatelessGuest input = out ↔ runStatelessGuestChecked input = .ok out`.
 - [R] **L-size**: `(runStatelessGuest input).size = 43`.
 - [R] **L-decode-phase**: if `decodeAdmittedInput wire = .error e`, byte
