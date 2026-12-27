@@ -309,10 +309,17 @@ private theorem runGuestCheckedThrough_empty {m : Type → Type} {α : Type}
     map_pure]
   rfl
 
+/-- Running a state-backed bind runs the continuation from the state that the head reaches. -/
 private theorem guestStateRunBind {σ α β : Type} (head : StateM σ α) (next : α → StateM σ β)
     (start : σ) : (head >>= next).run start =
       let (reply, reached) := head.run start
       (next reply).run reached := rfl
+
+/-- Running a mapped state-backed action maps the reply and keeps the reached state. -/
+private theorem guestStateRunMap {σ β γ : Type} (action : StateM σ β) (f : β → γ)
+    (start : σ) : (f <$> action).run start =
+      let (value, reached) := action.run start
+      (f value, reached) := rfl
 
 /-- A reached preparation rejection has a false validation flag. -/
 private theorem prepareGuestInput_reachedRejected {σ : Type} [KeccakQuery (StateM σ)]
@@ -330,7 +337,8 @@ private theorem prepareGuestInput_reachedRejected {σ : Type} [KeccakQuery (Stat
     rw [decoded] at reaches
     dsimp only at reaches
     rw [guestStateRunBind] at reaches
-    rcases observed : (prepareWitnessContext (m := StateM σ) input.chainId input.witness).run start with
+    rcases observed :
+        (prepareWitnessContext (m := StateM σ) input.chainId input.witness).run start with
       ⟨problem | ⟨context, witness⟩, reached⟩
     · rw [observed] at reaches
       cases reaches
@@ -344,21 +352,22 @@ and chain ID. -/
 private theorem runGuestCheckedThrough_valid_iff {σ α : Type} [KeccakQuery (StateM σ)]
     (execute : ExecutePreparedGuest (StateM σ) α) (wire : ByteArray) (start finish : σ)
     (expected : StatelessValidationResult) (validated : expected.successfulValidation = true) :
-    (runGuestCheckedThrough execute wire).run start = (.ok (serializeStatelessOutput expected), finish) ↔
+    (runGuestCheckedThrough execute wire).run start =
+        (.ok (serializeStatelessOutput expected), finish) ↔
       ∃ (prepared : PreparedGuestInput) (middle : σ) (accepted : α),
         (prepareGuestInput (m := StateM σ) wire).run start = (.ok prepared, middle) ∧
         (execute prepared).run middle = (.ok (.ok accepted), finish) ∧
         expected = (GuestOutcome.valid prepared.root prepared.context.chainId).toResult := by
-  have runMap {β γ : Type} (action : StateM σ β) (f : β → γ) :
-      (f <$> action).run start = (let (value, reached) := action.run start; (f value, reached)) := rfl
-  rw [runGuestCheckedThrough_eq, runMap, classifyGuestThrough_eq, guestStateRunBind]
+  rw [runGuestCheckedThrough_eq, guestStateRunMap, classifyGuestThrough_eq, guestStateRunBind]
   constructor
   · intro observed
-    rcases prepared : (prepareGuestInput (m := StateM σ) wire).run start with ⟨rejected | ready, middle⟩
+    rcases prepared : (prepareGuestInput (m := StateM σ) wire).run start with
+      ⟨rejected | ready, middle⟩
     · rw [prepared] at observed
       change (Except.ok (serializeStatelessOutput rejected.toResult), middle) = _ at observed
       have agrees := serializeStatelessOutput_inj.mp (Except.ok.inj (Prod.mk.inj observed).1)
-      have rejectedFlag := prepareGuestInput_reachedRejected wire start rejected (congrArg Prod.fst prepared)
+      have rejectedFlag :=
+        prepareGuestInput_reachedRejected wire start rejected (congrArg Prod.fst prepared)
       rw [← agrees, rejectedFlag] at validated
       cases validated
     · rw [prepared] at observed
@@ -369,10 +378,11 @@ private theorem runGuestCheckedThrough_valid_iff {σ α : Type} [KeccakQuery (St
         cases observed
       · rw [executed] at observed
         change (Except.ok (serializeStatelessOutput
-          (GuestOutcome.invalid ready.root ready.context.chainId problem).toResult), reached) = _ at observed
+          (GuestOutcome.invalid ready.root ready.context.chainId problem).toResult),
+          reached) = _ at observed
         have agrees := serializeStatelessOutput_inj.mp (Except.ok.inj (Prod.mk.inj observed).1)
-        have rejectedFlag :
-            (GuestOutcome.invalid ready.root ready.context.chainId problem).toResult.successfulValidation = false := rfl
+        have rejectedFlag : StatelessValidationResult.successfulValidation
+            (GuestOutcome.invalid ready.root ready.context.chainId problem).toResult = false := rfl
         rw [← agrees, rejectedFlag] at validated
         cases validated
       · rw [executed] at observed

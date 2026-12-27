@@ -2200,9 +2200,8 @@ an outcome as input, makes no queries and selects no validation phase.
   validation flag is true. It identifies the actual successful preparation,
   reached intermediate state and successful payload result at the final state.
   It recovers the prepared root and chain ID from the complete serialized
-  output. The traced empty-wire
-  control checks the complete 43-byte sentinel and observes no hash query or
-  payload call.
+  output. The traced empty-wire control checks the complete 43-byte sentinel
+  and observes no hash query or payload call.
 - [R] **L-constants** (F20): the local R5 action supplies acquisition and
   preservation through witness preparation. Prove that the actual guest
   preserves one record through the witness backend, both payload-header
