@@ -1892,23 +1892,27 @@ private def certifiedBlsPairingResult {R : Type} (cfg : VmConfig) (initial : R)
     (step : R → Proj Fq → Proj Fq2 → R) (isOne : R → Bool) (data : Bytes) (entry : GasMeter) :
     {result : PrecompileResult // MeterOk entry result} :=
   ⟨pairingWireConfigured cfg initial step isOne data entry,
-    pairingWireMeterOk initial step isOne cfg.costs.blsPairingBase cfg.costs.blsPairingPerPair data entry⟩
+    pairingWireMeterOk initial step isOne cfg.costs.blsPairingBase cfg.costs.blsPairingPerPair
+      data entry⟩
 
 /-- Use the configured pairing wire result as a certified precompile action. -/
 private def certifiedBlsPairingAction {m : Type → Type} [Monad m] {R : Type} (cfg : VmConfig)
     (initial : R) (step : R → Proj Fq → Proj Fq2 → R) (isOne : R → Bool) : PrecompileFn m :=
-  fun data entry ↦ Subtype.val <$> (pure (certifiedBlsPairingResult cfg initial step isOne data entry) : m _)
+  fun data entry ↦
+    Subtype.val <$> (pure (certifiedBlsPairingResult cfg initial step isOne data entry) : m _)
 
 /-- The action factors through the shared meter predicate for every supplied monad. -/
-private theorem certifiedBlsPairingSatisfies {m : Type → Type} [Monad m] {R : Type} (cfg : VmConfig)
-    (initial : R) (step : R → Proj Fq → Proj Fq2 → R) (isOne : R → Bool) (data : Bytes) (entry : GasMeter) :
-    SatisfiesM (MeterOk entry) (certifiedBlsPairingAction (m := m) cfg initial step isOne data entry) :=
+private theorem certifiedBlsPairingSatisfies {m : Type → Type} [Monad m] {R : Type}
+    (cfg : VmConfig) (initial : R) (step : R → Proj Fq → Proj Fq2 → R) (isOne : R → Bool)
+    (data : Bytes) (entry : GasMeter) :
+    SatisfiesM (MeterOk entry)
+      (certifiedBlsPairingAction (m := m) cfg initial step isOne data entry) :=
   ⟨pure (certifiedBlsPairingResult cfg initial step isOne data entry), rfl⟩
 
 /-- In a lawful monad the action returns the exact configured result. -/
-private theorem certifiedBlsPairingAction_eq_pure {m : Type → Type} [Monad m] [LawfulMonad m] {R : Type}
-    (cfg : VmConfig) (initial : R) (step : R → Proj Fq → Proj Fq2 → R) (isOne : R → Bool)
-    (data : Bytes) (entry : GasMeter) :
+private theorem certifiedBlsPairingAction_eq_pure {m : Type → Type} [Monad m] [LawfulMonad m]
+    {R : Type} (cfg : VmConfig) (initial : R) (step : R → Proj Fq → Proj Fq2 → R)
+    (isOne : R → Bool) (data : Bytes) (entry : GasMeter) :
     certifiedBlsPairingAction (m := m) cfg initial step isOne data entry =
       pure (pairingWireConfigured cfg initial step isOne data entry) := by
   simp only [certifiedBlsPairingAction, map_pure, certifiedBlsPairingResult]
