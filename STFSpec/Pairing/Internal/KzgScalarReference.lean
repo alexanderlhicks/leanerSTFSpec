@@ -87,8 +87,10 @@ private def prepareKzgInputs {Point : Type} (decodeG1 : FixedBytes 48 → Except
   let p ← decodeG1 proof
   pure (c, z, y, p)
 
-/-- Return the first reached failure and retain each successfully decoded input in source order. -/
-private theorem prepareKzgInputs_eq {Point : Type} (decodeG1 : FixedBytes 48 → Except KzgError Point)
+/-- `prepareKzgInputs` returns the first reached failure, or all four decoded values in source
+order. -/
+private theorem prepareKzgInputs_eq {Point : Type}
+    (decodeG1 : FixedBytes 48 → Except KzgError Point)
     (commitment : FixedBytes 48) (z y : FixedBytes 32) (proof : FixedBytes 48) :
     prepareKzgInputs decodeG1 commitment z y proof =
       match decodeG1 commitment with
@@ -104,6 +106,8 @@ private theorem prepareKzgInputs_eq {Point : Type} (decodeG1 : FixedBytes 48 →
   cases decodeG1 commitment <;> cases bytesToBlsField z <;> cases bytesToBlsField y <;>
     cases decodeG1 proof <;> rfl
 
+/-- Control helper: reject 0 as outside the subgroup and 1 as noncanonical infinity, and decode
+every other word as its value. -/
 private def controlDecodeG1 (wire : FixedBytes 48) : Except KzgError Nat :=
   match wire.toNat with
   | 0 => .error .notInSubgroup
