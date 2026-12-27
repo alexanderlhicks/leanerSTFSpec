@@ -160,6 +160,7 @@ supplies the typed 32-byte adapter. It applies the same admission,
 | Source | Lean declaration | Complete local behavior |
 |---|---|---|
 | `crypto/kzg.py:96–104` | `bytesToBlsField` | Read the word as an unsigned big-endian value. Accept a value below r as the scalar with that value, and return `fieldElementTooLarge` otherwise. `bytesToBlsField_eq_ok_iff` states this condition. |
+| `crypto/kzg.py:139–149` | Private `prepareKzgInputs` | With the G1 decoder supplied and the four widths carried by their inputs, validate the commitment, z, y and the proof in that order. `prepareKzgInputs_eq` gives the first reached failure or the four decoded values. |
 
 ## 4. Tests
 

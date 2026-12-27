@@ -76,4 +76,64 @@ private def rejects (word : Nat) : Bool :=
 #guard rejects (1 <<< 255)
 #guard rejects (2 ^ 256 - 1)
 
+/-- Admit the four typed KZG slices with the supplied G1 decoder.
+EELS `src/ethereum/crypto/kzg.py:139–149` at the pin. -/
+private def prepareKzgInputs {Point : Type} (decodeG1 : FixedBytes 48 → Except KzgError Point)
+    (commitment : FixedBytes 48) (z y : FixedBytes 32) (proof : FixedBytes 48) :
+    Except KzgError (Point × PrimeFieldRef Bls12381.r × PrimeFieldRef Bls12381.r × Point) := do
+  let c ← decodeG1 commitment
+  let z ← bytesToBlsField z
+  let y ← bytesToBlsField y
+  let p ← decodeG1 proof
+  pure (c, z, y, p)
+
+/-- Return the first reached failure and retain each successfully decoded input in source order. -/
+private theorem prepareKzgInputs_eq {Point : Type} (decodeG1 : FixedBytes 48 → Except KzgError Point)
+    (commitment : FixedBytes 48) (z y : FixedBytes 32) (proof : FixedBytes 48) :
+    prepareKzgInputs decodeG1 commitment z y proof =
+      match decodeG1 commitment with
+      | .error problem => .error problem
+      | .ok c =>
+        match bytesToBlsField z with
+        | .error problem => .error problem
+        | .ok pointZ =>
+          match bytesToBlsField y with
+          | .error problem => .error problem
+          | .ok pointY => (decodeG1 proof).map fun p ↦ (c, pointZ, pointY, p) := by
+  unfold prepareKzgInputs
+  cases decodeG1 commitment <;> cases bytesToBlsField z <;> cases bytesToBlsField y <;>
+    cases decodeG1 proof <;> rfl
+
+private def controlDecodeG1 (wire : FixedBytes 48) : Except KzgError Nat :=
+  match wire.toNat with
+  | 0 => .error .notInSubgroup
+  | 1 => .error .infinityNotCanonical
+  | other => .ok other
+
+#guard
+  match prepareKzgInputs controlDecodeG1 (FixedBytes.ofNat 0) (FixedBytes.ofNat Bls12381.r)
+    (FixedBytes.ofNat Bls12381.r) (FixedBytes.ofNat 1) with
+  | .error .notInSubgroup => true
+  | _ => false
+#guard
+  match prepareKzgInputs controlDecodeG1 (FixedBytes.ofNat 2) (FixedBytes.ofNat Bls12381.r)
+    (FixedBytes.ofNat 5) (FixedBytes.ofNat 1) with
+  | .error .fieldElementTooLarge => true
+  | _ => false
+#guard
+  match prepareKzgInputs controlDecodeG1 (FixedBytes.ofNat 2) (FixedBytes.ofNat 5)
+    (FixedBytes.ofNat Bls12381.r) (FixedBytes.ofNat 1) with
+  | .error .fieldElementTooLarge => true
+  | _ => false
+#guard
+  match prepareKzgInputs controlDecodeG1 (FixedBytes.ofNat 2) (FixedBytes.ofNat 5)
+    (FixedBytes.ofNat 11) (FixedBytes.ofNat 1) with
+  | .error .infinityNotCanonical => true
+  | _ => false
+#guard
+  match prepareKzgInputs controlDecodeG1 (FixedBytes.ofNat 2) (FixedBytes.ofNat 5)
+    (FixedBytes.ofNat 11) (FixedBytes.ofNat 17) with
+  | .ok (c, pointZ, pointY, p) => (c, pointZ.toNat, pointY.toNat, p) == (2, 5, 11, 17)
+  | _ => false
+
 end STFSpec.Pairing.Kzg.Internal
