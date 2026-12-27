@@ -6,19 +6,20 @@ import STFSpec.Base.FixedBytes
 import STFSpec.Field.Moduli
 import STFSpec.Field.Reference
 import STFSpec.Pairing.KzgError
+import STFSpec.Pairing.KzgG1Constants
 
 /-!
-# Private KZG scalar reference
+# Private KZG input reference
 
-Read one scalar from an exact 32-byte word in the R5 validation sequence.
+Admit fixed-width scalar and point inputs in the R5 and R6 validation sequence.
 
 Library `EthPairing`.
-Spec guidance: `STFSpec/informal/modules/EthPairing.md` (R5, §3 and §4).
+Spec guidance: `STFSpec/informal/modules/EthPairing.md` (R5, R6, §3 and §4).
 -/
 
 namespace STFSpec.Pairing.Kzg.Internal
 
-open STFSpec.Base STFSpec.Field
+open STFSpec.Base STFSpec.Curve STFSpec.Field
 
 /-- The scalar modulus `r`, with a decided lower bound and no square-root exponent hint. -/
 private local instance : FieldModulus Bls12381.r := ⟨by decide, none⟩
@@ -75,6 +76,48 @@ private def rejects (word : Nat) : Bool :=
 #guard rejects (Bls12381.r + 1)
 #guard rejects (1 <<< 255)
 #guard rejects (2 ^ 256 - 1)
+
+/-- Admit the canonical infinity before invoking the supplied finite-point
+validator. Preserve the underlying compression error on a failed decode.
+EELS `src/ethereum/crypto/kzg.py:77–85` at the pin. -/
+private def validateKzgG1With {Point : Type} (infinity : Point)
+    (decompress : FixedBytes 48 → Except CompressError Point)
+    (isInfinity inSubgroup : Point → Bool) (wire : FixedBytes 48) : Except KzgError Point :=
+  if wire.toBytes.toByteArray = g1PointAtInfinity then .ok infinity
+  else
+    match decompress wire with
+    | .error problem => .error (.invalidG1 problem)
+    | .ok point =>
+      if isInfinity point then .error .infinityNotCanonical
+      else if inSubgroup point then .ok point
+      else .error .notInSubgroup
+
+/-- The selected point is the supplied infinity or the exact finite decode. -/
+private theorem validateKzgG1With_eq_ok_iff {Point : Type} (infinity : Point)
+    (decompress : FixedBytes 48 → Except CompressError Point)
+    (isInfinity inSubgroup : Point → Bool) (wire : FixedBytes 48) (point : Point) :
+    validateKzgG1With infinity decompress isInfinity inSubgroup wire = .ok point ↔
+      (wire.toBytes.toByteArray = g1PointAtInfinity ∧ point = infinity) ∨
+      (wire.toBytes.toByteArray ≠ g1PointAtInfinity ∧ decompress wire = .ok point ∧
+        isInfinity point = false ∧ inSubgroup point = true) := by
+  classical
+  by_cases canonical : wire.toBytes.toByteArray = g1PointAtInfinity
+  · rw [validateKzgG1With, ite_eq_left canonical]
+    constructor
+    · intro accepted
+      exact Or.inl ⟨canonical, (Except.ok.inj accepted).symm⟩
+    · rintro (⟨_, rfl⟩ | ⟨impossible, _⟩)
+      · rfl
+      · exact False.elim (impossible canonical)
+  · cases h : decompress wire with
+    | error problem => simp [validateKzgG1With, canonical, h]
+    | ok decoded =>
+      by_cases same : decoded = point
+      · subst point
+        cases infinite : isInfinity decoded <;> cases member : inSubgroup decoded <;>
+          simp [validateKzgG1With, canonical, h, infinite, member]
+      · cases infinite : isInfinity decoded <;> cases member : inSubgroup decoded <;>
+          simp [validateKzgG1With, canonical, h, infinite, member, same]
 
 /-- Admit the four typed KZG slices with the supplied G1 decoder.
 EELS `src/ethereum/crypto/kzg.py:139–149` at the pin. -/
@@ -138,6 +181,51 @@ private def controlDecodeG1 (wire : FixedBytes 48) : Except KzgError Nat :=
   match prepareKzgInputs controlDecodeG1 (FixedBytes.ofNat 2) (FixedBytes.ofNat 5)
     (FixedBytes.ofNat 11) (FixedBytes.ofNat 17) with
   | .ok (c, pointZ, pointY, p) => (c, pointZ.toNat, pointY.toNat, p) == (2, 5, 11, 17)
+  | _ => false
+
+/-- Control helper: a supplied decoder with separate compressed, infinity and subgroup
+outcomes. -/
+private def controlPoint (wire : FixedBytes 48) : Except CompressError Nat :=
+  match wire.toNat with
+  | 0 => .error .noCFlag
+  | value => .ok value
+
+/-- Control helper: admission with infinity `99`, decoded infinity `1` and subgroup members
+above `2`. -/
+private def controlValidateG1 : FixedBytes 48 → Except KzgError Nat :=
+  validateKzgG1With 99 controlPoint (· == 1) (· > 2)
+
+/-- Control helper: the canonical 48-byte infinity encoding `0xc0 ‖ 0⁴⁷`. -/
+private def controlInfinityWord : FixedBytes 48 := FixedBytes.ofNat (0xc0 * 256 ^ (47 : Nat))
+
+#guard
+  match prepareKzgInputs controlValidateG1 controlInfinityWord (FixedBytes.ofNat 3)
+    (FixedBytes.ofNat 5) (FixedBytes.ofNat 17) with
+  | .ok (commitment, z, y, proof) => (commitment, z.toNat, y.toNat, proof) == (99, 3, 5, 17)
+  | _ => false
+
+#guard
+  match prepareKzgInputs controlValidateG1 (FixedBytes.ofNat 0) (FixedBytes.ofNat Bls12381.r)
+    (FixedBytes.ofNat 5) (FixedBytes.ofNat 1) with
+  | .error (.invalidG1 .noCFlag) => true
+  | _ => false
+
+#guard
+  match prepareKzgInputs controlValidateG1 (FixedBytes.ofNat 3) (FixedBytes.ofNat Bls12381.r)
+    (FixedBytes.ofNat 5) (FixedBytes.ofNat 2) with
+  | .error .fieldElementTooLarge => true
+  | _ => false
+
+#guard
+  match prepareKzgInputs controlValidateG1 (FixedBytes.ofNat 3) (FixedBytes.ofNat 7)
+    (FixedBytes.ofNat 5) (FixedBytes.ofNat 1) with
+  | .error .infinityNotCanonical => true
+  | _ => false
+
+#guard
+  match prepareKzgInputs controlValidateG1 (FixedBytes.ofNat 3) (FixedBytes.ofNat 7)
+    (FixedBytes.ofNat 5) (FixedBytes.ofNat 2) with
+  | .error .notInSubgroup => true
   | _ => false
 
 end STFSpec.Pairing.Kzg.Internal
