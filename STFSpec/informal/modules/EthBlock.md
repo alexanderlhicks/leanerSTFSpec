@@ -365,7 +365,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | R-RQ ordered execution requests | `fork.py:855–920` and `requests.py:274–304` | Private `processRequestsWith` and `processGeneralPurposeRequestsThrough` in `STFSpec/Block/ApplyBody.lean` | Scans the certified receipt array before the four checked system actions with empty calldata. Appends the configured tag and exact bytes for each nonempty group. |
 | `forks/amsterdam/fork.py::calculate_base_fee_per_gas` | 361–421 | `calculateBaseFeePerGas` | Supplied Q114 two-record helper with the four local proof arguments. The Lean equation follows the source by computing the target before the Q103 limit check. It returns `BlockError.header .gasLimit` on its false result. |
 | `forks/amsterdam/fork.py::validate_header` | 424–478 | `validateHeader`, `HeaderError` | The private Amsterdam-domain validator in `STFSpec/Block/ExecuteBlock.lean` checks R-VH in order, preserving the gas-limit rejection at `:389` and the checked blob arithmetic in `vm/gas.py:886–934`. Private block admission calls it after the size check. |
-| `forks/amsterdam/fork.py::check_transaction` | 481–625 | Private `beginTransactionAdmission` for lines 538–540 | The prefix consumes the R-PT chain-ID proof and runs the supplied recovery once. It maps the first static rejection at the transaction index or returns the admitted sender and intrinsic cost with fresh transaction state. Section 7 gives the whole-action equation and success projection. Capacity and the subsequent checks remain open (§§2.5 and 2.12, Q110). |
+| `forks/amsterdam/fork.py::check_transaction` | 481–625 | Private `beginTransactionAdmission` for lines 538–540 | The prefix consumes the R-PT chain-ID proof and runs the supplied recovery once. It maps the first static rejection at the transaction index or returns the admitted sender and intrinsic cost with fresh transaction state. The private `checkCapacityThenRead` covers lines 542–546. It maps the first capacity rejection at the same index and reads the sender only after capacity succeeds. Section 7 gives both complete branch equations and their local bounds. |
 | `forks/amsterdam/fork.py::make_receipt` | 628–662 | `makeReceipt` | Supplied standalone receipt production from the frame error, cumulative gas and logs (§§4 and 7). The R-PT call at `:1072–1075` remains to be wired. |
 | `forks/amsterdam/fork.py::process_checked_system_transaction` | 665–721 | `processCheckedSystemTransaction` in `STFSpec/Block/ApplyBody.lean` | Private action with a throwaway code precheck, followed by the unchecked action on the original accumulator (§§4 and 7). The private R-RQ specialization calls it for all four configured request contracts. |
 | `forks/amsterdam/fork.py::process_unchecked_system_transaction` | 724–780 | `processUncheckedSystemTransaction` in `STFSpec/Block/ApplyBody.lean` | Private action over a supplied checked runner. It builds the system transaction context, updates the BAL before merging state, and returns the complete nominal output and unchanged block output (§§4 and 7). The actual runner binding remains open. |
@@ -1375,6 +1375,15 @@ separate obligations.
   beyond the carrier maximum and a 301-bit value. The pinned comparison
   checks both exact exception messages and the complete equality result.
   EELS `src/ethereum/forks/amsterdam/transactions.py:850–857` at `59c1473d`.
+
+- **Capacity and first sender read (R-CT, Q110).** Seven out-of-tree Lean
+  controls run the supplied static and capacity workers. They cover the
+  execution, state and blob rejection order and a successful first sender
+  read. Pinned EELS observations in both interpreter modes compare the
+  ordered capacity checks and the first sender read, with a supplied
+  sender recovery and account provider. The repository does not commit
+  these controls or observations. EELS
+  `src/ethereum/forks/amsterdam/fork.py:542–546` at `59c1473d`.
 
 - **Effective gas price (Q106).** `EffectiveGasPriceControls.lean` checks
   47 complete results through the Block facade. Both plain variants cover
@@ -3526,6 +3535,15 @@ interpretation of host limits. EELS
   `TxState.new` on the original block. The returned `AcceptedIntrinsic`
   carries the exact static validation result. EELS
   `src/ethereum/forks/amsterdam/fork.py:538–540`. [R][T]
+- **Capacity and first sender read (Q110).** Successful blob admission
+  bounds the count. The caller supplies the two schedule width bounds
+  for the count and product. `admittedGasRequests` certifies the exact
+  checked U64 conversion and multiplication. The other transaction
+  variants request zero blob gas. The private capacity action takes the
+  three counter bounds and the selected maximum. Its rejection equation
+  returns the exact indexed capacity error. Its success equation reaches
+  the first account read and retains the returned account and tracker.
+  EELS `src/ethereum/forks/amsterdam/fork.py:542–546`. [R][T]
 - **Order.** `validateHeader` returns the error of the first failing check in R-VH order, and similarly for R-VT, R-CT and R-EB. State these as equations that unfold one check at a time. The private R-PT entry supplies the BAL index and dense trie value before chain-ID admission, and its whole-result equation gives the first chain-ID failure. The production continuation to R-CT and order through settlement remain open. [R]
 - **Sender recovery (unimplemented).** On the domain admitted by R-PT 3, prove agreement with the reached R-SIG and R-SENDER source operations under the signing-encoding, oracle and curve-adapter premises. Preserve the order of signature checks, the complete signing digest and recovery inputs, and the address hash on the full unprefixed key after successful recovery. [C][R]
 - **Seam.** `executeBlock cfg consts b ps ctx` depends on `ps` only through the `PreState m` operations. At `m := Id`, a **successful witness execution** over `ps` is simulated by a progressive full backend of σ, assuming `Models ps σ`, code authenticity, reachable caller invariants, and agreement on every successful answer; the post-state root agrees or yields a named hash collision. This is the directional block-level agreement obligation for EthSecurity (COMPOSITION §5), not equality of success and failure for arbitrary `Models` providers. [R][S] The oracle coupling at generic `m` is open (D5).
@@ -4002,5 +4020,5 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   Install that processor in the checked block composition.
   Source trie and witness-root correspondence, provider coherence and the
   public checked and guest entries remain open.
-- **Sender recovery and block execution (P1, O5, X16).** The private R-PT entry supplies registration and the indexed chain-ID guard (§§3–4 and 7). The receipt-certified form includes the unchanged receipt sequence and the chain-ID admission equation. The private registered static admission prefix supplies R-CT steps 1–3 with a supplied recovery action. Production recovery, the capacity check and the remaining transaction pipeline await integration. The D26 curve adapter and the refinement of signature failures to indexed transaction errors remain open. For a direct `recover_sender` call with `v < 35` outside `{27, 28}`, bad `r` or `s` still fails at its own guard. With valid scalars the source raises `AssertionError` in normal Python and `OverflowError` from checked subtraction with assertions disabled. R-PT 3 excludes these direct cases and also rejects a legacy chain ID that overflows U64 before recovery. The total completion and precise diagnostic for direct calls with malformed `v` remain open. EELS `transactions.py:860–875,892–906` and `fork.py:1044–1051` [V at `59c1473d`].
+- **Sender recovery and block execution (P1, O5, X16).** The private R-PT entry supplies registration and the indexed chain-ID guard (§§3–4 and 7). The receipt-certified form includes the unchanged receipt sequence and the chain-ID admission equation. The private registered static admission prefix supplies R-CT steps 1–3 with a supplied recovery action. The private capacity worker computes the admitted requests and orders the first sender read. Production recovery, the reached capacity bounds and the remaining transaction pipeline await integration. The D26 curve adapter and the refinement of signature failures to indexed transaction errors remain open. For a direct `recover_sender` call with `v < 35` outside `{27, 28}`, bad `r` or `s` still fails at its own guard. With valid scalars the source raises `AssertionError` in normal Python and `OverflowError` from checked subtraction with assertions disabled. R-PT 3 excludes these direct cases and also rejects a legacy chain ID that overflows U64 before recovery. The total completion and precise diagnostic for direct calls with malformed `v` remain open. EELS `transactions.py:860–875,892–906` and `fork.py:1044–1051` [V at `59c1473d`].
 - **Ancestor tracking (X16).** `apply_body` no longer calls `track_ancestor_access` after the EIP-2935 system call (PR #3657; EthState §10). R-AB gives the current call sequence.
