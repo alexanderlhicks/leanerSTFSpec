@@ -676,6 +676,122 @@ private def finishBodyThrough {m : Type → Type} [Monad m] (cfg : BlockConfig m
 private abbrev ReceiptAccumulator (m : Type → Type) :=
   { acc : BlockAcc m // ProducedReceiptValues acc.1.receiptValues }
 
+/-- Prepare one indexed receipt-accumulator entry. A failed chain-ID check returns
+its original error. Success retains the receipt certificate and supplies the chain-ID
+equation to the transaction continuation. EELS `src/ethereum/forks/amsterdam/fork.py:1034–1051`. -/
+private def prepareIndexedReceiptTransaction {m : Type → Type} (expected : U64)
+    (acc : ReceiptAccumulator m) (tx : Transaction) (index : Nat) (fits : index + 1 < 2 ^ 32) :
+    Except BlockError { _ready : ReceiptAccumulator m // admitTransactionChainId expected index tx = .ok () } :=
+  match prepared : prepareIndexedTransaction expected acc.val tx index fits with
+  | .error problem => .error problem
+  | .ok registered =>
+    have admitted := (prepareIndexedTransaction_ok expected acc.val tx index fits).mp prepared
+    let ready : ReceiptAccumulator m := ⟨registered, by
+      rw [← admitted.2, (registerTransaction_eq acc.val tx index fits).2]
+      exact acc.property⟩
+    .ok ⟨ready, admitted.1⟩
+
+/-- Erase the two proofs to recover the complete indexed preparation result. -/
+private theorem prepareIndexedReceiptTransaction_project {m : Type → Type} (expected : U64)
+    (acc : ReceiptAccumulator m) (tx : Transaction) (index : Nat) (fits : index + 1 < 2 ^ 32) :
+    (prepareIndexedReceiptTransaction expected acc tx index fits).map (fun ready ↦ ready.val.val) =
+      prepareIndexedTransaction expected acc.val tx index fits := by
+  unfold prepareIndexedReceiptTransaction
+  split <;> first | rfl | rename_i prepared; exact prepared.symm
+
+/-- The registered accumulator retains the entire ordered receipt array. -/
+private theorem prepareIndexedReceiptTransaction_receipts {m : Type → Type} (expected : U64)
+    (acc : ReceiptAccumulator m) (tx : Transaction) (index : Nat) (fits : index + 1 < 2 ^ 32)
+    (ready : { _ready : ReceiptAccumulator m // admitTransactionChainId expected index tx = .ok () })
+    (prepared : prepareIndexedReceiptTransaction expected acc tx index fits = .ok ready) :
+    ready.val.val.1.receiptValues = acc.val.1.receiptValues := by
+  have projected := prepareIndexedReceiptTransaction_project expected acc tx index fits
+  rw [prepared] at projected
+  change Except.ok ready.val.val = prepareIndexedTransaction expected acc.val tx index fits at projected
+  have registered := (prepareIndexedTransaction_ok expected acc.val tx index fits).mp projected.symm
+  rw [← registered.2, (registerTransaction_eq acc.val tx index fits).2]
+
+/-- A receipt accumulator whose transaction array ends at the next scan index. -/
+private abbrev IndexedReceipt (m : Type → Type) (index : Nat) :=
+  { acc : ReceiptAccumulator m // acc.val.1.transactionValues.size = index }
+
+/-- Complete an already registered transaction at its reached index. The processor
+retains the registered transaction count and supplies the next receipt certificate. -/
+private abbrev ProcessRegisteredReceipt (m : Type → Type) (expected : U64) :=
+  ∀ (index : Nat) (tx : Transaction), IndexedReceipt m (index + 1) →
+    admitTransactionChainId expected index tx = .ok () → BlockM m (IndexedReceipt m (index + 1))
+
+private theorem prepareIndexedReceiptTransaction_index {m : Type → Type} (expected : U64)
+    (index : Nat) (acc : IndexedReceipt m index) (tx : Transaction) (fits : index + 1 < 2 ^ 32)
+    (ready : { _ready : ReceiptAccumulator m // admitTransactionChainId expected index tx = .ok () })
+    (prepared : prepareIndexedReceiptTransaction expected acc.val tx index fits = .ok ready) :
+    ready.val.val.1.transactionValues.size = index + 1 := by
+  have projected := prepareIndexedReceiptTransaction_project expected acc.val tx index fits
+  rw [prepared] at projected
+  change Except.ok ready.val.val = prepareIndexedTransaction expected acc.val.val tx index fits at projected
+  have registered := (prepareIndexedTransaction_ok expected acc.val.val tx index fits).mp projected.symm
+  rw [← registered.2, (registerTransaction_eq acc.val.val tx index fits).2]
+  change (acc.val.val.1.transactionValues.push _).size = _
+  rw [Array.size_push, acc.property]
+
+/-- Run the indexed admission once and enter the paid continuation only on success. -/
+private def processIndexedReceiptTransaction {m : Type → Type} [Monad m] (expected : U64)
+    (process : ProcessRegisteredReceipt m expected) (index : Nat) (acc : IndexedReceipt m index)
+    (tx : Transaction) (fits : index + 1 < 2 ^ 32) : BlockM m (IndexedReceipt m (index + 1)) :=
+  match prepared : prepareIndexedReceiptTransaction expected acc.val tx index fits with
+  | .error problem => throw problem
+  | .ok ready =>
+    process index tx ⟨ready.val, prepareIndexedReceiptTransaction_index expected index acc tx fits ready prepared⟩
+      ready.property
+
+/-- Decode only the next reached transaction. Its array position supplies the exact
+access-list ordinal bound, and the certified result supplies the next dense position.
+EELS `src/ethereum/forks/amsterdam/fork.py:827–828,1034–1051` at the pin. -/
+private def foldIndexedReceiptTransactions {m : Type → Type} [Monad m]
+    (transactions : Array BlockTx) (expected : U64) (finalFits : transactions.size + 1 < 2 ^ 32)
+    (process : ProcessRegisteredReceipt m expected) (index : Nat) (inRange : index ≤ transactions.size)
+    (acc : IndexedReceipt m index) : BlockM m (IndexedReceipt m transactions.size) :=
+  if hasNext : index < transactions.size then
+    match decodeTransaction transactions[index] with
+    | .error problem => throw (.txDecode index problem)
+    | .ok tx => do
+      have fits : index + 1 < 2 ^ 32 := by omega
+      let reached ← processIndexedReceiptTransaction expected process index acc tx fits
+      foldIndexedReceiptTransactions transactions expected finalFits process (index + 1) hasNext reached
+  else pure ⟨acc.val, acc.property.trans (Nat.le_antisymm inRange (Nat.le_of_not_gt hasNext))⟩
+termination_by transactions.size - index
+
+/-- Erase the dense index proof through the actual lazy scan, including any reached
+decode, registration or continuation error. -/
+private theorem foldIndexedReceiptTransactions_map {m : Type → Type} [Monad m] [LawfulMonad m]
+    (transactions : Array BlockTx) (expected : U64) (finalFits : transactions.size + 1 < 2 ^ 32)
+    (process : ProcessRegisteredReceipt m expected)
+    (erased : ReceiptAccumulator m → Transaction → Nat → BlockM m (ReceiptAccumulator m))
+    (agrees : ∀ (index : Nat) (acc : IndexedReceipt m index) (tx : Transaction) (fits : index + 1 < 2 ^ 32),
+      Subtype.val <$> processIndexedReceiptTransaction expected process index acc tx fits = erased acc.val tx index)
+    (index : Nat) (inRange : index ≤ transactions.size) (acc : IndexedReceipt m index) :
+    Subtype.val <$> foldIndexedReceiptTransactions transactions expected finalFits process index inRange acc =
+      foldBlockTransactions transactions erased index acc.val := by
+  by_cases hasNext : index < transactions.size
+  · rw [foldIndexedReceiptTransactions, foldBlockTransactions, dite_eq_left hasNext, dite_eq_left hasNext]
+    cases decodeTransaction transactions[index] with
+    | error problem =>
+      change Subtype.val <$> (throw (BlockError.txDecode index problem) : BlockM m (IndexedReceipt m _)) =
+        (throw (BlockError.txDecode index problem) : BlockM m (ReceiptAccumulator m))
+      apply ExceptT.ext
+      simp only [ExceptT.run_map, ExceptT.run_throw, map_pure, Except.map]
+    | ok tx =>
+      dsimp only
+      have fits : index + 1 < 2 ^ 32 := by omega
+      rw [map_bind, ← agrees index acc tx fits, bind_map_left]
+      congr 1
+      funext reached
+      exact foldIndexedReceiptTransactions_map transactions expected finalFits process erased agrees
+        (index + 1) hasNext reached
+  · rw [foldIndexedReceiptTransactions, foldBlockTransactions, dite_eq_right hasNext, dite_eq_right hasNext,
+      map_pure]
+termination_by transactions.size - index
+
 /-- Run an unchecked system call and carry the unchanged receipt certificate. -/
 private def processReceiptSystemTransaction {m : Type → Type} [Monad m] (cfg : BlockConfig m)
     (env : BlockEnvironment) (acc : ReceiptAccumulator m) (target : Address) (data : ByteArray)
@@ -753,6 +869,105 @@ private def applyReceiptBodyThrough {m : Type → Type} [Monad m] (cfg : BlockCo
     process
   finishBodyThrough cfg env reached.val reached.property scale withdrawals transactions.size
     indexFits positive execute
+
+/-- The system prelude preserves the transaction-array position as well as the
+receipt certificate. -/
+private def processIndexedReceiptSystemTransaction {m : Type → Type} [Monad m] (cfg : BlockConfig m)
+    (env : BlockEnvironment) {index : Nat} (acc : IndexedReceipt m index) (target : Address) (data : ByteArray)
+    (execute : RunnerEnv m → BlockEnvironment → TransactionEnvironment → AddrSet →
+      VmWorld m → m (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld m))) :
+    BlockM m (TransactionOutput × IndexedReceipt m index) :=
+  processUncheckedSystemTransactionWith cfg env acc.val.val target data execute
+    fun output state builder ↦
+      (output, ⟨⟨(acc.val.val.1, state, builder), acc.val.property⟩, acc.property⟩)
+
+private theorem processIndexedReceiptSystemTransaction_map {m : Type → Type} [Monad m] [LawfulMonad m]
+    (cfg : BlockConfig m) (env : BlockEnvironment) {index : Nat} (acc : IndexedReceipt m index)
+    (target : Address) (data : ByteArray)
+    (execute : RunnerEnv m → BlockEnvironment → TransactionEnvironment → AddrSet →
+      VmWorld m → m (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld m))) :
+    (fun result ↦ (result.1, result.2.val)) <$>
+        processIndexedReceiptSystemTransaction cfg env acc target data execute =
+      processReceiptSystemTransaction cfg env acc.val target data execute := by
+  apply ExceptT.ext
+  apply ExceptT.ext
+  simp only [processIndexedReceiptSystemTransaction, processReceiptSystemTransaction,
+    processUncheckedSystemTransactionWith, ExceptT.run_map, ExceptT.run_mk, map_bind]
+  congr 1
+  funext result
+  rcases result with internal | ⟨fault | ⟨⟨output, paid⟩, reached⟩⟩
+  · simp only [map_pure, Except.map]
+  · simp only [map_pure, Except.map]
+  · simp only [map_bind]
+    congr 1
+    funext updated
+    rcases updated with fault | ⟨builder, observed⟩ <;> simp only [map_pure, Except.map]
+
+/-- Run the system prelude and then the paid scan from index zero. Each reached
+registration extends the dense array before the continuation. -/
+private def indexedReceiptBodyPrefix {m : Type → Type} [Monad m] (cfg : BlockConfig m)
+    (env : BlockEnvironment) (acc : IndexedReceipt m 0)
+    (transactions : Array BlockTx) (indexFits : transactions.size + 1 < 2 ^ 32)
+    (execute : RunnerEnv m → BlockEnvironment → TransactionEnvironment → AddrSet →
+      VmWorld m → m (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld m)))
+    (process : ProcessRegisteredReceipt m env.chainId) : BlockM m (IndexedReceipt m transactions.size) := do
+  let reached ← runBodySystemPrelude cfg.system env acc
+    (fun current target data ↦ processIndexedReceiptSystemTransaction cfg env current target data execute)
+  foldIndexedReceiptTransactions transactions env.chainId indexFits process 0 (Nat.zero_le _) reached
+
+/-- Project to the existing body prefix when the supplied transaction action agrees
+with the certified registration and its continuation. -/
+private theorem indexedReceiptBodyPrefix_map {m : Type → Type} [Monad m] [LawfulMonad m]
+    (cfg : BlockConfig m) (env : BlockEnvironment) (acc : IndexedReceipt m 0)
+    (transactions : Array BlockTx) (indexFits : transactions.size + 1 < 2 ^ 32)
+    (execute : RunnerEnv m → BlockEnvironment → TransactionEnvironment → AddrSet →
+      VmWorld m → m (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld m)))
+    (process : ProcessRegisteredReceipt m env.chainId)
+    (erased : ReceiptAccumulator m → Transaction → Nat → BlockM m (ReceiptAccumulator m))
+    (agrees : ∀ (index : Nat) (current : IndexedReceipt m index) (tx : Transaction) (fits : index + 1 < 2 ^ 32),
+      Subtype.val <$> processIndexedReceiptTransaction env.chainId process index current tx fits =
+        erased current.val tx index) :
+    Subtype.val <$> indexedReceiptBodyPrefix cfg env acc transactions indexFits execute process =
+      applyBodyPrefix cfg.system env transactions acc.val
+        (fun current target data ↦ processReceiptSystemTransaction cfg env current target data execute) erased := by
+  unfold indexedReceiptBodyPrefix applyBodyPrefix
+  rw [map_bind, ← runBodySystemPrelude_map cfg.system env Subtype.val
+    (agrees := fun current target data ↦
+      processIndexedReceiptSystemTransaction_map cfg env current target data execute), bind_map_left]
+  congr 1
+  funext reached
+  exact foldIndexedReceiptTransactions_map transactions env.chainId indexFits process erased agrees
+    0 (Nat.zero_le _) reached
+
+/-- Process the indexed transactions and pass their certified receipts to the
+existing withdrawal, request and BAL stages. EELS
+`src/ethereum/forks/amsterdam/fork.py:815–850` at the pin. -/
+private def applyIndexedReceiptBodyThrough {m : Type → Type} [Monad m] (cfg : BlockConfig m)
+    (env : BlockEnvironment) (acc : IndexedReceipt m 0)
+    (transactions : Array BlockTx) (scale : WithdrawalScale) (withdrawals : Array Withdrawal)
+    (indexFits : transactions.size + 1 < 2 ^ 32) (positive : 0 < cfg.gas.blockAccessListItem)
+    (execute : RunnerEnv m → BlockEnvironment → TransactionEnvironment → AddrSet →
+      VmWorld m → m (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld m)))
+    (process : ProcessRegisteredReceipt m env.chainId) : BlockM m (BlockAcc m) := do
+  let reached ← indexedReceiptBodyPrefix cfg env acc transactions indexFits execute process
+  finishBodyThrough cfg env reached.val.val reached.val.property scale withdrawals transactions.size
+    indexFits positive execute
+
+private theorem applyIndexedReceiptBodyThrough_eq {m : Type → Type} [Monad m] [LawfulMonad m]
+    (cfg : BlockConfig m) (env : BlockEnvironment) (acc : IndexedReceipt m 0)
+    (transactions : Array BlockTx) (scale : WithdrawalScale) (withdrawals : Array Withdrawal)
+    (indexFits : transactions.size + 1 < 2 ^ 32) (positive : 0 < cfg.gas.blockAccessListItem)
+    (execute : RunnerEnv m → BlockEnvironment → TransactionEnvironment → AddrSet →
+      VmWorld m → m (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld m)))
+    (process : ProcessRegisteredReceipt m env.chainId)
+    (erased : ReceiptAccumulator m → Transaction → Nat → BlockM m (ReceiptAccumulator m))
+    (agrees : ∀ (index : Nat) (current : IndexedReceipt m index) (tx : Transaction) (fits : index + 1 < 2 ^ 32),
+      Subtype.val <$> processIndexedReceiptTransaction env.chainId process index current tx fits =
+        erased current.val tx index) :
+    applyIndexedReceiptBodyThrough cfg env acc transactions scale withdrawals indexFits positive execute process =
+      applyReceiptBodyThrough cfg env acc.val transactions scale withdrawals indexFits positive execute erased := by
+  unfold applyIndexedReceiptBodyThrough applyReceiptBodyThrough
+  rw [← indexedReceiptBodyPrefix_map cfg env acc transactions indexFits execute process erased agrees, bind_map_left]
 
 /-- The selected final access index represents the exact successor ordinal. -/
 private theorem finalBodyIndex_exact (count : Nat) (fits : count + 1 < 2 ^ 32) :
