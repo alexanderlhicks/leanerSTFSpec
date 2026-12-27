@@ -397,12 +397,19 @@ private theorem runGuestCheckedThrough_valid_iff {σ α : Type} [KeccakQuery (St
     rw [guestStateRunBind, executed, agrees]
     rfl
 
+/-- The SSZ schema of the new-payload request that the guest roots. -/
 private abbrev guestRequestSchema := NewPayloadRequest.instSszSchema
 
+/-- The hash tree root of the decoded new-payload request.
+EELS `src/ethereum/forks/amsterdam/stateless.py:210–216`. -/
 private def guestRequestRoot (input : StatelessInput)
-    (rootable : Ssz.Rootable guestRequestSchema.type (guestRequestSchema.toValue input.newPayloadRequest)) : Hash32 :=
-  Hash32.ofBytes32 (Ssz.hashTreeRoot guestRequestSchema.type (guestRequestSchema.toValue input.newPayloadRequest) rootable)
+    (rootable : Ssz.Rootable guestRequestSchema.type
+      (guestRequestSchema.toValue input.newPayloadRequest)) : Hash32 :=
+  Hash32.ofBytes32
+    (Ssz.hashTreeRoot guestRequestSchema.type (guestRequestSchema.toValue input.newPayloadRequest)
+      rootable)
 
+/-- Successful preparation after header validation returns a context with the input chain ID. -/
 private theorem afterHeadersChain {σ : Type} [KeccakQuery (StateM σ)]
     (headers : Except STFSpec.Stateless.HeaderError (Array ParentHeader × Array Hash32))
     (chain : U64) (witness : ExecutionWitness) (start finish : σ) (context : ChainContext)
@@ -424,13 +431,17 @@ private theorem afterHeadersChain {σ : Type} [KeccakQuery (StateM σ)]
       rcases acquired with ⟨consts, middle⟩
       dsimp only at seen
       rw [guestStateRunBind] at seen
-      generalize ((prepareWitness consts witness parent : StateM σ PreparedWitness).run middle) = answer at seen
+      generalize
+        ((prepareWitness consts witness parent : StateM σ PreparedWitness).run middle) =
+          answer at seen
       rcases answer with ⟨database, reached⟩
       cases seen
       rfl
 
+/-- Successful witness-context preparation returns a context with the supplied chain ID. -/
 private theorem witnessContextChain {σ : Type} [KeccakQuery (StateM σ)] (chain : U64)
-    (witness : ExecutionWitness) (start finish : σ) (context : ChainContext) (prepared : PreparedWitness)
+    (witness : ExecutionWitness) (start finish : σ) (context : ChainContext)
+    (prepared : PreparedWitness)
     (seen : ((prepareWitnessContext chain witness :
         StateM σ (Except StatelessError (ChainContext × PreparedWitness))).run start) =
       (.ok (context, prepared), finish)) : context.chainId = chain := by
@@ -439,11 +450,17 @@ private theorem witnessContextChain {σ : Type} [KeccakQuery (StateM σ)] (chain
   rcases validated with ⟨checked, middle⟩
   exact afterHeadersChain checked chain witness middle finish context prepared seen
 
-private theorem admittedPreparation {σ : Type} [KeccakQuery (StateM σ)] (wire : ByteArray) (start : σ)
-    (input : StatelessInput) (rootable : Ssz.Rootable guestRequestSchema.type (guestRequestSchema.toValue input.newPayloadRequest))
+/-- After admission, a preparation rejection carries the request root and input chain ID, and a
+successful preparation records both. -/
+private theorem admittedPreparation {σ : Type} [KeccakQuery (StateM σ)] (wire : ByteArray)
+    (start : σ) (input : StatelessInput)
+    (rootable : Ssz.Rootable guestRequestSchema.type
+      (guestRequestSchema.toValue input.newPayloadRequest))
     (decoded : decodeAdmittedInput wire = .ok ⟨input, rootable⟩) :
-    match ((prepareGuestInput wire : StateM σ (Except GuestOutcome PreparedGuestInput)).run start).1 with
-    | .error outcome => ∃ problem, outcome = .invalid (guestRequestRoot input rootable) input.chainId problem
+    match ((prepareGuestInput wire :
+        StateM σ (Except GuestOutcome PreparedGuestInput)).run start).1 with
+    | .error outcome =>
+      ∃ problem, outcome = .invalid (guestRequestRoot input rootable) input.chainId problem
     | .ok ready =>
       PreparedGuestInput.root ready = guestRequestRoot input rootable ∧
       (PreparedGuestInput.context ready).chainId = input.chainId := by
@@ -459,7 +476,8 @@ private theorem admittedPreparation {σ : Type} [KeccakQuery (StateM σ)] (wire 
 /-- A raw decode failure returns the complete sentinel without running the payload callback. -/
 private theorem runGuestCheckedThrough_decodeFailed {m : Type → Type} {α : Type}
     [Monad m] [LawfulMonad m] [KeccakQuery m] (execute : ExecutePreparedGuest m α)
-    (wire : ByteArray) (problem : DecodeError) (failed : deserializeStatelessInput wire = .error problem) :
+    (wire : ByteArray) (problem : DecodeError)
+    (failed : deserializeStatelessInput wire = .error problem) :
     runGuestCheckedThrough execute wire = (pure (.ok (serializeStatelessOutput zeroSentinel)) :
       m (Except InternalError ByteArray)) := by
   rw [runGuestCheckedThrough_eq,
@@ -472,7 +490,8 @@ input chain and Amsterdam schema, whether validation succeeds or returns a typed
 private theorem runGuestCheckedThrough_admittedFields {σ α : Type} [KeccakQuery (StateM σ)]
     (execute : ExecutePreparedGuest (StateM σ) α) (wire bytes : ByteArray)
     (start finish : σ) (input : StatelessInput)
-    (rootable : Ssz.Rootable guestRequestSchema.type (guestRequestSchema.toValue input.newPayloadRequest))
+    (rootable : Ssz.Rootable guestRequestSchema.type
+      (guestRequestSchema.toValue input.newPayloadRequest))
     (decoded : decodeAdmittedInput wire = .ok ⟨input, rootable⟩)
     (completed : (runGuestCheckedThrough execute wire).run start = (.ok bytes, finish)) :
     ∃ successful : Bool, bytes = serializeStatelessOutput
@@ -480,7 +499,8 @@ private theorem runGuestCheckedThrough_admittedFields {σ α : Type} [KeccakQuer
   have fields := admittedPreparation wire start input rootable decoded
   rw [runGuestCheckedThrough_eq, guestStateRunMap,
     classifyGuestThrough_eq, guestStateRunBind] at completed
-  rcases preparation : ((prepareGuestInput wire : StateM σ (Except GuestOutcome PreparedGuestInput)).run start) with
+  rcases preparation : ((prepareGuestInput wire :
+      StateM σ (Except GuestOutcome PreparedGuestInput)).run start) with
     ⟨rejected | ready, middle⟩
   · rw [preparation] at fields completed
     rcases fields with ⟨problem, rfl⟩
@@ -519,7 +539,8 @@ private theorem runGuestCheckedThrough_sentinel_iff {σ α : Type} [KeccakQuery 
       have completed : run = (.ok (serializeStatelessOutput zeroSentinel), run.2) :=
         Prod.ext sentinel rfl
       obtain ⟨successful, result⟩ :=
-        runGuestCheckedThrough_admittedFields execute wire _ start run.2 input rootable decoded completed
+        runGuestCheckedThrough_admittedFields execute wire _ start run.2 input rootable decoded
+          completed
       have same := serializeStatelessOutput_inj.mp result
       have schema := congrArg StatelessValidationResult.schemaId same
       have different : zeroSentinel.schemaId ≠ schemaId := by decide
