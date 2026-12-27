@@ -1,6 +1,6 @@
 # `EthStateCommit`: account and storage encodings, the state-root law, code-hash agreement, `Models`
 
-*Status: informal specification, draft. Account and storage leaf encoders, lenient account and strict storage decoders, code agreement predicates and mathematical root actions supplied. Backend root integration and full `Models` remain open. Date: 2026-11-27. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Account and storage leaf encoders, lenient account and strict storage decoders, code agreement predicates and mathematical root actions supplied. The concrete `ModelsRoot` and `Models` predicates are supplied. Witness agreement remains open. Date: 2026-12-27. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F4, F16, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D9, D16, D20 · questions: B2 (Q30), Q16, Q53, Q55, Q57.*
 
 EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -315,6 +315,20 @@ interpretation of `KeccakQuery`. The source correspondences below are verified a
 | `state_mpt.py:45–57`, `:164–170`; `forks/amsterdam/witness_state.py:33–35` | `CodeAuthentic : MathState → Prop` | Every raw key/bytes pair must satisfy the digest equation, including entries hidden by the reserved-hash bypass. The finite table may be empty. Private field and reserved-entry controls (§4, §7.3). |
 | `state_mpt.py:133–161` | `CodeChangesAuthentic : BlockDiff → Prop` | Every raw change must satisfy the same digest equation. The source applies all entries by dictionary update, including one at the reserved hash if supplied. The private preservation proof and wrong-digest control use the public `MathState.apply_code_lookup` equation (§4, §7.3). |
 | `state_mpt.py:49–57`; `forks/amsterdam/witness_state.py:129–137` | `ModelsCode : PreState Id → Prop` | Both pinned EELS reads return empty bytes at the reserved hash before consulting the code dictionary. The predicate requires a successful empty answer at the queried Id empty-code hash and authentic bytes on every success. A nonreserved absence raises `KeyError` at either source dictionary lookup. The predicate leaves nonreserved provider errors unconstrained. Private field, success and error controls (§4, §7.3). |
+
+### Implemented concrete provider agreement (SC8, SC9, Q57)
+
+`STFSpec/StateCommit/BackendAgreement.lean` defines `ModelsRoot` and
+`Models` at `PreState Id`. The first identifies each successful provider
+root on a well-formed diff with the mathematical post-state root. The
+second combines this clause with structural well-formedness, raw code
+authenticity, lookup agreement and the code-answer contract. Both
+predicates use the concrete Id interpretation named in §5.
+
+| EELS operation | Lean declaration | Complete local behavior |
+|---|---|---|
+| `state_mpt.py:82–120` | `ModelsRoot` | A successful provider root on a `BlockDiff.WF` diff equals the concrete mathematical root after applying that diff. |
+| `state_mpt.py:34–120` | `Models` | Assemble the concrete root, code and lookup clauses with the mathematical state invariants. |
 
 ### Implemented mathematical state roots (SC4, Q100)
 
@@ -652,9 +666,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   actions with the ordered-list reference. Section 7.2 supplies the private
   selected-slot preparation and canonical storage root laws. Section 7.1
   supplies the private observer congruence. Prove source
-  preparation agreement, generic query order, `ModelsRoot` and collision
-  extraction (§7.2). EthStateFull §3 supplies the local provider and standalone root.
-  Caller integration and cost checks remain open.
+  preparation agreement, generic query order and witness root agreement
+  (§7.2). Section 3 supplies `ModelsRoot` and `Models`, and EthStateFull §7
+  proves the concrete full provider contract. Caller integration and cost
+  checks remain open.
 
 - **Leaf decoding integration:** local lenient account SC5, strict storage SC6 and conditional account/nonzero storage SC10 are discharged in §3. Complete RLP-first order, storage typed admission, statically sequential account-field order, coarse `.malformed .leaf` results and malformed-wire regressions are supplied; account bounded/reference proofs remain separate. Triggered backend lookup/root contexts, authentication/progress, collision-guarded agreement, shared error adaptation/granularity and the remaining X1 failure ledger are open.
 - **Falsy empty lists** in account leaves (SC5) look accidental; not reported upstream (P2/§6 discrepancy policy).

@@ -1,6 +1,6 @@
 # `EthStateFull`: the full-state backend
 
-*Status: informal specification, draft. The full-state carrier, `ofMath`, provider, standalone root, account and storage setters, code insertion and certified diff application are supplied. Caller integration remains open. Date: 2026-12-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. The full-state carrier, `ofMath`, provider, standalone root, account and storage setters, code insertion and certified diff application are supplied. The concrete model and account, storage and root progress laws are supplied. Caller integration remains open. Date: 2026-12-27. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F20, F21 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D9, D10, D22 · questions: B2 (Q30), Q57, Q105.*
 
 Requirement IDs are `FS1`–`FS7`; interface findings are owned by DECISIONS §3. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -291,10 +291,9 @@ remains a representation replacement against the same `Models` contract.
 - [C] The private root equations expose the complete monadic actions in §3.
   The transition root uses the base bind followed by pure success. Both
   keep the actual SC4 action. At Id, the private provider proof returns the
-  mathematical post-state root on every raw diff. At the concrete F20
-  interpretation the private assembly proves all full-state model clauses,
-  including the root clause on well-formed diffs. The public predicates and
-  the source commuting proof remain open. Different source insertion histories
+  mathematical post-state root on every raw diff. `FullState.models`
+  proves the full provider contract at the concrete F20 interpretation,
+  including the root clause on well-formed diffs. Different source insertion histories
   can produce the same raw map. The preparation and interpretation
   premises in EthStateCommit §7.2 (Q100) govern that comparison.
 - [C] On the supplied `BlockDiff.WF s.σ d` and `CodeChangesAuthentic d`,
@@ -308,8 +307,8 @@ remains a representation replacement against the same `Models` contract.
   equations. The actual diff producer and caller still owe the
   certificates. SC4 source and generic backend correspondence retain
   their premises (EthStateCommit §7.2).
-- [T] FS7 covers the account and storage lookups and the provider root
-  under the §5 contract. Code lookup progress uses the availability premise
+- [T] `FullState.progress` gives successful account, storage and root
+  replies under the FS7 and §5 contract. Code lookup progress uses the availability premise
   in FS2. The supplied storage setter requires a present account for success
   (FS6, §3).
 
@@ -358,9 +357,8 @@ digest because it leaves the code store intact.
 
 **Open obligations.** Make the progress domain and CodeComplete explicit
 in every caller and transport the certificates for the diff actually produced.
-The source correspondence and the public `Models` and `ModelsRoot` interfaces
-remain open (EthStateCommit §7.2). Generic coupling and whole backend
-agreement remain open.
+The source correspondence remains open (EthStateCommit §7.2).
+Generic coupling and witness backend agreement remain open.
 Equality of states may omit the code store operationally, but proofs using
 code must retain its authenticity and availability hypotheses.
 
@@ -390,9 +388,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   standalone root, account and storage setters and certified diff application.
   Actual diff certificate transport, full-state `stateTransition` wiring, account
   update caller integration and operational equality remain open.
-  The private concrete Id model clauses are supplied in §7. Source root
-  correspondence, generic coupling, the public `Models` and `ModelsRoot`
-  interfaces, and reachable progress remain open.
+  Section 7 supplies `FullState.models` and `FullState.progress` at the
+  concrete Id interpretation. Source root correspondence, generic coupling
+  and availability at the block caller remain open.
 
 - **Full-state code insertion:** §§3–5 and §7 supply the F21 action,
   complete projection law and local conformance. Caller construction,

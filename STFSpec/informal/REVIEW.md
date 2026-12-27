@@ -1659,8 +1659,9 @@ root now use the exact carrier fields and supplied SC4 action. The private
 clients prove the supplied-record lookup relation and the concrete
 empty-code premise for the code relation. Observing tests retain complete
 preimages and the reached outer failure. EthStateFull §§4 and 7 record
-bounded source comparisons, the archived fixture check and the exact local laws. Caller integration,
-`ModelsRoot`, availability and reachable progress remain open.
+bounded source comparisons, the archived fixture check and the exact local laws. The concrete
+provider satisfies `Models` and supplies account, storage and root progress.
+Caller integration, code availability and witness agreement remain open.
 
 The current optional account action is supplied by EthState §3/§7.1 with exactly
 six ordinary laws. Mark before transaction entry selection, retaining None tombstones;
@@ -2033,7 +2034,7 @@ Each obligation below has a stable identifier. The report records its status as 
 | G6 | Computable sufficiency | An executable frame-budget policy eliminates fuel exhaustion for success, revert and EVM out-of-gas. Φ + 1 is a candidate, not an accepted bound |
 | G7 | Internal-error freedom | `∀ input, ∃ out, runStatelessGuestChecked input = .ok out` at the guest integration stage. Slice proofs identify the remaining obligations; never infer this theorem merely from fuel sufficiency if other internal errors exist |
 | S1 | State lifetimes | Current/original storage laws, write/clear precedence, snapshots, persistent observations, created-account handling, transient storage and child resume laws |
-| S2 | Backend agreement and progress | `ModelsLookups consts ps σ` at the caller's BlockState record (Q57), with concrete full-model projection requiring F20 coherence. EthStateCommit §7.3 supplies unary `ModelsCode` at the concrete Id interpretation. Full binary `Models` and `ModelsRoot` remain open. Backend code and root agreement, full well-formedness and data availability have separate obligations. The `ModelsLookups` always-error control and the `ModelsCode` reserved-only success control distinguish agreement from progress. |
+| S2 | Backend agreement and progress | `ModelsLookups consts ps σ` at the caller's BlockState record (Q57), with concrete full-model projection requiring F20 coherence. EthStateCommit §7.3 supplies unary `ModelsCode` at the concrete Id interpretation. EthStateCommit supplies binary `Models` and `ModelsRoot`, and EthStateFull proves `FullState.models` and `FullState.progress`. Witness code and root agreement, full well-formedness and data availability have separate obligations. The `ModelsLookups` always-error control and the `ModelsCode` reserved-only success control distinguish agreement from progress. |
 | W1 | Witness traversal totality and acceptance | Empty-path leaf accepted; empty extension rejected; on-path cycle detection; diamond sharing accepted; off-path malformed descendants rejected eagerly; missing root versus unresolved child handled at the correct phase; Q55 pre-RLP occurrence queries/actual answers, raw/inline provenance, typed versus underlying first failures and no later query, Id-run consumer bridge and generic action/result-cache lifetime |
 
 G4–G6 are separate results: existence of sufficient fuel does not give a computable bound, and a bound alone does not prove agreement with the semantic relation. No general gas-monotonicity theorem is required or expected: GAS and call forwarding can change behaviour when semantic gas changes.

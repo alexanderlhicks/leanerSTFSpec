@@ -86,11 +86,7 @@ private theorem concreteModelClauses (full : FullState) :
       ModelsCode pre ∧
       (∀ diff root, BlockDiff.WF full.σ diff → pre.stateRoot diff = .ok root →
         root = Id.run (mathStateRoot (m := Id) concrete (full.σ.apply diff))) := by
-  refine ⟨full.wf, full.codeAuthentic, lookupAgreement full concrete,
-    (codeAgreement full concrete).mpr rfl, ?_⟩
-  intro diff root _ actual
-  rw [providerRootId] at actual
-  exact (Except.ok.inj actual).symm
+  exact full.models
 
 /-- A code lookup at `Id` succeeds exactly when the digest is the supplied
 empty-code hash or has an entry in the raw code table. -/
