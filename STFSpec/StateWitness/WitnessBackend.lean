@@ -1708,6 +1708,90 @@ private theorem replaySuppliedImplicit_first_reached_failure (ctx : ReadContext)
   exact replaySuppliedImplicit_first_failure ctx parent computed address later prepared reached
     after problem failed
 
+/-- The reached cache preserves the recorded storage root of every address outside the supplied
+implicit order, even when replay fails. -/
+private theorem implicitKeepsUnlistedRecord (ctx : ReadContext) (parent : Hash32)
+    (computed : ComputedStorageRoots) (order : List Address) (current : IncrementalMPT)
+    (cache : ProviderReadCache) (key : Address) (unlisted : key ∉ order) :
+    recordedStorageRoot ((replaySuppliedImplicit ctx parent computed order current).run cache).2
+        key = recordedStorageRoot cache key := by
+  have rewriteKeeps (address : Address) (trie : IncrementalMPT) (before : ProviderReadCache)
+      (different : key ≠ address) :
+      recordedStorageRoot ((rewriteImplicitAccount ctx parent computed address trie).run before).2
+          key = recordedStorageRoot before key := by
+    have readKeeps :
+        recordedStorageRoot ((readCachedAccount ctx parent address).run before).2 key =
+          recordedStorageRoot before key := by
+      change (let ((_, roots), _) :=
+        (readAccount ctx parent address before.addresses).run before.tries
+        roots[key]?) = before.addresses[key]?
+      rw [readAccount_run]
+      generalize (readTriePath ctx parent address.toBytes.toByteArray).run before.tries = observed
+      obtain ⟨path, _⟩ := observed
+      exact finishAccount_keepsBinding ctx.consts parent address key before.addresses path
+        different
+    generalize read : (readCachedAccount ctx parent address).run before = observed at readKeeps
+    obtain ⟨answer, reached⟩ := observed
+    rcases answer with problem | (_ | account)
+    · rw [rewriteImplicitAccount_read_failure _ _ _ _ _ _ _ _ read]
+      exact readKeeps
+    · rw [rewriteImplicitAccount_absent _ _ _ _ _ _ _ read]
+      exact readKeeps
+    · rw [rewriteImplicitAccount_present _ _ _ _ _ _ _ _ read]
+      exact readKeeps
+  induction order generalizing current cache with
+  | nil => rfl
+  | cons address later ih =>
+    have neither : key ≠ address ∧ key ∉ later := by
+      simpa only [List.mem_cons, not_or] using unlisted
+    have kept := rewriteKeeps address current cache neither.1
+    change recordedStorageRoot
+      (match (rewriteImplicitAccount ctx parent computed address current).run cache with
+      | (.error problem, reached) => (Except.error problem, reached)
+      | (.ok next, reached) =>
+        (replaySuppliedImplicit ctx parent computed later next).run reached).2 key =
+      recordedStorageRoot cache key
+    generalize (rewriteImplicitAccount ctx parent computed address current).run cache =
+      observed at kept ⊢
+    obtain ⟨answer, reached⟩ := observed
+    cases answer with
+    | error problem => exact kept
+    | ok next => exact (ih next reached neither.2).trans kept
+
+/-- The storage root selected for a listed explicit write agrees before and after implicit
+replay when every address in the supplied implicit order has no explicit account change. -/
+private theorem orderedExplicitRootAfterImplicit (ctx : ReadContext) (parent : Hash32)
+    (diff : BlockDiff) (computed : ComputedStorageRoots) (order : List Address)
+    (current : IncrementalMPT) (cache : ProviderReadCache) (entry : ExplicitAccountWrite)
+    (eligible : ∀ address ∈ order, diff.accountChanges[address]? = none)
+    (listed : entry ∈ orderedAccountWrites diff diff.accountOrder) :
+    let reached := ((replaySuppliedImplicit ctx parent computed order current).run cache).2
+    explicitStorageRoot ctx.consts.emptyTrieRoot diff computed reached.addresses entry.1 =
+      explicitStorageRoot ctx.consts.emptyTrieRoot diff computed cache.addresses entry.1 := by
+  let reached := ((replaySuppliedImplicit ctx parent computed order current).run cache).2
+  let empty := ctx.consts.emptyTrieRoot
+  change explicitStorageRoot empty diff computed reached.addresses entry.1 =
+    explicitStorageRoot empty diff computed cache.addresses entry.1
+  cases found : computed[entry.1]? with
+  | some storageRoot =>
+    rw [explicitStorageRoot_computed empty diff computed reached.addresses _ storageRoot found,
+      explicitStorageRoot_computed empty diff computed cache.addresses _ storageRoot found]
+  | none =>
+    by_cases cleared : entry.1 ∈ diff.storageClears
+    · rw [explicitStorageRoot_clear empty diff computed reached.addresses _ found cleared,
+        explicitStorageRoot_clear empty diff computed cache.addresses _ found cleared]
+    · have unlisted : entry.1 ∉ order := by
+        intro member
+        have changed := ((orderedAccountWrites_contains diff diff.accountOrder
+          entry.1 entry.2).mp listed).2
+        rw [eligible entry.1 member] at changed
+        cases changed
+      have kept :=
+        implicitKeepsUnlistedRecord ctx parent computed order current cache entry.1 unlisted
+      rw [explicitStorageRoot_recorded empty diff computed reached.addresses _ found cleared,
+        explicitStorageRoot_recorded empty diff computed cache.addresses _ found cleared]
+      exact congrArg (fun binding : Option Hash32 ↦ binding.getD empty) kept
+
 /-- The first failure of `replaySuppliedRoot`, tagged by its phase. -/
 private inductive SuppliedRootReplayFailure where
   /-- W6 steps 1 and 2 failed. -/
