@@ -2195,9 +2195,13 @@ an outcome as input, makes no queries and selects no validation phase.
   error is returned in full. The private rejection equations specialize these
   branches for lawful monads. `runGuestCheckedThrough_eq` maps the successful
   checked outcome through the existing serializer. The internal-error equation
-  keeps that diagnostic in the checked byte result. The traced empty-wire
-  control checks the complete 43-byte sentinel and observes no hash query or
-  payload call.
+  keeps that diagnostic in the checked byte result. For a state-backed caller,
+  `runGuestCheckedThrough_valid_iff` characterizes a serialized result whose
+  validation flag is true. It identifies the actual successful preparation,
+  reached intermediate state and successful payload result at the final state.
+  It recovers the prepared root and chain ID from the complete serialized
+  output. The traced empty-wire control checks the complete 43-byte sentinel
+  and observes no hash query or payload call.
 - [R] **L-constants** (F20): the local R5 action supplies acquisition and
   preservation through witness preparation. Prove that the actual guest
   preserves one record through the witness backend, both payload-header
