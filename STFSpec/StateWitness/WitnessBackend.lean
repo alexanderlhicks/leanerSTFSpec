@@ -1622,6 +1622,127 @@ private def replaySuppliedImplicit (ctx : ReadContext) (parent : Hash32)
     | (.error problem, reached) => (.error problem, reached)
     | (.ok next, reached) => (replaySuppliedImplicit ctx parent computed later next).run reached
 
+/-- Record the exact W3 address key after successful read-trie acquisition.
+EELS `src/ethereum/forks/amsterdam/witness_state.py:102–104,180–184`. -/
+private def reachedReadKey (ctx : ReadContext) (parent : Hash32) (address : Address)
+    (cache : ProviderReadCache) : List ByteArray :=
+  match ((acquireReadTrie ctx parent).run cache.tries).1 with
+  | .error _ => []
+  | .ok _ => [address.toBytes.toByteArray]
+
+/-- The existing implicit replay outcome and its reached read cache. -/
+private abbrev ImplicitTraceResult :=
+  Except ImplicitReplayFailure IncrementalMPT × ProviderReadCache
+
+/-- Collect the ordered W3 keys of a supplied implicit schedule and stop at its first
+failure. This private observation model projects to the existing replay. -/
+private def tracedSuppliedImplicit (ctx : ReadContext) (parent : Hash32)
+    (computed : ComputedStorageRoots) :
+    List Address → IncrementalMPT → ProviderReadCache → List ByteArray × ImplicitTraceResult
+  | [], current, cache => ([], (.ok current, cache))
+  | address :: later, current, cache =>
+    let keys := reachedReadKey ctx parent address cache
+    match (rewriteImplicitAccount ctx parent computed address current).run cache with
+    | (.error problem, reached) => (keys, (.error problem, reached))
+    | (.ok next, reached) =>
+      let (tailKeys, result) := tracedSuppliedImplicit ctx parent computed later next reached
+      (keys ++ tailKeys, result)
+
+/-- Dropping the address observation retains the complete replay result and reached cache. -/
+private theorem tracedSuppliedImplicit_erases (ctx : ReadContext) (parent : Hash32)
+    (computed : ComputedStorageRoots) (schedule : List Address) (current : IncrementalMPT)
+    (cache : ProviderReadCache) :
+    (tracedSuppliedImplicit ctx parent computed schedule current cache).2 =
+      (replaySuppliedImplicit ctx parent computed schedule current).run cache := by
+  induction schedule generalizing current cache with
+  | nil => rfl
+  | cons address later ih =>
+    simp only [tracedSuppliedImplicit, replaySuppliedImplicit, StateT.run]
+    cases rewriteImplicitAccount ctx parent computed address current cache with
+    | mk observed reached =>
+      cases observed with
+      | error _ => rfl
+      | ok next =>
+        exact ih next reached
+
+/-- A sound memo and a successful fresh parent acquisition give the exact address key. -/
+private theorem reachedReadKey_exact (ctx : ReadContext) (parent : Hash32)
+    (address : Address) (cache : ProviderReadCache) (sound : ReadMemo.Sound ctx cache.tries)
+    (trie : IncrementalMPT) (fresh : freshReadTrie ctx parent = .ok trie) :
+    reachedReadKey ctx parent address cache = [address.toBytes.toByteArray] := by
+  have actual := (acquireReadTrie_correct ctx parent cache.tries sound).1
+  rw [fresh] at actual
+  rw [reachedReadKey, actual]
+
+/-- A reached failure returns the current address observation and stops before the tail. -/
+private theorem tracedSuppliedImplicit_first_failure (ctx : ReadContext) (parent : Hash32)
+    (computed : ComputedStorageRoots) (address : Address) (later : List Address)
+    (current : IncrementalMPT) (before reached : ProviderReadCache)
+    (problem : ImplicitReplayFailure)
+    (failed : (rewriteImplicitAccount ctx parent computed address current).run before =
+      (.error problem, reached)) :
+    tracedSuppliedImplicit ctx parent computed (address :: later) current before =
+      (reachedReadKey ctx parent address before, (.error problem, reached)) := by
+  rw [tracedSuppliedImplicit, failed]
+
+/-- A successful prefix appends the remaining observations. A failed prefix keeps its
+observations, error and reached cache. -/
+private theorem tracedSuppliedImplicit_append (ctx : ReadContext) (parent : Hash32)
+    (computed : ComputedStorageRoots) (earlier later : List Address) (current : IncrementalMPT)
+    (cache : ProviderReadCache) :
+    tracedSuppliedImplicit ctx parent computed (earlier ++ later) current cache =
+      match tracedSuppliedImplicit ctx parent computed earlier current cache with
+      | (keys, (.error problem, reached)) => (keys, (.error problem, reached))
+      | (keys, (.ok changed, reached)) =>
+        let (laterKeys, result) := tracedSuppliedImplicit ctx parent computed later changed reached
+        (keys ++ laterKeys, result) := by
+  induction earlier generalizing current cache with
+  | nil =>
+    simp only [List.nil_append, tracedSuppliedImplicit]
+  | cons address earlier ih =>
+    simp only [List.cons_append, tracedSuppliedImplicit, StateT.run]
+    cases rewriteImplicitAccount ctx parent computed address current cache with
+    | mk observed reached =>
+      cases observed with
+      | error _ => rfl
+      | ok changed =>
+        dsimp only
+        rw [ih]
+        cases tracedSuppliedImplicit ctx parent computed earlier changed reached with
+        | mk keys details =>
+          cases details with
+          | mk outcome after =>
+            cases outcome with
+            | error _ => rfl
+            | ok next =>
+              cases tracedSuppliedImplicit ctx parent computed later next after
+              simp only [List.append_assoc]
+
+/-- Control for two absent accounts in supplied order and a failed acquisition before the
+first address key. -/
+private def tracedSuppliedImplicit_control : Bool :=
+  let consts := HashConsts.query (m := Id)
+  let ctx : ReadContext := ⟨consts, ⟨∅⟩⟩
+  let first := Address.ofNat 23
+  let second := Address.ofNat 17
+  let missing := Hash32.ofBytes32 (FixedBytes.ofNat 19)
+  let cache := ProviderReadCache.empty
+  match freshReadTrie ctx consts.emptyTrieRoot with
+  | .error _ => false
+  | .ok trie =>
+    let observed := tracedSuppliedImplicit ctx consts.emptyTrieRoot ∅ [first, second] trie cache
+    let failed := tracedSuppliedImplicit ctx missing ∅ [first, second] trie cache
+    match observed, failed with
+    | (keys, (.ok _, reached)),
+        ([], (.error (.originalAccount address (.missing (.node root))), after)) =>
+      keys == [first.toBytes.toByteArray, second.toBytes.toByteArray] &&
+        reached.addresses[first]? == some consts.emptyTrieRoot &&
+        reached.addresses[second]? == some consts.emptyTrieRoot &&
+        address == first && root == missing && after.addresses.isEmpty && after.tries.isEmpty
+    | _, _ => false
+
+#guard tracedSuppliedImplicit_control
+
 /-- A failed original account read returns `.originalAccount` with the address and the
 complete error, and the reached cache. -/
 private theorem rewriteImplicitAccount_read_failure (ctx : ReadContext) (parent : Hash32)

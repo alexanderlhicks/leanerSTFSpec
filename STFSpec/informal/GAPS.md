@@ -347,8 +347,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   conformance runtime (the number of pairings in the corpus has not been counted).
 - **KZG scalar validation (R5).** The private scalar reference preserves the
   unsigned big-endian value below `r` and returns `fieldElementTooLarge`
-  otherwise on exact 32-byte inputs. The concrete carrier and integration
-  into the ordered KZG admission sequence remain open.
+  otherwise on exact 32-byte inputs. The private `prepareKzgInputs` applies
+  it to z and y in source order, after the supplied commitment decoder and
+  before the proof decoder. The concrete G1 decoder (R6) and the concrete
+  carrier remain open.
 - **KZG G1 validation (R6).** The two wire widths, canonical infinity bytes
   and validation diagnostic carrier are supplied. The validators, decoded
   commitment and proof types, and caller checks remain open.
@@ -855,9 +857,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   actions with the ordered-list reference. Section 7.2 supplies the private
   selected-slot preparation and canonical storage root laws. Section 7.1
   supplies the private observer congruence. Prove source
-  preparation agreement, generic query order, `ModelsRoot` and collision
-  extraction (§7.2). EthStateFull §3 supplies the local provider and standalone root.
-  Caller integration and cost checks remain open.
+  preparation agreement, generic query order, witness root agreement and
+  collision extraction (§7.2). Section 3 supplies `ModelsRoot` and
+  `Models`, and EthStateFull §7 proves the concrete full provider
+  contract. Caller integration and cost checks remain open.
 
 - **Leaf decoding integration:** local lenient account SC5, strict storage SC6 and conditional account/nonzero storage SC10 are discharged in §3. Complete RLP-first order, storage typed admission, statically sequential account-field order, coarse `.malformed .leaf` results and malformed-wire regressions are supplied; account bounded/reference proofs remain separate. Triggered backend lookup/root contexts, authentication/progress, collision-guarded agreement, shared error adaptation/granularity and the remaining X1 failure ledger are open.
 - **Falsy empty lists** in account leaves (SC5) look accidental; not reported upstream (P2/§6 discrepancy policy).
@@ -872,9 +875,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   standalone root, account and storage setters and certified diff application.
   Actual diff certificate transport, full-state `stateTransition` wiring, account
   update caller integration and operational equality remain open.
-  The private concrete Id model clauses are supplied in §7. Source root
-  correspondence, generic coupling, the public `Models` and `ModelsRoot`
-  interfaces, and reachable progress remain open.
+  Section 7 supplies `FullState.models` and `FullState.progress` at the
+  concrete Id interpretation. Source root correspondence, generic coupling
+  and availability at the block caller remain open.
 
 - **Full-state code insertion:** §§3–5 and §7 supply the F21 action,
   complete projection law and local conformance. Caller construction,
@@ -1834,7 +1837,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   Install that processor in the checked block composition.
   Source trie and witness-root correspondence, provider coherence and the
   public checked and guest entries remain open.
-- **Sender recovery and block execution (P1, O5, X16).** The private R-PT entry supplies registration and the indexed chain-ID guard (§§3–4 and 7). The receipt-certified form includes the unchanged receipt sequence and the chain-ID admission equation. Wire the production continuation to R-CT, implement sender recovery and discharge the remaining pipeline laws. The D26 curve adapter and the refinement of signature failures to indexed transaction errors remain open. For a direct `recover_sender` call with `v < 35` outside `{27, 28}`, bad `r` or `s` still fails at its own guard. With valid scalars the source raises `AssertionError` in normal Python and `OverflowError` from checked subtraction with assertions disabled. R-PT 3 excludes these direct cases and also rejects a legacy chain ID that overflows U64 before recovery. The total completion and precise diagnostic for direct calls with malformed `v` remain open. EELS `transactions.py:860–875,892–906` and `fork.py:1044–1051` [V at `59c1473d`].
+- **Sender recovery and block execution (P1, O5, X16).** The private R-PT entry supplies registration and the indexed chain-ID guard (§§3–4 and 7). The receipt-certified form includes the unchanged receipt sequence and the chain-ID admission equation. The private registered static admission prefix supplies R-CT steps 1–3 with a supplied recovery action. Production recovery, the capacity check and the remaining transaction pipeline await integration. The D26 curve adapter and the refinement of signature failures to indexed transaction errors remain open. For a direct `recover_sender` call with `v < 35` outside `{27, 28}`, bad `r` or `s` still fails at its own guard. With valid scalars the source raises `AssertionError` in normal Python and `OverflowError` from checked subtraction with assertions disabled. R-PT 3 excludes these direct cases and also rejects a legacy chain ID that overflows U64 before recovery. The total completion and precise diagnostic for direct calls with malformed `v` remain open. EELS `transactions.py:860–875,892–906` and `fork.py:1044–1051` [V at `59c1473d`].
 - **Ancestor tracking (X16).** `apply_body` no longer calls `track_ancestor_access` after the EIP-2935 system call (PR #3657; EthState §10). R-AB gives the current call sequence.
 
 ### [`EthFork`](modules/EthFork.md)

@@ -238,4 +238,55 @@ theorem FullState.storeCode_project {m : Type → Type} [Monad m] [LawfulMonad m
     simp only [skip, dite_true, dite_false, ite_true, ite_false, map_pure,
       FullState.ofMath, insertCode]
 
+/-- The hash constants of the concrete `Id` interpretation. -/
+private abbrev constsId : HashConsts := Id.run (HashConsts.query (m := Id))
+
+/-- A successful concrete code answer is the mathematical code lookup. -/
+private theorem fullCodeSuccess (s : FullState) (digest : Hash32) (code : ByteArray)
+    (answer : (s.toPreState (m := Id) constsId).getCode digest = .ok code) :
+    s.σ.code? constsId digest = some code := by
+  change (match s.σ.code? constsId digest with
+    | some stored => Except.ok stored
+    | none => Except.error (WitnessError.missing (.code digest))) = .ok code at answer
+  cases found : s.σ.code? constsId digest <;> simp_all
+
+/-- The concrete full provider meets the code-answer contract `ModelsCode`. -/
+private theorem fullModelsCode (s : FullState) : ModelsCode (s.toPreState (m := Id) constsId) := by
+  refine ⟨?_, ?_⟩
+  · simp only [FullState.toPreState, MathState.code?_empty]
+    rfl
+  · intro digest code found
+    have stored := fullCodeSuccess s digest code found
+    by_cases reserved : digest = constsId.emptyCodeHash
+    · subst digest
+      rw [MathState.code?_empty] at stored
+      rw [← Option.some.inj stored]
+      rfl
+    · rw [MathState.code?_of_ne _ _ _ reserved] at stored
+      exact s.codeAuthentic _ _ stored
+
+/-- The captured mathematical state models its full provider at the concrete Id
+hash interpretation. -/
+theorem FullState.models (s : FullState) : Models (s.toPreState (m := Id) constsId) s.σ := by
+  refine ⟨s.wf, s.codeAuthentic, ⟨?_, ?_, fullCodeSuccess s⟩, fullModelsCode s, ?_⟩
+  · intro _ _ found
+    exact Except.ok.inj found
+  · intro _ _ _ found
+    exact Except.ok.inj found
+  · intro diff root _ actual
+    change Except.ok (Id.run (mathStateRoot (m := Id) constsId (s.σ.apply diff))) = .ok root
+      at actual
+    exact (Except.ok.inj actual).symm
+
+/-- The concrete full-state provider succeeds for account and storage lookups, and for
+the root on a well-formed diff. Code lookup availability is separate. -/
+theorem FullState.progress (s : FullState) (address : Address) (key : Bytes32)
+    (d : BlockDiff) (_wf : BlockDiff.WF s.σ d) :
+    let ps := s.toPreState (m := Id) constsId
+    (∃ account, ps.getAccount? address = .ok account) ∧
+      (∃ value, ps.getStorage address key = .ok value) ∧
+      (∃ root, ps.stateRoot d = .ok root) :=
+  ⟨⟨s.σ.account? address, rfl⟩, ⟨s.σ.storageAt address key, rfl⟩,
+    ⟨Id.run (mathStateRoot (m := Id) constsId (s.σ.apply d)), rfl⟩⟩
+
 end STFSpec.StateFull
