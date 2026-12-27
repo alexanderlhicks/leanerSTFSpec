@@ -19,6 +19,7 @@ namespace STFSpec.StateCommit
 
 open STFSpec.Base STFSpec.Hash STFSpec.State
 
+/-- The hash constants of the concrete `Id` interpretation. -/
 private abbrev constsId : HashConsts := Id.run (HashConsts.query (m := Id))
 
 /-- A successful provider root on a well-formed diff equals the concrete

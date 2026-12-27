@@ -79,7 +79,7 @@ private theorem providerRootId (full : FullState) (consts : HashConsts) (diff : 
 /-- At the concrete hash constants, the provider satisfies the five clauses of
 the full backend contract `Models` (EthStateCommit). The root clause follows
 SC8 `ModelsRoot` and so keeps its `BlockDiff.WF` premise, which the proof does
-not use. `providerRootId` gives the root equation on every raw diff. -/
+not use. `FullState.models` supplies all five clauses. -/
 private theorem concreteModelClauses (full : FullState) :
     let pre := full.toPreState (m := Id) concrete
     MathState.WF full.σ ∧ CodeAuthentic full.σ ∧ ModelsLookups concrete pre full.σ ∧

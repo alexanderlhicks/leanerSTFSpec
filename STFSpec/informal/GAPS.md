@@ -855,10 +855,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   actions with the ordered-list reference. Section 7.2 supplies the private
   selected-slot preparation and canonical storage root laws. Section 7.1
   supplies the private observer congruence. Prove source
-  preparation agreement, generic query order and witness root agreement
-  (§7.2). Section 3 supplies `ModelsRoot` and `Models`, and EthStateFull §7
-  proves the concrete full provider contract. Caller integration and cost
-  checks remain open.
+  preparation agreement, generic query order, witness root agreement and
+  collision extraction (§7.2). Section 3 supplies `ModelsRoot` and
+  `Models`, and EthStateFull §7 proves the concrete full provider
+  contract. Caller integration and cost checks remain open.
 
 - **Leaf decoding integration:** local lenient account SC5, strict storage SC6 and conditional account/nonzero storage SC10 are discharged in §3. Complete RLP-first order, storage typed admission, statically sequential account-field order, coarse `.malformed .leaf` results and malformed-wire regressions are supplied; account bounded/reference proofs remain separate. Triggered backend lookup/root contexts, authentication/progress, collision-guarded agreement, shared error adaptation/granularity and the remaining X1 failure ledger are open.
 - **Falsy empty lists** in account leaves (SC5) look accidental; not reported upstream (P2/§6 discrepancy policy).
