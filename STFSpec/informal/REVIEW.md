@@ -451,6 +451,12 @@ handler's result is proved, at `Id`, and the fetched certificate drops it.
 For the SSTORE, MLOAD, MSTORE, MSTORE8 and SELFDESTRUCT fetches, the
 fallback agreement and the complete runner G2 proof remain open.
 
+The private LOG scheduler certificate in EthVmRunner §7 uses the
+instruction's internal result proof. All five topic counts erase to the
+complete raw handler action. The supplied fallback still covers the
+other recognized opcodes outside the accumulated selection. Complete
+fork dispatch, its reached G2 proof and the caller binding remain open.
+
 EthVmInstructions §§3/4/5/7 supplies MLOAD, MSTORE and MSTORE8 and seventeen
 ordinary local laws. Run equations retain all reached pops and the complete
 world, with paid memory witnesses and the exact PC. The Id equations give the

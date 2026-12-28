@@ -494,6 +494,7 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 | `src/ethereum/forks/amsterdam/vm/instructions/storage.py:68–161` and `src/ethereum/forks/amsterdam/state_tracker.py:457–481` at `59c1473d` | Private `sstoreOverrides` in `STFSpec/Vm/Runner/MessageDispatch.lean` | SSTORE checks static mode, pops the slot and value, and checks the sentry before warming the slot and reading storage. The certificate records the opening baseline and committed spill. Erasure gives the raw reads, refund and credit changes. The write guard and write follow both debits. |
 | `src/ethereum/forks/amsterdam/vm/instructions/memory.py:26–54,57–86,89–116` at `59c1473d` | Private `memoryWordOverrides` and `certifyMemoryWord` in the same module | MLOAD, MSTORE and MSTORE8 keep the reached stack after a failed payment. A paid load uses the exact expanded window. Paid stores write 32 bytes or the low byte, respectively. Success advances the PC. |
 | `src/ethereum/forks/amsterdam/vm/instructions/system.py:706–778` at `59c1473d` | Private `selfdestructOverrides` and `certifySelfdestruct` in the same module | SELFDESTRUCT checks static mode and the stack before the state-independent gas check. The reached liveness and origin reads determine the creation charge. The sweep follows both debits and carries the resulting log and deletion registration. |
+| `src/ethereum/forks/amsterdam/vm/instructions/log.py:28–86` at `59c1473d` | Private `logOverrides`, `certifyLog` and `logFetch` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Select the five topic counts. Attach the opening baseline and committed-spill proof to each reached continuation or halt. Erasure preserves the complete LOG action. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:339–392,414–469` and `src/ethereum/forks/amsterdam/vm/instructions/system.py:133–185,402–462` | Private `runExplicitBudgetFrame`, `runExplicitBudgetCall` and `runExplicitBudgetCreation` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Run a supplied certified fetch with an explicit budget. A continuing frame and a resumed parent use the remaining parent fuel. The reached ordinary child fetch starts with a fresh budget from its entry meter. CALL uses the selected precompile result or ordinary message settlement. CREATE uses the prepared init frame, inner settlement and outer deposit or rollback before parent resume. The fetch certifies preservation of baseline and committed spill and provides the reached CALL copied-window proof. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:261–321,339–392,414–469` | Private `explicitBudgetTopExecution` and `explicitBudgetTop` in the same module | Supply frame execution to the checked top router. Calculate its first budget from the reached opening meter and forward its terminal baseline equality to the projector. The checked router retains its existing preparation, settlement and failure routing. |
 
@@ -637,6 +638,12 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   same-file control runs these certified producers or their fetch. The
   same-file guards count 134, 135 and 136 selected opcode bytes, and the
   MCOPY and KECCAK guards check that each adds only its own byte.
+
+- **LOG producer.** The same-file guards add exactly the five LOG bytes
+  to the preceding selection. `LogOpcodeControls.lean` exercises complete
+  frame and world results through the LOG handlers. The runner's erasure
+  equation compares the certified action with the selected handler for
+  every context and frame.
 
 - **SSTORE, memory words and SELFDESTRUCT.** The standalone instruction
   controls `SstoreControls.lean`, `MemoryWordControls.lean` and
@@ -1408,6 +1415,14 @@ also bounds the terminal gas potential by the opening gas potential. A
 private theorem proves this bound at `Id`, but the fetched certificate does
 not carry it. Erasure of the fetched certificate preserves the raw action,
 reached world and outer cache under the fallback agreement.
+
+**Private LOG fetch (supplied).** Each of the five LOG bytes selects its
+own topic count. The instruction's internal result proof gives the
+opening baseline and committed spill on a continuation or halt. The
+runner packs those facts into `OpcodeCoordinates` and lets the existing
+fetch supply the certificate to the scheduler. Erasure gives the whole
+selected handler action. The fallback covers opcodes outside the selected
+set. Complete fork dispatch and reached payment are separate obligations.
 
 **Private scheduler for a certified fetch (supplied).** The fetch certifies
 that each terminal, continuing or held frame retains its opening baseline and
