@@ -2,9 +2,11 @@
 Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 -/
 
+import STFSpec.Block.BlockConfig
 import STFSpec.Block.SystemAddrs
 import STFSpec.Block.TxParams
 import STFSpec.Fork.Amsterdam.BlockParams
+import STFSpec.Fork.Amsterdam.RequestTags
 import STFSpec.Vm.Core.Config
 import STFSpec.Vm.Core.Limits
 
@@ -406,5 +408,57 @@ def vmConfig : Vm.Core.VmConfig := ⟨gasCosts, stateGasCosts, vmLimits⟩
 /-- Amsterdam depth is definitionally Core's reducible literal (F8). -/
 theorem vmLimits_depth :
     vmConfig.limits.stackDepthLimit = Vm.Core.STACK_DEPTH_LIMIT := rfl
+
+/-- Assemble the fixed Amsterdam records with the supplied certified precompile table. -/
+private def configFromTable {m : Type → Type} [Monad m]
+    (table : Vm.Core.PrecompileTable m) : Block.BlockConfig m where
+  gas := gasCosts
+  stateGas := stateGasCosts
+  block := blockParams
+  tx := txParams
+  system := systemAddrs
+  depositEventSignatureHash := depositEventSignatureHash
+  precompiles := table
+  limits := vmConfig.limits
+  requestTags := requestTags
+
+/-- Each configured field is the corresponding Amsterdam record or the original table. -/
+private theorem configFromTable_fields {m : Type → Type} [Monad m]
+    (table : Vm.Core.PrecompileTable m) :
+    let cfg := configFromTable table
+    (cfg.gas, cfg.stateGas, cfg.block, cfg.tx, cfg.system,
+      cfg.depositEventSignatureHash, cfg.precompiles, cfg.limits, cfg.requestTags) =
+      (gasCosts, stateGasCosts, blockParams, txParams, systemAddrs,
+        depositEventSignatureHash, table, vmConfig.limits, requestTags) := rfl
+
+/-- The runner receives the original table with its certificates, the fixed VM policy
+and Amsterdam's system caller address. -/
+private theorem configFromTable_runnerEnv {m : Type → Type} [Monad m]
+    (table : Vm.Core.PrecompileTable m) :
+    (configFromTable table).runnerEnv =
+      { precompiles := table, vm := vmConfig, systemAddress := systemAddrs.systemAddress } := rfl
+
+/-- The arithmetic premises for Amsterdam's reached header and block size checks.
+The BAL item price is positive for the subsequent access-list check. -/
+private theorem configFromTable_arithmetic {m : Type → Type} [Monad m]
+    (table : Vm.Core.PrecompileTable m) :
+    let cfg := configFromTable table
+    0 < cfg.gas.blobBaseFeeUpdateFraction ∧
+    0 < cfg.gas.blobScheduleMax.toNat ∧
+    0 < cfg.block.elasticityMultiplier ∧
+    0 < cfg.gas.limitAdjustmentFactor ∧
+    cfg.block.elasticityMultiplier ≤ cfg.gas.limitAdjustmentFactor ∧
+    0 < cfg.block.baseFeeMaxChangeDenominator ∧
+    cfg.block.maxRlpBlockSize + 1 < 2 ^ 32 ∧
+    0 < cfg.gas.blockAccessListItem := by
+  change 0 < gasCosts.blobBaseFeeUpdateFraction ∧
+    0 < gasCosts.blobScheduleMax.toNat ∧
+    0 < blockParams.elasticityMultiplier ∧
+    0 < gasCosts.limitAdjustmentFactor ∧
+    blockParams.elasticityMultiplier ≤ gasCosts.limitAdjustmentFactor ∧
+    0 < blockParams.baseFeeMaxChangeDenominator ∧
+    blockParams.maxRlpBlockSize + 1 < 2 ^ 32 ∧
+    0 < gasCosts.blockAccessListItem
+  decide
 
 end STFSpec.Fork.Amsterdam
