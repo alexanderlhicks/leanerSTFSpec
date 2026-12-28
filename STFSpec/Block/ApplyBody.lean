@@ -18,6 +18,7 @@ import STFSpec.Block.TransactionEnvelope
 import STFSpec.Block.WithdrawalRlp
 import STFSpec.Codec.Address
 import STFSpec.State.AccountDefault
+import STFSpec.State.AccountScalars
 import STFSpec.State.ClearAccountPreservingBalance
 import STFSpec.State.Code
 import STFSpec.State.EtherUpdates
@@ -2001,5 +2002,508 @@ private theorem checkAdmittedTransaction_rejected {m : Type → Type} [Monad m] 
     checkAdmittedTransaction cfg blobMaximum env output tx index block chain recover width
       executionFits stateFits blobFits ready = pure (.error problem) := by
   simp only [checkAdmittedTransaction, rejected, pure_bind]
+
+/-- A successful legacy or access-list price is at most the transaction gas price. -/
+private theorem plainPrice_le_feeCap (fee base effective : Nat)
+    (accepted : (if fee < base then
+      (.error .gasPriceBelowBaseFee : Except EffectiveGasPriceError Nat)
+      else .ok fee) = .ok effective) :
+    effective ≤ fee := by
+  split at accepted
+  · cases accepted
+  · cases accepted
+    exact Nat.le_refl _
+
+/-- A successful capped price is at most the maximum fee per gas. -/
+private theorem cappedPrice_le_feeCap (priority fee base effective : Nat)
+    (accepted : (if fee < base then
+      (.error (.insufficientMaxFeePerGas fee base) : Except EffectiveGasPriceError Nat)
+      else .ok (base + min priority (fee - base))) = .ok effective) :
+    effective ≤ fee := by
+  split at accepted
+  · cases accepted
+  · have edge := Nat.min_le_right priority (fee - base)
+    cases accepted
+    omega
+
+/-- A successful effective price charges execution gas at most at the fee cap. -/
+private theorem effectiveFee_le_maximum (tx : Transaction) (base effective gasLimit : Nat)
+    (accepted : calculateEffectiveGasPrice tx base = .ok effective) :
+    gasLimit * effective ≤ calculateMaxGasFee tx gasLimit := by
+  rw [calculateEffectiveGasPrice_eq] at accepted
+  apply Nat.mul_le_mul_left gasLimit
+  cases tx <;> first
+    | exact plainPrice_le_feeCap _ _ _ accepted
+    | exact cappedPrice_le_feeCap _ _ _ _ accepted
+
+/-- The actual blob fee uses the inclusion price under the same selected schedule. -/
+private def actualBlobFee (costs : GasCosts) (excess : U64) (blobGas : U64) :
+    (tx : Transaction) → BlobFeeReady costs tx → Nat
+  | .blob blob, ready =>
+    if empty : blob.blobVersionedHashes.size = 0 then 0
+    else blobGas.toNat * taylorExponential costs.blobMinGasPrice excess.toNat
+      costs.blobBaseFeeUpdateFraction (ready empty)
+  | _, _ => 0
+
+/-- The admitted maximum covers execution at its cap and blobs at the inclusion price. -/
+private theorem actualBlobFee_le_maximum (costs : GasCosts) (excess : U64)
+    (index cap maximum : Nat) (blobGas : U64) (tx : Transaction) (ready : BlobFeeReady costs tx)
+    (accepted : maximumFeeWithBlob costs excess index cap blobGas tx ready = .ok maximum) :
+    cap + actualBlobFee costs excess blobGas tx ready ≤ maximum := by
+  cases tx with
+  | blob blob =>
+    by_cases empty : blob.blobVersionedHashes.size = 0
+    · simp [maximumFeeWithBlob, empty] at accepted
+      simp [actualBlobFee, empty, accepted]
+    · have nonempty : (blob.blobVersionedHashes.size = 0 → False) := empty
+      rw [maximumFeeWithBlob, dite_eq_right empty] at accepted
+      dsimp only at accepted
+      split at accepted
+      · cases accepted
+      · rename_i fits
+        have costLe := Nat.mul_le_mul_left blobGas.toNat (Nat.le_of_not_gt fits)
+        cases accepted
+        rw [actualBlobFee, dite_eq_right nonempty]
+        exact Nat.add_le_add_left costLe cap
+  | legacy tx | accessList tx | feeMarket tx | setCode tx =>
+    simp [maximumFeeWithBlob] at accepted
+    simp [actualBlobFee, accepted]
+
+/-- At the reached debit the caller supplies the two subtraction bounds on the observed
+balance. Increment the nonce before setting the balance.
+EELS `src/ethereum/forks/amsterdam/fork.py:947–962`. -/
+private def writePayerDebit {m : Type → Type} [Monad m] (sender : Address) (observed : Account)
+    (executionFee blobFee : Nat) (_executionFits : executionFee ≤ observed.balance.toNat)
+    (_blobFits : blobFee ≤ observed.balance.toNat - executionFee) : StateM m Unit := do
+  incrementNonce sender
+  setAccountBalance sender (U256.ofNat (observed.balance.toNat - executionFee - blobFee))
+
+/-- The nominal balance conversion retains the full nonnegative debit result. -/
+private theorem payerDebit_balance_exact (observed : Account) (executionFee blobFee : Nat) :
+    (U256.ofNat (observed.balance.toNat - executionFee - blobFee)).toNat =
+      observed.balance.toNat - executionFee - blobFee := by
+  apply U256.toNat_ofNat_of_lt
+  exact Nat.lt_of_le_of_lt (by omega) observed.balance.toNat_lt
+
+/-- The value field of each transaction variant. -/
+private def payerValue : Transaction → U256
+  | .legacy tx => tx.value
+  | .accessList tx => tx.value
+  | .feeMarket tx => tx.value
+  | .blob tx => tx.value
+  | .setCode tx => tx.value
+
+/-- Expose the payer checks with the gas and value selected by the transaction variant. -/
+private theorem priceAndCheckPayer_eq (costs : GasCosts) (env : BlockEnvironment) (index : Nat)
+    (tx : Transaction) (blobGas : U64) (payer : Account) (ready : BlobFeeReady costs tx) :
+    priceAndCheckPayer costs env index tx blobGas payer ready = (do
+      let effective ←
+        (calculateEffectiveGasPrice tx env.baseFeePerGas).mapError (priceErrorAt index)
+      let maximum ← maximumFeeWithBlob costs env.excessBlobGas index
+        (calculateMaxGasFee tx (allocationGasLimit tx)) blobGas tx ready
+      (checkNonce tx payer.nonce).mapError (BlockError.invalidTransaction index)
+      if payer.balance.toNat < maximum + (payerValue tx).toNat then
+        .error (.invalidTransaction index .insufficientBalance)
+      else .ok (effective, maximum)) := by
+  cases tx <;> rfl
+
+/-- An admitted price and payer balance cover the actual execution and blob debits.
+At the debit reread this applies when the observed balance is the admitted one.
+EELS `src/ethereum/forks/amsterdam/fork.py:548–569,947–962`. -/
+private theorem admittedPayer_coversUpfront (costs : GasCosts) (env : BlockEnvironment)
+    (index : Nat) (tx : Transaction) (blobGas : U64) (payer : Account)
+    (ready : BlobFeeReady costs tx) (effective maximum : Nat)
+    (accepted :
+      priceAndCheckPayer costs env index tx blobGas payer ready = .ok (effective, maximum)) :
+    let executionFee := allocationGasLimit tx * effective
+    let blobFee := actualBlobFee costs env.excessBlobGas blobGas tx ready
+    executionFee ≤ payer.balance.toNat ∧ blobFee ≤ payer.balance.toNat - executionFee := by
+  rw [priceAndCheckPayer_eq] at accepted
+  cases priced : calculateEffectiveGasPrice tx env.baseFeePerGas with
+  | error problem => simp [priced, Except.mapError, Bind.bind, Except.bind] at accepted
+  | ok selected =>
+    cases fees : maximumFeeWithBlob costs env.excessBlobGas index
+        (calculateMaxGasFee tx (allocationGasLimit tx)) blobGas tx ready with
+    | error problem => simp [priced, fees, Except.mapError, Bind.bind, Except.bind] at accepted
+    | ok cap =>
+      cases nonce : checkNonce tx payer.nonce with
+      | error problem =>
+        simp [priced, fees, nonce, Except.mapError, Bind.bind, Except.bind] at accepted
+      | ok checked =>
+        cases checked
+        by_cases short : payer.balance.toNat < cap + (payerValue tx).toNat
+        · simp [priced, fees, nonce, short, Except.mapError, Bind.bind, Except.bind] at accepted
+        · have capped :=
+            effectiveFee_le_maximum tx env.baseFeePerGas selected (allocationGasLimit tx) priced
+          have withBlob := actualBlobFee_le_maximum costs env.excessBlobGas index
+            (calculateMaxGasFee tx (allocationGasLimit tx)) cap blobGas tx ready fees
+          simp [priced, fees, nonce, short, Except.mapError, Bind.bind, Except.bind] at accepted
+          obtain ⟨rfl, rfl⟩ := accepted
+          dsimp only
+          omega
+
+/-- The reached payer and the certificate for its effective price and maximum payment. -/
+private structure PricedPayer {m : Type → Type} [Monad m] (cfg : BlockConfig m)
+    (env : BlockEnvironment) (index : Nat) (tx : Transaction)
+    (ready : BlobFeeReady cfg.gas tx) where
+  admitted : AcceptedIntrinsic cfg tx
+  blobGas : U64
+  effective : Nat
+  maximum : Nat
+  account : Account
+  priced : priceAndCheckPayer cfg.gas env index tx blobGas account ready = .ok (effective, maximum)
+
+/-- Pair the pure pricing reply with the tracker and the exact success equation. -/
+private def certifyPayerPrice {m : Type → Type} [Monad m] (cfg : BlockConfig m)
+    (env : BlockEnvironment) (index : Nat) (tx : Transaction) (ready : BlobFeeReady cfg.gas tx)
+    (admitted : AcceptedIntrinsic cfg tx) (blob : U64) (payer : Account) (reached : TxState m)
+    (reply : Except BlockError (Nat × Nat))
+    (priced : priceAndCheckPayer cfg.gas env index tx blob payer ready = reply) :
+    Except BlockError (PricedPayer cfg env index tx ready × TxState m) :=
+  match reply with
+  | .error problem => .error problem
+  | .ok (effective, maximum) => .ok (⟨admitted, blob, effective, maximum, payer, priced⟩, reached)
+
+/-- Projecting the certified payer gives the plain pricing reply. -/
+private theorem certifyPayerPrice_map {m : Type → Type} [Monad m] (cfg : BlockConfig m)
+    (env : BlockEnvironment) (index : Nat) (tx : Transaction) (ready : BlobFeeReady cfg.gas tx)
+    (admitted : AcceptedIntrinsic cfg tx) (blob : U64) (payer : Account) (reached : TxState m)
+    (reply : Except BlockError (Nat × Nat))
+    (priced : priceAndCheckPayer cfg.gas env index tx blob payer ready = reply) :
+    (certifyPayerPrice cfg env index tx ready admitted blob payer reached reply priced).map
+      (fun (value, tracker) ↦
+        (value.admitted, value.blobGas, value.effective, value.maximum, value.account, tracker)) =
+    reply.map (fun (effective, maximum) ↦
+      (admitted, blob, effective, maximum, payer, reached)) := by
+  cases reply with
+  | error problem => rfl
+  | ok pair => cases pair; rfl
+
+/-- Carry the exact payer check success through the same recovery, capacity and read action. -/
+private def beginAdmissionWithPricedPayer {m : Type → Type} [Monad m]
+    (cfg : BlockConfig m) (blobMaximum : U64) (env : BlockEnvironment) (output : BlockOutput)
+    (tx : Transaction) (index : Nat) (block : BlockState m)
+    (chain : admitTransactionChainId env.chainId index tx = .ok ())
+    (recover : (candidate : Transaction) →
+      admitTransactionChainId env.chainId index candidate = .ok () → m (Except BlockError Address))
+    (width : BlobRequestFits cfg tx) (executionFits : output.blockGasUsed ≤ env.blockGasLimit)
+    (stateFits : output.blockStateGasUsed ≤ env.blockGasLimit)
+    (blobFits : output.blobGasUsed.toNat ≤ blobMaximum.toNat)
+    (ready : BlobFeeReady cfg.gas tx) :
+    m (Except BlockError (PricedPayer cfg env index tx ready × TxState m)) := do
+  match ← beginAdmissionThroughCapacity cfg blobMaximum env output tx index block chain recover
+      width executionFits stateFits blobFits with
+  | .error problem => pure (.error problem)
+  | .ok (admitted, blob, payer, reached) =>
+    pure (certifyPayerPrice cfg env index tx ready admitted blob payer reached
+      (priceAndCheckPayer cfg.gas env index tx blob payer ready) rfl)
+
+/-- The debit reread needs equality of the observed and admitted balances. -/
+private theorem PricedPayer.coversObservedDebit {m : Type → Type} [Monad m]
+    (cfg : BlockConfig m) (env : BlockEnvironment) (index : Nat) (tx : Transaction)
+    (ready : BlobFeeReady cfg.gas tx) (payer : PricedPayer cfg env index tx ready)
+    (observed : Account) (balance_eq : observed.balance = payer.account.balance) :
+    let executionFee := allocationGasLimit tx * payer.effective
+    let blobFee := actualBlobFee cfg.gas env.excessBlobGas payer.blobGas tx ready
+    executionFee ≤ observed.balance.toNat ∧ blobFee ≤ observed.balance.toNat - executionFee := by
+  simp only [balance_eq]
+  exact admittedPayer_coversUpfront cfg.gas env index tx payer.blobGas payer.account ready
+    payer.effective payer.maximum payer.priced
+
+/-- Erasing the price certificate preserves the whole action and its reached tracker. -/
+private theorem beginAdmissionWithPricedPayer_eq {m : Type → Type} [Monad m] [LawfulMonad m]
+    (cfg : BlockConfig m) (blobMaximum : U64) (env : BlockEnvironment) (output : BlockOutput)
+    (tx : Transaction) (index : Nat) (block : BlockState m)
+    (chain : admitTransactionChainId env.chainId index tx = .ok ())
+    (recover : (candidate : Transaction) →
+      admitTransactionChainId env.chainId index candidate = .ok () → m (Except BlockError Address))
+    (width : BlobRequestFits cfg tx) (executionFits : output.blockGasUsed ≤ env.blockGasLimit)
+    (stateFits : output.blockStateGasUsed ≤ env.blockGasLimit)
+    (blobFits : output.blobGasUsed.toNat ≤ blobMaximum.toNat)
+    (ready : BlobFeeReady cfg.gas tx) :
+    (fun result ↦ result.map (fun (payer, reached) ↦
+      (payer.admitted, payer.blobGas, payer.effective, payer.maximum, payer.account, reached))) <$>
+      beginAdmissionWithPricedPayer cfg blobMaximum env output tx index block chain recover
+        width executionFits stateFits blobFits ready =
+    beginAdmissionThroughPricing cfg blobMaximum env output tx index block chain recover width
+      executionFits stateFits blobFits ready := by
+  simp only [beginAdmissionWithPricedPayer, beginAdmissionThroughPricing, map_bind]
+  congr 1
+  funext result
+  rcases result with problem | ⟨admitted, blob, account, reached⟩
+  · simp [Except.map]
+  · simp only [map_pure, certifyPayerPrice_map]
+
+/-- A payer reread retains the actual reached tracker and identifies the observed balance. -/
+private abbrev DebitRead (m : Type → Type) (admittedBalance : U256) :=
+  { observed : Account × TxState m // observed.1.balance = admittedBalance }
+
+/-- A concrete read may carry the local balance equality for each reached successful reply. -/
+private def certifyDebitReadId (started : TxState Id) (sender : Address) (balance : U256)
+    (agrees : ∀ observed reached, ((getAccount sender).run started).run = .ok (observed, reached) →
+      observed.balance = balance) :
+    Except StateError (DebitRead Id balance) :=
+  match result : ((getAccount sender).run started).run with
+  | .error problem => .error problem
+  | .ok (observed, reached) => .ok ⟨(observed, reached), agrees observed reached result⟩
+
+/-- Attaching the local equality leaves the full concrete payer observation unchanged. -/
+private theorem certifyDebitReadId_project (started : TxState Id) (sender : Address)
+    (balance : U256)
+    (agrees : ∀ observed reached, ((getAccount sender).run started).run = .ok (observed, reached) →
+      observed.balance = balance) :
+    (certifyDebitReadId started sender balance agrees).map Subtype.val =
+      ((getAccount sender).run started).run := by
+  unfold certifyDebitReadId
+  split <;> first | rfl | rename_i result; exact result.symm
+
+/-- Debit after the reached payer reread. Its local equality carries the admission
+bounds to that observed balance. The nonce update precedes the balance write.
+EELS `src/ethereum/forks/amsterdam/fork.py:947–962`. -/
+private def debitPricedPayer {m : Type → Type} [Monad m] (cfg : BlockConfig m)
+    (env : BlockEnvironment) (index : Nat) (tx : Transaction) (ready : BlobFeeReady cfg.gas tx)
+    (payer : PricedPayer cfg env index tx ready)
+    (read : m (Except StateError (DebitRead m payer.account.balance))) :
+    m (Except StateError (TxState m)) := do
+  match ← read with
+  | .error problem => pure (.error problem)
+  | .ok result =>
+    let observed := result.val.1
+    let executionFee := allocationGasLimit tx * payer.effective
+    let blobFee := actualBlobFee cfg.gas env.excessBlobGas payer.blobGas tx ready
+    have fits := payer.coversObservedDebit cfg env index tx ready observed result.property
+    match ← ((writePayerDebit payer.admitted.sender observed executionFee blobFee
+          fits.1 fits.2).run result.val.2).run with
+    | .error problem => pure (.error problem)
+    | .ok (_, reached) => pure (.ok reached)
+
+/-- A read failure ends the debit before either write. -/
+private theorem debitPricedPayer_readRejected {m : Type → Type} [Monad m] [LawfulMonad m]
+    (cfg : BlockConfig m) (env : BlockEnvironment) (index : Nat) (tx : Transaction)
+    (ready : BlobFeeReady cfg.gas tx) (payer : PricedPayer cfg env index tx ready)
+    (read : m (Except StateError (DebitRead m payer.account.balance))) (problem : StateError)
+    (rejected : read = pure (.error problem)) :
+    debitPricedPayer cfg env index tx ready payer read = pure (.error problem) := by
+  simp only [debitPricedPayer, rejected, pure_bind]
+
+/-- For the concrete Id provider, the account answer depends on the block and the
+revertible overlays. Observation-only changes are erased from this comparison. -/
+private theorem getAccount_answer_congr (sender : Address) (before after : TxState Id)
+    (block : after.block = before.block) (revertible : after.rev = before.rev) :
+    (((getAccount sender).run after).run).map Prod.fst =
+      (((getAccount sender).run before).run).map Prod.fst := by
+  have txLookup : after.rev.accountWrites[sender]? = before.rev.accountWrites[sender]? :=
+    congrArg (fun rev ↦ rev.accountWrites[sender]?) revertible
+  have blockLookup : after.block.accountWrites[sender]? = before.block.accountWrites[sender]? :=
+    congrArg (fun state ↦ state.accountWrites[sender]?) block
+  have provider :
+      after.block.preState.getAccount? sender = before.block.preState.getAccount? sender :=
+    congrArg (fun state ↦ state.preState.getAccount? sender) block
+  have consts : after.block.consts = before.block.consts :=
+    congrArg (fun state ↦ state.consts) block
+  rw [getAccount_action, getAccount_action, consts]
+  cases txEntry : before.rev.accountWrites[sender]? with
+  | some value =>
+    rw [getAccountOptional_of_tx after sender value (txLookup.trans txEntry),
+      getAccountOptional_of_tx before sender value txEntry]
+    rfl
+  | none =>
+    rw [getAccountOptional_of_missing after sender (txLookup.trans txEntry),
+      getAccountOptional_of_missing before sender txEntry]
+    let markedAfter : TxState Id :=
+      { after with obs.accountReads := after.obs.accountReads.insert sender }
+    let markedBefore : TxState Id :=
+      { before with obs.accountReads := before.obs.accountReads.insert sender }
+    have provider : markedAfter.block.preState.getAccount? sender =
+        markedBefore.block.preState.getAccount? sender := provider
+    cases blockEntry : before.block.accountWrites[sender]? with
+    | some value =>
+      rw [getPreStateAccountOptional_of_block markedAfter sender value
+          (blockLookup.trans blockEntry),
+        getPreStateAccountOptional_of_block markedBefore sender value blockEntry]
+      rfl
+    | none =>
+      rw [getPreStateAccountOptional_of_missing markedAfter sender (blockLookup.trans blockEntry),
+        getPreStateAccountOptional_of_missing markedBefore sender blockEntry, provider]
+      cases markedBefore.block.preState.getAccount? sender <;> rfl
+
+/-- At Id, the successful sender and code observations preserve the account lookup
+inputs. The actual debit reread therefore returns the admitted account. -/
+private theorem payerReread_afterCodeId (sender : Address)
+    (started afterAccount afterCode : TxState Id) (payer observed : Account)
+    (code : ByteArray) (reached : TxState Id)
+    (accountRead : ((getAccount sender).run started).run = .ok (payer, afterAccount))
+    (codeRead : ((getCode payer.codeHash).run afterAccount).run = .ok (code, afterCode))
+    (reread : ((getAccount sender).run afterCode).run = .ok (observed, reached)) :
+    observed = payer := by
+  have accountFields := getAccount_frames started sender payer afterAccount accountRead
+  have codeFields := getCode_frames afterAccount payer.codeHash code afterCode codeRead
+  have same := getAccount_answer_congr sender started afterCode
+    (codeFields.1.trans accountFields.1) (codeFields.2.1.trans accountFields.2.1)
+  rw [accountRead, reread] at same
+  exact Except.ok.inj same
+
+/-- A successful capacity-and-read action at Id carries the reached account observation. -/
+private theorem checkCapacityThenRead_observedId
+    (cfg : BlockConfig Id) (blobMaximum : U64) (env : BlockEnvironment) (output : BlockOutput)
+    (tx : Transaction) (index : Nat) (admitted : AcceptedIntrinsic cfg tx) (started : TxState Id)
+    (width : BlobRequestFits cfg tx) (executionFits : output.blockGasUsed ≤ env.blockGasLimit)
+    (stateFits : output.blockStateGasUsed ≤ env.blockGasLimit)
+    (blobFits : output.blobGasUsed.toNat ≤ blobMaximum.toNat)
+    (blob : U64) (payer : Account) (reached : TxState Id)
+    (accepted : checkCapacityThenRead cfg blobMaximum env output tx index admitted started width
+      executionFits stateFits blobFits = .ok (blob, payer, reached)) :
+    ((getAccount admitted.sender).run started).run = .ok (payer, reached) := by
+  unfold checkCapacityThenRead at accepted
+  dsimp only at accepted
+  split at accepted
+  · cases accepted
+  · cases observed : ((getAccount admitted.sender).run started).run with
+    | error problem => simp [observed, Bind.bind] at accepted
+    | ok pair =>
+      rcases pair with ⟨account, tracker⟩
+      simp [observed, Bind.bind, Id.instMonad] at accepted
+      obtain ⟨_, rfl, rfl⟩ := accepted
+      rfl
+
+/-- At Id, successful pricing retains the exact earlier observation of the admitted account. -/
+private theorem beginAdmissionWithPricedPayer_observedId
+    (cfg : BlockConfig Id) (blobMaximum : U64) (env : BlockEnvironment) (output : BlockOutput)
+    (tx : Transaction) (index : Nat) (block : BlockState Id)
+    (chain : admitTransactionChainId env.chainId index tx = .ok ())
+    (recover : (candidate : Transaction) →
+      admitTransactionChainId env.chainId index candidate = .ok () →
+        Id (Except BlockError Address))
+    (width : BlobRequestFits cfg tx) (executionFits : output.blockGasUsed ≤ env.blockGasLimit)
+    (stateFits : output.blockStateGasUsed ≤ env.blockGasLimit)
+    (blobFits : output.blobGasUsed.toNat ≤ blobMaximum.toNat)
+    (ready : BlobFeeReady cfg.gas tx) (payer : PricedPayer cfg env index tx ready)
+    (reached : TxState Id)
+    (accepted : beginAdmissionWithPricedPayer cfg blobMaximum env output tx index block chain
+      recover width executionFits stateFits blobFits ready = .ok (payer, reached)) :
+    ∃ (started : TxState Id),
+      ((getAccount payer.admitted.sender).run started).run =
+        Except.ok (payer.account, reached) := by
+  have erased := beginAdmissionWithPricedPayer_eq cfg blobMaximum env output tx index block
+    chain recover width executionFits stateFits blobFits ready
+  rw [accepted] at erased
+  change Except.ok
+      (payer.admitted, payer.blobGas, payer.effective, payer.maximum, payer.account, reached) =
+    beginAdmissionThroughPricing cfg blobMaximum env output tx index block chain recover
+      width executionFits stateFits blobFits ready at erased
+  unfold beginAdmissionThroughPricing beginAdmissionThroughCapacity at erased
+  cases begun : beginTransactionAdmission cfg env.chainId tx index block chain recover with
+  | error problem => simp [begun, Bind.bind, Id.instMonad] at erased
+  | ok pair =>
+    rcases pair with ⟨admitted, started⟩
+    cases checked : checkCapacityThenRead cfg blobMaximum env output tx index admitted started
+        width executionFits stateFits blobFits with
+    | error problem => simp [begun, checked, Except.map, Bind.bind, Id.instMonad] at erased
+    | ok result =>
+      rcases result with ⟨blob, account, observed⟩
+      have priceResult : Except.ok (payer.admitted, payer.blobGas, payer.effective,
+          payer.maximum, payer.account, reached) =
+            (priceAndCheckPayer cfg.gas env index tx blob account ready).map
+              (fun (effective, maximum) ↦
+                (admitted, blob, effective, maximum, account, observed)) := by
+        simpa only [begun, checked, Bind.bind, Pure.pure, Id.instMonad, Except.map] using erased
+      cases priced : priceAndCheckPayer cfg.gas env index tx blob account ready with
+      | error problem => simp only [priced, Except.map, reduceCtorEq] at priceResult
+      | ok fee =>
+        rcases fee with ⟨effective, maximum⟩
+        simp only [priced, Except.map, Except.ok.injEq, Prod.mk.injEq] at priceResult
+        obtain ⟨adm, _, _, _, acct, tracker⟩ := priceResult
+        rw [adm, acct, tracker]
+        exact ⟨started, checkCapacityThenRead_observedId cfg blobMaximum env output tx index
+          admitted started width executionFits stateFits blobFits blob account observed checked⟩
+
+/-- Passing the sender-code predicate identifies the actual successful code observation. -/
+private theorem checkPayerCode_observedId (index : Nat) (payer : Account)
+    (started reached : TxState Id) (accepted : checkPayerCode index payer started = .ok reached) :
+    ∃ code, ((getCode payer.codeHash).run started).run = Except.ok (code, reached) := by
+  unfold checkPayerCode at accepted
+  cases read : ((getCode payer.codeHash).run started).run with
+  | error problem => simp [read, Bind.bind] at accepted
+  | ok pair =>
+    rcases pair with ⟨code, observed⟩
+    simp only [Bind.bind, read] at accepted
+    split at accepted
+    · cases accepted
+    · cases accepted
+      exact ⟨code, rfl⟩
+
+/-- Carry the exact sender observations into the concrete certified payer reread. -/
+private theorem pricedPayerReread_agreesId
+    (cfg : BlockConfig Id) (blobMaximum : U64) (env : BlockEnvironment) (output : BlockOutput)
+    (tx : Transaction) (index : Nat) (block : BlockState Id)
+    (chain : admitTransactionChainId env.chainId index tx = .ok ())
+    (recover : (candidate : Transaction) →
+      admitTransactionChainId env.chainId index candidate = .ok () →
+        Id (Except BlockError Address))
+    (width : BlobRequestFits cfg tx) (executionFits : output.blockGasUsed ≤ env.blockGasLimit)
+    (stateFits : output.blockStateGasUsed ≤ env.blockGasLimit)
+    (blobFits : output.blobGasUsed.toNat ≤ blobMaximum.toNat) (ready : BlobFeeReady cfg.gas tx)
+    (payer : PricedPayer cfg env index tx ready) (afterAccount afterCode : TxState Id)
+    (priced : beginAdmissionWithPricedPayer cfg blobMaximum env output tx index block chain
+      recover width executionFits stateFits blobFits ready = .ok (payer, afterAccount))
+    (senderAccepted : checkPayerCode index payer.account afterAccount = .ok afterCode)
+    (observed : Account) (reached : TxState Id)
+    (reread : ((getAccount payer.admitted.sender).run afterCode).run = .ok (observed, reached)) :
+    observed.balance = payer.account.balance := by
+  obtain ⟨started, accountRead⟩ := beginAdmissionWithPricedPayer_observedId cfg blobMaximum env
+    output tx index block chain recover width executionFits stateFits blobFits ready payer
+    afterAccount priced
+  obtain ⟨code, codeRead⟩ :=
+    checkPayerCode_observedId index payer.account afterAccount afterCode senderAccepted
+  exact congrArg Account.balance (payerReread_afterCodeId payer.admitted.sender started
+    afterAccount afterCode payer.account observed code reached accountRead codeRead reread)
+
+/-- Prepare the VM environment and debit its payer in the concrete `Id` execution.
+The allocation and environment hashes precede the debit, as in EELS
+`src/ethereum/forks/amsterdam/fork.py:1051–1053`. -/
+private def prepareDebitedTransactionId
+    (cfg : BlockConfig Id) (blobMaximum : U64) (env : BlockEnvironment) (output : BlockOutput)
+    (tx : Transaction) (index : Nat) (block : BlockState Id)
+    (chain : admitTransactionChainId env.chainId index tx = .ok ())
+    (recover : (candidate : Transaction) →
+      admitTransactionChainId env.chainId index candidate = .ok () →
+        Id (Except BlockError Address))
+    (width : BlobRequestFits cfg tx) (executionFits : output.blockGasUsed ≤ env.blockGasLimit)
+    (stateFits : output.blockStateGasUsed ≤ env.blockGasLimit)
+    (blobFits : output.blobGasUsed.toNat ≤ blobMaximum.toNat) (ready : BlobFeeReady cfg.gas tx) :
+    Except BlockError (TransactionEnvironment × AddrSet × TxState Id) :=
+  match priced : beginAdmissionWithPricedPayer cfg blobMaximum env output tx index block chain
+      recover width executionFits stateFits blobFits ready with
+  | .error problem => .error problem
+  | .ok (payer, afterAccount) =>
+    match senderAccepted : checkPayerCode index payer.account afterAccount with
+    | .error problem => .error problem
+    | .ok afterCode =>
+      let built := buildAdmittedTransactionEnvironment cfg tx index payer.effective
+        payer.admitted payer.account
+      let read := certifyDebitReadId afterCode payer.admitted.sender payer.account.balance
+        (pricedPayerReread_agreesId cfg blobMaximum env output tx index block chain recover
+          width executionFits stateFits blobFits ready payer afterAccount afterCode priced
+          senderAccepted)
+      match debitPricedPayer cfg env index tx ready payer read with
+      | .error problem => .error (BlockError.ofStateError problem)
+      | .ok reached => .ok (built.1, built.2, reached)
+
+/-- Enter the concrete debit with the exact receipt-indexed counters and provider. -/
+private def prepareRegisteredDebitId
+    (cfg : BlockConfig Id) (blobMaximum : U64) (env : BlockEnvironment) (tx : Transaction)
+    (index : Nat) (registered : IndexedReceipt Id (index + 1))
+    (chain : admitTransactionChainId env.chainId index tx = .ok ())
+    (recover : (candidate : Transaction) →
+      admitTransactionChainId env.chainId index candidate = .ok () →
+        Id (Except BlockError Address))
+    (width : BlobRequestFits cfg tx)
+    (executionFits : registered.val.val.1.blockGasUsed ≤ env.blockGasLimit)
+    (stateFits : registered.val.val.1.blockStateGasUsed ≤ env.blockGasLimit)
+    (blobFits : registered.val.val.1.blobGasUsed.toNat ≤ blobMaximum.toNat)
+    (ready : BlobFeeReady cfg.gas tx) :
+    Except BlockError (TransactionEnvironment × AddrSet × TxState Id) :=
+  prepareDebitedTransactionId cfg blobMaximum env registered.val.val.1 tx index
+    registered.val.val.2.1 chain recover width executionFits stateFits blobFits ready
 
 end STFSpec.Block
