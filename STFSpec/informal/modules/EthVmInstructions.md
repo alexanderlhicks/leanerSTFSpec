@@ -4762,6 +4762,12 @@ carry the opening baseline and committed spill. The exact action law
 projects the same result as `logN`. EthVmRunner §7 uses the proof to
 certify the five LOG selectors.
 
+**EXTCODECOPY settlement coordinates** [C], supplied by the internal
+copy result in `ExtCodeCopy.lean`. A reached continuation or halt keeps
+the opening baseline and committed spill. The exact action law projects
+the same result and State effects as `extcodecopy`. EthVmRunner §7 uses
+the proof to certify the EXTCODECOPY selector.
+
 ### Informal correctness argument
 
 **Claim.** Each opcode's one executable handler refines the pinned instruction, including the order of guards, charges, observations, faults and child requests.
@@ -4947,8 +4953,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   execution remain open.
 - **Standalone EXTCODECOPY supplied.** §§3/4/5/7 own the ordered local
   run and State equations, exact bytes, Id accounting and bounded controls.
-  Related source traces, dispatcher integration, composed resources and
-  guest execution remain open.
+  The private certified selector is supplied in EthVmRunner §7. Related
+  source traces, composed resource bounds and guest execution remain open.
 - **R-DEL-1 designator operations supplied.** §§3/4/5/7 own the marker,
   both length constants, recognition, address extraction, complete byte laws
   and bounded controls. The composed caller obligations remain open.

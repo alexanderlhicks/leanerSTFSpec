@@ -617,4 +617,110 @@ private theorem size_progress (ctx : FrameCtx) (f next : Frame) (world after : V
           dsimp only
           omega
 
+@[noinline] private def copyFromStateWith {m : Type → Type} [Monad m] {α : Type}
+    (frame : Frame) (operands : CopyOperands)
+    (covered : operands.size.toNat = 0 ∨ operands.memoryStart.toNat + operands.size.toNat ≤ frame.memory.size)
+    (finish : (reached : Frame) → reached.gasMeter = frame.gasMeter → α) : VmM m α :=
+  match frame with
+  | ⟨pc, stack, memory, meter, logs, deleted, ret, warm, slots⟩ => do
+    let code ← readCode operands.address
+    let value := bufferRead (Bytes.ofByteArray code) operands.codeStart operands.size
+    let written := memory.write operands.memoryStart.toNat value
+      (write_window memory operands.memoryStart operands.codeStart operands.size code covered)
+    pure (finish ⟨pc + 1, stack, written, meter, logs, deleted, ret, warm, slots⟩ rfl)
+
+private def finishCopyWith {m : Type → Type} [Monad m] {α : Type} (frame : Frame)
+    (operands : CopyOperands) (extent : Nat) (aligned : extent % 32 = 0)
+    (covered : operands.size.toNat = 0 ∨
+      operands.memoryStart.toNat + operands.size.toNat ≤ (frame.memory.expand extent aligned).size)
+    (finish : (reached : Frame) → reached.gasMeter = frame.gasMeter → α) : VmM m α :=
+  match frame with
+  | ⟨pc, stack, initial, meter, logs, deleted, ret, warm, slots⟩ =>
+    let memory := initial.expand extent aligned
+    copyFromStateWith ⟨pc, stack, memory, meter, logs, deleted, ret, warm, slots⟩ operands covered finish
+
+namespace Internal
+
+/-- A reached EXTCODECOPY preserves the opening settlement coordinates. -/
+def ExtCodeCopyKeepsCoordinates {ctx : FrameCtx} (opening : GasMeter) : StepResult ctx → Prop
+  | .continue reached | .halt reached _ =>
+    reached.gasMeter.stateGasBaseline = opening.stateGasBaseline ∧
+      reached.gasMeter.stateGasCommittedSpill = opening.stateGasCommittedSpill
+  | .stop .. | .revert .. | .call .. | .create .. => False
+
+end Internal
+
+open Internal (ExtCodeCopyKeepsCoordinates)
+
+private theorem chargeKeepsCoordinates (opening after : GasMeter) (price : Nat)
+    (charged : chargeGas opening price = .ok after) :
+    after.stateGasBaseline = opening.stateGasBaseline ∧
+      after.stateGasCommittedSpill = opening.stateGasCommittedSpill := by
+  unfold chargeGas at charged
+  split at charged
+  · contradiction
+  · cases charged
+    exact ⟨rfl, rfl⟩
+
+private def copyAfterPopsWith {m : Type → Type} [Monad m] {α : Type} (ctx : FrameCtx) (frame : Frame)
+    (operands : CopyOperands)
+    (finish : (result : StepResult ctx) → ExtCodeCopyKeepsCoordinates frame.gasMeter result → α) : VmM m α :=
+  let windows := [(operands.memoryStart, operands.size)]
+  let quote := calculateGasExtendMemory ctx.config frame.memory windows
+  let (warm, accessPrice) := warmAndPrice ctx.config frame.accessedAddresses operands.address
+  let price := copyPrice ctx.config accessPrice operands.size quote.cost
+  let accessed := { frame with accessedAddresses := warm }
+  match charged : chargeGas frame.gasMeter price with
+  | .error error => pure (finish (.halt accessed error) ⟨rfl, rfl⟩)
+  | .ok paid =>
+    finishCopyWith { accessed with gasMeter := paid } operands quote.expandBy
+      (calculateGasExtendMemory_aligned ctx.config frame.memory windows)
+      (expanded_window ctx.config frame.memory operands.memoryStart operands.size)
+      (fun reached eqMeter ↦
+        finish (.continue reached) (by
+          change reached.gasMeter.stateGasBaseline = frame.gasMeter.stateGasBaseline ∧
+            reached.gasMeter.stateGasCommittedSpill = frame.gasMeter.stateGasCommittedSpill
+          rw [show reached.gasMeter = paid from eqMeter]
+          exact chargeKeepsCoordinates frame.gasMeter paid price charged))
+
+namespace Internal
+
+/-- Attach settlement coordinates to the reached EXTCODECOPY result. The ordered State reads
+and the memory copy use the same worker as the ordinary handler. -/
+def extcodecopyWithCoordinates {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
+    VmM m {result : StepResult ctx // ExtCodeCopyKeepsCoordinates opening.gasMeter result} :=
+  match opening with
+  | ⟨pc, stack, memory, meter, logs, deleted, ret, warm, slots⟩ =>
+    match popOperands stack with
+    | .error residual =>
+      pure ⟨.halt ⟨pc, residual, memory, meter, logs, deleted, ret, warm, slots⟩ .stackUnderflow,
+        rfl, rfl⟩
+    | .ok (operands, residual) =>
+      copyAfterPopsWith ctx ⟨pc, residual, memory, meter, logs, deleted, ret, warm, slots⟩ operands
+        (fun result kept ↦ ⟨result, kept⟩)
+
+private theorem afterPopsWithCoordinates_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (frame : Frame) (operands : CopyOperands) :
+    Subtype.val <$> copyAfterPopsWith (m := m) ctx frame operands (fun result kept ↦ ⟨result, kept⟩) =
+      copyAfterPops ctx frame operands := by
+  simp only [copyAfterPopsWith, copyAfterPops]
+  split <;> rename_i _ charged
+  · simp only [charged, map_pure]
+  · conv =>
+      rhs
+      rw [charged]
+    simp only [finishCopyWith, copyFromStateWith, finishCopy, copyFromState, map_bind, map_pure]
+
+/-- Forgetting the settlement coordinates gives the entire ordinary handler action. -/
+theorem extcodecopyWithCoordinates_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> extcodecopyWithCoordinates (m := m) ctx opening = extcodecopy ctx opening := by
+  cases opening
+  simp only [extcodecopyWithCoordinates, extcodecopy]
+  split
+  · simp only [map_pure]
+  · exact afterPopsWithCoordinates_erases _ _ _
+
+end Internal
+
 end STFSpec.Vm.Instructions

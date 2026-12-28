@@ -1314,8 +1314,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   execution remain open.
 - **Standalone EXTCODECOPY supplied.** §§3/4/5/7 own the ordered local
   run and State equations, exact bytes, Id accounting and bounded controls.
-  Related source traces, dispatcher integration, composed resources and
-  guest execution remain open.
+  The private certified selector is supplied in EthVmRunner §7. Related
+  source traces, composed resource bounds and guest execution remain open.
 - **R-DEL-1 designator operations supplied.** §§3/4/5/7 own the marker,
   both length constants, recognition, address extraction, complete byte laws
   and bounded controls. The composed caller obligations remain open.
@@ -1521,7 +1521,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   and EXTCODESIZE, including reached ancestor and State effects. SLOAD has the
   same fetch proof for its reached storage read and warmth. The private fetch
   also covers GASPRICE, NUMBER, GASLIMIT, BASEFEE, BLOBBASEFEE, PC, GAS, MCOPY
-  and KECCAK. It also covers SSTORE, MLOAD, MSTORE, MSTORE8 and SELFDESTRUCT.
+  and KECCAK. It also covers SSTORE, MLOAD, MSTORE, MSTORE8, SELFDESTRUCT,
+  LOG0–LOG4 and EXTCODECOPY.
   The SSTORE and SELFDESTRUCT producers restate private helpers of
   EthVmInstructions. From `STFSpec/Vm/Instructions/Sstore.lean` they restate
   `payCharges`, `readChargeWrite`, `sentryPrice`, `afterPops` and
