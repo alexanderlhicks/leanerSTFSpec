@@ -300,15 +300,15 @@ is not a benchmark, configuration assembly or behaviour/readiness result.
   - The five input wire limits have independent numeric/type controls through the public facade (§3). Inspect their literal bodies separately to exclude coupling between equal-valued bounds or VM limits.
   - R-F2 has private public-facade exact type/complete record controls, all 160 actual address bytes and each independent budget (§3); the out-of-tree interpreted full-table comparison retains field order. Consumer controls remain separate.
   - R-F4 currently supplied VM values have the complete independent literal, interpreted guard, public-import and native-reader controls listed in §3. R-F3 has all three actual projection guards and the private complete-record control in §3. R-F1 has all three actual public projection/triple controls and the two owner-private operand guards in §3; inspect the actual subtraction expression separately. The separate state amount observations remain to be implemented and checked.
-  - R-F2 byte contents are supplied above. Both config.system/config.runnerEnv projections (F8) remain future checks. Actual context/child/producer controls remain future work at Runner/Instructions; the local pure helper controls are supplied by EthVmCore §3.
+  - R-F2 byte contents are supplied above. The private laws `configFromTable_fields` and `configFromTable_runnerEnv` prove the complete system and runner projections of the supplied-table assembly (F8). Actual context/child/producer controls remain future work at Runner/Instructions; the local pure helper controls are supplied by EthVmCore §3.
   - Out-of-tree request configuration controls (F8) check the complete
     deposit topic, all five tag projections and the privacy of the constants
     through the Fork facade. Both pinned interpreter modes agree on the source
-    bytes. A local assembly supplies those values alongside a caller-supplied
-    table. The repository does not commit these controls. The committed
-    `BlockConfigChecks.lean` controls cover the constructor, projections,
-    updates and reconstruction of the two new fields. The actual selected
-    configuration and its projection laws remain open.
+    bytes. Private `configFromTable` assembles these values alongside the
+    supplied certified table. The repository does not commit these
+    controls. `BlockConfigChecks.lean` checks the raw
+    constructor, projections, updates and reconstruction of the two new
+    fields. R-F5 still owns selection of the Amsterdam table.
   - `precompiles.addresses` equals the 18-element set.
   - `maxRlpBlockSize = 8 388 608` (supplied: `AmsterdamBlockParamsGuards.lean`).
   - Each discharge lemma of §7 as a `decide`-free `#guard` on the concrete numbers.
@@ -402,6 +402,16 @@ The five supplied input wire limits have ordinary numeric reduction (§3). Their
 consumer aliases preserve these values without adding a public law family or
 implementing a schema or decoder.
 
+Private `configFromTable_fields` covers the nine complete projections of
+the supplied-table assembly. Private `configFromTable_runnerEnv` gives the
+complete runner environment, including the same table and certificates,
+`vmConfig` and the selected system address. R-F5 owns installation of the
+Amsterdam table. R-F7 owns the configured execution call.
+Private `configFromTable_arithmetic` derives the positive header and blob
+divisors, the elasticity bound against the gas limit adjustment factor,
+the strict RLP size bound used at block entry, and the positive BAL item
+price. These facts depend on the fixed Amsterdam records.
+
 The supplied R-F1 value has ordinary complete record reduction, with two private
 operand checks (§3). The raw provider admits every Nat triple; this slice adds no
 generic positivity, WF, coherence or subtraction law.
@@ -478,11 +488,13 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Input schema identifiers.** The five Fork-owned constants and private complete facade controls are supplied (§3). EthStateless §§3 and 7 supplies the nominal transport and aliases. The selected R2 decoder checks the selected identifier. Guest and resource obligations remain open.
 - **Input wire limits.** The five Fork-owned values and private complete facade controls are supplied (§3). The selected R2 decoder reads these members. Its canonicality proof uses the actual schemas owned by EthStateless and the Withdrawal member schema owned by EthBlock. EthStateless supplies witness header validation and private R4/R5 routing. Whole-guest output routing remains an EthStateless obligation.
-- **Block parameters:** complete R-F1 data, the actual private subtraction operands and all five quantity controls are supplied (§3); raw construction remains unrestricted in EthBlock. Size/base-fee consumers, division safety, full BlockConfig/WF/coherence and index adequacy remain open.
-- **System address assembly (F8):** the concrete R-F2 value and complete private twenty-byte/budget controls are supplied (§3). Selected config assembly, use of the supplied raw projection at actual runner entries, context and child transport, and both producer refinements remain open. Require all twenty literal bytes, complete output logs and independently varied synthetic address/topic controls at consumer owners; the raw SystemAddrs provider and unchanged implemented VmConfig values do not discharge these obligations.
+- **Block parameters:** complete R-F1 data, the actual private subtraction operands and all five quantity controls are supplied (§3); raw construction remains unrestricted in EthBlock. Private `configFromTable_arithmetic` gives the positive divisors, the elasticity bound and the strict RLP size bound for the fixed records (§7). Size/base-fee consumers, full BlockConfig/WF/coherence and index adequacy remain open.
+- **System address assembly (F8):** the concrete R-F2 value and complete private twenty-byte/budget controls are supplied (§3). Private `configFromTable_fields` and `configFromTable_runnerEnv` give the system projections of the supplied-table assembly (§7). Selection of the R-F5 table, use of the supplied raw projection at actual runner entries, context and child transport, and both producer refinements remain open. Require all twenty literal bytes, complete output logs and independently varied synthetic address/topic controls at consumer owners; the raw SystemAddrs provider and unchanged implemented VmConfig values do not discharge these obligations.
 - **F8 request configuration assembly.** The selected topic, private tag
-  constants and public tag record are supplied (§3). Prove the exact selected
-  config projections (§7). EthBlock and EthStateless own actual consumer wiring.
+  constants and public tag record are supplied (§3). Private
+  `configFromTable_fields` gives the exact projections of the
+  supplied-table assembly (§7). Selection of the R-F5 table remains open.
+  EthBlock and EthStateless own actual consumer wiring.
 - **Transaction parameters:** complete R-F3 data and private full-field controls are supplied (§3); raw construction remains unrestricted in EthBlock. Admission/intrinsic costing, full BlockConfig/WF and blob-budget specialization remain open.
 - **Fork activation is excluded** (CONTRACT §5). `forkCriteria` is unscheduled at the pin, and the guest never checks the payload timestamp against any activation. This is a deliberate exclusion that follows the reference, and the L1 consumer must supply activation/chain anchoring outside this guest.
 - **EIP-7997 (deterministic factory)** is listed in `__init__.py:15` but has no code in the Amsterdam package [V, by grep]. There is no `apply_fork` irregularity and no predeploy insertion. The fixture area `eip7997_deterministic_factory_contract` (21) presumably relies on pre-state allocation [I, not checked].
