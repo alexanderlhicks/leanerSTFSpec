@@ -166,6 +166,8 @@ def LogKeepsCoordinates {ctx : FrameCtx} (opening : Frame) : StepResult ctx → 
       reached.gasMeter.stateGasCommittedSpill = opening.gasMeter.stateGasCommittedSpill
   | .stop .. | .revert .. | .call .. | .create .. => False
 
+/-- Every LOG result keeps the state gas baseline and committed spill of the opening
+frame. Charging gas changes only the gas left, and appending the log leaves the meter. -/
 private theorem runLog_keepsCoordinates (count : Nat) (ctx : FrameCtx) (opening : Frame) :
     LogKeepsCoordinates opening (runLog count ctx opening) := by
   rw [runLog.eq_def]

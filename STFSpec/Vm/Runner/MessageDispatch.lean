@@ -14334,13 +14334,15 @@ end CertifiedSelfdestruct
 section CertifiedLog
 
 open STFSpec.Vm.Instructions (Ops opImplementation)
-open STFSpec.Vm.Instructions.Internal (LogKeepsCoordinates logWithCoordinates logN_eq_pure_logWithCoordinates)
+open STFSpec.Vm.Instructions.Internal
+  (LogKeepsCoordinates logWithCoordinates logN_eq_pure_logWithCoordinates)
 
 /-- The LOG certificate contains the two runner coordinates for either possible result. -/
 private theorem logOpcodeCoordinates {ctx : FrameCtx} (opening : Frame) (result : StepResult ctx)
     (kept : LogKeepsCoordinates opening result) : OpcodeCoordinates opening result := by
   cases result <;> first | exact ⟨kept.1, kept.2⟩ | exact False.elim kept
 
+/-- Run LOG with `topics` topics and attach its runner coordinate certificate. -/
 private def certifyLog (topics : Fin 5) (ctx : FrameCtx) (opening : Frame) :
     {result : StepResult ctx // OpcodeCoordinates opening result} :=
   let packed := logWithCoordinates topics ctx opening
@@ -14348,7 +14350,8 @@ private def certifyLog (topics : Fin 5) (ctx : FrameCtx) (opening : Frame) :
 
 /-- Select the five LOG handlers, each with its own topic count.
 EELS `src/ethereum/forks/amsterdam/vm/instructions/log.py:28–86`. -/
-private def logOverrides {m : Type → Type} [Monad m] [KeccakQuery m] : PartialCertifiedInstruction m
+private def logOverrides {m : Type → Type} [Monad m] [KeccakQuery m] :
+    PartialCertifiedInstruction m
   | .log0, ctx, opening => some (pure (certifyLog 0 ctx opening))
   | .log1, ctx, opening => some (pure (certifyLog 1 ctx opening))
   | .log2, ctx, opening => some (pure (certifyLog 2 ctx opening))
@@ -14356,6 +14359,8 @@ private def logOverrides {m : Type → Type} [Monad m] [KeccakQuery m] : Partial
   | .log4, ctx, opening => some (pure (certifyLog 4 ctx opening))
   | op, ctx, opening => selfdestructOverrides op ctx opening
 
+/-- `logOverrides` returns an action exactly for the opcode bytes `0xa0` to `0xa4`
+(LOG0 to LOG4) and for the opcodes that `selfdestructOverrides` selects. -/
 private theorem logOverrideDomain {m : Type → Type} [Monad m] [KeccakQuery m]
     (op : Ops) (ctx : FrameCtx) (opening : Frame) :
     (logOverrides (m := m) op ctx opening).isSome =
@@ -14380,6 +14385,8 @@ private def logFetch {m : Type → Type} [Monad m] [KeccakQuery m]
     (fallback : CertifiedInstruction m) : CertifiedOpcodeFetch m :=
   fetchCertifiedOpcode (overrideCertifiedInstruction logOverrides fallback)
 
+/-- With the LOG overrides, the erased fetch equals `step` when `fallback` erases to
+`opImplementation` wherever `logOverrides` returns no action. -/
 private theorem logFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
     (fallback : CertifiedInstruction m)
     (otherwise : ∀ op ctx opening, (logOverrides (m := m)) op ctx opening = none →
