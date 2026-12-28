@@ -3544,6 +3544,14 @@ interpretation of host limits. EELS
   returns the exact indexed capacity error. Its success equation reaches
   the first account read and retains the returned account and tracker.
   EELS `src/ethereum/forks/amsterdam/fork.py:542–546`. [R][T]
+- **Admission through the first sender read.** Private
+  `beginAdmissionThroughCapacity` composes the supplied recovery, static
+  admission, capacity check and payer read in that order. Its complete
+  action law and the two rejection laws preserve the transaction index.
+  The continuation carries the admitted sender and intrinsic certificate,
+  checked blob gas, read account and reached tracker. Nine out-of-tree
+  controls compare the complete payer response and observed read sequence
+  in both pinned EELS modes. EELS `fork.py:538–546`. [R][T]
 - **Order.** `validateHeader` returns the error of the first failing check in R-VH order, and similarly for R-VT, R-CT and R-EB. State these as equations that unfold one check at a time. The private R-PT entry supplies the BAL index and dense trie value before chain-ID admission, and its whole-result equation gives the first chain-ID failure. The production continuation to R-CT and order through settlement remain open. [R]
 - **Sender recovery (unimplemented).** On the domain admitted by R-PT 3, prove agreement with the reached R-SIG and R-SENDER source operations under the signing-encoding, oracle and curve-adapter premises. Preserve the order of signature checks, the complete signing digest and recovery inputs, and the address hash on the full unprefixed key after successful recovery. [C][R]
 - **Seam.** `executeBlock cfg consts b ps ctx` depends on `ps` only through the `PreState m` operations. At `m := Id`, a **successful witness execution** over `ps` is simulated by a progressive full backend of σ, assuming `Models ps σ`, code authenticity, reachable caller invariants, and agreement on every successful answer; the post-state root agrees or yields a named hash collision. This is the directional block-level agreement obligation for EthSecurity (COMPOSITION §5), not equality of success and failure for arbitrary `Models` providers. [R][S] The oracle coupling at generic `m` is open (D5).

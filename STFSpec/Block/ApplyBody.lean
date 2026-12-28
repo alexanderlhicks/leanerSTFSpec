@@ -1238,4 +1238,93 @@ private theorem checkCapacityThenRead_accepted {m : Type → Type} [Monad m]
   dsimp only at accepted ⊢
   rw [accepted]
 
+/-- Recover and statically admit the transaction before checking capacity and reading
+the payer. The reached continuation keeps the admitted sender and intrinsic cost.
+EELS `src/ethereum/forks/amsterdam/fork.py:538–546` at the pin. -/
+private def beginAdmissionThroughCapacity {m : Type → Type} [Monad m]
+    (cfg : BlockConfig m) (blobMaximum : U64) (env : BlockEnvironment) (output : BlockOutput)
+    (tx : Transaction) (index : Nat) (block : BlockState m)
+    (chain : admitTransactionChainId env.chainId index tx = .ok ())
+    (recover : (candidate : Transaction) →
+      admitTransactionChainId env.chainId index candidate = .ok () → m (Except BlockError Address))
+    (width : BlobRequestFits cfg tx) (executionFits : output.blockGasUsed ≤ env.blockGasLimit)
+    (stateFits : output.blockStateGasUsed ≤ env.blockGasLimit)
+    (blobFits : output.blobGasUsed.toNat ≤ blobMaximum.toNat) :
+    m (Except BlockError (AcceptedIntrinsic cfg tx × U64 × Account × TxState m)) := do
+  match ← beginTransactionAdmission cfg env.chainId tx index block chain recover with
+  | .error problem => pure (.error problem)
+  | .ok (admitted, started) =>
+    let checked ← checkCapacityThenRead cfg blobMaximum env output tx index admitted started
+      width executionFits stateFits blobFits
+    pure (checked.map (fun (blob, payer, reached) ↦ (admitted, blob, payer, reached)))
+
+/-- The composite runs the supplied recovery once. Only successful static admission
+reaches the capacity and payer action. -/
+private theorem beginAdmissionThroughCapacity_eq {m : Type → Type} [Monad m] [LawfulMonad m]
+    (cfg : BlockConfig m) (blobMaximum : U64) (env : BlockEnvironment) (output : BlockOutput)
+    (tx : Transaction) (index : Nat) (block : BlockState m)
+    (chain : admitTransactionChainId env.chainId index tx = .ok ())
+    (recover : (candidate : Transaction) →
+      admitTransactionChainId env.chainId index candidate = .ok () → m (Except BlockError Address))
+    (width : BlobRequestFits cfg tx) (executionFits : output.blockGasUsed ≤ env.blockGasLimit)
+    (stateFits : output.blockStateGasUsed ≤ env.blockGasLimit)
+    (blobFits : output.blobGasUsed.toNat ≤ blobMaximum.toNat) :
+    beginAdmissionThroughCapacity cfg blobMaximum env output tx index block chain recover
+      width executionFits stateFits blobFits = (do
+      let recovered ← recover tx chain
+      match finishStaticAdmission cfg tx index block recovered with
+      | .error problem => pure (.error problem)
+      | .ok (admitted, started) =>
+        let checked ← checkCapacityThenRead cfg blobMaximum env output tx index admitted started
+          width executionFits stateFits blobFits
+        pure (checked.map (fun (blob, payer, reached) ↦ (admitted, blob, payer, reached)))) := by
+  simp only [beginAdmissionThroughCapacity, beginTransactionAdmission, bind_assoc, pure_bind]
+
+/-- A reached static rejection passes through before capacity or provider access. -/
+private theorem beginAdmissionThroughCapacity_staticRejected {m : Type → Type}
+    [Monad m] [LawfulMonad m]
+    (cfg : BlockConfig m) (blobMaximum : U64) (env : BlockEnvironment) (output : BlockOutput)
+    (tx : Transaction) (index : Nat) (block : BlockState m)
+    (chain : admitTransactionChainId env.chainId index tx = .ok ())
+    (recover : (candidate : Transaction) →
+      admitTransactionChainId env.chainId index candidate = .ok () → m (Except BlockError Address))
+    (width : BlobRequestFits cfg tx) (executionFits : output.blockGasUsed ≤ env.blockGasLimit)
+    (stateFits : output.blockStateGasUsed ≤ env.blockGasLimit)
+    (blobFits : output.blobGasUsed.toNat ≤ blobMaximum.toNat)
+    (sender : Address) (problem : TxError)
+    (recovered : recover tx chain = pure (.ok sender))
+    (rejected : validateTransaction cfg tx sender = .error problem) :
+    beginAdmissionThroughCapacity cfg blobMaximum env output tx index block chain recover
+      width executionFits stateFits blobFits = pure (.error (.invalidTransaction index problem)) := by
+  rw [beginAdmissionThroughCapacity_eq, recovered, pure_bind]
+  have failed : finishStaticAdmission cfg tx index block (.ok sender) =
+      .error (.invalidTransaction index problem) := by
+    simp only [finishStaticAdmission]
+    split <;> simp_all
+  rw [failed]
+
+/-- A capacity rejection after admission still returns before the payer observation. -/
+private theorem beginAdmissionThroughCapacity_capacityRejected {m : Type → Type}
+    [Monad m] [LawfulMonad m]
+    (cfg : BlockConfig m) (blobMaximum : U64) (env : BlockEnvironment) (output : BlockOutput)
+    (tx : Transaction) (index : Nat) (block : BlockState m)
+    (chain : admitTransactionChainId env.chainId index tx = .ok ())
+    (recover : (candidate : Transaction) →
+      admitTransactionChainId env.chainId index candidate = .ok () → m (Except BlockError Address))
+    (width : BlobRequestFits cfg tx) (executionFits : output.blockGasUsed ≤ env.blockGasLimit)
+    (stateFits : output.blockStateGasUsed ≤ env.blockGasLimit)
+    (blobFits : output.blobGasUsed.toNat ≤ blobMaximum.toNat)
+    (admission : AcceptedIntrinsic cfg tx) (started : TxState m) (fault : CapacityError)
+    (admitted : beginTransactionAdmission cfg env.chainId tx index block chain recover =
+      pure (.ok (admission, started)))
+    (rejected : let requested := admittedGasRequests cfg tx admission width
+      checkBlockGasCapacity cfg.gas blobMaximum env (currentBlockGas output) requested.1
+        requested.2.val executionFits stateFits blobFits = .error fault) :
+    beginAdmissionThroughCapacity cfg blobMaximum env output tx index block chain recover
+      width executionFits stateFits blobFits = pure (.error (capacityErrorAt index fault)) := by
+  simp only [beginAdmissionThroughCapacity, admitted, pure_bind]
+  rw [checkCapacityThenRead_reject cfg blobMaximum env output tx index admission started width
+    executionFits stateFits blobFits fault rejected, pure_bind]
+  rfl
+
 end STFSpec.Block
