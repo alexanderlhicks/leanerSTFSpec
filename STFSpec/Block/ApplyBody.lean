@@ -7,11 +7,13 @@ import STFSpec.Block.BlockAcc
 import STFSpec.Block.BlockAccessListGasLimit
 import STFSpec.Block.BlockConfig
 import STFSpec.Block.ReceiptEnvelope
+import STFSpec.Block.ReceiptProduction
 import STFSpec.Block.StaticAdmission
 import STFSpec.Block.SystemAddrs
 import STFSpec.Block.TransactionEnvelope
 import STFSpec.Block.WithdrawalRlp
 import STFSpec.State.AccountDefault
+import STFSpec.State.ClearAccountPreservingBalance
 import STFSpec.State.Code
 import STFSpec.State.EtherUpdates
 import STFSpec.State.Incorporation
@@ -19,6 +21,7 @@ import STFSpec.State.TransactionInitialization
 import STFSpec.Vm.Core.BlockGasCapacity
 import STFSpec.Vm.Core.Environments
 import STFSpec.Vm.Core.World
+import STFSpec.Vm.Core.TransactionGasSettlement
 import STFSpec.Vm.Runner.Output
 
 /-!
@@ -1004,6 +1007,236 @@ private theorem applyIndexedReceiptBodyThrough_eq {m : Type → Type} [Monad m] 
   unfold applyIndexedReceiptBodyThrough applyReceiptBodyThrough
   rw [← indexedReceiptBodyPrefix_map cfg env acc transactions indexFits execute process erased
     agrees, bind_map_left]
+
+section
+
+open STFSpec.Base STFSpec.Codec STFSpec.Hash STFSpec.State STFSpec.Vm.Core STFSpec.Vm.Runner
+
+private theorem settledFeeWidths (txGas floor gasLeft stateLeft price : Nat)
+    (refund : U256) (signedState : Int) (payerBalance : U256)
+    (returned : gasLeft + stateLeft ≤ txGas)
+    (stateFits : signedState.toNat ≤ txGas - gasLeft - stateLeft)
+    (floorFits : floor ≤ txGas) (paidUpfront : txGas * price ≤ payerBalance.toNat)
+    (base : Nat) :
+    let settlement := settleTransactionGas txGas floor gasLeft stateLeft refund signedState
+      returned stateFits floorFits
+    settlement.gasLeft * price < 2 ^ 256 ∧
+      settlement.gasUsed * (price - base) < 2 ^ 256 := by
+  have gasUsed := settleTransactionGas_gasUsed_le txGas floor gasLeft stateLeft refund signedState
+    returned stateFits floorFits
+  have gasLeftBound :
+      (settleTransactionGas txGas floor gasLeft stateLeft refund signedState
+        returned stateFits floorFits).gasLeft ≤ txGas := by
+    rw [settleTransactionGas_eq]
+    exact Nat.sub_le _ _
+  have productFits := Nat.lt_of_le_of_lt paidUpfront payerBalance.toNat_lt
+  exact ⟨Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ gasLeftBound) productFits,
+    Nat.lt_of_le_of_lt (Nat.mul_le_mul gasUsed (Nat.sub_le _ _)) productFits⟩
+
+private def disburseSettledFees {m : Type → Type} [Monad m]
+    (payer coinbase : Address) (settlement : TransactionGasSettlement) (price base : Nat)
+    (_baseFits : base ≤ price) (_refundFits : settlement.gasLeft * price < 2 ^ 256)
+    (_priorityFits : settlement.gasUsed * (price - base) < 2 ^ 256) : StateM m Unit := do
+  createEther payer (U256.ofNat (settlement.gasLeft * price))
+  createEther coinbase (U256.ofNat (settlement.gasUsed * (price - base)))
+
+private def appendReceiptAndLogs (out : BlockOutput) (receipt : EncodedReceipt)
+    (logs : LogRope) : BlockOutput :=
+  let wire := EncodedReceipt.trieValue.encode (some receipt)
+  { out with receiptValues := out.receiptValues.push wire, blockLogs := out.blockLogs.append logs }
+
+private def recordSettledGas (out : BlockOutput) (settlement : TransactionGasSettlement)
+    (blobGas : U64) (_fits : out.blobGasUsed.toNat + blobGas.toNat < 2 ^ 64) : BlockOutput :=
+  { out with
+    blockGasUsed := out.blockGasUsed + settlement.executionGasUsed
+    blockStateGasUsed := out.blockStateGasUsed + settlement.stateGasUsed
+    blobGasUsed := U64.ofNat (out.blobGasUsed.toNat + blobGas.toNat)
+    cumulativeGasUsed := out.cumulativeGasUsed + settlement.gasUsed }
+
+private def settleOutput (context : TransactionEnvironment) (output : TransactionOutput)
+    (returned : output.gasLeft + output.stateGasLeft ≤ context.gasLimit)
+    (stateFits : output.stateGasUsed.toNat ≤ context.gasLimit - output.gasLeft - output.stateGasLeft)
+    (floorFits : context.calldataFloor ≤ context.gasLimit) : TransactionGasSettlement :=
+  settleTransactionGas context.gasLimit context.calldataFloor output.gasLeft output.stateGasLeft
+    (U256.ofNat output.refundCounter) output.stateGasUsed returned stateFits floorFits
+
+private structure SettlementBounds (env : BlockEnvironment) (context : TransactionEnvironment)
+    (output : TransactionOutput) where
+  payerBalance : U256
+  executionDebit : context.gasLimit * context.effectiveGasPrice ≤ payerBalance.toNat
+  baseFits : env.baseFeePerGas ≤ context.effectiveGasPrice
+  refundFits : output.refundCounter < 2 ^ 256
+  returned : output.gasLeft + output.stateGasLeft ≤ context.gasLimit
+  stateFits : output.stateGasUsed.toNat ≤ context.gasLimit - output.gasLeft - output.stateGasLeft
+  floorFits : context.calldataFloor ≤ context.gasLimit
+
+/-- Carry the exact receipt and its wire-domain premise in a proof erased from
+execution. The bloom traversal is the same one used by `makeReceipt`. -/
+private def makeReceiptCertified {m : Type → Type} [Monad m] [KeccakQuery m]
+    (tx : Transaction) (error : Option FrameError) (gas : Nat) (logs : Array Log)
+    (fits : ∀ bloom : Bloom, Rlp.Encodable (RlpEncode.toRlp (⟨error.isNone, gas, bloom, logs⟩ : Receipt))) :
+    m { value : EncodedReceipt // ∃ receipt : Receipt,
+      value = encodeReceipt tx receipt ∧ Rlp.Encodable (RlpEncode.toRlp receipt) } := do
+  let bloom ← logsBloom logs
+  pure ⟨encodeReceipt tx ⟨error.isNone, gas, bloom, logs⟩, ⟨_, rfl, fits bloom⟩⟩
+
+private theorem makeReceiptCertified_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (tx : Transaction) (error : Option FrameError) (gas : Nat) (logs : Array Log)
+    (fits : ∀ bloom : Bloom, Rlp.Encodable (RlpEncode.toRlp (⟨error.isNone, gas, bloom, logs⟩ : Receipt))) :
+    (do
+      let certified ← makeReceiptCertified (m := m) tx error gas logs fits
+      pure certified.val) = makeReceipt tx error gas logs := by
+  simp only [makeReceiptCertified, makeReceipt, bind_assoc, pure_bind]
+
+private theorem producedReceiptValues_push (wires : Array ByteArray) (produced : ProducedReceiptValues wires)
+    (tx : Transaction) (value : EncodedReceipt)
+    (certified : ∃ receipt : Receipt,
+      value = encodeReceipt tx receipt ∧ Rlp.Encodable (RlpEncode.toRlp receipt)) :
+    ProducedReceiptValues (wires.push (EncodedReceipt.trieValue.encode (some value))) := by
+  obtain ⟨receipts, ordered, priorFits⟩ := produced
+  obtain ⟨receipt, rfl, fits⟩ := certified
+  refine ⟨receipts ++ [(tx, receipt)], ?_, ?_⟩
+  · rw [Array.toList_push, ordered, List.map_append]
+    rfl
+  · intro entry present
+    rcases List.mem_append.mp present with prior | latest
+    · exact priorFits entry prior
+    · have h := List.mem_singleton.mp latest
+      rwa [h]
+
+/-- Complete the same ordered clears, BAL update and incorporation, carrying
+proof about the already produced output across the state-only steps. -/
+private def finishCertifiedTransactionWith {m : Type → Type} [Monad m] {α : Type}
+    (acc : BlockAcc m) (ordered : List Address) (tx : TxState m)
+    (complete : (reached : BlockAcc m) → reached.1 = acc.1 → α) : BlockM m α :=
+  ExceptT.mk (ExceptT.mk do
+    match ← ((ordered.forM clearAccountPreservingBalance : StateM m Unit).run tx).run with
+    | .error fault => pure (.ok (.error (BlockError.ofStateError fault)))
+    | .ok ((), cleared) =>
+      match ← updateBuilderFromTx acc.2.2 cleared with
+      | .error fault => pure (.ok (.error (BlockError.ofBalUpdateError fault)))
+      | .ok (nextBuilder, observed) =>
+        pure (.ok (.ok (complete (acc.1, (incorporateTxIntoBlock observed).1, nextBuilder) rfl))))
+
+private def settleTransactionTailCertifiedWith {m : Type → Type} [Monad m] [KeccakQuery m] {α : Type}
+    (env : BlockEnvironment) (context : TransactionEnvironment) (output : TransactionOutput)
+    (acc : BlockAcc m) (transaction : Transaction) (tx : TxState m)
+    (bounds : SettlementBounds env context output) (blobGas : U64)
+    (blobFits : acc.1.blobGasUsed.toNat + blobGas.toNat < 2 ^ 64) (ordered : List Address)
+    (receiptProof : ProducedReceiptValues acc.1.receiptValues)
+    (receiptFits : ∀ bloom : Bloom, Rlp.Encodable (RlpEncode.toRlp ({
+      succeeded := output.error.isNone
+      cumulativeGasUsed := acc.1.cumulativeGasUsed + (settleOutput context output
+        bounds.returned bounds.stateFits bounds.floorFits).gasUsed
+      bloom := bloom
+      logs := output.logs.toList.toArray } : Receipt)))
+    (extra : BlockOutput → Prop)
+    (certify : ∀ receipt, extra (appendReceiptAndLogs (recordSettledGas acc.1
+      (settleOutput context output bounds.returned bounds.stateFits bounds.floorFits)
+      blobGas blobFits) receipt output.logs))
+    (complete : (reached : BlockAcc m) → ProducedReceiptValues reached.1.receiptValues →
+      extra reached.1 → α) : BlockM m α := do
+  let settlement := settleOutput context output bounds.returned bounds.stateFits bounds.floorFits
+  have fees := settledFeeWidths context.gasLimit context.calldataFloor output.gasLeft
+    output.stateGasLeft context.effectiveGasPrice (U256.ofNat output.refundCounter) output.stateGasUsed
+    bounds.payerBalance bounds.returned bounds.stateFits bounds.floorFits bounds.executionDebit env.baseFeePerGas
+  let afterFees ← ExceptT.mk (ExceptT.mk do
+    let action := disburseSettledFees (m := m) context.origin env.coinbase settlement
+      context.effectiveGasPrice env.baseFeePerGas bounds.baseFits fees.1 fees.2
+    match ← (action.run tx).run with
+    | .error problem => pure (.ok (.error (BlockError.ofStateError problem)))
+    | .ok ((), reached) => pure (.ok (.ok reached)))
+  let counted := recordSettledGas acc.1 settlement blobGas blobFits
+  let receipt ← ExceptT.lift (ExceptT.lift (makeReceiptCertified transaction output.error
+    counted.cumulativeGasUsed output.logs.toList.toArray receiptFits))
+  let recorded := appendReceiptAndLogs counted receipt.val output.logs
+  have producer : ProducedReceiptValues recorded.receiptValues :=
+    producedReceiptValues_push acc.1.receiptValues receiptProof transaction receipt.val receipt.property
+  finishCertifiedTransactionWith (recorded, acc.2) ordered afterFees fun reached outputEq =>
+    complete reached (by simpa only [outputEq] using producer)
+      (by simpa only [outputEq] using certify receipt.val)
+
+private def settleTransactionTailCertified {m : Type → Type} [Monad m] [KeccakQuery m]
+    (env : BlockEnvironment) (context : TransactionEnvironment) (output : TransactionOutput)
+    (acc : BlockAcc m) (transaction : Transaction) (tx : TxState m)
+    (bounds : SettlementBounds env context output) (blobGas : U64)
+    (blobFits : acc.1.blobGasUsed.toNat + blobGas.toNat < 2 ^ 64) (ordered : List Address)
+    (receiptProof : ProducedReceiptValues acc.1.receiptValues)
+    (receiptFits : ∀ bloom : Bloom, Rlp.Encodable (RlpEncode.toRlp ({
+      succeeded := output.error.isNone
+      cumulativeGasUsed := acc.1.cumulativeGasUsed + (settleOutput context output
+        bounds.returned bounds.stateFits bounds.floorFits).gasUsed
+      bloom := bloom
+      logs := output.logs.toList.toArray } : Receipt))) :
+    BlockM m { reached : BlockAcc m // ProducedReceiptValues reached.1.receiptValues } :=
+  settleTransactionTailCertifiedWith env context output acc transaction tx bounds blobGas blobFits
+    ordered receiptProof receiptFits (fun _ => True) (fun _ => trivial)
+    (fun reached produced _ => ⟨reached, produced⟩)
+
+/-- Carry the dense transaction ordinal through receipt production and incorporation. -/
+private def settleIndexed {m : Type → Type} [Monad m] [KeccakQuery m]
+    (env : BlockEnvironment) (context : TransactionEnvironment) (output : TransactionOutput)
+    (index : Nat) (acc : IndexedReceipt m index) (transaction : Transaction) (tx : TxState m)
+    (bounds : SettlementBounds env context output) (blobGas : U64)
+    (blobFits : acc.val.val.1.blobGasUsed.toNat + blobGas.toNat < 2 ^ 64) (ordered : List Address)
+    (receiptFits : ∀ bloom : Bloom, Rlp.Encodable (RlpEncode.toRlp ({
+      succeeded := output.error.isNone
+      cumulativeGasUsed := acc.val.val.1.cumulativeGasUsed + (settleOutput context output
+        (SettlementBounds.returned bounds) (SettlementBounds.stateFits bounds)
+        (SettlementBounds.floorFits bounds)).gasUsed
+      bloom := bloom
+      logs := output.logs.toList.toArray } : Receipt))) : BlockM m (IndexedReceipt m index) :=
+  settleTransactionTailCertifiedWith env context output acc.val.val transaction tx bounds blobGas blobFits
+    ordered acc.val.property receiptFits
+    (fun reached ↦ reached.transactionValues.size = index) (fun _ ↦ acc.property)
+    (fun reached produced dense ↦ ⟨⟨reached, produced⟩, dense⟩)
+
+private theorem settleIndexed_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (env : BlockEnvironment) (context : TransactionEnvironment) (output : TransactionOutput)
+    (index : Nat) (acc : IndexedReceipt m index) (transaction : Transaction) (tx : TxState m)
+    (bounds : SettlementBounds env context output) (blobGas : U64)
+    (blobFits : acc.val.val.1.blobGasUsed.toNat + blobGas.toNat < 2 ^ 64) (ordered : List Address)
+    (receiptFits : ∀ bloom : Bloom, Rlp.Encodable (RlpEncode.toRlp ({
+      succeeded := output.error.isNone
+      cumulativeGasUsed := acc.val.val.1.cumulativeGasUsed + (settleOutput context output
+        (SettlementBounds.returned bounds) (SettlementBounds.stateFits bounds)
+        (SettlementBounds.floorFits bounds)).gasUsed
+      bloom := bloom
+      logs := output.logs.toList.toArray } : Receipt))) :
+    (do
+      let outcome ← (settleIndexed env context output index acc transaction tx bounds blobGas blobFits ordered
+        receiptFits).run.run
+      pure (outcome.map (Except.map Subtype.val))) =
+      (settleTransactionTailCertified env context output acc.val.val transaction tx bounds blobGas
+        blobFits ordered acc.val.property receiptFits).run.run := by
+  unfold settleIndexed
+  unfold settleTransactionTailCertified
+  unfold settleTransactionTailCertifiedWith
+  simp only [ExceptT.run_bind, ExceptT.run_mk, ExceptT.run_lift, bind_assoc, map_eq_pure_bind]
+  congr 1
+  funext fees
+  cases fees with
+  | error problem => simp only [ExceptT.run_pure, pure_bind, Except.map]
+  | ok pair =>
+    rcases pair with ⟨⟨⟩, reached⟩
+    simp only [pure_bind, ExceptT.run_bind, ExceptT.run_lift, bind_assoc, map_eq_pure_bind]
+    congr 1
+    funext receipt
+    unfold finishCertifiedTransactionWith
+    simp only [ExceptT.run_mk, bind_assoc]
+    congr 1
+    funext clears
+    cases clears with
+    | error problem => simp only [pure_bind, Except.map]
+    | ok pair =>
+      rcases pair with ⟨returned, cleared⟩
+      cases returned
+      simp only [bind_assoc]
+      congr 1
+      funext bal
+      cases bal <;> simp only [pure_bind, Except.map]
+
+end
 
 /-- The selected final access index represents the exact successor ordinal. -/
 private theorem finalBodyIndex_exact (count : Nat) (fits : count + 1 < 2 ^ 32) :
