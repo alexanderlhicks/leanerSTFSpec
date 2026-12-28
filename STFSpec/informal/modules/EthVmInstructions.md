@@ -4756,6 +4756,12 @@ coverage proof accepts an empty read at every offset. The complete Id
 potential equation accounts for the selected charge, and any positive
 charge gives strict decrease.
 
+**LOG settlement coordinates** [C], supplied by the internal LOG result
+in `LogOpcode.lean`. A result is either a continuation or a halt. Both
+carry the opening baseline and committed spill. The exact action law
+projects the same result as `logN`. EthVmRunner §7 uses the proof to
+certify the five LOG selectors.
+
 ### Informal correctness argument
 
 **Claim.** Each opcode's one executable handler refines the pinned instruction, including the order of guards, charges, observations, faults and child requests.

@@ -157,6 +157,48 @@ Pinned EELS `src/ethereum/forks/amsterdam/vm/instructions/log.py:28–86`. -/
 def logN {m : Type → Type} [Monad m] (n : Fin 5) : Handler m :=
   fun ctx entry ↦ pure (runLog n.val ctx entry)
 
+namespace Internal
+
+/-- LOG either continues or halts, preserving the settlement coordinates in both cases. -/
+def LogKeepsCoordinates {ctx : FrameCtx} (opening : Frame) : StepResult ctx → Prop
+  | .continue reached | .halt reached _ =>
+    reached.gasMeter.stateGasBaseline = opening.gasMeter.stateGasBaseline ∧
+      reached.gasMeter.stateGasCommittedSpill = opening.gasMeter.stateGasCommittedSpill
+  | .stop .. | .revert .. | .call .. | .create .. => False
+
+private theorem runLog_keepsCoordinates (count : Nat) (ctx : FrameCtx) (opening : Frame) :
+    LogKeepsCoordinates opening (runLog count ctx opening) := by
+  rw [runLog.eq_def]
+  split
+  · exact ⟨rfl, rfl⟩
+  · dsimp only
+    split
+    · exact ⟨rfl, rfl⟩
+    · rename_i paid charged
+      have kept : paid.stateGasBaseline = opening.gasMeter.stateGasBaseline ∧
+          paid.stateGasCommittedSpill = opening.gasMeter.stateGasCommittedSpill := by
+        unfold chargeGas at charged
+        split at charged
+        · contradiction
+        · cases charged
+          exact ⟨rfl, rfl⟩
+      rw [finishLog_eq_reference, finishLogReference.eq_def]
+      dsimp only
+      split <;> exact kept
+
+/-- The selected LOG result with the proof used by the scheduler.
+The ordinary handler projects the same result. -/
+def logWithCoordinates (topics : Fin 5) (ctx : FrameCtx) (opening : Frame) :
+    {result : StepResult ctx // LogKeepsCoordinates opening result} :=
+  ⟨runLog topics.val ctx opening, runLog_keepsCoordinates topics.val ctx opening⟩
+
+/-- The supplied LOG handler returns the certified result's value in the same action. -/
+theorem logN_eq_pure_logWithCoordinates {m : Type → Type} [Monad m]
+    (topics : Fin 5) (ctx : FrameCtx) (opening : Frame) :
+    logN (m := m) topics ctx opening = pure (logWithCoordinates topics ctx opening).val := rfl
+
+end Internal
+
 private theorem popTopics_model (count : Nat) (stack : Stack) :
     match popTopics count stack with
     | .error residual => stack.toList.length < count ∧ residual.toList = []

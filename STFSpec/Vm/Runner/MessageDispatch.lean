@@ -17,6 +17,7 @@ import STFSpec.Vm.Instructions.ChildFrame
 import STFSpec.Vm.Instructions.CreateChildContext
 import STFSpec.Vm.Instructions.CreateResume
 import STFSpec.Vm.Instructions.Dispatch
+import STFSpec.Vm.Instructions.LogOpcode
 import STFSpec.Vm.Runner.Budget
 import STFSpec.Vm.Runner.Environment
 import STFSpec.Vm.Runner.MessageEntry
@@ -14329,5 +14330,73 @@ private local instance : KeccakQuery Probe where
   selectedMcopyBytes memoryWordOverrides
 
 end CertifiedSelfdestruct
+
+section CertifiedLog
+
+open STFSpec.Vm.Instructions (Ops opImplementation)
+open STFSpec.Vm.Instructions.Internal (LogKeepsCoordinates logWithCoordinates logN_eq_pure_logWithCoordinates)
+
+/-- The LOG certificate contains the two runner coordinates for either possible result. -/
+private theorem logOpcodeCoordinates {ctx : FrameCtx} (opening : Frame) (result : StepResult ctx)
+    (kept : LogKeepsCoordinates opening result) : OpcodeCoordinates opening result := by
+  cases result <;> first | exact ⟨kept.1, kept.2⟩ | exact False.elim kept
+
+private def certifyLog (topics : Fin 5) (ctx : FrameCtx) (opening : Frame) :
+    {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  let packed := logWithCoordinates topics ctx opening
+  ⟨packed.val, logOpcodeCoordinates opening packed.val packed.property⟩
+
+/-- Select the five LOG handlers, each with its own topic count.
+EELS `src/ethereum/forks/amsterdam/vm/instructions/log.py:28–86`. -/
+private def logOverrides {m : Type → Type} [Monad m] [KeccakQuery m] : PartialCertifiedInstruction m
+  | .log0, ctx, opening => some (pure (certifyLog 0 ctx opening))
+  | .log1, ctx, opening => some (pure (certifyLog 1 ctx opening))
+  | .log2, ctx, opening => some (pure (certifyLog 2 ctx opening))
+  | .log3, ctx, opening => some (pure (certifyLog 3 ctx opening))
+  | .log4, ctx, opening => some (pure (certifyLog 4 ctx opening))
+  | op, ctx, opening => selfdestructOverrides op ctx opening
+
+private theorem logOverrideDomain {m : Type → Type} [Monad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    (logOverrides (m := m) op ctx opening).isSome =
+      (([0xa0, 0xa1, 0xa2, 0xa3, 0xa4] : List UInt8).contains op.toByte ||
+        (selfdestructOverrides (m := m) op ctx opening).isSome) := by
+  cases op <;> rfl
+
+/-- A selected action has the same erased result and effects as the corresponding handler. -/
+private theorem logOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) (action)
+    (selected : logOverrides (m := m) op ctx opening = some action) :
+    Subtype.val <$> action = opImplementation op ctx opening := by
+  cases op <;> first
+    | exact selfdestructOverrides_erases _ _ _ _ selected
+    | simp only [logOverrides, Option.some.injEq] at selected
+      subst action
+      rw [map_pure, opImplementation, logN_eq_pure_logWithCoordinates]
+      rfl
+
+/-- Fetch a LOG or an earlier override; the caller supplies the remaining instructions. -/
+private def logFetch {m : Type → Type} [Monad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m) : CertifiedOpcodeFetch m :=
+  fetchCertifiedOpcode (overrideCertifiedInstruction logOverrides fallback)
+
+private theorem logFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m)
+    (otherwise : ∀ op ctx opening, (logOverrides (m := m)) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> logFetch fallback ctx opening = step ctx opening :=
+  fetchCertifiedOpcode_erases _
+    (overrideCertifiedInstruction_erases _ _ logOverrides_erases otherwise) ctx opening
+
+private local instance : KeccakQuery Probe where
+  keccak _ := pure HashConsts.literals.emptyCodeHash
+
+#guard (selectedMcopyBytes logOverrides).length == 146
+#guard (selectedMcopyBytes logOverrides).filter
+    (fun n ↦ !([0xa0, 0xa1, 0xa2, 0xa3, 0xa4] : List Nat).contains n) ==
+  selectedMcopyBytes selfdestructOverrides
+
+end CertifiedLog
 
 end STFSpec.Vm.Runner.Internal
