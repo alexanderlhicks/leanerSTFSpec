@@ -1295,7 +1295,8 @@ private theorem beginAdmissionThroughCapacity_staticRejected {m : Type → Type}
     (recovered : recover tx chain = pure (.ok sender))
     (rejected : validateTransaction cfg tx sender = .error problem) :
     beginAdmissionThroughCapacity cfg blobMaximum env output tx index block chain recover
-      width executionFits stateFits blobFits = pure (.error (.invalidTransaction index problem)) := by
+      width executionFits stateFits blobFits =
+        pure (.error (.invalidTransaction index problem)) := by
   rw [beginAdmissionThroughCapacity_eq, recovered, pure_bind]
   have failed : finishStaticAdmission cfg tx index block (.ok sender) =
       .error (.invalidTransaction index problem) := by
