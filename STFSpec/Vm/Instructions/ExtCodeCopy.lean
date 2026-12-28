@@ -668,7 +668,7 @@ private theorem chargeKeepsCoordinates (opening after : GasMeter) (price : Nat)
   · cases charged
     exact ⟨rfl, rfl⟩
 
-/-- Charge, warm the address and copy, as `copyAfterPops` does. The continuation receives
+/-- Warm the address, charge, then copy, as `copyAfterPops` does. The continuation receives
 the result with the proof that it keeps the coordinates of the popped frame's meter. -/
 private def copyAfterPopsWith {m : Type → Type} [Monad m] {α : Type} (ctx : FrameCtx)
     (frame : Frame) (operands : CopyOperands)
