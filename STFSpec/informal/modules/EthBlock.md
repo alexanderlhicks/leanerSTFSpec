@@ -365,8 +365,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | R-RQ ordered execution requests | `fork.py:855–920` and `requests.py:274–304` | Private `processRequestsWith` and `processGeneralPurposeRequestsThrough` in `STFSpec/Block/ApplyBody.lean` | Scans the certified receipt array before the four checked system actions with empty calldata. Appends the configured tag and exact bytes for each nonempty group. |
 | `forks/amsterdam/fork.py::calculate_base_fee_per_gas` | 361–421 | `calculateBaseFeePerGas` | Supplied Q114 two-record helper with the four local proof arguments. The Lean equation follows the source by computing the target before the Q103 limit check. It returns `BlockError.header .gasLimit` on its false result. |
 | `forks/amsterdam/fork.py::validate_header` | 424–478 | `validateHeader`, `HeaderError` | The private Amsterdam-domain validator in `STFSpec/Block/ExecuteBlock.lean` checks R-VH in order, preserving the gas-limit rejection at `:389` and the checked blob arithmetic in `vm/gas.py:886–934`. Private block admission calls it after the size check. |
-| `forks/amsterdam/fork.py::check_transaction` | 481–625 | Private `beginTransactionAdmission` for lines 538–540 | The prefix consumes the R-PT chain-ID proof and runs the supplied recovery once. It maps the first static rejection at the transaction index or returns the admitted sender and intrinsic cost with fresh transaction state. The private `checkCapacityThenRead` covers lines 542–546. It maps the first capacity rejection at the same index and reads the sender only after capacity succeeds. Section 7 gives both complete branch equations and their local bounds. The private `priceAndCheckPayer` covers lines 548–570. It selects the effective price, checks the blob fee cap against the blob gas price when applicable, then checks the nonce and the balance. The private `beginAdmissionThroughPricing` carries the reached account and tracker through success (§§4 and 7). |
-| R-CT payer code and environment | `src/ethereum/forks/amsterdam/fork.py:571–624` | Private `checkPayerCode`, `buildAdmittedTransactionEnvironment` and `checkRegisteredTransaction` in `STFSpec/Block/ApplyBody.lean` | The reached code check precedes allocation and environment construction. The registered entry returns the environment, initial paid writes and reached tracker. See §§4 and 7. |
+| `forks/amsterdam/fork.py::check_transaction` | 481–625 | Private `beginTransactionAdmission` for lines 538–540 | The prefix consumes the R-PT chain-ID proof and runs the supplied recovery once. It maps the first static rejection at the transaction index or returns the admitted sender and intrinsic cost with fresh transaction state. The private `checkCapacityThenRead` covers lines 542–546. It maps the first capacity rejection at the same index and reads the sender only after capacity succeeds. Section 7 gives both complete branch equations and their local bounds. The private `priceAndCheckPayer` covers lines 548–570. It selects the effective price, checks the blob fee cap against the blob gas price when applicable, then checks the nonce and the balance. The private `beginAdmissionThroughPricing` carries the reached account and tracker through success (§§4 and 7). The private `checkPayerCode` covers lines 571–575, and the reached code check precedes allocation and environment construction. The private `buildAdmittedTransactionEnvironment` covers lines 577–624. The private `checkRegisteredTransaction` returns the environment, initial paid writes and reached tracker (§§4 and 7). |
 | `forks/amsterdam/fork.py::make_receipt` | 628–662 | `makeReceipt` | Supplied standalone receipt production from the frame error, cumulative gas and logs (§§4 and 7). The private settlement worker certifies the produced bytes at `:1072–1075`. The actual runner and scan still need their bounds. |
 | `forks/amsterdam/fork.py::process_checked_system_transaction` | 665–721 | `processCheckedSystemTransaction` in `STFSpec/Block/ApplyBody.lean` | Private action with a throwaway code precheck, followed by the unchecked action on the original accumulator (§§4 and 7). The private R-RQ specialization calls it for all four configured request contracts. |
 | `forks/amsterdam/fork.py::process_unchecked_system_transaction` | 724–780 | `processUncheckedSystemTransaction` in `STFSpec/Block/ApplyBody.lean` | Private action over a supplied checked runner. It builds the system transaction context, updates the BAL before merging state, and returns the complete nominal output and unchanged block output (§§4 and 7). The actual runner binding remains open. |
@@ -1392,12 +1391,14 @@ separate obligations.
   The repository does not commit these controls. EELS
   `src/ethereum/forks/amsterdam/fork.py:538–546` at `59c1473d`.
 
-- **Reached payer code and environment (R-CT).** Six code cases exercise
-  the reserved empty hash, delegation, invalid sender code and reached
-  provider errors. Five out-of-tree controls compare the complete
-  transaction environment, initial paid-write set and ordered Keccak
-  inputs in both pinned EELS modes. Separate Lean controls exercise
-  the registered entry and check its account and code observations.
+- **Reached payer code and environment (R-CT).** Six out-of-tree code
+  cases exercise the reserved empty hash, delegation, invalid sender code
+  and reached provider errors. Five out-of-tree controls compare the
+  complete transaction environment, initial paid-write set and ordered
+  Keccak inputs in both pinned EELS modes. Further out-of-tree Lean
+  controls exercise the registered entry and check its account and code
+  observations. The repository does not commit these controls. EELS
+  `src/ethereum/forks/amsterdam/fork.py:571–624` at `59c1473d`.
 
 - **Payer pricing (R-CT).** Nine out-of-tree pricing controls compare the
   full selected fees and indexed failures in both pinned EELS modes.
@@ -3610,7 +3611,8 @@ interpretation of host limits. EELS
   creates a contract, it first queries the address from the payer
   nonce. All variants then query the exact signed transaction wire.
   `checkRegisteredTransaction` passes along the registered ordinal and
-  preserves the tracker from the admitted reads. EELS `src/ethereum/forks/amsterdam/fork.py:571–624`. [R][T]
+  preserves the tracker from the admitted reads. EELS
+  `src/ethereum/forks/amsterdam/fork.py:571–624` at `59c1473d`. [R][T]
 - **Order.** `validateHeader` returns the error of the first failing check in R-VH order, and similarly for R-VT, R-CT and R-EB. State these as equations that unfold one check at a time. The private R-PT entry supplies the BAL index and dense trie value before chain-ID admission, and its whole-result equation gives the first chain-ID failure. The production continuation to R-CT and order through settlement remain open. [R]
 - **Sender recovery (unimplemented).** On the domain admitted by R-PT 3, prove agreement with the reached R-SIG and R-SENDER source operations under the signing-encoding, oracle and curve-adapter premises. Preserve the order of signature checks, the complete signing digest and recovery inputs, and the address hash on the full unprefixed key after successful recovery. [C][R]
 - **Seam.** `executeBlock cfg consts b ps ctx` depends on `ps` only through the `PreState m` operations. At `m := Id`, a **successful witness execution** over `ps` is simulated by a progressive full backend of σ, assuming `Models ps σ`, code authenticity, reachable caller invariants, and agreement on every successful answer; the post-state root agrees or yields a named hash collision. This is the directional block-level agreement obligation for EthSecurity (COMPOSITION §5), not equality of success and failure for arbitrary `Models` providers. [R][S] The oracle coupling at generic `m` is open (D5).

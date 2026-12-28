@@ -1785,7 +1785,8 @@ private theorem checkPayerCode_contractRejected {m : Type → Type} [Monad m] [L
     (read : ((getCode payer.codeHash).run started).run = pure (.ok (code, reached)))
     (nonempty : payer.codeHash ≠ started.block.consts.emptyCodeHash)
     (ordinary : isValidDelegation (Bytes.ofByteArray code) = false) :
-    checkPayerCode index payer started = pure (.error (.invalidTransaction index .invalidSender)) := by
+    checkPayerCode index payer started =
+      pure (.error (.invalidTransaction index .invalidSender)) := by
   simp [checkPayerCode, read, nonempty, ordinary, pure_bind]
 
 /-- Continue with the sender code check after the reached payer has passed pricing,
@@ -1819,8 +1820,8 @@ private theorem beginAdmissionThroughPayerCode_rejected {m : Type → Type} [Mon
     (stateFits : output.blockStateGasUsed ≤ env.blockGasLimit)
     (blobFits : output.blobGasUsed.toNat ≤ blobMaximum.toNat)
     (ready : BlobFeeReady cfg.gas tx) (problem : BlockError)
-    (rejected : beginAdmissionThroughPricing cfg blobMaximum env output tx index block chain recover
-      width executionFits stateFits blobFits ready = pure (.error problem)) :
+    (rejected : beginAdmissionThroughPricing cfg blobMaximum env output tx index block chain
+      recover width executionFits stateFits blobFits ready = pure (.error problem)) :
     beginAdmissionThroughPayerCode cfg blobMaximum env output tx index block chain recover
       width executionFits stateFits blobFits ready = pure (.error problem) := by
   simp only [beginAdmissionThroughPayerCode, rejected, pure_bind]
@@ -1835,11 +1836,13 @@ private def allocationGasLimit : Transaction → Nat
 
 /-- Automatic allocation at the reached admitted transaction. Both local bounds come
 from the actual static admission certificate and the same configured execution cap.
-EELS `src/ethereum/forks/amsterdam/fork.py:577–579` and `vm/gas.py:1105–1137`. -/
+EELS `src/ethereum/forks/amsterdam/fork.py:577–579` and
+`src/ethereum/forks/amsterdam/vm/gas.py:1105–1137`. -/
 private def allocateAdmittedTransaction {m : Type → Type} [Monad m]
     (cfg : BlockConfig m) (tx : Transaction) (admitted : AcceptedIntrinsic cfg tx) :
     EvmGasAllocation :=
-  have bounds := validateTransaction_ok_bounds cfg tx admitted.sender admitted.cost admitted.admitted
+  have bounds :=
+    validateTransaction_ok_bounds cfg tx admitted.sender admitted.cost admitted.admitted
   allocateEvmGas cfg.runnerEnv.vm (allocationGasLimit tx) admitted.cost.execution
     bounds.2.1 bounds.2.2.2.1
 
@@ -1859,7 +1862,8 @@ private theorem allocateAdmittedTransaction_partition {m : Type → Type} [Monad
     let allocation := allocateAdmittedTransaction cfg tx admitted
     admitted.cost.execution + allocation.executionGas + allocation.stateGasReservoir =
       allocationGasLimit tx := by
-  have bounds := validateTransaction_ok_bounds cfg tx admitted.sender admitted.cost admitted.admitted
+  have bounds :=
+    validateTransaction_ok_bounds cfg tx admitted.sender admitted.cost admitted.admitted
   have intrinsic : admitted.cost.execution ≤ allocationGasLimit tx := bounds.2.1
   have grant := Nat.min_le_right (cfg.gas.txMaxGasLimit - admitted.cost.execution)
     (allocationGasLimit tx - admitted.cost.execution)
@@ -1893,7 +1897,8 @@ private def transactionAccessSets (accesses : Array Access) : AddrSet × SlotSet
       entry.slots.foldl (fun reached slot ↦ reached.insert (entry.account, slot)) keys)) (∅, ∅)
 
 /-- The sender is paid. Creation and nonzero value also pay the recipient. -/
-private def initialPaidWrites (sender recipient : Address) (create : Bool) (value : U256) : AddrSet :=
+private def initialPaidWrites (sender recipient : Address) (create : Bool) (value : U256) :
+    AddrSet :=
   let paid := (∅ : AddrSet).insert sender
   if create = true ∨ value ≠ U256.zero then paid.insert recipient else paid
 
@@ -1910,7 +1915,7 @@ private theorem mem_initialPaidWrites (address sender recipient : Address) (crea
 
 /-- Build the reached transaction environment. Creation first queries the address
 from the actual payer nonce. Both paths query the exact signed transaction wire
-once for the transaction hash. EELS `src/ethereum/forks/amsterdam/fork.py:577–623`. -/
+once for the transaction hash. EELS `src/ethereum/forks/amsterdam/fork.py:577–624`. -/
 private def buildAdmittedTransactionEnvironment {m : Type → Type} [Monad m] [KeccakQuery m]
     (cfg : BlockConfig m) (tx : Transaction) (index effective : Nat)
     (admitted : AcceptedIntrinsic cfg tx) (payer : Account) :
@@ -1944,7 +1949,7 @@ private def buildAdmittedTransactionEnvironment {m : Type → Type} [Monad m] [K
 /-- Check the admitted transaction and prepare the VM environment and paid-write set.
 The supplied recovery consumes the registration proof. Every other reached check runs
 before constructing the environment, and success carries the tracker of the sender reads.
-EELS `src/ethereum/forks/amsterdam/fork.py:538–623`. -/
+EELS `src/ethereum/forks/amsterdam/fork.py:538–624`. -/
 private def checkAdmittedTransaction {m : Type → Type} [Monad m] [KeccakQuery m]
     (cfg : BlockConfig m) (blobMaximum : U64) (env : BlockEnvironment) (output : BlockOutput)
     (tx : Transaction) (index : Nat) (block : BlockState m)
@@ -1960,7 +1965,8 @@ private def checkAdmittedTransaction {m : Type → Type} [Monad m] [KeccakQuery 
       width executionFits stateFits blobFits ready with
   | .error problem => pure (.error problem)
   | .ok (admitted, _, effective, _, payer, reached) =>
-    let (environment, paid) ← buildAdmittedTransactionEnvironment cfg tx index effective admitted payer
+    let (environment, paid) ←
+      buildAdmittedTransactionEnvironment cfg tx index effective admitted payer
     pure (.ok (environment, paid, reached))
 
 /-- The receipt-indexed continuation supplies its reached output and tracker. -/
@@ -1990,8 +1996,8 @@ private theorem checkAdmittedTransaction_rejected {m : Type → Type} [Monad m] 
     (stateFits : output.blockStateGasUsed ≤ env.blockGasLimit)
     (blobFits : output.blobGasUsed.toNat ≤ blobMaximum.toNat)
     (ready : BlobFeeReady cfg.gas tx) (problem : BlockError)
-    (rejected : beginAdmissionThroughPayerCode cfg blobMaximum env output tx index block chain recover
-      width executionFits stateFits blobFits ready = pure (.error problem)) :
+    (rejected : beginAdmissionThroughPayerCode cfg blobMaximum env output tx index block chain
+      recover width executionFits stateFits blobFits ready = pure (.error problem)) :
     checkAdmittedTransaction cfg blobMaximum env output tx index block chain recover width
       executionFits stateFits blobFits ready = pure (.error problem) := by
   simp only [checkAdmittedTransaction, rejected, pure_bind]
