@@ -2,10 +2,14 @@
 Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 -/
 
+import STFSpec.Base.TaylorExponential
 import STFSpec.Block.BalErrorAdapter
 import STFSpec.Block.BlockAcc
 import STFSpec.Block.BlockAccessListGasLimit
 import STFSpec.Block.BlockConfig
+import STFSpec.Block.EffectiveGasPrice
+import STFSpec.Block.MaxGasFee
+import STFSpec.Block.Nonce
 import STFSpec.Block.ReceiptEnvelope
 import STFSpec.Block.ReceiptProduction
 import STFSpec.Block.StaticAdmission
@@ -1597,5 +1601,142 @@ private theorem beginAdmissionThroughCapacity_capacityRejected {m : Type → Typ
   rw [checkCapacityThenRead_reject cfg blobMaximum env output tx index admission started width
     executionFits stateFits blobFits fault rejected, pure_bind]
   rfl
+
+/-- A nonempty blob list requires a positive blob base fee update fraction, the
+divisor of the blob gas price. EELS `src/ethereum/forks/amsterdam/vm/gas.py:957–976`
+and `src/ethereum/forks/amsterdam/vm/gas.py:1001–1035`. -/
+private def BlobFeeReady (costs : GasCosts) : Transaction → Prop
+  | .blob blob => blob.blobVersionedHashes.size ≠ 0 → 0 < costs.blobBaseFeeUpdateFraction
+  | _ => True
+
+/-- Attach the transaction index to the effective-price diagnostic. -/
+private def priceErrorAt (index : Nat) : EffectiveGasPriceError → BlockError
+  | .gasPriceBelowBaseFee => .gasPriceBelowBaseFee index
+  | .insufficientMaxFeePerGas maximum base =>
+    .invalidTransaction index (.insufficientMaxFeePerGas maximum base)
+
+/-- Check the blob fee cap on a reached nonempty list and add the priced blob request.
+The supplied blob gas comes from the earlier checked conversion and multiplication.
+EELS `src/ethereum/forks/amsterdam/fork.py:553–562`. -/
+private def maximumFeeWithBlob (costs : GasCosts) (excess : U64) (index maximum : Nat)
+    (blobGas : U64) : (tx : Transaction) → BlobFeeReady costs tx → Except BlockError Nat
+  | .blob blob, ready =>
+    if empty : blob.blobVersionedHashes.size = 0 then .ok maximum
+    else
+      let price := taylorExponential costs.blobMinGasPrice excess.toNat
+        costs.blobBaseFeeUpdateFraction (ready empty)
+      if blob.maxFeePerBlobGas.toNat < price then
+        .error (.invalidTransaction index .insufficientMaxFeePerBlobGas)
+      else .ok (maximum + blobGas.toNat * blob.maxFeePerBlobGas.toNat)
+  | _, _ => .ok maximum
+
+/-- Run effective pricing, the maximum fee, nonce and balance checks on the reached
+payer account. The caller resumes with the same account and tracker.
+EELS `src/ethereum/forks/amsterdam/fork.py:548–570`. -/
+private def priceAndCheckPayer (costs : GasCosts) (env : BlockEnvironment) (index : Nat)
+    (tx : Transaction) (blobGas : U64) (payer : Account) (ready : BlobFeeReady costs tx) :
+    Except BlockError (Nat × Nat) := do
+  let effective ← (calculateEffectiveGasPrice tx env.baseFeePerGas).mapError (priceErrorAt index)
+  let (gasLimit, value) := match tx with
+    | .legacy t => (t.gas, t.value)
+    | .accessList t => (t.gas, t.value)
+    | .feeMarket t => (t.gas, t.value)
+    | .blob t => (t.gas, t.value)
+    | .setCode t => (t.gas, t.value)
+  let maximum ← maximumFeeWithBlob costs env.excessBlobGas index
+    (calculateMaxGasFee tx gasLimit) blobGas tx ready
+  (checkNonce tx payer.nonce).mapError (BlockError.invalidTransaction index)
+  if payer.balance.toNat < maximum + value.toNat then
+    .error (.invalidTransaction index .insufficientBalance)
+  else .ok (effective, maximum)
+
+/-- The first price failure returns at the reached index. -/
+private theorem priceAndCheckPayer_priceRejected (costs : GasCosts) (env : BlockEnvironment)
+    (index : Nat) (tx : Transaction) (blobGas : U64) (payer : Account)
+    (ready : BlobFeeReady costs tx) (problem : EffectiveGasPriceError)
+    (rejected : calculateEffectiveGasPrice tx env.baseFeePerGas = .error problem) :
+    priceAndCheckPayer costs env index tx blobGas payer ready =
+      .error (priceErrorAt index problem) := by
+  simp [priceAndCheckPayer, rejected, Except.mapError, Bind.bind, Except.bind]
+
+/-- A blob transaction with an empty list skips the blob price computation. -/
+private theorem maximumFeeWithBlob_empty (costs : GasCosts) (excess : U64)
+    (index maximum : Nat) (blobGas : U64) (blob : BlobTransaction)
+    (ready : BlobFeeReady costs (.blob blob)) (empty : blob.blobVersionedHashes.size = 0) :
+    maximumFeeWithBlob costs excess index maximum blobGas (.blob blob) ready = .ok maximum := by
+  simp [maximumFeeWithBlob, empty]
+
+/-- A reached blob fee cap failure keeps the indexed nominal error. -/
+private theorem maximumFeeWithBlob_rejected (costs : GasCosts) (excess : U64)
+    (index maximum : Nat) (blobGas : U64) (blob : BlobTransaction)
+    (ready : BlobFeeReady costs (.blob blob)) (nonempty : blob.blobVersionedHashes.size ≠ 0)
+    (insufficient : blob.maxFeePerBlobGas.toNat <
+      taylorExponential costs.blobMinGasPrice excess.toNat costs.blobBaseFeeUpdateFraction
+        (ready nonempty)) :
+    maximumFeeWithBlob costs excess index maximum blobGas (.blob blob) ready =
+      .error (.invalidTransaction index .insufficientMaxFeePerBlobGas) := by
+  simp [maximumFeeWithBlob, nonempty, insufficient]
+
+/-- Continue with pricing and payer checks only after the reached payer read returns.
+A successful result carries the admitted sender and intrinsic certificate, the checked
+blob request, the two prices and the original reached payer and tracker. -/
+private def beginAdmissionThroughPricing {m : Type → Type} [Monad m]
+    (cfg : BlockConfig m) (blobMaximum : U64) (env : BlockEnvironment) (output : BlockOutput)
+    (tx : Transaction) (index : Nat) (block : BlockState m)
+    (chain : admitTransactionChainId env.chainId index tx = .ok ())
+    (recover : (candidate : Transaction) →
+      admitTransactionChainId env.chainId index candidate = .ok () → m (Except BlockError Address))
+    (width : BlobRequestFits cfg tx) (executionFits : output.blockGasUsed ≤ env.blockGasLimit)
+    (stateFits : output.blockStateGasUsed ≤ env.blockGasLimit)
+    (blobFits : output.blobGasUsed.toNat ≤ blobMaximum.toNat)
+    (ready : BlobFeeReady cfg.gas tx) :
+    m (Except BlockError (AcceptedIntrinsic cfg tx × U64 × Nat × Nat × Account × TxState m)) := do
+  match ← beginAdmissionThroughCapacity cfg blobMaximum env output tx index block chain recover
+      width executionFits stateFits blobFits with
+  | .error problem => pure (.error problem)
+  | .ok (admitted, blob, payer, reached) =>
+    pure ((priceAndCheckPayer cfg.gas env index tx blob payer ready).map
+      (fun (effective, maximum) ↦ (admitted, blob, effective, maximum, payer, reached)))
+
+/-- An earlier block or provider error is returned before the pure pricing checks. -/
+private theorem beginAdmissionThroughPricing_rejected {m : Type → Type} [Monad m]
+    [LawfulMonad m]
+    (cfg : BlockConfig m) (blobMaximum : U64) (env : BlockEnvironment) (output : BlockOutput)
+    (tx : Transaction) (index : Nat) (block : BlockState m)
+    (chain : admitTransactionChainId env.chainId index tx = .ok ())
+    (recover : (candidate : Transaction) →
+      admitTransactionChainId env.chainId index candidate = .ok () → m (Except BlockError Address))
+    (width : BlobRequestFits cfg tx) (executionFits : output.blockGasUsed ≤ env.blockGasLimit)
+    (stateFits : output.blockStateGasUsed ≤ env.blockGasLimit)
+    (blobFits : output.blobGasUsed.toNat ≤ blobMaximum.toNat)
+    (ready : BlobFeeReady cfg.gas tx) (problem : BlockError)
+    (rejected : beginAdmissionThroughCapacity cfg blobMaximum env output tx index block chain
+      recover width executionFits stateFits blobFits = pure (.error problem)) :
+    beginAdmissionThroughPricing cfg blobMaximum env output tx index block chain recover width
+      executionFits stateFits blobFits ready = pure (.error problem) := by
+  simp only [beginAdmissionThroughPricing, rejected, pure_bind]
+
+/-- A reached payer supplies the account for the next checks. This equation preserves
+the entire pricing result, including a failure or the reached continuation. -/
+private theorem beginAdmissionThroughPricing_reached {m : Type → Type} [Monad m]
+    [LawfulMonad m]
+    (cfg : BlockConfig m) (blobMaximum : U64) (env : BlockEnvironment) (output : BlockOutput)
+    (tx : Transaction) (index : Nat) (block : BlockState m)
+    (chain : admitTransactionChainId env.chainId index tx = .ok ())
+    (recover : (candidate : Transaction) →
+      admitTransactionChainId env.chainId index candidate = .ok () → m (Except BlockError Address))
+    (width : BlobRequestFits cfg tx) (executionFits : output.blockGasUsed ≤ env.blockGasLimit)
+    (stateFits : output.blockStateGasUsed ≤ env.blockGasLimit)
+    (blobFits : output.blobGasUsed.toNat ≤ blobMaximum.toNat)
+    (ready : BlobFeeReady cfg.gas tx) (admitted : AcceptedIntrinsic cfg tx)
+    (blob : U64) (payer : Account) (reached : TxState m)
+    (accepted : beginAdmissionThroughCapacity cfg blobMaximum env output tx index block chain
+      recover width executionFits stateFits blobFits =
+        pure (.ok (admitted, blob, payer, reached))) :
+    beginAdmissionThroughPricing cfg blobMaximum env output tx index block chain recover width
+      executionFits stateFits blobFits ready =
+      pure ((priceAndCheckPayer cfg.gas env index tx blob payer ready).map
+        (fun (effective, maximum) ↦ (admitted, blob, effective, maximum, payer, reached))) := by
+  simp only [beginAdmissionThroughPricing, accepted, pure_bind]
 
 end STFSpec.Block
