@@ -366,7 +366,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::calculate_base_fee_per_gas` | 361–421 | `calculateBaseFeePerGas` | Supplied Q114 two-record helper with the four local proof arguments. The Lean equation follows the source by computing the target before the Q103 limit check. It returns `BlockError.header .gasLimit` on its false result. |
 | `forks/amsterdam/fork.py::validate_header` | 424–478 | `validateHeader`, `HeaderError` | The private Amsterdam-domain validator in `STFSpec/Block/ExecuteBlock.lean` checks R-VH in order, preserving the gas-limit rejection at `:389` and the checked blob arithmetic in `vm/gas.py:886–934`. Private block admission calls it after the size check. |
 | `forks/amsterdam/fork.py::check_transaction` | 481–625 | Private `beginTransactionAdmission` for lines 538–540 | The prefix consumes the R-PT chain-ID proof and runs the supplied recovery once. It maps the first static rejection at the transaction index or returns the admitted sender and intrinsic cost with fresh transaction state. The private `checkCapacityThenRead` covers lines 542–546. It maps the first capacity rejection at the same index and reads the sender only after capacity succeeds. Section 7 gives both complete branch equations and their local bounds. |
-| `forks/amsterdam/fork.py::make_receipt` | 628–662 | `makeReceipt` | Supplied standalone receipt production from the frame error, cumulative gas and logs (§§4 and 7). The R-PT call at `:1072–1075` remains to be wired. |
+| `forks/amsterdam/fork.py::make_receipt` | 628–662 | `makeReceipt` | Supplied standalone receipt production from the frame error, cumulative gas and logs (§§4 and 7). The private settlement worker certifies the produced bytes at `:1072–1075`. The actual runner and scan still need their bounds. |
 | `forks/amsterdam/fork.py::process_checked_system_transaction` | 665–721 | `processCheckedSystemTransaction` in `STFSpec/Block/ApplyBody.lean` | Private action with a throwaway code precheck, followed by the unchecked action on the original accumulator (§§4 and 7). The private R-RQ specialization calls it for all four configured request contracts. |
 | `forks/amsterdam/fork.py::process_unchecked_system_transaction` | 724–780 | `processUncheckedSystemTransaction` in `STFSpec/Block/ApplyBody.lean` | Private action over a supplied checked runner. It builds the system transaction context, updates the BAL before merging state, and returns the complete nominal output and unchanged block output (§§4 and 7). The actual runner binding remains open. |
 | `forks/amsterdam/fork.py::apply_body` | 783–852 | `BlockAcc`, `applyBody` | The private `applyBodyPrefix` in `STFSpec/Block/ApplyBody.lean` supplies the order at :815–828. `finishBodyThrough` supplies the final index, withdrawals, requests and BAL stages at :830–850. The complete caller, which connects the prepared accumulator, actual runner and receipt certificate to these stages, remains open. |
@@ -1259,6 +1259,15 @@ separate obligations.
   compare every selected hash, every queried header byte and the error
   observations in two suites of nine cases. EELS
   `src/ethereum/forks/amsterdam/fork.py:188–225` at `59c1473d`.
+
+- **Indexed settlement (R-PT).** Three out-of-tree Lean controls run
+  settlement through the receipt worker. They cover the complete
+  successful state and stopped credit or clear actions. An out-of-tree
+  comparison against both pinned EELS modes checks all 265 receipt bytes,
+  three gas counters and both balance credits. The repository does not
+  commit these controls. EELS
+  `src/ethereum/forks/amsterdam/fork.py:965–1001,1057–1093` at `59c1473d`.
+
 - **Receipt production (R-PT).** `ReceiptProductionControls.lean` checks the
   complete action through the Block facade. The interpreted controls cover all
   five transaction variants, success, revert, exceptional halt, empty logs and
@@ -3492,8 +3501,15 @@ interpretation of host limits. EELS
   these ordinary sequencing-normalization proofs; the operation remains under
   plain `Monad`. No oracle law, stable answer or reset is assumed. Duplicates and
   arbitrary topic counts remain observable, and data is irrelevant. [R][T]
-- **Receipts.** The receipt of transaction `i` carries the cumulative gas
-  `Σ_{j≤i} gasUsed_j`; actual receipt/transaction integration remains unimplemented. [C]
+- **Receipts and settlement.** The receipt at ordinal `i` includes the
+  cumulative gas `Σ_{j≤i} gasUsed_j`. `settleIndexed` carries the ordinal
+  and appends the certified wire after crediting the payer and coinbase.
+  The local gas, fee, blob and receipt bounds justify the arithmetic and
+  encoding. Ordered account clears precede the BAL update and
+  incorporation. `settleIndexed_erases` gives the same complete action
+  after erasing the ordinal proof. The actual caller must supply the
+  runner bounds and thread the resulting certificate through the scan.
+  EELS `src/ethereum/forks/amsterdam/fork.py:965–1001,1057–1093`. [C]
 - **Tries (Q53; unimplemented).** Each root is `mathRoot emptyRoot` of the dense encoded ordinal map specified in §5, equal to EthCommit's typed `root emptyRoot t unsecured safe` by its pure preparation equation. EthBlock establishes value validity, lawful byte keys (conditionally using Q54 providers when choosing existing Bytes), source equality/encoding and complete schema/assembled `Encodable` premises, and supplies the coherent F20 context root. The stateless-path header derives it from the same bytes, so for canonical encodings the comparison is [I] a tautology. [C, once the required provider/consumer and EthCodec round-trip laws exist]
 - **Arithmetic safety.** Each lemma discharges an EELS `-` that would raise:
   - `updateSenderState` never underflows after `checkTransaction` succeeds, since `maxGasFee ≥ gas·price + blobFee`;
