@@ -6959,6 +6959,25 @@ private theorem request_rootable_of_supported_encoding (q : NewPayloadRequest)
       counts _ (by simp [requestCounts]), counts _ (by simp [requestCounts]),
       counts _ (by simp [requestCounts])⟩⟩
 
+/-- The actual outer offset bounds every count in the request and every
+progressively packed byte string that can be hashed at R3. -/
+private theorem input_request_progressiveBounds (a : StatelessInput)
+    (support : Ssz.Serializable actual.type (actual.toValue a)) :
+    let q := a.newPayloadRequest
+    (∀ n ∈ requestCounts q, n < 2 ^ 32) ∧
+      (∀ b ∈ q.executionPayload.transactions.toList, b.size < 2 ^ 32) ∧
+      q.executionPayload.blockAccessList.size < 2 ^ 32 := by
+  let q := a.newPayloadRequest
+  have request := input_request_serializable a support
+  have encoded : (Ssz.encode _ _ request).size < 2 ^ 32 :=
+    Nat.lt_of_add_left_lt (input_request_encoded_bound a support request)
+  refine ⟨?_, ?_, ?_⟩
+  · intro count member
+    exact Nat.lt_of_le_of_lt (counts_le_request_encoded_size q request count member) encoded
+  · intro bytes member
+    exact Nat.lt_of_le_of_lt (transaction_le_request_encoded_size q request bytes member) encoded
+  · exact Nat.lt_of_le_of_lt (blockAccessList_le_request_encoded_size q request) encoded
+
 /-- If a stateless input is serializable, its new-payload request is rootable. -/
 private theorem input_request_rootable_of_serializable (a : StatelessInput)
     (support : Ssz.Serializable actual.type (actual.toValue a)) :
@@ -6987,6 +7006,17 @@ private theorem accepted_request_rootable (wire : ByteArray) (a : StatelessInput
     (accepted : deserializeStatelessInput wire = .ok a) : RequestRootDomain a := by
   obtain ⟨supported, _, _⟩ := production_accepted_canonical wire a accepted
   exact input_request_rootable_of_serializable a supported
+
+/-- The tight source bounds follow from byte admission and the exact encoded
+request in the admitted wire. -/
+private theorem accepted_request_progressiveBounds (wire : ByteArray) (a : StatelessInput)
+    (accepted : deserializeStatelessInput wire = .ok a) :
+    let q := a.newPayloadRequest
+    (∀ n ∈ requestCounts q, n < 2 ^ 32) ∧
+      (∀ b ∈ q.executionPayload.transactions.toList, b.size < 2 ^ 32) ∧
+      q.executionPayload.blockAccessList.size < 2 ^ 32 := by
+  obtain ⟨support, _, _⟩ := production_accepted_canonical wire a accepted
+  exact input_request_progressiveBounds a support
 
 /-- Run `deserializeStatelessInput`. On success, attach the rootability certificate of the
 decoded request. On failure, return the original error. -/
