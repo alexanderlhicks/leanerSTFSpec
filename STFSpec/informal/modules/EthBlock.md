@@ -1259,11 +1259,14 @@ separate obligations.
   compare every selected hash, every queried header byte and the error
   observations in two suites of nine cases. EELS
   `src/ethereum/forks/amsterdam/fork.py:188–225` at `59c1473d`.
-- **Indexed settlement (R-PT).** Three local controls compare settlement
-  through the receipt worker. They cover the complete successful state
-  and stopped credit or clear actions. A comparison against both pinned
-  EELS modes checks all 265 receipt bytes, three gas counters and both
-  balance credits.
+
+- **Indexed settlement (R-PT).** Three out-of-tree Lean controls run
+  settlement through the receipt worker. They cover the complete
+  successful state and stopped credit or clear actions. An out-of-tree
+  comparison against both pinned EELS modes checks all 265 receipt bytes,
+  three gas counters and both balance credits. The repository does not
+  commit these controls. EELS
+  `src/ethereum/forks/amsterdam/fork.py:965–1001,1057–1093` at `59c1473d`.
 
 - **Receipt production (R-PT).** `ReceiptProductionControls.lean` checks the
   complete action through the Block facade. The interpreted controls cover all
@@ -3506,7 +3509,7 @@ interpretation of host limits. EELS
   incorporation. `settleIndexed_erases` gives the same complete action
   after erasing the ordinal proof. The actual caller must supply the
   runner bounds and thread the resulting certificate through the scan.
-  EELS `src/ethereum/forks/amsterdam/fork.py:965–1031,1054–1093`. [C]
+  EELS `src/ethereum/forks/amsterdam/fork.py:965–1001,1057–1093`. [C]
 - **Tries (Q53; unimplemented).** Each root is `mathRoot emptyRoot` of the dense encoded ordinal map specified in §5, equal to EthCommit's typed `root emptyRoot t unsecured safe` by its pure preparation equation. EthBlock establishes value validity, lawful byte keys (conditionally using Q54 providers when choosing existing Bytes), source equality/encoding and complete schema/assembled `Encodable` premises, and supplies the coherent F20 context root. The stateless-path header derives it from the same bytes, so for canonical encodings the comparison is [I] a tautology. [C, once the required provider/consumer and EthCodec round-trip laws exist]
 - **Arithmetic safety.** Each lemma discharges an EELS `-` that would raise:
   - `updateSenderState` never underflows after `checkTransaction` succeeds, since `maxGasFee ≥ gas·price + blobFee`;
