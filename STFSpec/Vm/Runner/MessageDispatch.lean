@@ -17,6 +17,7 @@ import STFSpec.Vm.Instructions.ChildFrame
 import STFSpec.Vm.Instructions.CreateChildContext
 import STFSpec.Vm.Instructions.CreateResume
 import STFSpec.Vm.Instructions.Dispatch
+import STFSpec.Vm.Instructions.ExtCodeCopy
 import STFSpec.Vm.Instructions.LogOpcode
 import STFSpec.Vm.Runner.Budget
 import STFSpec.Vm.Runner.Environment
@@ -14405,5 +14406,76 @@ private local instance : KeccakQuery Probe where
   selectedMcopyBytes selfdestructOverrides
 
 end CertifiedLog
+
+section CertifiedExtcodecopy
+
+open STFSpec.Vm.Instructions (Ops opImplementation)
+open STFSpec.Vm.Instructions.Internal
+  (ExtCodeCopyKeepsCoordinates extcodecopyWithCoordinates extcodecopyWithCoordinates_erases)
+
+/-- The reached copy or halt keeps the two coordinates used by the scheduler. -/
+private theorem extcodecopyOpcodeCoordinates {ctx : FrameCtx} (opening : Frame)
+    (result : StepResult ctx) (kept : ExtCodeCopyKeepsCoordinates opening.gasMeter result) :
+    OpcodeCoordinates opening result := by
+  cases result <;> first | exact ⟨kept.1, kept.2⟩ | exact False.elim kept
+
+/-- Run the certified EXTCODECOPY and convert its certificate to the runner coordinates. -/
+private def certifyExtcodecopy {m : Type → Type} [Monad m] (ctx : FrameCtx) (opening : Frame) :
+    VmM m {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  (fun packed ↦ ⟨packed.val, extcodecopyOpcodeCoordinates opening packed.val packed.property⟩) <$>
+    extcodecopyWithCoordinates ctx opening
+
+/-- Add EXTCODECOPY after the earlier certified instruction groups.
+EELS `src/ethereum/forks/amsterdam/vm/instructions/environment.py:364–408`. -/
+private def extcodecopyOverrides {m : Type → Type} [Monad m] [KeccakQuery m] :
+    PartialCertifiedInstruction m
+  | .extcodecopy, ctx, opening => some (certifyExtcodecopy ctx opening)
+  | op, ctx, opening => logOverrides op ctx opening
+
+/-- `extcodecopyOverrides` returns an action exactly for the opcode byte `0x3c`
+(EXTCODECOPY) and for the opcodes that `logOverrides` selects. -/
+private theorem extcodecopyOverrideDomain {m : Type → Type} [Monad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    (extcodecopyOverrides (m := m) op ctx opening).isSome =
+      (op.toByte == 0x3c || (logOverrides (m := m) op ctx opening).isSome) := by
+  cases op <;> rfl
+
+/-- Forgetting the scheduler proof preserves the complete selected handler action. -/
+private theorem extcodecopyOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) (action)
+    (selected : extcodecopyOverrides (m := m) op ctx opening = some action) :
+    Subtype.val <$> action = opImplementation op ctx opening := by
+  cases op <;> first
+    | exact logOverrides_erases _ _ _ _ selected
+    | simp only [extcodecopyOverrides, Option.some.injEq] at selected
+      subst action
+      simp only [certifyExtcodecopy, Functor.map_map, opImplementation]
+      exact extcodecopyWithCoordinates_erases ctx opening
+
+/-- Use the certified EXTCODECOPY action, or the supplied fallback outside the covered set. -/
+private def extcodecopyFetch {m : Type → Type} [Monad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m) : CertifiedOpcodeFetch m :=
+  fetchCertifiedOpcode (overrideCertifiedInstruction extcodecopyOverrides fallback)
+
+/-- With the EXTCODECOPY overrides, the erased fetch equals `step` when `fallback` erases to
+`opImplementation` wherever `extcodecopyOverrides` returns no action. -/
+private theorem extcodecopyFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m)
+    (otherwise : ∀ op ctx opening, (extcodecopyOverrides (m := m)) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> extcodecopyFetch fallback ctx opening = step ctx opening :=
+  fetchCertifiedOpcode_erases _
+    (overrideCertifiedInstruction_erases _ _ extcodecopyOverrides_erases otherwise) ctx opening
+
+private local instance : KeccakQuery Probe where
+  keccak _ := pure HashConsts.literals.emptyCodeHash
+
+#guard (selectedMcopyBytes extcodecopyOverrides).length == 147
+#guard (selectedMcopyBytes extcodecopyOverrides).filter (· != 0x3c) ==
+  selectedMcopyBytes logOverrides
+
+end CertifiedExtcodecopy
 
 end STFSpec.Vm.Runner.Internal

@@ -491,7 +491,8 @@ private equations give ordered pop and charge boundaries, expansion before
 the two State reads, exact success bytes and nominal State faults. The Id
 equation gives exact potential debit and strict local G2 progress at a
 positive selected price. Bounded source and native controls exercise that
-handoff. Composed resource, dispatch and trace gates remain open.
+handoff. The private EthVmRunner §7 selector adds EXTCODECOPY and erases
+to the complete raw action. Composed resource and trace gates remain open.
 
 EthVmInstructions §§3/4/5/7 supplies R-DEL-1 designator recognition,
 address extraction and both length constants. The complete byte laws give

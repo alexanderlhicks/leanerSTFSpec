@@ -448,7 +448,7 @@ EELS `src/ethereum/forks/amsterdam/vm/instructions/environment.py:330–361` at 
 
 | EELS source at `59c1473d` | Lean declaration | Domain and ordered effects | Laws and tests |
 |---|---|---|---|
-| `src/ethereum/forks/amsterdam/vm/instructions/environment.py:364–405` | `STFSpec.Vm.Instructions.extcodecopy` in `STFSpec/Vm/Instructions/ExtCodeCopy.lean`, exported by the Instructions facade | Every raw frame, context and world. Mask the address word, retain the reached pop prefix, quote the destination and insert cold warmth before payment. Payment expands memory, reads the defaulted account and then its raw code, writes the padded source slice and advances PC. The static flag has no effect. | Private ordered run, observation, byte and Id accounting laws (§7), and complete facade controls (§4). |
+| `src/ethereum/forks/amsterdam/vm/instructions/environment.py:364–408` | `STFSpec.Vm.Instructions.extcodecopy` in `STFSpec/Vm/Instructions/ExtCodeCopy.lean`, exported by the Instructions facade | Every raw frame, context and world. Mask the address word, retain the reached pop prefix, quote the destination and insert cold warmth before payment. Payment expands memory, reads the defaulted account and then its raw code, writes the padded source slice and advances PC. The static flag has no effect. | Private ordered run, observation, byte and Id accounting laws (§7), and complete facade controls (§4). |
 ### Supplied standalone EXTCODESIZE (Q107)
 
 | EELS source at `59c1473d` | Lean declaration | Domain and ordered effects | Laws and tests |
@@ -4762,6 +4762,12 @@ carry the opening baseline and committed spill. The exact action law
 projects the same result as `logN`. EthVmRunner §7 uses the proof to
 certify the five LOG selectors.
 
+**EXTCODECOPY settlement coordinates** [C], supplied by the internal
+copy result in `ExtCodeCopy.lean`. A reached continuation or halt keeps
+the opening baseline and committed spill. The exact action law projects
+the same result and State effects as `extcodecopy`. EthVmRunner §7 uses
+the proof to certify the EXTCODECOPY selector.
+
 ### Informal correctness argument
 
 **Claim.** Each opcode's one executable handler refines the pinned instruction, including the order of guards, charges, observations, faults and child requests.
@@ -4947,8 +4953,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   execution remain open.
 - **Standalone EXTCODECOPY supplied.** §§3/4/5/7 own the ordered local
   run and State equations, exact bytes, Id accounting and bounded controls.
-  Related source traces, dispatcher integration, composed resources and
-  guest execution remain open.
+  The private certified selector is supplied in EthVmRunner §7. Related
+  source traces, composed resource bounds and guest execution remain open.
 - **R-DEL-1 designator operations supplied.** §§3/4/5/7 own the marker,
   both length constants, recognition, address extraction, complete byte laws
   and bounded controls. The composed caller obligations remain open.
