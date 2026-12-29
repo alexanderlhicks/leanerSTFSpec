@@ -1419,7 +1419,8 @@ separate obligations.
   failure, internal runner failure, typed runner failure and settlement
   after a runner result. Every equation includes the reached state. The
   settlement equation uses the transaction tracker returned by the executor.
-  EELS `src/ethereum/forks/amsterdam/fork.py:1055–1093` at `59c1473d`.
+  The repository does not commit these controls. EELS
+  `src/ethereum/forks/amsterdam/fork.py:1055–1093` at `59c1473d`.
 
 - **Payer pricing (R-CT).** Nine out-of-tree pricing controls compare the
   full selected fees and indexed failures in both pinned EELS modes.

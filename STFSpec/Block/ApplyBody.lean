@@ -2697,7 +2697,7 @@ private structure ReachedRegisteredSettlement {m : Type → Type} (env : BlockEn
   /-- Positive state usage fits the gas actually consumed. -/
   stateFits : output.stateGasUsed.toNat ≤
     funded.context.gasLimit - output.gasLeft - output.stateGasLeft
-  /-- Adding this transaction’s blob gas fits the block counter. -/
+  /-- Adding this transaction's blob gas fits the block counter. -/
   blobFits : registered.val.val.1.blobGasUsed.toNat + funded.blobGas.toNat < 2 ^ 64
   /-- The reached receipt is encodable for every bloom. -/
   receiptFits : ∀ bloom : Bloom, Rlp.Encodable (RlpEncode.toRlp ({
@@ -2736,7 +2736,8 @@ private def executeReachedRegistered {σ : Type}
     (prepare : Except BlockError (FundedTransaction (_root_.StateM σ) env) × σ)
     (execute : RunnerEnv (_root_.StateM σ) → BlockEnvironment → TransactionEnvironment →
       AddrSet → VmWorld (_root_.StateM σ) →
-      _root_.StateM σ (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld (_root_.StateM σ))))
+      _root_.StateM σ
+        (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld (_root_.StateM σ))))
     (ordered : TransactionOutput → List Address)
     (certify : ∀ funded start output paid world reached,
       prepare = (.ok funded, start) →
@@ -2766,7 +2767,8 @@ private def processRegisteredAtState {σ : Type} [KeccakQuery (_root_.StateM σ)
       σ → Except BlockError (FundedTransaction (_root_.StateM σ) env) × σ)
     (execute : RunnerEnv (_root_.StateM σ) → BlockEnvironment → TransactionEnvironment →
       AddrSet → VmWorld (_root_.StateM σ) →
-      _root_.StateM σ (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld (_root_.StateM σ))))
+      _root_.StateM σ
+        (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld (_root_.StateM σ))))
     (ordered : TransactionOutput → List Address)
     (certify : ∀ index transaction registered chain before funded start output paid world reached,
       prepare index transaction registered chain before = (.ok funded, start) →
