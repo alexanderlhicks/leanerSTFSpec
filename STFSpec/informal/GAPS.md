@@ -1225,9 +1225,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   trace refinement, full runner integration, settlement, the
   composed gas and resource proofs, and the guest gates remain open.
 - **CALL-family resume supplied.** Sections 3, 4 and 7 own the operation,
-  local laws and controls. The runner must still transport the reached
-  memory bound and settled child, restore reversible state on failure, and
-  prove composed source agreement and G2.
+  local laws and controls. The private EthVmRunner §7 scheduler carries the
+  reached output window from the certified fetch to resume. Production
+  runner integration, the settled-child transport, restoration of
+  reversible state on failure, composed source agreement and G2 remain open.
 - **Supplied CALL child context (Q108).** The constructor, sole complete law
   and private controls are in §§3–5 and 7. Source producer agreement, runner
   integration and nested execution remain open.
