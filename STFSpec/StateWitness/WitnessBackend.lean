@@ -1961,8 +1961,9 @@ private theorem reachedReadKey_of_rewrite_success (ctx : ReadContext) (parent : 
           (observed.1.1, ProviderReadCache.mk observed.1.2 observed.2)) = _
         rw [readAccount_run, readTriePath_run, acquisition]
         rfl
-      have rewriteFailure := rewriteImplicitAccount_read_failure ctx parent computed address current
-        before _ _ readFailure
+      have rewriteFailure :=
+        rewriteImplicitAccount_read_failure ctx parent computed address current before _ _
+          readFailure
       rw [rewriteFailure] at success
       cases success
 
@@ -1990,7 +1991,8 @@ private theorem tracedSuppliedImplicit_success_keys (ctx : ReadContext) (parent 
             (.ok final, reached) := by
           simpa only [tracedSuppliedImplicit.eq_2, step] using success
         have tailKeys := ih next after tailSuccess
-        simp only [tracedSuppliedImplicit.eq_2, step, key, tailKeys, List.map_cons, List.singleton_append]
+        simp only [tracedSuppliedImplicit.eq_2, step, key, tailKeys, List.map_cons,
+          List.singleton_append]
 
 /-- If the rewrite of the first address fails, the replay returns that failure and the reached
 cache. -/
@@ -2534,9 +2536,11 @@ private theorem tracedSuppliedRoot_erases (ctx : ReadContext) (parent : Hash32) 
       ⟨implicitKeys, observed, after⟩
     cases observed <;> rfl
 
-/-- Successful complete replay adds the supplied implicit keys to the reached preparation prefix. -/
-private theorem tracedSuppliedRoot_success_keys (ctx : ReadContext) (parent : Hash32) (diff : BlockDiff)
-    (schedule : List Address) (cache reached : ProviderReadCache) (root : Hash32)
+/-- Successful complete replay adds the supplied implicit keys to the reached preparation
+prefix. -/
+private theorem tracedSuppliedRoot_success_keys (ctx : ReadContext) (parent : Hash32)
+    (diff : BlockDiff) (schedule : List Address) (cache reached : ProviderReadCache)
+    (root : Hash32)
     (success : (replaySuppliedRoot ctx parent diff schedule).run cache = (.ok root, reached)) :
     (tracedSuppliedRoot ctx parent diff schedule cache).1 =
       (tracedReplayPreparation ctx parent diff cache).1 ++
@@ -2554,10 +2558,12 @@ private theorem tracedSuppliedRoot_success_keys (ctx : ReadContext) (parent : Ha
     cases outcome with
     | error problem => cases tracedSuccess
     | ok changed =>
-      have implicitSuccess : (tracedSuppliedImplicit ctx parent roots schedule accounts afterPreparation).2 =
-          (.ok changed, afterImplicit) := congrArg Prod.snd trace
-      have exactKeys := tracedSuppliedImplicit_success_keys ctx parent roots schedule accounts changed
-        afterPreparation afterImplicit implicitSuccess
+      have implicitSuccess :
+          (tracedSuppliedImplicit ctx parent roots schedule accounts afterPreparation).2 =
+            (.ok changed, afterImplicit) := congrArg Prod.snd trace
+      have exactKeys :=
+        tracedSuppliedImplicit_success_keys ctx parent roots schedule accounts changed
+          afterPreparation afterImplicit implicitSuccess
       rw [trace] at exactKeys
       cases (finalizeBlockDiff ctx.consts diff roots changed).run afterImplicit
       exact congrArg (preparationKeys ++ ·) exactKeys
