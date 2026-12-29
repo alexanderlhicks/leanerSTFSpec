@@ -14679,3 +14679,16 @@ private local instance : KeccakQuery Probe where
 end CertifiedCreationFamily
 
 end STFSpec.Vm.Runner.Internal
+
+namespace STFSpec.Vm.Runner
+
+open STFSpec.Hash STFSpec.Vm.Core
+
+/-- Run a prepared frame with explicit entry fuel and a budget for each ordinary child.
+The recursive scheduler uses the complete certified opcode fetch. EELS
+`src/ethereum/forks/amsterdam/vm/interpreter.py:438–448`. -/
+def runFrame {m : Type → Type} [Monad m] [KeccakQuery m] (env : RunnerEnv m)
+    (budget : BudgetPolicy) (ctx : FrameCtx) (frame : Frame) (fuel : Nat) : RunM m FrameResult :=
+  Subtype.val <$> Internal.runExplicitBudgetFrame Internal.completeCertifiedFetch env budget ctx frame fuel
+
+end STFSpec.Vm.Runner
