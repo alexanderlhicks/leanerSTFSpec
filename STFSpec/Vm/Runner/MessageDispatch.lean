@@ -11,6 +11,7 @@ import STFSpec.State.SetCode
 import STFSpec.State.TransactionInitialization
 import STFSpec.State.TransactionSnapshot
 import STFSpec.Vm.Core.Jumpdest
+import STFSpec.Vm.Instructions.Call
 import STFSpec.Vm.Instructions.CallChildContext
 import STFSpec.Vm.Instructions.CallResume
 import STFSpec.Vm.Instructions.ChildFrame
@@ -14477,5 +14478,101 @@ private local instance : KeccakQuery Probe where
   selectedMcopyBytes logOverrides
 
 end CertifiedExtcodecopy
+
+section CertifiedCallFamily
+
+open STFSpec.Vm.Instructions (Ops opImplementation)
+open STFSpec.Vm.Instructions.Internal
+  (CallSelection CertifiedCall callWithCoordinates callWithCoordinates_erases)
+
+/-- A reached CALL suspension carries both the settlement coordinates and the copied window. -/
+private theorem callOpcodeCoordinates {ctx : FrameCtx} (opening : Frame)
+    (annotated : CertifiedCall ctx opening.gasMeter) :
+    OpcodeCoordinates opening annotated.val := by
+  obtain ⟨result, kept, window⟩ := annotated
+  cases result <;> first
+    | exact ⟨⟨kept.1, kept.2⟩, window⟩
+    | exact ⟨kept.1, kept.2⟩
+    | exact False.elim kept
+
+/-- Run the selected certified CALL-family action and restate its proofs as opcode coordinates. -/
+private def certifyCallFamily {m : Type → Type} [Monad m] (selection : CallSelection)
+    (ctx : FrameCtx) (opening : Frame) :
+    VmM m {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  (fun packed ↦ ⟨packed.val, callOpcodeCoordinates opening packed⟩) <$>
+    callWithCoordinates selection ctx opening
+
+/-- Add the four CALL-family results to the certified selection. The instruction's internal
+producer carries the scheduler coordinates and the copied-window proof for the same action. -/
+private def callFamilyOverrides {m : Type → Type} [Monad m] [KeccakQuery m] :
+    PartialCertifiedInstruction m
+  | .call, ctx, opening => some (certifyCallFamily .call ctx opening)
+  | .callcode, ctx, opening => some (certifyCallFamily .callcode ctx opening)
+  | .delegatecall, ctx, opening => some (certifyCallFamily .delegatecall ctx opening)
+  | .staticcall, ctx, opening => some (certifyCallFamily .staticcall ctx opening)
+  | op, ctx, opening => extcodecopyOverrides op ctx opening
+
+/-- `callFamilyOverrides` returns an action exactly for the bytes `0xf1`, `0xf2`, `0xf4` and
+`0xfa` and for the opcodes that `extcodecopyOverrides` selects. -/
+private theorem callFamilyOverrideDomain {m : Type → Type} [Monad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    (callFamilyOverrides (m := m) op ctx opening).isSome =
+      (([0xf1, 0xf2, 0xf4, 0xfa] : List UInt8).contains op.toByte ||
+        (extcodecopyOverrides (m := m) op ctx opening).isSome) := by
+  cases op <;> rfl
+
+/-- Erasure turns each certified CALL-family action into the selected handler. -/
+private theorem certifyCallFamily_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (selection : CallSelection) (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> certifyCallFamily (m := m) selection ctx opening =
+      selection.handler ctx opening := by
+  simp only [certifyCallFamily, Functor.map_map]
+  exact callWithCoordinates_erases selection ctx opening
+
+/-- Forgetting the scheduler proof preserves the complete selected handler action. -/
+private theorem callFamilyOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m] (op : Ops) (ctx : FrameCtx) (opening : Frame) (action)
+    (selected : callFamilyOverrides (m := m) op ctx opening = some action) :
+    Subtype.val <$> action = opImplementation op ctx opening := by
+  cases op <;> simp only [callFamilyOverrides, Option.some.injEq] at selected
+  case call =>
+    subst action
+    exact certifyCallFamily_erases .call ctx opening
+  case callcode =>
+    subst action
+    exact certifyCallFamily_erases .callcode ctx opening
+  case delegatecall =>
+    subst action
+    exact certifyCallFamily_erases .delegatecall ctx opening
+  case staticcall =>
+    subst action
+    exact certifyCallFamily_erases .staticcall ctx opening
+  all_goals exact extcodecopyOverrides_erases _ _ _ _ selected
+
+/-- Use the certified CALL-family action, or the supplied fallback outside the covered set. -/
+private def callFamilyFetch {m : Type → Type} [Monad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m) : CertifiedOpcodeFetch m :=
+  fetchCertifiedOpcode (overrideCertifiedInstruction callFamilyOverrides fallback)
+
+/-- With the CALL-family overrides, the erased fetch equals `step` when `fallback` erases to
+`opImplementation` wherever `callFamilyOverrides` returns no action. -/
+private theorem callFamilyFetchErases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (fallback : CertifiedInstruction m)
+    (otherwise : ∀ op ctx opening, (callFamilyOverrides (m := m)) op ctx opening = none →
+      Subtype.val <$> fallback op ctx opening = opImplementation op ctx opening)
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> callFamilyFetch fallback ctx opening = step ctx opening :=
+  fetchCertifiedOpcode_erases _
+    (overrideCertifiedInstruction_erases _ _ callFamilyOverrides_erases otherwise) ctx opening
+
+private local instance : KeccakQuery Probe where
+  keccak _ := pure HashConsts.literals.emptyCodeHash
+
+#guard (selectedMcopyBytes callFamilyOverrides).length == 151
+#guard (selectedMcopyBytes callFamilyOverrides).filter
+    (fun n ↦ !([0xf1, 0xf2, 0xf4, 0xfa] : List Nat).contains n) ==
+  selectedMcopyBytes extcodecopyOverrides
+
+end CertifiedCallFamily
 
 end STFSpec.Vm.Runner.Internal
