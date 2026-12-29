@@ -497,6 +497,7 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 | `src/ethereum/forks/amsterdam/vm/instructions/log.py:28–86` at `59c1473d` | Private `logOverrides`, `certifyLog` and `logFetch` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Select the five topic counts. Attach the opening baseline and committed-spill proof to each reached continuation or halt. Erasure preserves the complete LOG action. |
 | `src/ethereum/forks/amsterdam/vm/instructions/environment.py:364–408` at `59c1473d` | Private `extcodecopyOverrides`, `certifyExtcodecopy` and `extcodecopyFetch` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Add byte `0x3c` to the certified selection. Preserve the opening baseline and committed spill on a reached continuation or halt. Erasure preserves the complete selected action. |
 | `src/ethereum/forks/amsterdam/vm/instructions/system.py:369–441,465–704,781–984` at `59c1473d` | Private `callFamilyOverrides`, `certifyCallFamily` and `callFamilyFetch` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Select CALL, CALLCODE, DELEGATECALL and STATICCALL. Preserve the opening baseline and committed spill on a reached continuation, halt or suspension. A suspension carries its output-window proof. Erasure preserves the complete selected action. |
+| `src/ethereum/forks/amsterdam/vm/instructions/system.py:59–171,188–239,242–304` and `vm/gas.py:54–56` at `59c1473d` | Internal `createWithCoordinates` in `STFSpec/Vm/Instructions/Create.lean` and private `creationFamilyOverrides` and `completeCertifiedFetch` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Add CREATE and CREATE2 with their opening settlement coordinates. The complete private fetch covers all 153 recognized opcodes. Erasure preserves the complete step action, including provider effects, reached failures and the end-of-code fetch. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:339–392,414–469` and `src/ethereum/forks/amsterdam/vm/instructions/system.py:133–185,402–462` | Private `runExplicitBudgetFrame`, `runExplicitBudgetCall` and `runExplicitBudgetCreation` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Run a supplied certified fetch with an explicit budget. A continuing frame and a resumed parent use the remaining parent fuel. The reached ordinary child fetch starts with a fresh budget from its entry meter. CALL uses the selected precompile result or ordinary message settlement. CREATE uses the prepared init frame, inner settlement and outer deposit or rollback before parent resume. The fetch certifies preservation of baseline and committed spill and provides the reached CALL copied-window proof. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:261–321,339–392,414–469` | Private `explicitBudgetTopExecution` and `explicitBudgetTop` in the same module | Supply frame execution to the checked top router. Calculate its first budget from the reached opening meter and forward its terminal baseline equality to the projector. The checked router retains its existing preparation, settlement and failure routing. |
 
@@ -650,6 +651,13 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 - **CALL-family producer.** The same-file guards identify the four new
   bytes and retain every earlier selection. Exact action erasure relates
   the certified producer to each standalone handler.
+
+- **CREATE-family producer and complete fetch.** The same-file guards count
+  153 selected opcode bytes and check that removing `0xf0` and `0xf5` leaves
+  the CALL-family selection. `CreateControls.lean` exercises the standalone
+  CREATE and CREATE2 handlers. No same-file control runs the certified
+  producer or the complete fetch. The erasure laws relate the certified
+  producer to each handler and the complete fetch to `step`.
 
 - **EXTCODECOPY producer.** The same-file guards identify `0x3c` as the
   one addition to the earlier selection. Standalone controls cover the
@@ -1257,7 +1265,9 @@ Ordinary settlement uses the saved snapshot from selection. Creation uses the
 inner snapshot for settlement and the outer snapshot for deposit and rollback.
 Internal failures and VM faults end the action in their existing channels. The
 private supplied-fetch scheduler below can serve as the recursive provider. The
-concrete fetch, public checked entry and trace binding remain open.
+private `completeCertifiedFetch` below supplies the concrete fetch. Its
+installation in the configured runner, the public checked entry and trace
+binding remain open.
 
 **Private certified fetch adapter (supplied).** A supplied instruction action
 returns the existing `StepResult` and a proof that its reached meter retains
@@ -1446,6 +1456,15 @@ both settlement coordinates across payment and the reached State reads.
 On suspension it also returns the F10 proof for the actual output
 window. The four-byte selector passes other opcodes to the earlier
 selection and supplied fallback.
+
+**Private complete certified fetch (supplied).** The CREATE and CREATE2
+provider retains both opening settlement coordinates on reached
+continuations, halts and suspensions. Its action erases to the existing
+CREATE or CREATE2 handler. The selector adds these two bytes to the
+earlier 151 and proves that every recognized opcode selects an action.
+Erasing the full fetch recovers `step`, including rejected opcodes and
+the end-of-code case. The configured runner installation and the G2–G7
+proof obligations stay with their respective owners.
 
 **Private scheduler for a certified fetch (supplied).** The fetch certifies
 that each terminal, continuing or held frame retains its opening baseline and
@@ -1944,8 +1963,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   set with the projected result. The private fetch adapter supplies the byte
   and result routing. STOP, JUMPDEST, JUMP, JUMPI, PUSH0–PUSH32, DUP1–DUP16,
   SWAP1–SWAP16, the eleven arithmetic opcodes, the fifteen comparison and
-  bitwise opcodes, POP, DUPN, SWAPN and EXCHANGE have concrete proofs under a
-  supplied producer for the other opcodes. The same private fetch covers
+  bitwise opcodes, POP, DUPN, SWAPN and EXCHANGE have concrete fetch proofs.
+  The same private fetch covers
   ADDRESS, ORIGIN, CALLER, CALLVALUE, COINBASE, TIMESTAMP, PREVRANDAO, CHAINID
   and SLOTNUM. BALANCE has the same private fetch proof, including its paid
   account read. RETURN and REVERT have private fetch proofs for the ordered
@@ -1961,7 +1980,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   same fetch proof for its reached storage read and warmth. The private fetch
   also covers GASPRICE, NUMBER, GASLIMIT, BASEFEE, BLOBBASEFEE, PC, GAS, MCOPY
   and KECCAK. It also covers SSTORE, MLOAD, MSTORE, MSTORE8, SELFDESTRUCT,
-  LOG0–LOG4, EXTCODECOPY and the four CALL-family opcodes.
+  LOG0–LOG4, EXTCODECOPY, the four CALL-family opcodes, and CREATE and CREATE2.
+  The private `completeCertifiedFetch` therefore selects a certified action
+  for every recognized opcode and needs no supplied producer.
   The SSTORE and SELFDESTRUCT producers restate private helpers of
   EthVmInstructions. From `STFSpec/Vm/Instructions/Sstore.lean` they restate
   `payCharges`, `readChargeWrite`, `sentryPrice`, `afterPops` and
@@ -1969,8 +1990,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   they restate `recordSweep`, `logKeepsMeterAndPc`, `recordSweepMeterAndPc`,
   `afterPaid`, `afterPaid_run`, `requiresCreation`, `payAndSweep`,
   `completeQuote` and `afterPop`. Exporting a shared owner for these helpers
-  remains open. Bind the remaining instruction proofs and prove the pinned
-  ordinary and system caller projections with the reached reads and restored
+  remains open. Install `completeCertifiedFetch` in the configured runner and
+  prove the pinned ordinary and system caller projections with the reached reads and restored
   State. Q137 specifies the returned set at the call boundary.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
@@ -1982,9 +2003,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   supplies the committed-spill clause at child entry. The local terminal
   producer is supplied. The supplied-fetch scheduler uses the reached CALL
   snapshot and the two CREATE snapshots, transports the entry's zero committed
-  spill, and passes the proof-carrying settled result to resume. Prove the
-  settlement-coordinate and F10 copied-window premises for the concrete
-  fetch. The opening bound of `returned_le_grant` and the general child-return
+  spill, and passes the proof-carrying settled result to resume. The private
+  `completeCertifiedFetch` carries the settlement-coordinate and F10
+  copied-window premises for every recognized opcode. Install it in the
+  configured runner. The opening bound of `returned_le_grant` and the general child-return
   Φ bound still require caller proofs (G2).
 
 - **Creation wiring (R-CRE-1/2).** The private stages in §7

@@ -238,6 +238,65 @@ private theorem popFrame_ok (frame : Frame) (value : U256) (stack : Stack)
   · next _ h => rw [h] at popped; contradiction
   · next _ _ h => rw [h] at popped; cases popped; rfl
 
+/-- The selected pop retains the opening meter, including when it stops early. -/
+private theorem popFrame_result_meter (frame : Frame) :
+    (match popFrame frame with
+     | .error (after, _) => after.gasMeter
+     | .ok (_, after) => after.val.gasMeter) = frame.gasMeter := by
+  cases popped : frame.stack.pop with
+  | error error => rw [popFrame_error frame error popped]
+  | ok pair =>
+    obtain ⟨word, stack⟩ := pair
+    rw [popFrame_ok frame word stack popped]
+
+/-- The CREATE operand scan retains the complete meter on either exit. -/
+private theorem creationOperands_result_meter (salted : Bool) (frame : Frame) :
+    (match creationOperands salted frame with
+     | .error (after, _) => after.gasMeter
+     | .ok operands => operands.frame.gasMeter) = frame.gasMeter := by
+  unfold creationOperands
+  have oneMeter := popFrame_result_meter frame
+  cases first : popFrame frame with
+  | error bad =>
+    obtain ⟨after, fault⟩ := bad
+    simpa only [first, Bind.bind, Except.bind] using oneMeter
+  | ok pair =>
+    obtain ⟨endowment, one⟩ := pair
+    simp only [first] at oneMeter
+    simp only [Bind.bind, Except.bind]
+    have twoMeter := popFrame_result_meter one.val
+    cases second : popFrame one.val with
+    | error bad =>
+      obtain ⟨after, fault⟩ := bad
+      simp only [second] at twoMeter ⊢
+      exact twoMeter.trans oneMeter
+    | ok pair =>
+      obtain ⟨offset, two⟩ := pair
+      simp only [second] at twoMeter ⊢
+      have threeMeter := popFrame_result_meter two.val
+      cases third : popFrame two.val with
+      | error bad =>
+        obtain ⟨after, fault⟩ := bad
+        simp only [third] at threeMeter ⊢
+        exact threeMeter.trans (twoMeter.trans oneMeter)
+      | ok pair =>
+        obtain ⟨size, three⟩ := pair
+        simp only [third] at threeMeter ⊢
+        cases salted with
+        | false => exact threeMeter.trans (twoMeter.trans oneMeter)
+        | true =>
+          simp only [ite_true]
+          have fourMeter := popFrame_result_meter three.val
+          cases fourth : popFrame three.val with
+          | error bad =>
+            obtain ⟨after, fault⟩ := bad
+            simp only [fourth] at fourMeter ⊢
+            exact fourMeter.trans (threeMeter.trans (twoMeter.trans oneMeter))
+          | ok pair =>
+            obtain ⟨salt, four⟩ := pair
+            simp only [fourth] at fourMeter ⊢
+            exact fourMeter.trans (threeMeter.trans (twoMeter.trans oneMeter))
+
 private theorem creationOperands_first_underflow (salted : Bool) (frame : Frame)
     (first : frame.stack.pop = .error .stackUnderflow) :
     creationOperands salted frame = .error (frame, .stackUnderflow) := by
@@ -740,5 +799,293 @@ private theorem createHandler_resume_paysAccessCost (salted : Bool) (ctx : Frame
   change child.frame.gasMeter.phi ≤ req.gas + 0 + 0 at returned
   rw [resumeAfterCreate_meter_phi]
   omega
+
+/-- `reached` has the baseline and committed spill of `opening`. -/
+private abbrev KeepsCreateMeter (opening reached : GasMeter) : Prop :=
+  reached.stateGasBaseline = opening.stateGasBaseline ∧
+    reached.stateGasCommittedSpill = opening.stateGasCommittedSpill
+
+/-- A successful execution-gas charge keeps both settlement coordinates. -/
+private theorem createExecCharge_coordinates (start reached : GasMeter) (price : Nat)
+    (charged : chargeGas start price = .ok reached) : KeepsCreateMeter start reached := by
+  unfold chargeGas at charged
+  split at charged
+  · contradiction
+  · cases charged
+    exact ⟨rfl, rfl⟩
+
+/-- A successful state-gas charge keeps both settlement coordinates. -/
+private theorem createStateCharge_coordinates (start reached : GasMeter) (price : Nat)
+    (charged : chargeStateGas start price = .ok reached) : KeepsCreateMeter start reached := by
+  unfold chargeStateGas at charged
+  split at charged
+  · cases charged
+    exact ⟨rfl, rfl⟩
+  · split at charged
+    · cases charged
+      exact ⟨rfl, rfl⟩
+    · contradiction
+
+namespace Internal
+
+/-- The two settlement coordinates on a CREATE continuation, halt or suspension. -/
+abbrev CreateKeepsCoordinates {ctx : FrameCtx} (opening : GasMeter) : StepResult ctx → Prop
+  | .continue reached | .halt reached _ | .create reached _ _ _ =>
+    KeepsCreateMeter opening reached.gasMeter
+  | .stop .. | .revert .. | .call .. => False
+
+end Internal
+
+open Internal (CreateKeepsCoordinates)
+
+/-- The last stage receives the coordinate proof for the reached CREATE result. -/
+private abbrev FinishCreate (ctx : FrameCtx) (opening : GasMeter) (α : Type) :=
+  (result : StepResult ctx) → CreateKeepsCoordinates opening result → α
+
+/-- The coordinates kept after a charge are also those of the meter before it. -/
+private theorem createKeepsCoordinates_trans {ctx : FrameCtx} {opening next : GasMeter}
+    (same : KeepsCreateMeter opening next) (result : StepResult ctx)
+    (kept : CreateKeepsCoordinates next result) : CreateKeepsCoordinates opening result := by
+  cases result <;> first
+    | exact ⟨kept.1.trans same.1, kept.2.trans same.2⟩
+    | exact False.elim kept
+
+/-- Move `finish` past a charge that kept both settlement coordinates. -/
+private def FinishCreate.afterCharge {ctx : FrameCtx} {opening next : GasMeter} {α : Type}
+    (finish : FinishCreate ctx opening α) (same : KeepsCreateMeter opening next) :
+    FinishCreate ctx next α :=
+  fun result kept ↦ finish result (createKeepsCoordinates_trans same result kept)
+
+/-- Warm the destination, charge a new account and admit or fail the child as `followCreate`
+does, then pass the coordinate proof to `finish`. -/
+private def followCreateWith {m : Type → Type} [Monad m] {α : Type}
+    (ctx : FrameCtx) (parent : Frame) (finish : FinishCreate ctx parent.gasMeter α)
+    (destination : Address) (endowment : U256) (initCode : Bytes)
+    (room : parent.stack.size < STACK_DEPTH_LIMIT) (deeper : ctx.depth < STACK_DEPTH_LIMIT) :
+    VmM m α := do
+  let warmed := { parent with accessedAddresses := parent.accessedAddresses.insert destination }
+  let alive ← liftState (isAccountAlive destination)
+  let charged := !alive
+  let price := ctx.config.stateCosts.newAccount
+  let chargedMeter := if charged then chargeStateGas parent.gasMeter price
+    else .ok parent.gasMeter
+  match observed : chargedMeter with
+  | .error error => pure (finish (.halt warmed error) ⟨rfl, rfl⟩)
+  | .ok meter =>
+    have kept : KeepsCreateMeter parent.gasMeter meter := by
+      unfold chargedMeter at observed
+      split at observed
+      · exact createStateCharge_coordinates _ _ _ observed
+      · cases observed
+        exact ⟨rfl, rfl⟩
+    let grant := (withholdCreateGas meter).1
+    let suspended := (withholdCreateGas meter).2
+    let deployable ← liftState (accountDeployable destination)
+    if !deployable then
+      liftState (incrementNonce ctx.currentTarget)
+      pure (finish (.continue (failCreate { warmed with gasMeter := suspended } room)) kept)
+    else
+      let reservoir := (drainStateGasReservoir suspended).1
+      let drained := (drainStateGasReservoir suspended).2
+      liftState (incrementNonce ctx.currentTarget)
+      let req : CreateRequest :=
+        { gas := grant
+          stateGasReservoir := reservoir
+          endowment
+          caller := ctx.currentTarget
+          contractAddress := destination
+          initCode
+          newAccountCharged := charged }
+      pure (finish (.create { warmed with gasMeter := drained } req deeper room) kept)
+
+/-- Check the sender balance, nonce and depth as `genericCreate` does, then follow the
+creation. -/
+private def genericCreateWith {m : Type → Type} [Monad m] {α : Type}
+    (ctx : FrameCtx) (frame : Frame) (finish : FinishCreate ctx frame.gasMeter α)
+    (destination : Address) (endowment : U256) (initCode : Bytes)
+    (room : frame.stack.size < STACK_DEPTH_LIMIT) : VmM m α := do
+  let reset := { frame with returnData := Bytes.empty }
+  let sender ← liftState (getAccount ctx.currentTarget)
+  if sender.balance.toNat < endowment.toNat ∨ sender.nonce = 2^64 - 1 then
+    pure (finish (.continue (failCreate reset room)) ⟨rfl, rfl⟩)
+  else if deeper : ctx.depth < STACK_DEPTH_LIMIT then
+    followCreateWith ctx reset finish destination endowment initCode room deeper
+  else pure (finish (.continue (failCreate reset room)) ⟨rfl, rfl⟩)
+
+/-- Derive the destination and read the init code as `createInMemory` does. -/
+private def createInMemoryWith {m : Type → Type} [Monad m] [KeccakQuery m] {α : Type}
+    (ctx : FrameCtx) (expanded : Frame) (finish : FinishCreate ctx expanded.gasMeter α)
+    (input : CreationInput) (room : expanded.stack.size < STACK_DEPTH_LIMIT)
+    (fits : input.size.toNat = 0 ∨ input.offset.toNat + input.size.toNat ≤ expanded.memory.size) :
+    VmM m α := do
+  match input.salt with
+  | none =>
+    let sender ← liftState (getAccount ctx.currentTarget)
+    let destination ← computeContractAddressQ ctx.currentTarget sender.nonce
+    let initCode := expanded.memory.readBytes input.offset.toNat input.size.toNat fits
+    genericCreateWith ctx expanded finish destination input.endowment initCode room
+  | some salt =>
+    let initCode := expanded.memory.readBytes input.offset.toNat input.size.toNat fits
+    let destination ←
+      computeCreate2ContractAddressQ ctx.currentTarget salt initCode.toByteArray
+    genericCreateWith ctx expanded finish destination input.endowment initCode room
+
+/-- Charge execution and memory and check the init-code size as `createAfterOperands` does,
+then create in the expanded memory. -/
+private def createAfterOperandsWith {m : Type → Type} [Monad m] [KeccakQuery m] {α : Type}
+    (salted : Bool) (ctx : FrameCtx) (operands : CreationOperands)
+    (finish : FinishCreate ctx operands.frame.gasMeter α) : VmM m α :=
+  let cfg := ctx.config
+  let f := operands.frame
+  let size := operands.input.size.toNat
+  let window := [(operands.input.offset, operands.input.size)]
+  let expansion := calculateGasExtendMemory cfg f.memory window
+  let cost := createExecutionPrice salted cfg expansion.cost size
+  match charged : chargeGas f.gasMeter cost with
+  | .error error => pure (finish (.halt f error) ⟨rfl, rfl⟩)
+  | .ok meter =>
+    let paid := { f with gasMeter := meter }
+    let complete := finish.afterCharge (createExecCharge_coordinates _ _ _ charged)
+    if cfg.limits.maxInitCodeSize < size then
+      pure (complete (.halt paid .outOfGas) ⟨rfl, rfl⟩)
+    else
+      let memory := f.memory.expand expansion.expandBy
+        (calculateGasExtendMemory_aligned cfg f.memory window)
+      createInMemoryWith ctx { paid with memory } complete operands.input operands.room
+        (expanded_window_fits cfg f.memory operands.input.offset operands.input.size)
+
+/-- If `finish` projects back to its result, the certified tail projects to `followCreate`. -/
+private theorem followCreateWith_erases {m : Type → Type} [Monad m] [LawfulMonad m] {α : Type}
+    {ctx : FrameCtx} (project : α → StepResult ctx) (parent : Frame)
+    (finish : FinishCreate ctx parent.gasMeter α)
+    (erases : ∀ result kept, project (finish result kept) = result)
+    (destination : Address) (endowment : U256) (initCode : Bytes)
+    (room : parent.stack.size < STACK_DEPTH_LIMIT) (deeper : ctx.depth < STACK_DEPTH_LIMIT) :
+    project <$>
+        followCreateWith (m := m) ctx parent finish destination endowment initCode room deeper =
+      followCreate ctx parent destination endowment initCode room deeper := by
+  simp only [followCreateWith, followCreate, map_bind]
+  congr 1
+  funext alive
+  split <;> rename_i _ charged
+  · simp only [charged, map_pure, erases]
+  · simp only [charged, map_bind]
+    congr 1
+    funext deployable
+    cases deployable <;> simp only [Bool.not_false, Bool.not_true, Bool.false_eq_true, ite_true,
+      ite_false, map_bind, map_pure]
+    all_goals
+      apply congrArg (fun next ↦ liftState (m := m) (incrementNonce ctx.currentTarget) >>= next)
+      funext ignored
+      apply congrArg pure
+      exact erases _ _
+
+/-- If `finish` projects back to its result, the certified checks project to `genericCreate`. -/
+private theorem genericCreateWith_erases {m : Type → Type} [Monad m] [LawfulMonad m] {α : Type}
+    {ctx : FrameCtx} (project : α → StepResult ctx) (frame : Frame)
+    (finish : FinishCreate ctx frame.gasMeter α)
+    (erases : ∀ result kept, project (finish result kept) = result)
+    (destination : Address) (endowment : U256) (initCode : Bytes)
+    (room : frame.stack.size < STACK_DEPTH_LIMIT) :
+    project <$> genericCreateWith (m := m) ctx frame finish destination endowment initCode room =
+      genericCreate ctx frame destination endowment initCode room := by
+  simp only [genericCreateWith, genericCreate, map_bind]
+  congr 1
+  funext sender
+  split
+  · simp only [map_pure, erases]
+  · split
+    · exact followCreateWith_erases (m := m) project { frame with returnData := Bytes.empty }
+        finish erases destination endowment initCode room ‹ctx.depth < STACK_DEPTH_LIMIT›
+    · simp only [map_pure, erases]
+
+/-- If `finish` projects back to its result, the certified derivation projects to
+`createInMemory`. -/
+private theorem createInMemoryWith_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m] {α : Type} {ctx : FrameCtx} (project : α → StepResult ctx) (expanded : Frame)
+    (finish : FinishCreate ctx expanded.gasMeter α)
+    (erases : ∀ result kept, project (finish result kept) = result)
+    (input : CreationInput) (room : expanded.stack.size < STACK_DEPTH_LIMIT)
+    (fits : input.size.toNat = 0 ∨ input.offset.toNat + input.size.toNat ≤ expanded.memory.size) :
+    project <$> createInMemoryWith (m := m) ctx expanded finish input room fits =
+      createInMemory ctx expanded input room fits := by
+  simp only [createInMemoryWith, createInMemory]
+  split <;> simp only [map_bind, genericCreateWith_erases project expanded finish erases]
+
+/-- If `finish` projects back to its result, the certified payment projects to
+`createAfterOperands`. -/
+private theorem createAfterOperandsWith_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m] {α : Type} {ctx : FrameCtx} (project : α → StepResult ctx) (salted : Bool)
+    (operands : CreationOperands)
+    (finish : FinishCreate ctx operands.frame.gasMeter α)
+    (erases : ∀ result kept, project (finish result kept) = result) :
+    project <$> createAfterOperandsWith (m := m) salted ctx operands finish =
+      createAfterOperands salted ctx operands := by
+  simp only [createAfterOperandsWith, createAfterOperands]
+  split <;> rename_i _ charged
+  · simp only [charged, map_pure, erases]
+  · conv =>
+      rhs
+      rw [charged]
+    split
+    · simp only [map_pure, FinishCreate.afterCharge, erases]
+    · apply createInMemoryWith_erases
+      intro result kept
+      exact erases result _
+
+namespace Internal
+
+/-- The selected CREATE result carrying the settlement facts for the scheduler. -/
+abbrev CertifiedCreate (ctx : FrameCtx) (opening : GasMeter) :=
+  {result : StepResult ctx // CreateKeepsCoordinates opening result}
+
+/-- Pack the reached result with its coordinate proof. -/
+private def returnCertifiedCreate {ctx : FrameCtx} {opening : GasMeter} :
+    FinishCreate ctx opening (CertifiedCreate ctx opening) := fun result kept ↦ ⟨result, kept⟩
+
+/-- Run CREATE, or CREATE2 when `salted` is true, retaining the reached coordinates. -/
+def createWithCoordinates {m : Type → Type} [Monad m] [KeccakQuery m]
+    (salted : Bool) (ctx : FrameCtx) (opening : Frame) :
+    VmM m (CertifiedCreate ctx opening.gasMeter) :=
+  if ctx.isStatic then pure ⟨.halt opening .writeInStaticContext, rfl, rfl⟩
+  else
+    match parsed : creationOperands salted opening with
+    | .error (after, fault) =>
+      have same := creationOperands_result_meter salted opening
+      have meter : after.gasMeter = opening.gasMeter := by simpa only [parsed] using same
+      pure ⟨.halt after fault, by
+        change KeepsCreateMeter _ after.gasMeter
+        rw [meter]
+        exact ⟨rfl, rfl⟩⟩
+    | .ok operands =>
+      have same := creationOperands_result_meter salted opening
+      have meter : operands.frame.gasMeter = opening.gasMeter := by
+        simpa only [parsed] using same
+      createAfterOperandsWith salted ctx operands
+        (returnCertifiedCreate.afterCharge (by rw [meter]; exact ⟨rfl, rfl⟩))
+
+/-- Erasure preserves the entire CREATE or CREATE2 handler action. -/
+theorem createWithCoordinates_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m] (salted : Bool) (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> createWithCoordinates (m := m) salted ctx opening =
+      (if salted then create2 else create) ctx opening := by
+  have raw :
+      (if salted then create2 (m := m) else create) ctx opening =
+        createHandler salted ctx opening := by
+    cases salted <;> rfl
+  rw [raw]
+  simp only [createWithCoordinates, createHandler]
+  split
+  · simp only [map_pure]
+  · split <;> rename_i _ parsed
+    · simp only [parsed, map_pure]
+    · conv =>
+        rhs
+        rw [parsed]
+      apply createAfterOperandsWith_erases
+      intro result kept
+      rfl
+
+end Internal
 
 end STFSpec.Vm.Instructions
