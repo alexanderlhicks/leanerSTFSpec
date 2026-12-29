@@ -532,9 +532,14 @@ The historical storage baseline repeats work that the source shares by root
   complete replay result and reached read tables. A failed prefix returns
   only its reached keys, error and tables. A successful prefix appends the
   remaining observations. A sound memo and a successful fresh parent
-  acquisition give the exact key for that address. Source correspondence
-  still requires matching preparation, first reached typed results and the
-  supplied schedule. Q55 owns the separate full query trace.
+  acquisition give the exact key for that address. A successful rewrite also
+  establishes that the original-account read acquired its trie.
+  `tracedSuppliedImplicit_success_keys` gives
+  exactly the supplied address bytes in order on success.
+  `tracedSuppliedRoot_success_keys` prefixes them with the preparation keys
+  when complete replay succeeds. Source correspondence still requires matching
+  preparation, first reached typed results and the supplied schedule. Q55 owns
+  the separate full query trace.
 
 - [C] **Concrete replay finalization (W6 steps 4 and 5).**
   `finalizeBlockDiff` takes the trie and read tables reached after step 3.
