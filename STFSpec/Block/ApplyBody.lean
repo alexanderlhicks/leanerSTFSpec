@@ -1917,10 +1917,14 @@ private theorem mem_initialPaidWrites (address sender recipient : Address) (crea
 /-- Build the reached transaction environment. Creation first queries the address
 from the actual payer nonce. Both paths query the exact signed transaction wire
 once for the transaction hash. EELS `src/ethereum/forks/amsterdam/fork.py:577–624`. -/
-private def buildAdmittedTransactionEnvironment {m : Type → Type} [Monad m] [KeccakQuery m]
+private def buildAdmittedTransactionEnvironmentWith {m : Type → Type} [Monad m] [KeccakQuery m] {α : Type}
     (cfg : BlockConfig m) (tx : Transaction) (index effective : Nat)
-    (admitted : AcceptedIntrinsic cfg tx) (payer : Account) :
-    m (TransactionEnvironment × AddrSet) := do
+    (admitted : AcceptedIntrinsic cfg tx) (payer : Account)
+    (finish : (context : TransactionEnvironment) → (paid : AddrSet) →
+      context.gasLimit = allocationGasLimit tx → context.effectiveGasPrice = effective →
+      context.calldataFloor = admitted.cost.calldataFloor →
+      context.stateGasReservoir = (allocateAdmittedTransaction cfg tx admitted).stateGasReservoir → α) :
+    m α := do
   let allocation := allocateAdmittedTransaction cfg tx admitted
   let fields := transactionEnvironmentFields tx
   let (addresses, keys) := transactionAccessSets fields.accesses
@@ -1930,22 +1934,58 @@ private def buildAdmittedTransactionEnvironment {m : Type → Type} [Monad m] [K
   let create := fields.recipient.isNone
   let paid := initialPaidWrites admitted.sender recipient create fields.value
   let digest ← getTransactionHash (encodeTransaction tx)
-  pure ({ origin := admitted.sender
-          recipient := recipient
-          isCreate := create
-          data := fields.data
-          value := fields.value
-          gasLimit := allocationGasLimit tx
-          effectiveGasPrice := effective
-          executionGasGrant := allocation.executionGas
-          stateGasReservoir := allocation.stateGasReservoir
-          calldataFloor := admitted.cost.calldataFloor
-          accessListAddresses := addresses
-          accessListStorageKeys := keys
-          blobVersionedHashes := fields.blobs
-          authorizations := fields.authorizations
-          indexInBlock := some index
-          txHash := some digest }, paid)
+  let context : TransactionEnvironment :=
+    { origin := admitted.sender
+      recipient := recipient
+      isCreate := create
+      data := fields.data
+      value := fields.value
+      gasLimit := allocationGasLimit tx
+      effectiveGasPrice := effective
+      executionGasGrant := allocation.executionGas
+      stateGasReservoir := allocation.stateGasReservoir
+      calldataFloor := admitted.cost.calldataFloor
+      accessListAddresses := addresses
+      accessListStorageKeys := keys
+      blobVersionedHashes := fields.blobs
+      authorizations := fields.authorizations
+      indexInBlock := some index
+      txHash := some digest }
+  pure (finish context paid rfl rfl rfl rfl)
+
+/-- Expose the prepared environment and its initial paid-write set. -/
+private def buildAdmittedTransactionEnvironment {m : Type → Type} [Monad m] [KeccakQuery m]
+    (cfg : BlockConfig m) (tx : Transaction) (index effective : Nat)
+    (admitted : AcceptedIntrinsic cfg tx) (payer : Account) : m (TransactionEnvironment × AddrSet) :=
+  buildAdmittedTransactionEnvironmentWith cfg tx index effective admitted payer
+    (fun context paid _ _ _ _ ↦ (context, paid))
+
+/-- The selected numeric inputs and allocation used by downstream settlement. -/
+private structure PreparedEnvironmentFields {m : Type → Type} [Monad m]
+    (cfg : BlockConfig m) (tx : Transaction) (effective : Nat) (admitted : AcceptedIntrinsic cfg tx)
+    (context : TransactionEnvironment) : Prop where
+  gasLimit : context.gasLimit = allocationGasLimit tx
+  price : context.effectiveGasPrice = effective
+  floor : context.calldataFloor = admitted.cost.calldataFloor
+  reservoir : context.stateGasReservoir = (allocateAdmittedTransaction cfg tx admitted).stateGasReservoir
+
+/-- Carry the exact reused environment action with its numeric field evidence. -/
+private def buildCertifiedTransactionEnvironment {m : Type → Type} [Monad m] [KeccakQuery m]
+    (cfg : BlockConfig m) (tx : Transaction) (index effective : Nat)
+    (admitted : AcceptedIntrinsic cfg tx) (payer : Account) :
+    m { value : TransactionEnvironment × AddrSet // PreparedEnvironmentFields cfg tx effective admitted value.1 } :=
+  buildAdmittedTransactionEnvironmentWith cfg tx index effective admitted payer
+    (fun context paid gasLimit price floor reservoir ↦ ⟨(context, paid), ⟨gasLimit, price, floor, reservoir⟩⟩)
+
+/-- Erasure recovers the complete original construction, including both query stages. -/
+private theorem buildCertifiedTransactionEnvironment_erases {m : Type → Type}
+    [Monad m] [LawfulMonad m] [KeccakQuery m] (cfg : BlockConfig m) (tx : Transaction)
+    (index effective : Nat) (admitted : AcceptedIntrinsic cfg tx) (payer : Account) :
+    Subtype.val <$> buildCertifiedTransactionEnvironment cfg tx index effective admitted payer =
+      buildAdmittedTransactionEnvironment cfg tx index effective admitted payer := by
+  simp only [buildCertifiedTransactionEnvironment, buildAdmittedTransactionEnvironment,
+    buildAdmittedTransactionEnvironmentWith]
+  split <;> simp only [map_bind, map_pure]
 
 /-- Check the admitted transaction and prepare the VM environment and paid-write set.
 The supplied recovery consumes the registration proof. Every other reached check runs
@@ -2505,5 +2545,127 @@ private def prepareRegisteredDebitId
     Except BlockError (TransactionEnvironment × AddrSet × TxState Id) :=
   prepareDebitedTransactionId cfg blobMaximum env registered.val.val.1 tx index
     registered.val.val.2.1 chain recover width executionFits stateFits blobFits ready
+
+private theorem plainPrice_base_le (gasPrice base effective : Nat)
+    (accepted : (if gasPrice < base then
+      (.error .gasPriceBelowBaseFee : Except EffectiveGasPriceError Nat) else .ok gasPrice) = .ok effective) :
+    base ≤ effective := by
+  split at accepted
+  · cases accepted
+  · rename_i fits
+    cases accepted
+    exact Nat.le_of_not_gt fits
+
+private theorem cappedPrice_base_le (priority maxFee base effective : Nat)
+    (accepted : (if maxFee < base then
+      (.error (.insufficientMaxFeePerGas maxFee base) : Except EffectiveGasPriceError Nat)
+      else .ok (base + min priority (maxFee - base))) = .ok effective) :
+    base ≤ effective := by
+  split at accepted
+  · cases accepted
+  · cases accepted
+    exact Nat.le_add_right _ _
+
+/-- The selected effective price covers the base fee on each successful variant. -/
+private theorem acceptedEffectivePrice_base_le (tx : Transaction) (base effective : Nat)
+    (accepted : calculateEffectiveGasPrice tx base = .ok effective) : base ≤ effective := by
+  rw [calculateEffectiveGasPrice_eq] at accepted
+  cases tx with
+  | legacy tx => exact plainPrice_base_le tx.gasPrice base effective accepted
+  | accessList tx => exact plainPrice_base_le tx.gasPrice base effective accepted
+  | feeMarket tx => exact cappedPrice_base_le tx.maxPriorityFeePerGas tx.maxFeePerGas base effective accepted
+  | blob tx => exact cappedPrice_base_le tx.maxPriorityFeePerGas tx.maxFeePerGas base effective accepted
+  | setCode tx => exact cappedPrice_base_le tx.maxPriorityFeePerGas tx.maxFeePerGas base effective accepted
+
+/-- The accepted payer supplies the original execution debit and base-fee bounds
+needed for settlement. These bounds use the original balance before the debit. -/
+private theorem PricedPayer.settlementFees {m : Type → Type} [Monad m]
+    (cfg : BlockConfig m) (env : BlockEnvironment) (index : Nat) (tx : Transaction)
+    (ready : BlobFeeReady cfg.gas tx) (payer : PricedPayer cfg env index tx ready) :
+    allocationGasLimit tx * payer.effective ≤ payer.account.balance.toNat ∧
+      env.baseFeePerGas ≤ payer.effective := by
+  refine ⟨(payer.coversObservedDebit cfg env index tx ready payer.account rfl).1, ?_⟩
+  have accepted := payer.priced
+  rw [priceAndCheckPayer_eq] at accepted
+  cases price : calculateEffectiveGasPrice tx env.baseFeePerGas with
+  | error problem => simp [price, Except.mapError, Bind.bind, Except.bind] at accepted
+  | ok effective =>
+    cases fees : maximumFeeWithBlob cfg.gas env.excessBlobGas index
+        (calculateMaxGasFee tx (allocationGasLimit tx)) payer.blobGas tx ready with
+    | error problem => simp [price, fees, Except.mapError, Bind.bind, Except.bind] at accepted
+    | ok maximum =>
+      cases nonce : checkNonce tx payer.account.nonce with
+      | error problem => simp [price, fees, nonce, Except.mapError, Bind.bind, Except.bind] at accepted
+      | ok acceptedNonce =>
+        cases acceptedNonce
+        by_cases short : payer.account.balance.toNat < maximum + (payerValue tx).toNat
+        · simp [price, fees, nonce, short, Except.mapError, Bind.bind, Except.bind] at accepted
+        · simp [price, fees, nonce, short, Except.mapError, Bind.bind, Except.bind] at accepted
+          rw [← accepted.1]
+          exact acceptedEffectivePrice_base_le tx env.baseFeePerGas effective price
+
+/-- The reached debit, VM input and original fee information needed at settlement. -/
+private structure FundedTransaction (m : Type → Type) (env : BlockEnvironment) where
+  context : TransactionEnvironment
+  paid : AddrSet
+  tracker : TxState m
+  payerBalance : U256
+  blobGas : U64
+  executionDebit : context.gasLimit * context.effectiveGasPrice ≤ payerBalance.toNat
+  baseFits : env.baseFeePerGas ≤ context.effectiveGasPrice
+  floorFits : context.calldataFloor ≤ context.gasLimit
+
+
+/-- The reached fee proof supplies the debit and base-fee bounds, and static
+admission supplies the calldata floor bound carried by the environment. -/
+private def packFundedTransaction {m : Type → Type} [Monad m] (cfg : BlockConfig m)
+    (env : BlockEnvironment) (index : Nat) (tx : Transaction) (ready : BlobFeeReady cfg.gas tx)
+    (payer : PricedPayer cfg env index tx ready)
+    (prepared : { value : TransactionEnvironment × AddrSet //
+      PreparedEnvironmentFields cfg tx payer.effective payer.admitted value.1 })
+    (reached : TxState m) : FundedTransaction m env :=
+  have fees := payer.settlementFees cfg env index tx ready
+  have floor := (validateTransaction_ok_bounds cfg tx payer.admitted.sender payer.admitted.cost
+    payer.admitted.admitted).2.2.1
+  { context := prepared.val.1
+    paid := prepared.val.2
+    tracker := reached
+    payerBalance := payer.account.balance
+    blobGas := payer.blobGas
+    executionDebit := by rw [prepared.property.gasLimit, prepared.property.price]; exact fees.1
+    baseFits := by rw [prepared.property.price]; exact fees.2
+    floorFits := by rw [prepared.property.floor, prepared.property.gasLimit]; exact floor }
+
+/-- Use the reached sender's certified reread, after the two environment query stages.
+The provider owns the reread certificate. Setup and settlement keep their existing errors. -/
+private def fundAfterPayerChecks {m : Type → Type} [Monad m] [KeccakQuery m] (cfg : BlockConfig m)
+    (env : BlockEnvironment) (index : Nat) (tx : Transaction) (ready : BlobFeeReady cfg.gas tx)
+    (payer : PricedPayer cfg env index tx ready)
+    (read : m (Except StateError (DebitRead m payer.account.balance))) :
+    m (Except BlockError (FundedTransaction m env)) := do
+  let prepared ← buildCertifiedTransactionEnvironment cfg tx index payer.effective payer.admitted payer.account
+  match ← debitPricedPayer cfg env index tx ready payer read with
+  | .error problem => pure (.error (BlockError.ofStateError problem))
+  | .ok reached => pure (.ok (packFundedTransaction cfg env index tx ready payer prepared reached))
+
+/-- The certified continuation projects to the complete original construction and debit action. -/
+private theorem fundAfterPayerChecks_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (cfg : BlockConfig m) (env : BlockEnvironment) (index : Nat) (tx : Transaction)
+    (ready : BlobFeeReady cfg.gas tx) (payer : PricedPayer cfg env index tx ready)
+    (read : m (Except StateError (DebitRead m payer.account.balance))) :
+    (fun reply ↦ reply.map (fun entry ↦ (entry.context, entry.paid, entry.tracker))) <$>
+        fundAfterPayerChecks cfg env index tx ready payer read = (do
+      let built ← buildAdmittedTransactionEnvironment cfg tx index payer.effective payer.admitted payer.account
+      match ← debitPricedPayer cfg env index tx ready payer read with
+      | .error problem => pure (.error (BlockError.ofStateError problem))
+      | .ok reached => pure (.ok (built.1, built.2, reached))) := by
+  unfold fundAfterPayerChecks
+  rw [map_bind, ← buildCertifiedTransactionEnvironment_erases, bind_map_left]
+  congr 1
+  funext prepared
+  rw [map_bind]
+  congr 1
+  funext reply
+  cases reply <;> simp only [map_pure, Except.map, packFundedTransaction]
 
 end STFSpec.Block
