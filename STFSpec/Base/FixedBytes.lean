@@ -770,15 +770,68 @@ def tableHashReference (x : Hash32) : UInt64 :=
   ((List.range 32).map (observationHashByte 32 x.toNat)).foldl observationHashStep
     14695981039346656037
 
-/-- Fold the fixed digit positions without allocating an intermediate byte sequence.
-The compiled fold calls the digit step directly. Nat shifts can still allocate. -/
+private def tableWordByte (word : UInt64) (index : Nat) : UInt8 :=
+  (word >>> UInt64.ofNat (8 * (7 - index))).toUInt8
+
+private theorem tableWordByte_eq (value offset index : Nat) (inside : index < 8) :
+    tableWordByte (UInt64.ofNat (value >>> offset)) index =
+      UInt8.ofNat (value >>> (offset + 8 * (7 - index))) := by
+  let digitOffset := 8 * (7 - index)
+  have withinWord : digitOffset ≤ 56 := by
+    dsimp [digitOffset]
+    omega
+  apply UInt8.toNat.inj
+  change ((UInt64.ofNat (value >>> offset) >>> UInt64.ofNat digitOffset).toUInt8).toNat =
+    (UInt8.ofNat (value >>> (offset + digitOffset))).toNat
+  simp only [UInt64.toNat_toUInt8, UInt64.toNat_shiftRight, UInt64.toNat_ofNat', UInt8.toNat_ofNat']
+  rw [Nat.mod_eq_of_lt (by omega : digitOffset < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega : digitOffset < 64), Nat.shiftRight_add]
+  simp only [Nat.shiftRight_eq_div_pow]
+  have split : (2 : Nat) ^ 64 = 2 ^ digitOffset * 2 ^ (64 - digitOffset) := by
+    rw [← Nat.pow_add, Nat.add_sub_of_le (by omega : digitOffset ≤ 64)]
+  rw [split, Nat.mod_mul_right_div_self,
+    Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow 2 (by omega : 8 ≤ 64 - digitOffset))]
+
+@[inline] private def tableWordFold (word : UInt64) (acc : UInt64) : UInt64 :=
+  observationHashFold (fun i a ↦ observationHashStep a (tableWordByte word i)) 8 0 acc
+
+@[inline] private def tableWord (value group : Nat) (acc : UInt64) : UInt64 :=
+  tableWordFold (UInt64.ofNat (value >>> (64 * (3 - group)))) acc
+
+/-- Fold four 64-bit words from most significant to least significant, processing each word's
+eight bytes in big-endian order. -/
 def tableHash (x : Hash32) : UInt64 :=
-  (List.range 32).foldl (fun acc i ↦ observationHashStep acc (observationHashByte 32 x.toNat i))
-    14695981039346656037
+  let digits := x.toNat
+  let first := tableWord digits 0 14695981039346656037
+  let second := tableWord digits 1 first
+  let third := tableWord digits 2 second
+  tableWord digits 3 third
+
+private theorem tableWord_eq (value group : Nat) (valid : group < 4) (acc : UInt64) :
+    tableWord value group acc =
+      ((List.range' (8 * group) 8).map (observationHashByte 32 value)).foldl
+        observationHashStep acc := by
+  rw [tableWord, tableWordFold, observationHashFold_eq, ← List.foldl_map,
+    ← List.range_eq_range', List.range'_eq_map_range, List.map_map]
+  congr 1
+  apply List.map_congr_left
+  intro index member
+  have inside := List.mem_range.mp member
+  rw [tableWordByte_eq _ _ _ inside]
+  change UInt8.ofNat (value >>> (64 * (3 - group) + 8 * (7 - index))) =
+    UInt8.ofNat (value >>> (8 * (32 - 1 - (8 * group + index))))
+  have position : 64 * (3 - group) + 8 * (7 - index) = 8 * (32 - 1 - (8 * group + index)) := by
+    omega
+  rw [position]
 
 /-- The executable table support equals its complete 32-digit reference on every value. -/
 theorem tableHash_eq_reference (x : Hash32) : tableHash x = tableHashReference x := by
-  simp only [tableHash, tableHashReference, List.foldl_map]
+  have ordered : List.range' 0 32 =
+      List.range' 0 8 ++ List.range' 8 8 ++ List.range' 16 8 ++ List.range' 24 8 := by decide
+  rw [tableHashReference, List.range_eq_range', ordered]
+  simp only [tableHash, tableWord_eq x.toNat 3 (by decide), tableWord_eq x.toNat 2 (by decide),
+    tableWord_eq x.toNat 1 (by decide), tableWord_eq x.toNat 0 (by decide), List.map_append,
+    List.foldl_append]
 
 /-- Hash-table support only. Actual equality supplies the generic lawful hash instances;
 this instance performs no protocol hash query and allows support-hash collisions. -/
