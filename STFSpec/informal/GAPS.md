@@ -1572,8 +1572,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   F11 and F14 caller proofs, D5 coupling and G2–G7 remain separate.
 
 - **Output records and child outcome conversion are supplied.** §3/§4/§5/§7 own
-  the records, proof-taking adapter and private facade clients. The raw frame entry supplies explicit-budget recursion. The checked
-  `processTopLevelChecked` entry, fuel, resource and readiness gates remain open.
+  the records, proof-taking adapter and private facade clients. The raw
+  frame entry supplies explicit-budget recursion. The checked
+  `processTopLevelChecked` entry, fuel, resource and readiness gates remain
+  open.
 
 - **Raw RunnerEnv is supplied:** §3/§5/§7 own its exact three-field Monad-only storage and private complete facade clients. Top-frame copying is supplied. Checked top-level installation, composed F11 proofs, D5 coupling, fuel, resource and guest/readiness remain open.
 

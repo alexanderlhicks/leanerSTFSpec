@@ -14686,9 +14686,13 @@ open STFSpec.Hash STFSpec.Vm.Core
 
 /-- Run a prepared frame with explicit entry fuel and a budget for each ordinary child.
 The recursive scheduler uses the complete certified opcode fetch. EELS
-`src/ethereum/forks/amsterdam/vm/interpreter.py:438–448`. -/
+`src/ethereum/forks/amsterdam/vm/interpreter.py:438–448` for the starting frame, with
+`src/ethereum/forks/amsterdam/vm/interpreter.py:339–392,414–469` and
+`src/ethereum/forks/amsterdam/vm/instructions/system.py:133–185,402–462` for reached
+children. -/
 def runFrame {m : Type → Type} [Monad m] [KeccakQuery m] (env : RunnerEnv m)
     (budget : BudgetPolicy) (ctx : FrameCtx) (frame : Frame) (fuel : Nat) : RunM m FrameResult :=
-  Subtype.val <$> Internal.runExplicitBudgetFrame Internal.completeCertifiedFetch env budget ctx frame fuel
+  Subtype.val <$>
+    Internal.runExplicitBudgetFrame Internal.completeCertifiedFetch env budget ctx frame fuel
 
 end STFSpec.Vm.Runner

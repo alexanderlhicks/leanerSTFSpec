@@ -500,7 +500,7 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 | `src/ethereum/forks/amsterdam/vm/instructions/system.py:369–441,465–704,781–984` at `59c1473d` | Private `callFamilyOverrides`, `certifyCallFamily` and `callFamilyFetch` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Select CALL, CALLCODE, DELEGATECALL and STATICCALL. Preserve the opening baseline and committed spill on a reached continuation, halt or suspension. A suspension carries its output-window proof. Erasure preserves the complete selected action. |
 | `src/ethereum/forks/amsterdam/vm/instructions/system.py:59–171,188–239,242–304` and `vm/gas.py:54–56` at `59c1473d` | Internal `createWithCoordinates` in `STFSpec/Vm/Instructions/Create.lean` and private `creationFamilyOverrides` and `completeCertifiedFetch` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Add CREATE and CREATE2 with their opening settlement coordinates. The complete private fetch covers all 153 recognized opcodes. Erasure preserves the complete step action, including provider effects, reached failures and the end-of-code fetch. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:339–392,414–469` and `src/ethereum/forks/amsterdam/vm/instructions/system.py:133–185,402–462` | Private `runExplicitBudgetFrame`, `runExplicitBudgetCall` and `runExplicitBudgetCreation` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Run a supplied certified fetch with an explicit budget. A continuing frame and a resumed parent use the remaining parent fuel. The reached ordinary child fetch starts with a fresh budget from its entry meter. CALL uses the selected precompile result or ordinary message settlement. CREATE uses the prepared init frame, inner settlement and outer deposit or rollback before parent resume. The fetch certifies preservation of baseline and committed spill and provides the reached CALL copied-window proof. |
-| `src/ethereum/forks/amsterdam/vm/interpreter.py:438–448` and `src/ethereum/forks/amsterdam/vm/instructions/system.py:133–185,402–462` at `59c1473d` | `runFrame` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Select the complete opcode fetch and run the recursive frame scheduler. The explicit `fuel` pays for the starting frame and the supplied `BudgetPolicy` is applied to reached ordinary children. Return the terminal frame, output and error through `RunM` (§§4 and 7). |
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:438–448` for the starting frame, with `src/ethereum/forks/amsterdam/vm/interpreter.py:339–392,414–469` and `src/ethereum/forks/amsterdam/vm/instructions/system.py:133–185,402–462` for reached children, at `59c1473d` | `runFrame` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Select the complete opcode fetch and run the recursive frame scheduler. The explicit `fuel` pays for the starting frame and the supplied `BudgetPolicy` is applied to reached ordinary children. Return the terminal frame, output and error through `RunM` (§§4 and 7). |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:261–321,339–392,414–469` | Private `explicitBudgetTopExecution` and `explicitBudgetTop` in the same module | Supply frame execution to the checked top router. Calculate its first budget from the reached opening meter and forward its terminal baseline equality to the projector. The checked router retains its existing preparation, settlement and failure routing. |
 
 ## 4. Tests
@@ -511,7 +511,11 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   controls compare the reached frame at pinned Amsterdam prices with both EELS
   interpreter modes, before call-level failure settlement. Other controls
   distinguish parent fuel, ordinary child fuel and precompile execution under
-  a supplied schedule. EELS `vm/interpreter.py:432–469` at `59c1473d`.
+  a supplied schedule. The repository does not commit these controls. EELS
+  `src/ethereum/forks/amsterdam/vm/interpreter.py:438–448` for the starting
+  frame, with `src/ethereum/forks/amsterdam/vm/interpreter.py:339–392,414–469`
+  and `src/ethereum/forks/amsterdam/vm/instructions/system.py:133–185,402–462`
+  for reached children, at `59c1473d`.
 
 - **Certified fetch adapter.** Same-file controls exercise end of code, an
   invalid byte and a selected opcode. They check the terminal output and meter,
@@ -1084,7 +1088,9 @@ structure TransactionOutput where
   gasLeft : Nat; refundCounter : Nat; logs : LogRope; accountsToDelete : AddrSet
   error : Option FrameError; returnData : Bytes; stateGasLeft : Nat; stateGasUsed : Int
 
--- The runner (public; mutual, terminating by (1024 − depth, stage, fuel))
+-- The runner (public). `runFrame` is supplied (§7). It recurses through the private
+-- explicit-budget schedulers, which terminate by (1024 − depth, stage, fuel).
+-- `processCall` and `processCreate` are not yet supplied.
 def runFrame      (env : RunnerEnv m) (b : BudgetPolicy) (ctx : FrameCtx) (f : Frame) (fuel : Nat) : RunM m FrameResult
 def processCall   (env : RunnerEnv m) (b : BudgetPolicy) (ctx : FrameCtx) (f : Frame) : RunM m FrameResult
 def processCreate (env : RunnerEnv m) (b : BudgetPolicy) (ctx : FrameCtx) (f : Frame) : RunM m FrameResult
@@ -1473,8 +1479,9 @@ continuations, halts and suspensions. Its action erases to the existing
 CREATE or CREATE2 handler. The selector adds these two bytes to the
 earlier 151 and proves that every recognized opcode selects an action.
 Erasing the full fetch recovers `step`, including rejected opcodes and
-the end-of-code case. The public raw frame entry uses this fetch. The checked top-level entry and G2–G7
-proof obligations stay with their respective owners.
+the end-of-code case. The public raw frame entry uses this fetch. The
+checked top-level entry and G2–G7 proof obligations stay with their
+respective owners.
 
 **Raw frame entry (supplied).** `runFrame` selects the complete certified fetch
 and maps the terminal certificate to its `FrameResult`. A terminal return keeps
@@ -2046,8 +2053,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   F11 and F14 caller proofs, D5 coupling and G2–G7 remain separate.
 
 - **Output records and child outcome conversion are supplied.** §3/§4/§5/§7 own
-  the records, proof-taking adapter and private facade clients. The raw frame entry supplies explicit-budget recursion. The checked
-  `processTopLevelChecked` entry, fuel, resource and readiness gates remain open.
+  the records, proof-taking adapter and private facade clients. The raw
+  frame entry supplies explicit-budget recursion. The checked
+  `processTopLevelChecked` entry, fuel, resource and readiness gates remain
+  open.
 
 - **Raw RunnerEnv is supplied:** §3/§5/§7 own its exact three-field Monad-only storage and private complete facade clients. Top-frame copying is supplied. Checked top-level installation, composed F11 proofs, D5 coupling, fuel, resource and guest/readiness remain open.
 
