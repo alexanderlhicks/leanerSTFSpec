@@ -164,7 +164,7 @@ The payload's BAL bytes are only hashed at this level; `execute_block` compares 
 | `forks/amsterdam/stateless_guest.py::serialize_stateless_output` | 19–23 | `serializeStatelessOutput` (`STFSpec/Stateless/Output.lean`) | supplied on every raw carrier value; §7 complete layout/size/injectivity laws; §4 whole-byte controls |
 | `forks/amsterdam/stateless_guest.py::_default_failed_stateless_output` | 41–50 | `zeroSentinel` (`STFSpec/Stateless/Output.lean`) | supplied; §7 complete field and byte equations; §4 controls |
 | `forks/amsterdam/stateless_guest.py::deserialize_stateless_input` | 26–38 | `deserializeStatelessInput` and `decodeAdmittedInput` in `STFSpec/Stateless/InputDecode.lean` | R2 raw decode and the admitted-input adapter are supplied. The admitted result carries the actual request-root proof and projects to the raw decode for every wire. See §§4, 5 and 7. |
-| `forks/amsterdam/stateless_guest.py::run_stateless_guest` | 53–64 | Private `prepareGuestInput` and `runGuestCheckedThrough` in `STFSpec/Stateless/Guest.lean` | The byte entry retains the exact O1 error in `GuestOutcome.decodeFailed`. The checked action serializes the classification of the supplied payload reply. The actual configured caller and the public byte entry remain open. See §7. |
+| `forks/amsterdam/stateless_guest.py::run_stateless_guest` | 53–64 | Private `prepareGuestInput` and `runGuestCheckedThrough` in `STFSpec/Stateless/Guest.lean` | The byte entry retains the exact O1 error in `GuestOutcome.decodeFailed`. The checked action serializes the classification of the supplied payload reply. In `Id`, each returned byte reply has size 43, and the sentinel characterizes raw decode failure. The actual configured caller and the public byte entry remain open. See §7. |
 | `forks/amsterdam/execution_engine/new_payload.py::is_valid_block_hash` | 23–42 | `isValidBlockHash` in `STFSpec/Stateless/PayloadHeader.lean` | The public Q142 check returns false for an empty transaction wire before any oracle request. Otherwise it compares the hash of the implied header with the advertised value. §7 gives its two private action equations. |
 | `forks/amsterdam/execution_engine/new_payload.py::is_valid_versioned_hashes` | 45–67 | `isValidVersionedHashes` and `checkVersionedHashes` in `STFSpec/Stateless/VersionedHashes.lean` | Both use the ordered EthBlock decoder and exact hash sequence comparison. The named check retains the reached `PayloadError` and supplies the Q143 member law. See §4 controls and §7 laws. |
 | `forks/amsterdam/execution_engine/new_payload.py::execute_new_payload_request` | 70–127 | Private `preparePayloadBlock`, `executePreparedPayload` and `executePreparedPayloadGasWidth` in `STFSpec/Stateless/PayloadHeader.lean` | The preparation checks empty wires, the block hash and versioned hashes before constructing the block. The checked handoff can give its supplied block action a proof that the header gas limit fits in U64. The public `executeNewPayloadRequest` and actual block entry remain open. |
@@ -2210,9 +2210,14 @@ an outcome as input, makes no queries and selects no validation phase.
   completed byte reply after admission contains the original request root,
   input chain ID and Amsterdam schema ID. The validation flag records success
   or typed rejection. `runGuestCheckedThrough_sentinel_iff` characterizes the
-  sentinel exactly by raw decoder failure for a state-backed caller. The
-  traced empty-wire control checks the complete 43-byte sentinel and observes
-  no hash query or payload call.
+  sentinel exactly by raw decoder failure for a state-backed caller. In `Id`,
+  `runGuestCheckedThrough_id_size` proves that every `.ok` byte reply is 43 bytes.
+  `runGuestCheckedThrough_id_sentinel_iff` equates the checked byte reply being
+  `.ok` of the complete sentinel with a raw decode error. For admitted wires,
+  a returned validation outcome has the Amsterdam schema, which distinguishes
+  its bytes from the sentinel. Both laws quantify over the supplied payload
+  callback. The traced empty-wire control checks the complete 43-byte sentinel
+  and observes no hash query or payload call.
 - [R] **L-constants** (F20): the local R5 action supplies acquisition and
   preservation through witness preparation. Prove that the actual guest
   preserves one record through the witness backend, both payload-header
@@ -2323,10 +2328,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   validator, private phase equations and complete `Id` success law are
   supplied (§§3–4 and 7). The private classifier routes preparation outcomes and
   the supplied payload reply. Its checked byte projection preserves internal
-  diagnostics (§7). Bind the actual payload action and expose the configured
-  classifier and byte entry. Successful R2 admission proves the header count and
-  byte bounds used at the R4 boundary (§7). The raw-value R3 interface and the
-  O2 and O11 obligations remain open.
+  diagnostics. Its `Id` byte replies satisfy the fixed-size and sentinel laws
+  in §7. Bind the actual payload action and expose the configured classifier
+  and byte entry. Successful R2 admission proves the header count and byte bounds
+  used at the R4 boundary (§7). The raw-value R3 interface, whole-guest `L-size`
+  and the O2 and O11 obligations remain open.
 
 - **R5 witness preparation.** The private action binds actual R4, selects the
   parent and builds the context and witness databases with the acquired F20
