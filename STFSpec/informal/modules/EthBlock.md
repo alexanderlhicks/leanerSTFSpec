@@ -1266,9 +1266,9 @@ separate obligations.
   controls use the registered entry and check the complete reached hash
   and payer inputs. Both pinned Python modes distinguish the chain-ID
   rejection, the scalar rejection, the static gas rejection and the first
-  payer read. EELS `src/ethereum/forks/amsterdam/transactions.py:860–939`
-  and `src/ethereum/forks/amsterdam/fork.py:538–546,1034–1049` at
-  `59c1473d`.
+  payer read. The repository does not commit these controls. EELS
+  `src/ethereum/forks/amsterdam/transactions.py:860–939` and
+  `src/ethereum/forks/amsterdam/fork.py:538–546,1034–1049` at `59c1473d`.
 
 - **Indexed settlement (R-PT).** Three out-of-tree Lean controls run
   settlement through the receipt worker. They cover the complete

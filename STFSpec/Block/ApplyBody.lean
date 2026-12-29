@@ -1289,6 +1289,7 @@ private theorem finalBodyIndex_exact (count : Nat) (fits : count + 1 < 2 ^ 32) :
     (U32.ofNat (count + 1)).toNat = count + 1 :=
   U32.toNat_ofNat_of_lt fits
 
+/-- The signature scalars `r` and `s` of any transaction variant. -/
 private def senderScalars : Transaction → U256 × U256
   | .legacy tx => (tx.r, tx.s)
   | .accessList tx => (tx.r, tx.s)
@@ -1296,12 +1297,17 @@ private def senderScalars : Transaction → U256 × U256
   | .blob tx => (tx.r, tx.s)
   | .setCode tx => (tx.r, tx.s)
 
+/-- Accept a typed `yParity` of 0 or 1 with its signing action, or reject it before any
+hash query. -/
 private def typedSenderSigning {m : Type → Type} (parity : U256)
     (signing : Unit → m Hash32) : Option (Bool × m Hash32) :=
   if parity.toNat == 0 then some (false, signing ())
   else if parity.toNat == 1 then some (true, signing ())
   else none
 
+/-- Select the recovery parity and signing action for the admitted chain. A protected
+legacy signature signs with `expected`, which `admittedProtectedLegacyChain` relates to
+`v`. -/
 private def selectAdmittedSigning {m : Type → Type} [Monad m] [STFSpec.Hash.KeccakQuery m]
     (expected : U64) (index : Nat) (tx : Transaction)
     (_chain : admitTransactionChainId expected index tx = .ok ()) : Option (Bool × m Hash32) :=
@@ -1316,7 +1322,8 @@ private def selectAdmittedSigning {m : Type → Type} [Monad m] [STFSpec.Hash.Ke
   | .setCode tx => typedSenderSigning tx.yParity (fun () => signingHash7702 tx)
 
 /-- Admission identifies the legacy signing chain for a protected signature. -/
-private theorem admittedProtectedLegacyChain (expected : U64) (index : Nat) (tx : LegacyTransaction)
+private theorem admittedProtectedLegacyChain (expected : U64) (index : Nat)
+    (tx : LegacyTransaction)
     (not27 : tx.v.toNat ≠ 27) (not28 : tx.v.toNat ≠ 28)
     (admitted : admitTransactionChainId expected index (.legacy tx) = .ok ()) :
     35 ≤ tx.v.toNat ∧ expected.toNat = (tx.v.toNat - 35) / 2 := by
@@ -1324,7 +1331,8 @@ private theorem admittedProtectedLegacyChain (expected : U64) (index : Nat) (tx 
   have width : 35 ≤ tx.v.toNat := by
     apply Nat.le_of_not_gt
     intro short
-    simp [admitTransactionChainId, transactionChainIdAt, flag, short, Bind.bind, Except.bind] at admitted
+    simp [admitTransactionChainId, transactionChainIdAt, flag, short, Bind.bind, Except.bind]
+      at admitted
   have notShort := Nat.not_lt_of_ge width
   unfold admitTransactionChainId transactionChainIdAt at admitted
   simp only [flag, Bool.false_eq_true, ite_false, notShort] at admitted
@@ -1344,7 +1352,8 @@ private theorem admittedProtectedLegacyChain (expected : U64) (index : Nat) (tx 
 EELS `src/ethereum/forks/amsterdam/transactions.py:878–939` at the pin. -/
 private def recoverAdmittedSender {m : Type → Type} [Monad m] [STFSpec.Hash.KeccakQuery m]
     (expected : U64) (index : Nat) (tx : Transaction)
-    (chain : admitTransactionChainId expected index tx = .ok ()) : m (Except BlockError Address) := do
+    (chain : admitTransactionChainId expected index tx = .ok ()) :
+    m (Except BlockError Address) := do
   let (r, s) := senderScalars tx
   let rejected := BlockError.invalidTransaction index .invalidSignature
   if r.toNat = 0 ∨ STFSpec.Field.Secp256k1.n ≤ r.toNat then return .error rejected
@@ -1359,6 +1368,7 @@ private def recoverAdmittedSender {m : Type → Type} [Monad m] [STFSpec.Hash.Ke
       let hashed ← STFSpec.Hash.KeccakQuery.keccak key.toBytes.toByteArray
       pure (.ok (Address.ofNat hashed.toNat))
 
+/-- The whole recovery action, one check at a time. -/
 private theorem recoverAdmittedSender_eq {m : Type → Type} [Monad m] [STFSpec.Hash.KeccakQuery m]
     (expected : U64) (index : Nat) (tx : Transaction)
     (chain : admitTransactionChainId expected index tx = .ok ()) :
