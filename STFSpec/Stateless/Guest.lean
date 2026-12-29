@@ -549,6 +549,107 @@ private theorem runGuestCheckedThrough_sentinel_iff {σ α : Type} [KeccakQuery 
     rw [runGuestCheckedThrough_decodeFailed execute wire problem rejected]
     rfl
 
+/-- After admission, a preparation rejection carries the Amsterdam schema. -/
+private theorem prepareGuestInput_id_rejectedSchema (wire : ByteArray) (input : StatelessInput)
+    (rootable : Ssz.Rootable guestRequestSchema.type
+      (guestRequestSchema.toValue input.newPayloadRequest))
+    (admitted : decodeAdmittedInput wire = .ok ⟨input, rootable⟩) :
+    match Id.run (prepareGuestInput (m := Id) wire) with
+    | .error outcome => outcome.toResult.schemaId = schemaId
+    | .ok _ => True := by
+  rw [prepareGuestInput_eq, admitted]
+  let result : Except GuestOutcome PreparedGuestInput :=
+    match Id.run (prepareWitnessContext (m := Id) input.chainId input.witness) with
+    | .error problem =>
+      .error (.invalid (guestRequestRoot input rootable) input.chainId problem)
+    | .ok (context, witness) =>
+      .ok ⟨guestRequestRoot input rootable, input.newPayloadRequest, context, witness⟩
+  change match result with
+    | .error outcome => outcome.toResult.schemaId = schemaId
+    | .ok _ => True
+  dsimp only [result]
+  cases Id.run (prepareWitnessContext (m := Id) input.chainId input.witness) with
+  | error problem => rfl
+  | ok pair =>
+    cases pair
+    trivial
+
+/-- After admission, any outcome returned by the `Id` classification carries the Amsterdam
+schema. -/
+private theorem classifyGuestThrough_id_schema {α : Type}
+    (execute : ExecutePreparedGuest Id α) (wire : ByteArray) (input : StatelessInput)
+    (rootable : Ssz.Rootable guestRequestSchema.type
+      (guestRequestSchema.toValue input.newPayloadRequest))
+    (admitted : decodeAdmittedInput wire = .ok ⟨input, rootable⟩) (outcome : GuestOutcome)
+    (classified : Id.run (classifyGuestThrough execute wire) = .ok outcome) :
+    outcome.toResult.schemaId = schemaId := by
+  have prepared := prepareGuestInput_id_rejectedSchema wire input rootable admitted
+  rw [classifyGuestThrough_eq] at classified
+  change ((match Id.run (prepareGuestInput (m := Id) wire) with
+    | .error rejected => .ok rejected
+    | .ok ready =>
+      match Id.run (execute ready) with
+      | .error fault => .error fault
+      | .ok (.error problem) => .ok (.invalid ready.root ready.context.chainId problem)
+      | .ok (.ok _) => .ok (.valid ready.root ready.context.chainId)) :
+      Except InternalError GuestOutcome) = .ok outcome at classified
+  cases reached : Id.run (prepareGuestInput (m := Id) wire) with
+  | error rejected =>
+    rw [reached] at prepared classified
+    exact (Except.ok.inj classified) ▸ prepared
+  | ok ready =>
+    rw [reached] at classified
+    dsimp only at classified
+    rcases reply : Id.run (execute ready) with fault | (problem | success) <;>
+      rw [reply] at classified <;> cases classified <;> rfl
+
+/-- An `Id` checked byte reply is exactly the serialization of its returned outcome. -/
+private theorem runGuestCheckedThrough_id_serialized {α : Type}
+    (execute : ExecutePreparedGuest Id α) (wire bytes : ByteArray)
+    (reply : Id.run (runGuestCheckedThrough execute wire) = .ok bytes) :
+    ∃ outcome, Id.run (classifyGuestThrough execute wire) = .ok outcome ∧
+      bytes = serializeStatelessOutput outcome.toResult := by
+  change (Id.run (classifyGuestThrough execute wire)).map
+    (fun outcome ↦ serializeStatelessOutput outcome.toResult) = .ok bytes at reply
+  cases classified : Id.run (classifyGuestThrough execute wire) with
+  | error fault =>
+    rw [classified] at reply
+    cases reply
+  | ok outcome =>
+    rw [classified] at reply
+    exact ⟨outcome, rfl, (Except.ok.inj reply).symm⟩
+
+/-- Every returned `Id` checked byte reply has the fixed output size. -/
+private theorem runGuestCheckedThrough_id_size {α : Type}
+    (execute : ExecutePreparedGuest Id α) (wire bytes : ByteArray)
+    (reply : Id.run (runGuestCheckedThrough execute wire) = .ok bytes) : bytes.size = 43 := by
+  obtain ⟨outcome, _, rfl⟩ := runGuestCheckedThrough_id_serialized execute wire bytes reply
+  exact serializeStatelessOutput_size outcome.toResult
+
+/-- The `Id` checked byte action returns the complete sentinel exactly on raw decode failure. -/
+private theorem runGuestCheckedThrough_id_sentinel_iff {α : Type}
+    (execute : ExecutePreparedGuest Id α) (wire : ByteArray) :
+    Id.run (runGuestCheckedThrough execute wire) = .ok (serializeStatelessOutput zeroSentinel) ↔
+      ∃ problem, deserializeStatelessInput wire = .error problem := by
+  constructor
+  · intro sentinel
+    obtain ⟨outcome, classified, encoded⟩ := runGuestCheckedThrough_id_serialized _ _ _ sentinel
+    cases decoded : decodeAdmittedInput wire with
+    | error problem =>
+      have projected := decodeAdmittedInput_project wire
+      rw [decoded] at projected
+      exact ⟨problem, projected.symm⟩
+    | ok admitted =>
+      rcases admitted with ⟨input, rootable⟩
+      have classifiedSchema :=
+        classifyGuestThrough_id_schema execute wire input rootable decoded outcome classified
+      have sentinelSchema :=
+        congrArg StatelessValidationResult.schemaId (serializeStatelessOutput_inj.mp encoded)
+      have different : zeroSentinel.schemaId ≠ schemaId := by decide
+      exact (different (sentinelSchema.trans classifiedSchema)).elim
+  · rintro ⟨problem, rejected⟩
+    exact congrArg Id.run (runGuestCheckedThrough_decodeFailed execute wire problem rejected)
+
 section GuestProjectionControls
 
 /-- The traced control monad. Its state lists the recorded events, newest first: `true` for a
