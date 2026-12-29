@@ -783,6 +783,7 @@ private theorem exactReadObservations_fromEmpty {α : Type} (ctx : ReadContext)
       ProviderReadCache.Sound ctx parent reached.2 :=
   exactReadProgram_fromEmpty ctx parent codes root (withReadObservations program)
 
+/-- The fresh witness reads as a `PreState Id`, with the supplied root action. -/
 private def freshReadView (ctx : ReadContext) (parent : Hash32) (codes : CodeDB)
     (root : BlockDiff → Id (Except WitnessError Hash32)) : PreState Id where
   getAccount? address := (freshAccountRead ctx parent address).1
@@ -790,6 +791,8 @@ private def freshReadView (ctx : ReadContext) (parent : Hash32) (codes : CodeDB)
   getCode digest := codes.getCode ctx.consts digest
   stateRoot := root
 
+/-- The reads of `model` as a `PreState Id`, with a missing-code error when `model` has no
+code for the digest. -/
 private def mathematicalReadView (consts : HashConsts) (model : MathState)
     (root : BlockDiff → Id (Except WitnessError Hash32)) : PreState Id where
   getAccount? address := .ok (model.account? address)
@@ -800,12 +803,15 @@ private def mathematicalReadView (consts : HashConsts) (model : MathState)
     | none => .error (.missing (.code digest))
   stateRoot := root
 
+/-- Answer each request of the program from `provider`. -/
 private def runFullReads {α : Type} (provider : PreState Id) : ReadProgram α → α
   | .done value => value
   | .account address next => runFullReads provider (next (provider.getAccount? address).run)
-  | .storage address slot next => runFullReads provider (next (provider.getStorage address slot).run)
+  | .storage address slot next =>
+    runFullReads provider (next (provider.getStorage address slot).run)
   | .code digest next => runFullReads provider (next (provider.getCode digest).run)
 
+/-- Every fresh witness read that the program reaches succeeds. -/
 private def freshReadsSucceed {α : Type} (ctx : ReadContext) (parent : Hash32) (codes : CodeDB) :
     ReadProgram α → Prop
   | .done _ => True
@@ -819,21 +825,29 @@ private def freshReadsSucceed {α : Type} (ctx : ReadContext) (parent : Hash32) 
     ∃ value, codes.getCode ctx.consts digest = .ok value ∧
       freshReadsSucceed ctx parent codes (next (.ok value))
 
-private def freshReachedReadsAgree {α : Type} (ctx : ReadContext) (parent : Hash32) (codes : CodeDB)
-    (model : MathState) : ReadProgram α → Prop
+/-- Every fresh witness read that the program reaches succeeds, and `model` gives the same
+value. -/
+private def freshReachedReadsAgree {α : Type} (ctx : ReadContext) (parent : Hash32)
+    (codes : CodeDB) (model : MathState) : ReadProgram α → Prop
   | .done _ => True
   | .account address next =>
-    ∃ value, (freshAccountRead ctx parent address).1 = .ok value ∧ model.account? address = value ∧
+    ∃ value, (freshAccountRead ctx parent address).1 = .ok value ∧
+      model.account? address = value ∧
       freshReachedReadsAgree ctx parent codes model (next (.ok value))
   | .storage address slot next =>
-    ∃ value, coldStorage ctx parent address slot = .ok value ∧ model.storageAt address slot = value ∧
+    ∃ value, coldStorage ctx parent address slot = .ok value ∧
+      model.storageAt address slot = value ∧
       freshReachedReadsAgree ctx parent codes model (next (.ok value))
   | .code digest next =>
-    ∃ value, codes.getCode ctx.consts digest = .ok value ∧ model.code? ctx.consts digest = some value ∧
+    ∃ value, codes.getCode ctx.consts digest = .ok value ∧
+      model.code? ctx.consts digest = some value ∧
       freshReachedReadsAgree ctx parent codes model (next (.ok value))
 
+/-- Success-only `ModelsLookups` and success of every reached read give the agreement
+premise. -/
 private theorem freshReachedReadsAgree_of_model {α : Type} (ctx : ReadContext) (parent : Hash32)
-    (codes : CodeDB) (model : MathState) (referenceRoot : BlockDiff → Id (Except WitnessError Hash32))
+    (codes : CodeDB) (model : MathState)
+    (referenceRoot : BlockDiff → Id (Except WitnessError Hash32))
     (program : ReadProgram α)
     (agreement : ModelsLookups ctx.consts (freshReadView ctx parent codes referenceRoot) model)
     (complete : freshReadsSucceed ctx parent codes program) :
@@ -852,18 +866,21 @@ private theorem freshReachedReadsAgree_of_model {α : Type} (ctx : ReadContext) 
 
 /-- Success-only agreement on selected reads is sufficient for the full backend to
 follow the witness program and return its complete ordered observations. -/
-private theorem fullRead_observations_of_reached {α : Type} (ctx : ReadContext) (parent : Hash32)
-    (codes : CodeDB) (model : MathState) (referenceRoot : BlockDiff → Id (Except WitnessError Hash32))
+private theorem fullRead_observations_of_reached {α : Type} (ctx : ReadContext)
+    (parent : Hash32) (codes : CodeDB) (model : MathState)
+    (referenceRoot : BlockDiff → Id (Except WitnessError Hash32))
     (program : ReadProgram α)
     (agreement : freshReachedReadsAgree ctx parent codes model program)
     (previous : List ReadObservation) :
-    runFullReads (mathematicalReadView ctx.consts model referenceRoot) (recordReads previous program) =
+    runFullReads (mathematicalReadView ctx.consts model referenceRoot)
+        (recordReads previous program) =
       runFresh ctx parent codes (recordReads previous program) := by
   induction program generalizing previous with
   | done _ => rfl
   | account address next ih =>
     obtain ⟨value, answer, visible, rest⟩ := agreement
-    have provider : (mathematicalReadView ctx.consts model referenceRoot).getAccount? address = .ok value := by
+    have provider :
+        (mathematicalReadView ctx.consts model referenceRoot).getAccount? address = .ok value := by
       change Except.ok (model.account? address) = .ok value
       rw [visible]
     simp only [recordReads, runFullReads, runFresh]
@@ -871,7 +888,9 @@ private theorem fullRead_observations_of_reached {α : Type} (ctx : ReadContext)
     exact ih (.ok value) rest (.account address (.ok value) :: previous)
   | storage address slot next ih =>
     obtain ⟨value, answer, visible, rest⟩ := agreement
-    have provider : (mathematicalReadView ctx.consts model referenceRoot).getStorage address slot = .ok value := by
+    have provider :
+        (mathematicalReadView ctx.consts model referenceRoot).getStorage address slot =
+          .ok value := by
       change Except.ok (model.storageAt address slot) = .ok value
       rw [visible]
     simp only [recordReads, runFullReads, runFresh]
@@ -879,7 +898,8 @@ private theorem fullRead_observations_of_reached {α : Type} (ctx : ReadContext)
     exact ih (.ok value) rest (.storage address slot (.ok value) :: previous)
   | code digest next ih =>
     obtain ⟨value, answer, visible, rest⟩ := agreement
-    have provider : (mathematicalReadView ctx.consts model referenceRoot).getCode digest = .ok value := by
+    have provider :
+        (mathematicalReadView ctx.consts model referenceRoot).getCode digest = .ok value := by
       change (match model.code? ctx.consts digest with
         | some bytes => Except.ok bytes
         | none => Except.error (WitnessError.missing (.code digest))) = .ok value
@@ -890,8 +910,9 @@ private theorem fullRead_observations_of_reached {α : Type} (ctx : ReadContext)
 
 /-- The successful dependent read trace agrees with the full backend at any
 sound entry cache. The reached cache satisfies the existing soundness predicate. -/
-private theorem fullCachedRead_observations_of_reached {α : Type} (ctx : ReadContext) (parent : Hash32)
-    (codes : CodeDB) (root : RootProvider) (model : MathState) (referenceRoot : BlockDiff → Id (Except WitnessError Hash32))
+private theorem fullCachedRead_observations_of_reached {α : Type} (ctx : ReadContext)
+    (parent : Hash32) (codes : CodeDB) (root : RootProvider) (model : MathState)
+    (referenceRoot : BlockDiff → Id (Except WitnessError Hash32))
     (program : ReadProgram α)
     (cache : ProviderReadCache) (sound : ProviderReadCache.Sound ctx parent cache)
     (agreement : freshReachedReadsAgree ctx parent codes model program) :
@@ -899,12 +920,17 @@ private theorem fullCachedRead_observations_of_reached {α : Type} (ctx : ReadCo
     let reached := (runCached ctx parent codes root traced).run cache
     reached.1 = runFullReads (mathematicalReadView ctx.consts model referenceRoot) traced ∧
       ProviderReadCache.Sound ctx parent reached.2 := by
-  have observed := exactReadProgram ctx parent codes root (withReadObservations program) cache sound
-  have same := fullRead_observations_of_reached ctx parent codes model referenceRoot program agreement []
+  have observed :=
+    exactReadProgram ctx parent codes root (withReadObservations program) cache sound
+  have same :=
+    fullRead_observations_of_reached ctx parent codes model referenceRoot program agreement []
   exact ⟨observed.1.trans same.symm, observed.2⟩
 
-private theorem fullCachedRead_observations_of_success {α : Type} (ctx : ReadContext) (parent : Hash32)
-    (codes : CodeDB) (root : RootProvider) (model : MathState) (referenceRoot : BlockDiff → Id (Except WitnessError Hash32))
+/-- From a sound entry cache, success-only `ModelsLookups` and success of every reached read
+make the cached trace agree with the mathematical view and keep the reached cache sound. -/
+private theorem fullCachedRead_observations_of_success {α : Type} (ctx : ReadContext)
+    (parent : Hash32) (codes : CodeDB) (root : RootProvider) (model : MathState)
+    (referenceRoot : BlockDiff → Id (Except WitnessError Hash32))
     (program : ReadProgram α)
     (cache : ProviderReadCache) (sound : ProviderReadCache.Sound ctx parent cache)
     (agreement : ModelsLookups ctx.consts
@@ -914,8 +940,10 @@ private theorem fullCachedRead_observations_of_success {α : Type} (ctx : ReadCo
     let reached := (runCached ctx parent codes root traced).run cache
     reached.1 = runFullReads (mathematicalReadView ctx.consts model referenceRoot) traced ∧
       ProviderReadCache.Sound ctx parent reached.2 := by
-  exact fullCachedRead_observations_of_reached ctx parent codes root model referenceRoot program cache sound
-    (freshReachedReadsAgree_of_model ctx parent codes model referenceRoot program agreement complete)
+  exact fullCachedRead_observations_of_reached ctx parent codes root model referenceRoot program
+    cache sound
+    (freshReachedReadsAgree_of_model ctx parent codes model referenceRoot program agreement
+      complete)
 
 /-- The storage root that `cache` records for `address`, if any. -/
 private def recordedStorageRoot (cache : ProviderReadCache) (address : Address) :
