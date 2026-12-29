@@ -2042,7 +2042,10 @@ an outcome as input, makes no queries and selects no validation phase.
   and resource obligations remain open. DECISIONS §3 O2 governs a
   constructor if the proof fails.
 - [T] **L-internal** ([REVIEW §7](../REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks) G7): `∀ input, ∃ out, runStatelessGuestChecked input = .ok out`. Discharged from `EthVmRunner` fuel sufficiency plus the absence of any other `InternalError` source here. Consumers refine the public function through it: `runStatelessGuest input = out ↔ runStatelessGuestChecked input = .ok out`.
-- [R] **L-size**: `(runStatelessGuest input).size = 43`.
+- [R] **L-size**: `(runStatelessGuest input).size = 43`. For a supplied `Id`
+  payload callback, the private `runGuestCheckedThrough_id_size` proves this
+  size for every returned checked byte reply. The whole-guest equation remains
+  open.
 - [R] **L-decode-phase**: if `decodeAdmittedInput wire = .error e`, byte
   classification reports `decodeFailed e` and the guest returns
   `serializeStatelessOutput zeroSentinel` before any root or header action.
@@ -2211,13 +2214,13 @@ an outcome as input, makes no queries and selects no validation phase.
   input chain ID and Amsterdam schema ID. The validation flag records success
   or typed rejection. `runGuestCheckedThrough_sentinel_iff` characterizes the
   sentinel exactly by raw decoder failure for a state-backed caller. In `Id`,
-  `runGuestCheckedThrough_id_size` proves that every `.ok` byte reply is 43 bytes.
-  `runGuestCheckedThrough_id_sentinel_iff` equates the checked byte reply being
-  `.ok` of the complete sentinel with a raw decode error. For admitted wires,
-  a returned validation outcome has the Amsterdam schema, which distinguishes
-  its bytes from the sentinel. Both laws quantify over the supplied payload
-  callback. The traced empty-wire control checks the complete 43-byte sentinel
-  and observes no hash query or payload call.
+  `runGuestCheckedThrough_id_size` proves that every `.ok` byte reply is 43
+  bytes. `runGuestCheckedThrough_id_sentinel_iff` equates the checked byte
+  reply being `.ok` of the complete sentinel with a raw decode error. For
+  admitted wires, a returned validation outcome has the Amsterdam schema,
+  which distinguishes its bytes from the sentinel. Both laws quantify over the
+  supplied payload callback. The traced empty-wire control checks the
+  complete 43-byte sentinel and observes no hash query or payload call.
 - [R] **L-constants** (F20): the local R5 action supplies acquisition and
   preservation through witness preparation. Prove that the actual guest
   preserves one record through the witness backend, both payload-header
@@ -2328,11 +2331,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   validator, private phase equations and complete `Id` success law are
   supplied (§§3–4 and 7). The private classifier routes preparation outcomes and
   the supplied payload reply. Its checked byte projection preserves internal
-  diagnostics. Its `Id` byte replies satisfy the fixed-size and sentinel laws
-  in §7. Bind the actual payload action and expose the configured classifier
-  and byte entry. Successful R2 admission proves the header count and byte bounds
-  used at the R4 boundary (§7). The raw-value R3 interface, whole-guest `L-size`
-  and the O2 and O11 obligations remain open.
+  diagnostics. Its `Id` byte replies satisfy the fixed-size and sentinel
+  laws in §7. Bind the actual payload action and expose the configured
+  classifier and byte entry. Successful R2 admission proves the header count
+  and byte bounds used at the R4 boundary (§7). The raw-value R3 interface,
+  whole-guest `L-size` and the O2 and O11 obligations remain open.
 
 - **R5 witness preparation.** The private action binds actual R4, selects the
   parent and builds the context and witness databases with the acquired F20

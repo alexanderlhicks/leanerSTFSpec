@@ -1908,11 +1908,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   validator, private phase equations and complete `Id` success law are
   supplied (§§3–4 and 7). The private classifier routes preparation outcomes and
   the supplied payload reply. Its checked byte projection preserves internal
-  diagnostics. Its `Id` byte replies satisfy the fixed-size and sentinel laws
-  in §7. Bind the actual payload action and expose the configured classifier
-  and byte entry. Successful R2 admission proves the header count and byte bounds
-  used at the R4 boundary (§7). The raw-value R3 interface, whole-guest `L-size`
-  and the O2 and O11 obligations remain open.
+  diagnostics. Its `Id` byte replies satisfy the fixed-size and sentinel
+  laws in §7. Bind the actual payload action and expose the configured
+  classifier and byte entry. Successful R2 admission proves the header count
+  and byte bounds used at the R4 boundary (§7). The raw-value R3 interface,
+  whole-guest `L-size` and the O2 and O11 obligations remain open.
 
 - **R5 witness preparation.** The private action binds actual R4, selects the
   parent and builds the context and witness databases with the acquired F20
