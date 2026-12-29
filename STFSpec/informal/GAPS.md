@@ -1220,8 +1220,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Standalone CALL-family handlers supplied.** Sections 3, 4 and 7 own
   the local actions, private early-exit equations and bounded source controls.
   The private proof-aware actions retain the output window and erase to the
-  public handlers. The opcode fetch must carry this witness to the runner.
-  Whole source and trace refinement, nested execution, settlement, the
+  public handlers. EthVmRunner §7 supplies the four-byte certified
+  selection and retains the reached output-window proof. Whole source and
+  trace refinement, full runner integration, settlement, the
   composed gas and resource proofs, and the guest gates remain open.
 - **CALL-family resume supplied.** Sections 3, 4 and 7 own the operation,
   local laws and controls. The runner must still transport the reached
@@ -1522,7 +1523,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   same fetch proof for its reached storage read and warmth. The private fetch
   also covers GASPRICE, NUMBER, GASLIMIT, BASEFEE, BLOBBASEFEE, PC, GAS, MCOPY
   and KECCAK. It also covers SSTORE, MLOAD, MSTORE, MSTORE8, SELFDESTRUCT,
-  LOG0–LOG4 and EXTCODECOPY.
+  LOG0–LOG4, EXTCODECOPY and the four CALL-family opcodes.
   The SSTORE and SELFDESTRUCT producers restate private helpers of
   EthVmInstructions. From `STFSpec/Vm/Instructions/Sstore.lean` they restate
   `payCharges`, `readChargeWrite`, `sentryPrice`, `afterPops` and

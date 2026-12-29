@@ -510,4 +510,441 @@ private theorem quoteCode_initialFailure {m : Type → Type} [Monad m] (cfg : Vm
   rw [quoteCode, denied]
   rfl
 
+private abbrev CertifiedQuoteResult (opening : Frame) :=
+  Except ({reached : Frame // reached.gasMeter = opening.gasMeter} × ExceptionalHalt) CallCode
+
+private def finishCertifiedQuote {m : Type → Type} [Monad m] {opening : Frame} (frame : Frame)
+    (address : Address) (delegated : Bool) (extraCost : Nat) : VmM m (CertifiedQuoteResult opening) := do
+  let code ← readAccountCode address
+  pure (.ok ⟨address, delegated, code, frame.accessedAddresses, extraCost⟩)
+
+private def quoteCodeWithCoordinates {m : Type → Type} [Monad m] (cfg : VmConfig) (frame : Frame)
+    (recipient : Address) (memoryCost transferCost : Nat) : VmM m (CertifiedQuoteResult frame) :=
+  let extra := accountAccessPrice cfg frame recipient + transferCost
+  match checkGas frame.gasMeter (extra + memoryCost) with
+  | .error error => pure (.error (⟨frame, rfl⟩, error))
+  | .ok () => do
+    let warmed := warmAccount frame recipient
+    let code ← readAccountCode recipient
+    match getDelegatedCodeAddress (Bytes.ofByteArray code) with
+    | none => finishCertifiedQuote warmed recipient false extra
+    | some delegate =>
+      let delegatedExtra := extra + accountAccessPrice cfg warmed delegate
+      match checkGas warmed.gasMeter (delegatedExtra + memoryCost) with
+      | .error error => pure (.error (⟨warmed, by change (warmAccount frame recipient).gasMeter = frame.gasMeter; unfold warmAccount; split <;> rfl⟩, error))
+      | .ok () => finishCertifiedQuote (warmAccount warmed delegate) delegate true delegatedExtra
+
+private abbrev KeepsCallMeter (opening reached : GasMeter) : Prop :=
+  reached.stateGasBaseline = opening.stateGasBaseline ∧
+    reached.stateGasCommittedSpill = opening.stateGasCommittedSpill
+
+private theorem execCharge_keepsCallMeter (start reached : GasMeter) (price : Nat)
+    (charged : chargeGas start price = .ok reached) : KeepsCallMeter start reached := by
+  unfold chargeGas at charged
+  split at charged
+  · contradiction
+  · cases charged
+    exact ⟨rfl, rfl⟩
+
+private theorem stateCharge_keepsCallMeter (start reached : GasMeter) (price : Nat)
+    (charged : chargeStateGas start price = .ok reached) : KeepsCallMeter start reached := by
+  unfold chargeStateGas at charged
+  split at charged
+  · cases charged
+    exact ⟨rfl, rfl⟩
+  · split at charged
+    · cases charged
+      exact ⟨rfl, rfl⟩
+    · contradiction
+
+namespace Internal
+
+/-- The two settlement coordinates on a CALL-family continuation, halt or suspension. -/
+abbrev CallKeepsCoordinates {ctx : FrameCtx} (opening : GasMeter) : StepResult ctx → Prop
+  | .continue reached | .halt reached _ | .call reached _ _ _ => KeepsCallMeter opening reached.gasMeter
+  | .stop .. | .revert .. | .create .. => False
+
+end Internal
+
+open Internal (CallKeepsCoordinates)
+
+/-- The last stage receives both proofs for the reached CALL-family result. -/
+private abbrev FinishCertifiedCall (ctx : FrameCtx) (opening : GasMeter) (α : Type) :=
+  (result : StepResult ctx) → OutputWindowFits result → CallKeepsCoordinates opening result → α
+
+private theorem callKeepsCoordinates_trans {ctx : FrameCtx} {opening next : GasMeter}
+    (same : KeepsCallMeter opening next) (result : StepResult ctx)
+    (kept : CallKeepsCoordinates next result) : CallKeepsCoordinates opening result := by
+  cases result <;> first | exact ⟨kept.1.trans same.1, kept.2.trans same.2⟩ | exact False.elim kept
+
+private def FinishCertifiedCall.afterCharge {ctx : FrameCtx} {opening next : GasMeter} {α : Type}
+    (finish : FinishCertifiedCall ctx opening α) (same : KeepsCallMeter opening next) : FinishCertifiedCall ctx next α :=
+  fun result window kept ↦ finish result window (callKeepsCoordinates_trans same result kept)
+
+private theorem denyChild_keepsCallMeter (ctx : FrameCtx) (parent : Frame) (grant reservoir : Nat)
+    (charged : Bool) (room : parent.stack.size < STACK_DEPTH_LIMIT) :
+    CallKeepsCoordinates parent.gasMeter (denyChild ctx parent grant reservoir charged room) := by
+  cases charged <;> exact ⟨rfl, rfl⟩
+
+private def preflightWithCoordinates {α : Type} (ctx : FrameCtx) (parent : Frame) (finish : FinishCertifiedCall ctx parent.gasMeter α)
+    (operands : CallOperands)
+    (code : CallCode) (child : ChildCall) (grant reservoir : Nat) (charged insufficient : Bool)
+    (covered : operands.inputSize.toNat = 0 ∨
+      operands.inputOffset.toNat + operands.inputSize.toNat ≤ parent.memory.size)
+    (outputCovered : operands.outputSize.toNat = 0 ∨
+      operands.outputOffset.toNat + operands.outputSize.toNat ≤ parent.memory.size)
+    (room : parent.stack.size < STACK_DEPTH_LIMIT) : α :=
+  let suspended := { parent with returnData := Bytes.empty }
+  if admitted : ctx.depth < STACK_DEPTH_LIMIT ∧ insufficient = false then
+    let request : CallRequest :=
+      { gas := grant
+        stateGasReservoir := reservoir
+        value := child.value
+        caller := child.caller
+        to := child.recipient
+        codeAddress := code.address
+        shouldTransferValue := child.shouldTransferValue
+        isStatic := child.isStatic
+        disablePrecompiles := code.delegated
+        newAccountCharged := charged
+        callData := parent.memory.readBytes operands.inputOffset.toNat operands.inputSize.toNat covered
+        code := Bytes.ofByteArray code.bytes
+        outOffset := operands.outputOffset
+        outSize := operands.outputSize }
+    let result : StepResult ctx := .call suspended request admitted.1 room
+    finish result outputCovered ⟨rfl, rfl⟩
+  else
+    finish (denyChild ctx suspended grant reservoir charged room) trivial
+      (denyChild_keepsCallMeter ctx suspended grant reservoir charged room)
+
+private def forwardCallWithCoordinates {m : Type → Type} [Monad m] {α : Type}
+    (ctx : FrameCtx) (parent : Frame) (finish : FinishCertifiedCall ctx parent.gasMeter α)
+    (operands : CallOperands) (memory : CallMemory parent.memory operands) (code : CallCode)
+    (charged : Bool) (room : parent.stack.size < STACK_DEPTH_LIMIT) : VmM m α := do
+  let grant := calculateMessageCallGas ctx.config operands.value operands.requestedGas.toNat
+    parent.gasMeter.gasLeft 0 0 ctx.config.costs.callStipend
+  match paid : chargeGas parent.gasMeter grant.cost with
+  | .error error => pure (finish (.halt parent error) trivial ⟨rfl, rfl⟩)
+  | .ok forwarded =>
+    let reservoir := (drainStateGasReservoir forwarded).1
+    let drained := (drainStateGasReservoir forwarded).2
+    let expanded := parent.memory.expand memory.extent.expandBy memory.aligned
+    let sender ← liftState (getAccount ctx.currentTarget)
+    pure (preflightWithCoordinates ctx { parent with gasMeter := drained, memory := expanded }
+      (finish.afterCharge (execCharge_keepsCallMeter parent.gasMeter forwarded grant.cost paid)) operands
+      code ⟨operands.value, ctx.currentTarget, operands.target, true, false⟩ grant.subCall
+      reservoir charged (decide (sender.balance.toNat < operands.value.toNat))
+      (expandedInputCovered memory) (expandedOutputCovered memory) room)
+
+private def payCallWithCoordinates {m : Type → Type} [Monad m] {α : Type}
+    (ctx : FrameCtx) (parent : Frame) (finish : FinishCertifiedCall ctx parent.gasMeter α)
+    (operands : CallOperands) (memory : CallMemory parent.memory operands) (code : CallCode)
+    (room : parent.stack.size < STACK_DEPTH_LIMIT) : VmM m α := do
+  let warmed := { parent with accessedAddresses := code.accessedAddresses }
+  match execution : chargeGas parent.gasMeter (code.extraCost + memory.extent.cost) with
+  | .error error => pure (finish (.halt warmed error) trivial ⟨rfl, rfl⟩)
+  | .ok executionMeter =>
+    let charged ← if operands.value = U256.zero then pure false else do
+      let alive ← liftState (isAccountAlive operands.target)
+      pure (!alive)
+    let paid := if charged then chargeStateGas executionMeter ctx.config.stateCosts.newAccount
+      else .ok executionMeter
+    let afterExecution := finish.afterCharge (execCharge_keepsCallMeter _ _ _ execution)
+    match stateCharge : paid with
+    | .error error =>
+      pure (afterExecution (.halt { warmed with gasMeter := executionMeter } error) trivial ⟨rfl, rfl⟩)
+    | .ok meter =>
+      have kept : KeepsCallMeter executionMeter meter := by
+        unfold paid at stateCharge
+        split at stateCharge
+        · exact stateCharge_keepsCallMeter _ _ _ stateCharge
+        · cases stateCharge
+          exact ⟨rfl, rfl⟩
+      forwardCallWithCoordinates ctx { warmed with gasMeter := meter } (afterExecution.afterCharge kept)
+        operands memory code charged room
+
+private def callAfterPopWithCoordinates {m : Type → Type} [Monad m] {α : Type}
+    (ctx : FrameCtx) (frame : Frame) (finish : FinishCertifiedCall ctx frame.gasMeter α)
+    (operands : CallOperands) (room : frame.stack.size < STACK_DEPTH_LIMIT) :
+    VmM m α := do
+  let memory := quoteMemory ctx.config frame.memory operands
+  let transfer := if operands.value = U256.zero then ctx.config.costs.zero else ctx.config.costs.callValue
+  match ← quoteCodeWithCoordinates ctx.config frame operands.target memory.extent.cost transfer with
+  | .error (halted, error) => pure (finish (.halt halted.val error) trivial (by change KeepsCallMeter _ halted.val.gasMeter; rw [halted.property]; exact ⟨rfl, rfl⟩))
+  | .ok code => payCallWithCoordinates ctx frame finish operands memory code room
+
+/-- Pop seven operands and run CALL through its first exit or child request. Then pass the
+step result and its output-window proof to `finish`. -/
+private def callActionWithCoordinates {m : Type → Type} [Monad m] {α : Type}
+    (ctx : FrameCtx) (frame : Frame) (finish : FinishCertifiedCall ctx frame.gasMeter α) : VmM m α :=
+  match popCallOperands frame.stack with
+  | .error (stack, error) => pure (finish (.halt { frame with stack } error) trivial ⟨rfl, rfl⟩)
+  | .ok (operands, remaining) =>
+    let popped := { frame with stack := remaining.val }
+    if ctx.isStatic && decide (operands.value ≠ U256.zero) then
+      pure (finish (.halt popped .writeInStaticContext) trivial ⟨rfl, rfl⟩)
+    else callAfterPopWithCoordinates ctx popped finish operands remaining.property
+
+private def linkedAfterPopWithCoordinates {m : Type → Type} [Monad m] {α : Type} (kind : LinkedCall)
+    (ctx : FrameCtx) (parent : Frame) (finish : FinishCertifiedCall ctx parent.gasMeter α) (operands : CallOperands)
+    (room : parent.stack.size < STACK_DEPTH_LIMIT) : VmM m α := do
+  let cfg := ctx.config
+  let memory := quoteMemory cfg parent.memory operands
+  let transfer := match kind with
+    | .callcode => if operands.value = U256.zero then cfg.costs.zero else cfg.costs.callValue
+    | .delegatecall | .staticcall => 0
+  match ← quoteCodeWithCoordinates cfg parent operands.target memory.extent.cost transfer with
+  | .error (halted, fault) => pure (finish (.halt halted.val fault) trivial (by change KeepsCallMeter _ halted.val.gasMeter; rw [halted.property]; exact ⟨rfl, rfl⟩))
+  | .ok code =>
+    let warmed := { parent with accessedAddresses := code.accessedAddresses }
+    let grant := calculateMessageCallGas cfg operands.value operands.requestedGas.toNat
+      parent.gasMeter.gasLeft memory.extent.cost code.extraCost cfg.costs.callStipend
+    match charged : chargeGas parent.gasMeter (grant.cost + memory.extent.cost) with
+    | .error fault => pure (finish (.halt warmed fault) trivial ⟨rfl, rfl⟩)
+    | .ok paid =>
+      let reservoir := (drainStateGasReservoir paid).1
+      let drained := (drainStateGasReservoir paid).2
+      let expanded := parent.memory.expand memory.extent.expandBy memory.aligned
+      let dispatch (insufficient : Bool) :=
+        preflightWithCoordinates ctx { warmed with gasMeter := drained, memory := expanded }
+          (finish.afterCharge (execCharge_keepsCallMeter parent.gasMeter paid _ charged)) operands code
+          (kind.child ctx operands) grant.subCall reservoir false insufficient
+          (expandedInputCovered memory) (expandedOutputCovered memory) room
+      match kind with
+      | .callcode => do
+        let sender ← liftState (getAccount ctx.currentTarget)
+        pure (dispatch (decide (sender.balance.toNat < operands.value.toNat)))
+      | .delegatecall | .staticcall => pure (dispatch false)
+
+/-- Pop the operands of the selected linked opcode and run it through its first exit or child
+request. Then pass the step result and its output-window proof to `finish`. -/
+private def linkedActionWithCoordinates {m : Type → Type} [Monad m] {α : Type} (kind : LinkedCall)
+    (ctx : FrameCtx) (frame : Frame) (finish : FinishCertifiedCall ctx frame.gasMeter α) : VmM m α :=
+  match kind.pop frame.stack with
+  | .error (stack, fault) => pure (finish (.halt { frame with stack } fault) trivial ⟨rfl, rfl⟩)
+  | .ok (operands, remaining) =>
+    linkedAfterPopWithCoordinates kind ctx { frame with stack := remaining.val } finish operands
+      remaining.property
+
+private def eraseCertifiedQuote {frame : Frame} : CertifiedQuoteResult frame → CallCodeResult
+  | .error (certified, failure) => .error (certified.val, failure)
+  | .ok code => .ok code
+
+private theorem finishCertifiedQuote_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (opening warmed : Frame) (address : Address) (delegated : Bool) (price : Nat) :
+    eraseCertifiedQuote <$> finishCertifiedQuote (m := m) (opening := opening) warmed address delegated price =
+      finishCode warmed address delegated price := by
+  simp only [finishCertifiedQuote, finishCode, map_bind, map_pure, eraseCertifiedQuote]
+
+private theorem quoteCodeWithCoordinates_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (cfg : VmConfig) (frame : Frame) (address : Address) (memory transfer : Nat) :
+    eraseCertifiedQuote <$> quoteCodeWithCoordinates (m := m) cfg frame address memory transfer =
+      quoteCode cfg frame address memory transfer := by
+  simp only [quoteCodeWithCoordinates, quoteCode]
+  split
+  · simp only [map_pure, eraseCertifiedQuote]
+  · simp only [map_bind]
+    congr 1
+    funext code
+    split
+    · apply finishCertifiedQuote_erases
+    · split
+      · simp only [map_pure, eraseCertifiedQuote]
+      · apply finishCertifiedQuote_erases
+
+private theorem preflightWithCoordinates_erases {α : Type} {ctx : FrameCtx}
+    (project : α → StepResult ctx) (parent : Frame) (finish : FinishCertifiedCall ctx parent.gasMeter α)
+    (erases : ∀ result window kept, project (finish result window kept) = result)
+    (operands : CallOperands) (code : CallCode) (child : ChildCall)
+    (grant reservoir : Nat) (charged insufficient : Bool)
+    (inputCovered : operands.inputSize.toNat = 0 ∨
+      operands.inputOffset.toNat + operands.inputSize.toNat ≤ parent.memory.size)
+    (outputCovered : operands.outputSize.toNat = 0 ∨
+      operands.outputOffset.toNat + operands.outputSize.toNat ≤ parent.memory.size)
+    (room : parent.stack.size < STACK_DEPTH_LIMIT) :
+    project (preflightWithCoordinates ctx parent finish operands code child grant reservoir charged insufficient
+      inputCovered outputCovered room) =
+    preflight ctx resultOnly parent operands code child grant reservoir charged insufficient
+      inputCovered outputCovered room := by
+  simp only [preflightWithCoordinates, preflight]
+  split <;> exact erases _ _ _
+
+private theorem forwardCallWithCoordinates_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    {α : Type} {ctx : FrameCtx} (project : α → StepResult ctx) (parent : Frame)
+    (finish : FinishCertifiedCall ctx parent.gasMeter α)
+    (erases : ∀ result window kept, project (finish result window kept) = result)
+    (operands : CallOperands) (memory : CallMemory parent.memory operands) (code : CallCode)
+    (charged : Bool) (room : parent.stack.size < STACK_DEPTH_LIMIT) :
+    project <$> forwardCallWithCoordinates (m := m) ctx parent finish operands memory code charged room =
+      forwardCall ctx resultOnly parent operands memory code charged room := by
+  simp only [forwardCallWithCoordinates, forwardCall]
+  split <;> rename_i _ paid
+  · simp only [paid, map_pure, erases, resultOnly]
+  · simp only [paid, map_bind, map_pure]
+    congr 1
+    funext sender
+    apply congrArg pure
+    apply preflightWithCoordinates_erases
+    intro result window kept
+    exact erases result window _
+
+private theorem payCallWithCoordinates_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    {α : Type} {ctx : FrameCtx} (project : α → StepResult ctx) (parent : Frame)
+    (finish : FinishCertifiedCall ctx parent.gasMeter α)
+    (erases : ∀ result window kept, project (finish result window kept) = result)
+    (operands : CallOperands) (memory : CallMemory parent.memory operands) (code : CallCode)
+    (room : parent.stack.size < STACK_DEPTH_LIMIT) :
+    project <$> payCallWithCoordinates (m := m) ctx parent finish operands memory code room =
+      payCall ctx resultOnly parent operands memory code room := by
+  simp only [payCallWithCoordinates, payCall]
+  split <;> rename_i _ paid
+  · simp only [paid, map_pure, erases, resultOnly]
+  · conv =>
+      rhs
+      rw [paid]
+    by_cases zero : operands.value = U256.zero
+    · simp only [zero, ite_true, pure_bind]
+      apply forwardCallWithCoordinates_erases
+      intro result window kept
+      exact erases result window _
+    · simp only [zero, ite_false, map_bind]
+      congr 1
+      funext alive
+      simp only [pure_bind]
+      split <;> rename_i _ stateCharge
+      · simp only [stateCharge, map_pure, FinishCertifiedCall.afterCharge, erases, resultOnly]
+      · conv =>
+          rhs
+          rw [stateCharge]
+        apply forwardCallWithCoordinates_erases
+        intro result window kept
+        exact erases result window _
+
+private theorem callAfterPopWithCoordinates_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    {α : Type} {ctx : FrameCtx} (project : α → StepResult ctx) (parent : Frame)
+    (finish : FinishCertifiedCall ctx parent.gasMeter α)
+    (erases : ∀ result window kept, project (finish result window kept) = result)
+    (operands : CallOperands) (room : parent.stack.size < STACK_DEPTH_LIMIT) :
+    project <$> callAfterPopWithCoordinates (m := m) ctx parent finish operands room =
+      callAfterPop ctx resultOnly parent operands room := by
+  simp only [callAfterPopWithCoordinates, callAfterPop]
+  rw [← quoteCodeWithCoordinates_erases]
+  simp only [map_bind, bind_map_left]
+  congr 1
+  funext quoted
+  rcases quoted with ⟨error, fault⟩ | code
+  · simp only [eraseCertifiedQuote, map_pure, resultOnly, erases]
+  · exact payCallWithCoordinates_erases (m := m) project parent finish erases operands _ code room
+
+private theorem callActionWithCoordinates_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    {α : Type} {ctx : FrameCtx} (project : α → StepResult ctx) (opening : Frame)
+    (finish : FinishCertifiedCall ctx opening.gasMeter α)
+    (erases : ∀ result window kept, project (finish result window kept) = result) :
+    project <$> callActionWithCoordinates (m := m) ctx opening finish = call ctx opening := by
+  simp only [callActionWithCoordinates, call, callAction]
+  split
+  · simp only [map_pure, erases, resultOnly]
+  · split
+    · simp only [map_pure, erases, resultOnly]
+    · apply callAfterPopWithCoordinates_erases
+      exact erases
+
+private theorem linkedAfterPopWithCoordinates_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    {α : Type} {ctx : FrameCtx} (project : α → StepResult ctx) (kind : LinkedCall) (parent : Frame)
+    (finish : FinishCertifiedCall ctx parent.gasMeter α)
+    (erases : ∀ result window kept, project (finish result window kept) = result)
+    (operands : CallOperands) (room : parent.stack.size < STACK_DEPTH_LIMIT) :
+    project <$> linkedAfterPopWithCoordinates (m := m) kind ctx parent finish operands room =
+      linkedAfterPop kind ctx resultOnly parent operands room := by
+  simp only [linkedAfterPopWithCoordinates, linkedAfterPop]
+  rw [← quoteCodeWithCoordinates_erases]
+  simp only [map_bind, bind_map_left]
+  congr 1
+  funext quoted
+  rcases quoted with ⟨error, fault⟩ | code
+  · simp only [eraseCertifiedQuote, map_pure, erases, resultOnly]
+  · dsimp only [eraseCertifiedQuote]
+    split <;> rename_i _ paid
+    · simp only [paid, map_pure, erases, resultOnly]
+    · conv =>
+        rhs
+        rw [paid]
+      cases kind
+      · simp only [map_bind, map_pure]
+        congr 1
+        funext sender
+        apply congrArg pure
+        apply preflightWithCoordinates_erases
+        intro result window kept
+        exact erases result window _
+      · rw [map_pure]
+        apply congrArg pure
+        apply preflightWithCoordinates_erases
+        intro result window kept
+        exact erases result window _
+      · rw [map_pure]
+        apply congrArg pure
+        apply preflightWithCoordinates_erases
+        intro result window kept
+        exact erases result window _
+
+private theorem linkedActionWithCoordinates_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    {α : Type} {ctx : FrameCtx} (project : α → StepResult ctx) (kind : LinkedCall) (opening : Frame)
+    (finish : FinishCertifiedCall ctx opening.gasMeter α)
+    (erases : ∀ result window kept, project (finish result window kept) = result) :
+    project <$> linkedActionWithCoordinates (m := m) kind ctx opening finish =
+      linkedAction kind ctx resultOnly opening := by
+  simp only [linkedActionWithCoordinates, linkedAction]
+  split
+  · simp only [map_pure, erases, resultOnly]
+  · apply linkedAfterPopWithCoordinates_erases
+    exact erases
+
+namespace Internal
+
+/-- The selected CALL-family opcode with its child window and settlement proofs. -/
+inductive CallSelection where
+  | call | callcode | delegatecall | staticcall
+
+/-- The reached CALL-family result, with both facts needed at a scheduler suspension. -/
+abbrev CertifiedCall (ctx : FrameCtx) (opening : GasMeter) :=
+  {result : StepResult ctx // CallKeepsCoordinates opening result ∧
+    (match result with
+     | .call parent request _ _ => ∀ output : Bytes,
+         let copied := min request.outSize.toNat output.size
+         copied = 0 ∨ request.outOffset.toNat + copied ≤ parent.memory.size
+     | _ => True)}
+
+private def returnCertified {ctx : FrameCtx} {opening : GasMeter} :
+    FinishCertifiedCall ctx opening (CertifiedCall ctx opening) := fun result window kept ↦
+  ⟨result, kept, by cases result <;> first | exact fun output ↦ copiedWindowFits _ _ output window | trivial⟩
+
+/-- Run the selected reached action and retain both proofs alongside its raw result. -/
+def callWithCoordinates {m : Type → Type} [Monad m] (selection : CallSelection)
+    (ctx : FrameCtx) (frame : Frame) : VmM m (CertifiedCall ctx frame.gasMeter) :=
+  match selection with
+  | .call => callActionWithCoordinates ctx frame returnCertified
+  | .callcode => linkedActionWithCoordinates .callcode ctx frame returnCertified
+  | .delegatecall => linkedActionWithCoordinates .delegatecall ctx frame returnCertified
+  | .staticcall => linkedActionWithCoordinates .staticcall ctx frame returnCertified
+
+/-- Select the corresponding raw handler. -/
+def CallSelection.handler {m : Type → Type} [Monad m] : CallSelection → Handler m
+  | .call => STFSpec.Vm.Instructions.call
+  | .callcode => STFSpec.Vm.Instructions.callcode
+  | .delegatecall => STFSpec.Vm.Instructions.delegatecall
+  | .staticcall => STFSpec.Vm.Instructions.staticcall
+
+/-- Erasure preserves the entire selected handler action. -/
+theorem callWithCoordinates_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    (selection : CallSelection) (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> callWithCoordinates (m := m) selection ctx opening = selection.handler ctx opening := by
+  cases selection
+  · exact callActionWithCoordinates_erases Subtype.val opening returnCertified (fun _ _ _ ↦ rfl)
+  · exact linkedActionWithCoordinates_erases Subtype.val .callcode opening returnCertified (fun _ _ _ ↦ rfl)
+  · exact linkedActionWithCoordinates_erases Subtype.val .delegatecall opening returnCertified (fun _ _ _ ↦ rfl)
+  · exact linkedActionWithCoordinates_erases Subtype.val .staticcall opening returnCertified (fun _ _ _ ↦ rfl)
+
+end Internal
+
 end STFSpec.Vm.Instructions

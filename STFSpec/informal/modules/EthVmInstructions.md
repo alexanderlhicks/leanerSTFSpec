@@ -2587,8 +2587,10 @@ The private `callAction_erases` and `linkedAction_erases` laws compare
 complete actions under `LawfulMonad`. Mapping away the witness gives
 the same public result, outer fault, provider effects and reached world
 for CALL and the three linked opcodes. Both projections use the same
-charges, reads and preflight. Preserving this proof through the actual
-opcode fetch and consuming it at resume remain open.
+charges, reads and preflight. The private EthVmRunner §7 fetch retains
+the opening settlement coordinates and supplies the output-window proof
+for the actual suspension. The `callWithCoordinates_erases` law
+compares that complete action with the selected standalone handler.
 
 **Supplied TSTORE contract.** The handler uses `Monad m` alone. A static
 halt retains the original frame and world. The first underflow retains
@@ -4859,8 +4861,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Standalone CALL-family handlers supplied.** Sections 3, 4 and 7 own
   the local actions, private early-exit equations and bounded source controls.
   The private proof-aware actions retain the output window and erase to the
-  public handlers. The opcode fetch must carry this witness to the runner.
-  Whole source and trace refinement, nested execution, settlement, the
+  public handlers. EthVmRunner §7 supplies the four-byte certified
+  selection and retains the reached output-window proof. Whole source and
+  trace refinement, full runner integration, settlement, the
   composed gas and resource proofs, and the guest gates remain open.
 - **CALL-family resume supplied.** Sections 3, 4 and 7 own the operation,
   local laws and controls. The runner must still transport the reached
