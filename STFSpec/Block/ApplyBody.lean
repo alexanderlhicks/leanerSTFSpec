@@ -31,6 +31,7 @@ import STFSpec.Vm.Core.TransactionGasSettlement
 import STFSpec.Vm.Core.World
 import STFSpec.Vm.Instructions.DelegationDesignator
 import STFSpec.Vm.Runner.Output
+import STFSpec.Vm.Runner.RecoverAuthority
 
 /-!
 # Apply an Amsterdam block body
@@ -1288,6 +1289,95 @@ private theorem finalBodyIndex_exact (count : Nat) (fits : count + 1 < 2 ^ 32) :
     (U32.ofNat (count + 1)).toNat = count + 1 :=
   U32.toNat_ofNat_of_lt fits
 
+private def senderScalars : Transaction → U256 × U256
+  | .legacy tx => (tx.r, tx.s)
+  | .accessList tx => (tx.r, tx.s)
+  | .feeMarket tx => (tx.r, tx.s)
+  | .blob tx => (tx.r, tx.s)
+  | .setCode tx => (tx.r, tx.s)
+
+private def typedSenderSigning {m : Type → Type} (parity : U256)
+    (signing : Unit → m Hash32) : Option (Bool × m Hash32) :=
+  if parity.toNat == 0 then some (false, signing ())
+  else if parity.toNat == 1 then some (true, signing ())
+  else none
+
+private def selectAdmittedSigning {m : Type → Type} [Monad m] [STFSpec.Hash.KeccakQuery m]
+    (expected : U64) (index : Nat) (tx : Transaction)
+    (_chain : admitTransactionChainId expected index tx = .ok ()) : Option (Bool × m Hash32) :=
+  match tx with
+  | .legacy legacy =>
+    let v := legacy.v.toNat
+    if v == 27 || v == 28 then some (v - 27 == 1, signingHashPre155 legacy)
+    else some ((v - 35) &&& 1 == 1, signingHash155 legacy expected)
+  | .accessList tx => typedSenderSigning tx.yParity (fun () => signingHash2930 tx)
+  | .feeMarket tx => typedSenderSigning tx.yParity (fun () => signingHash1559 tx)
+  | .blob tx => typedSenderSigning tx.yParity (fun () => signingHash4844 tx)
+  | .setCode tx => typedSenderSigning tx.yParity (fun () => signingHash7702 tx)
+
+/-- Admission identifies the legacy signing chain for a protected signature. -/
+private theorem admittedProtectedLegacyChain (expected : U64) (index : Nat) (tx : LegacyTransaction)
+    (not27 : tx.v.toNat ≠ 27) (not28 : tx.v.toNat ≠ 28)
+    (admitted : admitTransactionChainId expected index (.legacy tx) = .ok ()) :
+    35 ≤ tx.v.toNat ∧ expected.toNat = (tx.v.toNat - 35) / 2 := by
+  have flag : (tx.v.toNat == 27 || tx.v.toNat == 28) = false := by simp [not27, not28]
+  have width : 35 ≤ tx.v.toNat := by
+    apply Nat.le_of_not_gt
+    intro short
+    simp [admitTransactionChainId, transactionChainIdAt, flag, short, Bind.bind, Except.bind] at admitted
+  have notShort := Nat.not_lt_of_ge width
+  unfold admitTransactionChainId transactionChainIdAt at admitted
+  simp only [flag, Bool.false_eq_true, ite_false, notShort] at admitted
+  cases converted : U64.ofNat? ((tx.v.toNat - 35) >>> 1) with
+  | none =>
+    rw [converted] at admitted
+    cases admitted
+  | some actual =>
+    rw [converted] at admitted
+    by_cases same : actual = expected
+    · subst actual
+      have selected := ((U64.ofNat?_eq_some_iff _ _).mp converted).2
+      exact ⟨width, by simpa [Nat.shiftRight_eq_div_pow] using selected⟩
+    · simp [Bind.bind, Except.bind, same] at admitted
+
+/-- Recover the sender on the chain-ID domain admitted by the block entry.
+EELS `src/ethereum/forks/amsterdam/transactions.py:878–939` at the pin. -/
+private def recoverAdmittedSender {m : Type → Type} [Monad m] [STFSpec.Hash.KeccakQuery m]
+    (expected : U64) (index : Nat) (tx : Transaction)
+    (chain : admitTransactionChainId expected index tx = .ok ()) : m (Except BlockError Address) := do
+  let (r, s) := senderScalars tx
+  let rejected := BlockError.invalidTransaction index .invalidSignature
+  if r.toNat = 0 ∨ STFSpec.Field.Secp256k1.n ≤ r.toNat then return .error rejected
+  if s.toNat = 0 ∨ STFSpec.Field.Secp256k1.n / 2 < s.toNat then return .error rejected
+  match selectAdmittedSigning (m := m) expected index tx chain with
+  | none => pure (.error rejected)
+  | some (odd, signing) =>
+    let digest ← signing
+    match STFSpec.Curve.Secp256k1.recover r s odd digest with
+    | .error _ => pure (.error rejected)
+    | .ok key =>
+      let hashed ← STFSpec.Hash.KeccakQuery.keccak key.toBytes.toByteArray
+      pure (.ok (Address.ofNat hashed.toNat))
+
+private theorem recoverAdmittedSender_eq {m : Type → Type} [Monad m] [STFSpec.Hash.KeccakQuery m]
+    (expected : U64) (index : Nat) (tx : Transaction)
+    (chain : admitTransactionChainId expected index tx = .ok ()) :
+    recoverAdmittedSender (m := m) expected index tx chain =
+      (let (r, s) := senderScalars tx
+      let rejected := BlockError.invalidTransaction index .invalidSignature
+      if r.toNat = 0 ∨ STFSpec.Field.Secp256k1.n ≤ r.toNat then pure (.error rejected)
+      else if s.toNat = 0 ∨ STFSpec.Field.Secp256k1.n / 2 < s.toNat then pure (.error rejected)
+      else
+        match selectAdmittedSigning (m := m) expected index tx chain with
+        | none => pure (.error rejected)
+        | some (odd, signing) => do
+          let digest ← signing
+          match STFSpec.Curve.Secp256k1.recover r s odd digest with
+          | .error _ => pure (.error rejected)
+          | .ok key =>
+            let hashed ← STFSpec.Hash.KeccakQuery.keccak key.toBytes.toByteArray
+            pure (.ok (Address.ofNat hashed.toNat))) := rfl
+
 /-- The sender and intrinsic cost of an admitted static transaction. -/
 private structure AcceptedIntrinsic {m : Type → Type} [Monad m] (cfg : BlockConfig m)
     (tx : Transaction) where
@@ -2018,13 +2108,12 @@ private def checkAdmittedTransaction {m : Type → Type} [Monad m] [KeccakQuery 
       buildAdmittedTransactionEnvironment cfg tx index effective admitted payer
     pure (.ok (environment, paid, reached))
 
-/-- The receipt-indexed continuation supplies its reached output and tracker. -/
+/-- Recover the admitted sender for the receipt-indexed continuation.
+EELS `src/ethereum/forks/amsterdam/fork.py:538–546` at the pin. -/
 private def checkRegisteredTransaction {m : Type → Type} [Monad m] [KeccakQuery m]
     (cfg : BlockConfig m) (blobMaximum : U64) (env : BlockEnvironment) (tx : Transaction)
     (index : Nat) (registered : IndexedReceipt m (index + 1))
     (chain : admitTransactionChainId env.chainId index tx = .ok ())
-    (recover : (candidate : Transaction) →
-      admitTransactionChainId env.chainId index candidate = .ok () → m (Except BlockError Address))
     (width : BlobRequestFits cfg tx)
     (executionFits : registered.val.val.1.blockGasUsed ≤ env.blockGasLimit)
     (stateFits : registered.val.val.1.blockStateGasUsed ≤ env.blockGasLimit)
@@ -2032,7 +2121,7 @@ private def checkRegisteredTransaction {m : Type → Type} [Monad m] [KeccakQuer
     (ready : BlobFeeReady cfg.gas tx) :
     m (Except BlockError (TransactionEnvironment × AddrSet × TxState m)) :=
   checkAdmittedTransaction cfg blobMaximum env registered.val.val.1 tx index registered.val.val.2.1
-    chain recover width executionFits stateFits blobFits ready
+    chain (recoverAdmittedSender env.chainId index) width executionFits stateFits blobFits ready
 
 /-- An admission rejection cannot reach the environment hash actions. -/
 private theorem checkAdmittedTransaction_rejected {m : Type → Type} [Monad m] [LawfulMonad m]

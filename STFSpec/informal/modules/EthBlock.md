@@ -2,7 +2,7 @@
 
 *Status: informal specification, draft.
 Raw receipts and headers with their forward RLP models are supplied, along with receipt envelope variants, withdrawals and parameter records.
-The nominal header and block error carriers, Block error adapters and F14 alias are supplied.
+The nominal header and block error carriers, Block error adapters and F14 alias are supplied. Registered sender recovery is supplied on the admitted chain-ID domain.
 Withdrawal has a certified SSZ dictionary, forward RLP model and named trie byte dictionary.
 Block access list records have forward RLP models and a typed hash. The BAL builder initializer, index update, raw table mutations, standalone updater and materialization are supplied.
 The raw block output, accumulator, raw block chain, recent hash helper and raw chain context are supplied. The transaction access entry, five decoded transaction records and two transaction sums are supplied.
@@ -51,7 +51,7 @@ Each requirement has an identifier (R-…) so that tests and proofs can cite it.
   - Legacy `v ∈ {27, 28}` uses `signingHashPre155 tx` and parity `v − 27`.
   - Other legacy values enter the protected branch. EELS asserts `v ≥ 35`, then computes `c := U64((v − 35) >> 1)` and parity `(v − 35) & 1` from the transaction's `v`. It uses `signingHash155 tx c`. R-PT admits the chain ID before block execution reaches this branch. Direct calls outside that domain are covered by §10.
   - Typed transactions require `yParity ∈ {0, 1}` before computing the transaction type's signing hash (R-HASH). Other parity values raise `invalidSignature`.
-- **R-SENDER.** After R-SIG, recover the unprefixed 64-byte `x ‖ y` key. The source maps a failed curve-coordinate check or the recovery binding's `ValueError` to `InvalidSignatureError`. On success return `keccak(publicKey)[12:32]` through `KeccakQuery` (D5). The curve adapter and error refinement remain open (§10). EELS `crypto/elliptic_curve.py:26–76` and `transactions.py:939` [V at `59c1473d`].
+- **R-SENDER.** After R-SIG, recover the unprefixed 64-byte `x ‖ y` key. The source maps a failed curve-coordinate check or the recovery binding's `ValueError` to `InvalidSignatureError`. On success return `keccak(publicKey)[12:32]` through `KeccakQuery` (D5). The registered worker supplies the indexed error refinement on the admitted chain-ID domain. Section 10 records the open direct-call domain. EELS `crypto/elliptic_curve.py:26–76` and `transactions.py:939` [V at `59c1473d`].
 - **R-CHAINID.** `chainId tx` reads the transaction chain ID for the separate admission step R-PT 3. For legacy, `v ∈ {27, 28}` gives `none`. For other `v < 35`, the source raises `InvalidSignatureError("bad v")`. For `v ≥ 35`, it returns `U64((v − 35) >> 1)` and raises `OverflowError` if the quotient is at least 2⁶⁴ ([V at `59c1473d`], from the checked `U64` constructor). The spec names this `BlockError.arith .chainIdOverflow`. Typed transactions return `some tx.chainId`. EELS `transactions.py:860–875`.
 
 ### 2.3 Intrinsic gas (R-IG, `calculate_intrinsic_cost`, `transactions.py:687–796`)
@@ -135,7 +135,7 @@ Section 7 specifies the complete result and the successful bounds.
 
 ### 2.5 Inclusion checks (R-CT, `check_transaction`, `fork.py:481–625`), in order
 
-1. Obtain the sender from `recoverSender tx` (R-SIG and R-SENDER, `fork.py:538`). On the block path, R-PT has already admitted the transaction's chain ID.
+1. Obtain the sender (R-SIG and R-SENDER, `fork.py:538`). The private registered entry uses `recoverAdmittedSender` with the chain-ID equation from R-PT.
 2. Call `validateTransaction cfg tx sender` with the selected configuration.
 3. A fresh `TxState` over the block state (`EthState`).
 4. Compute the requested blob gas with the checked U64 calculation in
@@ -407,7 +407,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/transactions.py::calculate_max_gas_fee` | 840–847 | `calculateMaxGasFee : Transaction → Nat → Nat` | **Discharged.** Accept every raw decoded variant and supplied natural execution gas limit. Return the exact limit times the selected cap, with no state effects or failure. Private whole-result equations and complete pinned comparisons are in §§4 and 7. R-CT passes the stored gas as the limit at `fork.py:551`. |
 | `forks/amsterdam/transactions.py::check_nonce` | 850–857 | `checkNonce : Transaction → Nat → Except TxError Unit` | **Discharged.** Pure comparison on every raw transaction and supplied sender nonce. The exact ordered results are in §7 and the private equations and source comparisons in §4. R-CT passes the sender account nonce after fee checks at `fork.py:567`. |
 | `forks/amsterdam/transactions.py::chain_id` | 860–875 | Private `transactionChainIdAt` in `STFSpec/Block/ApplyBody.lean` | The reached R-PT reader includes the checked U64 conversion and indexed extraction error. The standalone `chainId` remains open. |
-| `forks/amsterdam/transactions.py::recover_sender` | 878 | `recoverSender` | Unimplemented. Transaction-only input for R-SIG and R-SENDER |
+| `forks/amsterdam/transactions.py::recover_sender` | 878–939 | Private `recoverAdmittedSender` in `STFSpec/Block/ApplyBody.lean` | Checks scalars and parity in source order. The registered continuation uses the admitted chain and the actual index. The transaction-only `recoverSender` domain remains open (§10). |
 | `forks/amsterdam/transactions.py::signing_hash_pre155` | 942–963 | `signingHashPre155` | Supplied R-HASH. See §§4 and 7. |
 | `forks/amsterdam/transactions.py::signing_hash_155` | 966–989 | `signingHash155` | Supplied R-HASH. See §§4 and 7. |
 | `forks/amsterdam/transactions.py::signing_hash_2930` | 992–1015 | `signingHash2930` | Supplied R-HASH. See §§4 and 7. |
@@ -1259,6 +1259,16 @@ separate obligations.
   compare every selected hash, every queried header byte and the error
   observations in two suites of nine cases. EELS
   `src/ethereum/forks/amsterdam/fork.py:188–225` at `59c1473d`.
+
+- **Registered sender.** Eighteen out-of-tree controls check complete
+  sender results and Keccak inputs for both legacy forms, all four typed
+  forms, and reached signature or chain-ID failures. Four further
+  controls use the registered entry and check the complete reached hash
+  and payer inputs. Both pinned Python modes distinguish the chain-ID
+  rejection, the scalar rejection, the static gas rejection and the first
+  payer read. EELS `src/ethereum/forks/amsterdam/transactions.py:860–939`
+  and `src/ethereum/forks/amsterdam/fork.py:538–546,1034–1049` at
+  `59c1473d`.
 
 - **Indexed settlement (R-PT).** Three out-of-tree Lean controls run
   settlement through the receipt worker. They cover the complete
@@ -3631,8 +3641,8 @@ interpretation of host limits. EELS
   builder prepares the access sets and paid writes. If the transaction
   creates a contract, it first queries the address from the payer
   nonce. All variants then query the exact signed transaction wire.
-  `checkRegisteredTransaction` passes along the registered ordinal and
-  preserves the tracker from the admitted reads. EELS
+  `checkRegisteredTransaction` selects `recoverAdmittedSender` with the
+  registered ordinal and preserves the tracker from the admitted reads. EELS
   `src/ethereum/forks/amsterdam/fork.py:571–624` at `59c1473d`. [R][T]
 - **Upfront payer debit.** `prepareRegisteredDebitId` selects the exact
   registered counters and the admitted payer. The Id reread preserves the
@@ -3665,7 +3675,14 @@ interpretation of host limits. EELS
   remain open. EELS `src/ethereum/forks/amsterdam/fork.py:1055–1093` at
   `59c1473d`. [R][T]
 - **Order.** `validateHeader` returns the error of the first failing check in R-VH order, and similarly for R-VT, R-CT and R-EB. State these as equations that unfold one check at a time. The private R-PT entry supplies the BAL index and dense trie value before chain-ID admission, and its whole-result equation gives the first chain-ID failure. The production continuation to R-CT and order through settlement remain open. [R]
-- **Sender recovery (unimplemented).** On the domain admitted by R-PT 3, prove agreement with the reached R-SIG and R-SENDER source operations under the signing-encoding, oracle and curve-adapter premises. Preserve the order of signature checks, the complete signing digest and recovery inputs, and the address hash on the full unprefixed key after successful recovery. [C][R]
+- **Registered sender recovery.** The private whole-action equation checks
+  `r`, low `s` and parity in order. The protected legacy chain follows from
+  the reached admission proof. The selected signing action runs once, then
+  the curve recovery runs on its digest. Success hashes the complete
+  unprefixed 64-byte key and keeps the address suffix. The registered
+  entry maps signature failure at the reached index. General source
+  agreement retains signing-encoding, oracle and curve premises. The
+  transaction-only domain and witness caller installation remain open. [C][R][T]
 - **Seam.** `executeBlock cfg consts b ps ctx` depends on `ps` only through the `PreState m` operations. At `m := Id`, a **successful witness execution** over `ps` is simulated by a progressive full backend of σ, assuming `Models ps σ`, code authenticity, reachable caller invariants, and agreement on every successful answer; the post-state root agrees or yields a named hash collision. This is the directional block-level agreement obligation for EthSecurity (COMPOSITION §5), not equality of success and failure for arbitrary `Models` providers. [R][S] The oracle coupling at generic `m` is open (D5).
 - **Constants lifetime (F20).** Private block admission passes the supplied record to `BlockState.new`. The standalone wrapper's acquisition and provider-factory order law, and the law that context consumers read the stored fields (including under synthetic constants that differ from the Id literals), are unimplemented. Generic oracle and backend coupling remains D5/X7. [R]
 - **Determinism and totality.** Every function here is total. The only recursion is structural over the transaction, withdrawal, log and BAL arrays, apart from the runner calls, whose totality is `EthVmRunner`'s obligation (O11). [T]
@@ -4140,5 +4157,27 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   Install that processor in the checked block composition.
   Source trie and witness-root correspondence, provider coherence and the
   public checked and guest entries remain open.
-- **Sender recovery and block execution (P1, O5, X16).** The private R-PT entry supplies registration and the indexed chain-ID guard (§§3–4 and 7). The receipt-certified form includes the unchanged receipt sequence and the chain-ID admission equation. The private registered static admission prefix supplies R-CT steps 1–3 with a supplied recovery action. The private prefix through pricing computes the admitted requests, reads the sender, and performs the ordered fee, nonce and balance checks. The private registered preparation also checks payer code and supplies the transaction environment with a supplied recovery action. The private Id continuation supplies the upfront debit from the admitted price and payer reread. The private funded continuation carries the actual environment and the local settlement facts after a supplied certified payer reread. The private checked handoff connects supplied preparation and execution to indexed settlement. Production recovery, the installed witness reread and executor, and proofs of the reached settlement bounds await integration. The D26 curve adapter and the refinement of signature failures to indexed transaction errors remain open. For a direct `recover_sender` call with `v < 35` outside `{27, 28}`, bad `r` or `s` still fails at its own guard. With valid scalars the source raises `AssertionError` in normal Python and `OverflowError` from checked subtraction with assertions disabled. R-PT 3 excludes these direct cases and also rejects a legacy chain ID that overflows U64 before recovery. The total completion and precise diagnostic for direct calls with malformed `v` remain open. EELS `transactions.py:860–875,892–906` and `fork.py:1044–1051` [V at `59c1473d`].
+- **Sender recovery and block execution (P1, O5, X16).** The private R-PT
+  entry registers each transaction and supplies the indexed chain-ID
+  equation while retaining the reached receipt sequence (§§3–4 and 7).
+  The private R-CT entry uses that equation to recover the sender before
+  static admission. It then checks capacity and the reached payer's fee,
+  nonce, balance and code before it builds the transaction environment.
+
+  The private Id continuation supplies the upfront debit from the admitted
+  price and payer reread. The private funded continuation carries the
+  actual environment and local settlement facts after a supplied
+  certified payer reread. The private checked handoff connects supplied
+  preparation and execution to indexed settlement. Installing the witness
+  reread and checked executor, and deriving the reached settlement
+  bounds, remain open.
+
+  The transaction-only D26 adapter and its diagnostic remain open. For a
+  direct `recover_sender` call with `v < 35` outside `{27, 28}`, bad `r`
+  or `s` still fails at its own guard. With valid scalars the source raises
+  `AssertionError` in normal Python and `OverflowError` from checked
+  subtraction with assertions disabled. R-PT 3 excludes these cases and
+  rejects a legacy chain ID that overflows U64 before recovery.
+  EELS `transactions.py:860–875,892–906` and `fork.py:1044–1051` at
+  `59c1473d`.
 - **Ancestor tracking (X16).** `apply_body` no longer calls `track_ancestor_access` after the EIP-2935 system call (PR #3657; EthState §10). R-AB gives the current call sequence.
