@@ -2686,4 +2686,97 @@ private theorem fundAfterPayerChecks_erases {m : Type → Type} [Monad m] [Lawfu
   funext reply
   cases reply <;> simp only [map_pure, Except.map, packFundedTransaction]
 
+/-- Settlement premises supplied for the reached checked runner result. -/
+private structure ReachedRegisteredSettlement {m : Type → Type} (env : BlockEnvironment)
+    (position : Nat) (registered : IndexedReceipt m position)
+    (funded : FundedTransaction m env) (output : TransactionOutput) : Prop where
+  /-- The reached refund counter fits its settlement word. -/
+  refundFits : output.refundCounter < 2 ^ 256
+  /-- The returned gas fits the funded transaction limit. -/
+  returned : output.gasLeft + output.stateGasLeft ≤ funded.context.gasLimit
+  /-- Positive state usage fits the gas actually consumed. -/
+  stateFits : output.stateGasUsed.toNat ≤
+    funded.context.gasLimit - output.gasLeft - output.stateGasLeft
+  /-- Adding this transaction’s blob gas fits the block counter. -/
+  blobFits : registered.val.val.1.blobGasUsed.toNat + funded.blobGas.toNat < 2 ^ 64
+  /-- The reached receipt is encodable for every bloom. -/
+  receiptFits : ∀ bloom : Bloom, Rlp.Encodable (RlpEncode.toRlp ({
+    succeeded := output.error.isNone
+    cumulativeGasUsed := registered.val.val.1.cumulativeGasUsed +
+      (settleOutput funded.context output returned stateFits funded.floorFits).gasUsed
+    bloom := bloom
+    logs := output.logs.toList.toArray } : Receipt))
+
+/-- Settle the reached runner world with the payer's debit and the dense receipt index.
+EELS `src/ethereum/forks/amsterdam/fork.py:1057–1093`. -/
+private def settleReachedRegistered {m : Type → Type} [Monad m] [KeccakQuery m]
+    (env : BlockEnvironment) (position : Nat) (registered : IndexedReceipt m position)
+    (transaction : Transaction) (funded : FundedTransaction m env) (output : TransactionOutput)
+    (world : VmWorld m) (ordered : List Address)
+    (facts : ReachedRegisteredSettlement env position registered funded output) :
+    BlockM m (IndexedReceipt m position) :=
+  settleIndexed env funded.context output position registered transaction world.tx
+    { payerBalance := funded.payerBalance
+      executionDebit := funded.executionDebit
+      baseFits := funded.baseFits
+      refundFits := facts.refundFits
+      returned := facts.returned
+      stateFits := facts.stateFits
+      floorFits := funded.floorFits }
+    funded.blobGas facts.blobFits ordered facts.receiptFits
+
+/-- Run a supplied checked executor once from the funded tracker. If it returns a frame
+result, settle on its reached world and state. EELS
+`src/ethereum/forks/amsterdam/fork.py:1055–1093`. -/
+private def executeReachedRegistered {σ : Type}
+    [KeccakQuery (_root_.StateM σ)]
+    (config : BlockConfig (_root_.StateM σ)) (env : BlockEnvironment)
+    (position : Nat) (registered : IndexedReceipt (_root_.StateM σ) position)
+    (transaction : Transaction)
+    (prepare : Except BlockError (FundedTransaction (_root_.StateM σ) env) × σ)
+    (execute : RunnerEnv (_root_.StateM σ) → BlockEnvironment → TransactionEnvironment →
+      AddrSet → VmWorld (_root_.StateM σ) →
+      _root_.StateM σ (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld (_root_.StateM σ))))
+    (ordered : TransactionOutput → List Address)
+    (certify : ∀ funded start output paid world reached,
+      prepare = (.ok funded, start) →
+      (execute config.runnerEnv env funded.context funded.paid ⟨funded.tracker⟩).run start =
+        (.ok (.ok ((output, paid), world)), reached) →
+      ReachedRegisteredSettlement env position registered funded output) :
+    CheckedResult BlockError (IndexedReceipt (_root_.StateM σ) position) × σ :=
+  match prepare with
+  | (.error problem, reached) => (.ok (.error problem), reached)
+  | (.ok funded, start) =>
+    match executed :
+      (execute config.runnerEnv env funded.context funded.paid ⟨funded.tracker⟩).run start with
+    | (.error internal, reached) => (.error internal, reached)
+    | (.ok (.error fault), reached) => (.ok (.error (BlockError.ofVmFault fault)), reached)
+    | (.ok (.ok ((output, paid), world)), reached) =>
+      let facts := certify funded start output paid world reached rfl executed
+      (settleReachedRegistered env position registered transaction funded output world
+        (ordered output) facts).run.run.run reached
+
+/-- Adapt a supplied reached preparation and checked runner to the existing indexed scan.
+The chain-ID equation comes from registration. The output retains the same index. -/
+private def processRegisteredAtState {σ : Type} [KeccakQuery (_root_.StateM σ)]
+    (config : BlockConfig (_root_.StateM σ)) (env : BlockEnvironment)
+    (prepare : ∀ (index : Nat) (transaction : Transaction)
+      (_registered : IndexedReceipt (_root_.StateM σ) (index + 1)),
+      admitTransactionChainId env.chainId index transaction = .ok () →
+      σ → Except BlockError (FundedTransaction (_root_.StateM σ) env) × σ)
+    (execute : RunnerEnv (_root_.StateM σ) → BlockEnvironment → TransactionEnvironment →
+      AddrSet → VmWorld (_root_.StateM σ) →
+      _root_.StateM σ (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld (_root_.StateM σ))))
+    (ordered : TransactionOutput → List Address)
+    (certify : ∀ index transaction registered chain before funded start output paid world reached,
+      prepare index transaction registered chain before = (.ok funded, start) →
+      (execute config.runnerEnv env funded.context funded.paid ⟨funded.tracker⟩).run start =
+        (.ok (.ok ((output, paid), world)), reached) →
+      ReachedRegisteredSettlement env (index + 1) registered funded output) :
+    ProcessRegisteredReceipt (_root_.StateM σ) env.chainId :=
+  fun index transaction registered chain ↦ ExceptT.mk (ExceptT.mk (fun before ↦
+    executeReachedRegistered config env (index + 1) registered transaction
+      (prepare index transaction registered chain before) execute ordered
+      (certify index transaction registered chain before)))
+
 end STFSpec.Block
