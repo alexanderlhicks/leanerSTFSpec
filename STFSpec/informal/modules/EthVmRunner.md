@@ -497,6 +497,7 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 | `src/ethereum/forks/amsterdam/vm/instructions/log.py:28–86` at `59c1473d` | Private `logOverrides`, `certifyLog` and `logFetch` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Select the five topic counts. Attach the opening baseline and committed-spill proof to each reached continuation or halt. Erasure preserves the complete LOG action. |
 | `src/ethereum/forks/amsterdam/vm/instructions/environment.py:364–408` at `59c1473d` | Private `extcodecopyOverrides`, `certifyExtcodecopy` and `extcodecopyFetch` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Add byte `0x3c` to the certified selection. Preserve the opening baseline and committed spill on a reached continuation or halt. Erasure preserves the complete selected action. |
 | `src/ethereum/forks/amsterdam/vm/instructions/system.py:369–441,465–704,781–984` at `59c1473d` | Private `callFamilyOverrides`, `certifyCallFamily` and `callFamilyFetch` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Select CALL, CALLCODE, DELEGATECALL and STATICCALL. Preserve the opening baseline and committed spill on a reached continuation, halt or suspension. A suspension carries its output-window proof. Erasure preserves the complete selected action. |
+| `src/ethereum/forks/amsterdam/vm/instructions/system.py:59–171,188–239,242–304` and `vm/gas.py:54–56` at `59c1473d` | Internal `createWithCoordinates` in `STFSpec/Vm/Instructions/Create.lean` and private `creationFamilyOverrides` and `completeCertifiedFetch` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Add CREATE and CREATE2 with their opening settlement coordinates. The complete private fetch covers all 153 recognized opcodes. Erasure preserves the complete step action, including provider effects, reached failures and the end-of-code fetch. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:339–392,414–469` and `src/ethereum/forks/amsterdam/vm/instructions/system.py:133–185,402–462` | Private `runExplicitBudgetFrame`, `runExplicitBudgetCall` and `runExplicitBudgetCreation` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Run a supplied certified fetch with an explicit budget. A continuing frame and a resumed parent use the remaining parent fuel. The reached ordinary child fetch starts with a fresh budget from its entry meter. CALL uses the selected precompile result or ordinary message settlement. CREATE uses the prepared init frame, inner settlement and outer deposit or rollback before parent resume. The fetch certifies preservation of baseline and committed spill and provides the reached CALL copied-window proof. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:261–321,339–392,414–469` | Private `explicitBudgetTopExecution` and `explicitBudgetTop` in the same module | Supply frame execution to the checked top router. Calculate its first budget from the reached opening meter and forward its terminal baseline equality to the projector. The checked router retains its existing preparation, settlement and failure routing. |
 
@@ -1447,6 +1448,15 @@ On suspension it also returns the F10 proof for the actual output
 window. The four-byte selector passes other opcodes to the earlier
 selection and supplied fallback.
 
+**Private complete certified fetch (supplied).** The CREATE and CREATE2
+provider retains both opening settlement coordinates on reached
+continuations, halts and suspensions. Its action erases to the existing
+CREATE or CREATE2 handler. The selector adds these two bytes to the
+earlier 151 and proves that every recognized opcode selects an action.
+Erasing the full fetch recovers `step`, including rejected opcodes and
+the end-of-code case. The configured runner installation and the G2–G7
+proof obligations stay with their respective owners.
+
 **Private scheduler for a certified fetch (supplied).** The fetch certifies
 that each terminal, continuing or held frame retains its opening baseline and
 committed spill. A CALL suspension also carries strict depth, stack room and a
@@ -1961,7 +1971,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   same fetch proof for its reached storage read and warmth. The private fetch
   also covers GASPRICE, NUMBER, GASLIMIT, BASEFEE, BLOBBASEFEE, PC, GAS, MCOPY
   and KECCAK. It also covers SSTORE, MLOAD, MSTORE, MSTORE8, SELFDESTRUCT,
-  LOG0–LOG4, EXTCODECOPY and the four CALL-family opcodes.
+  LOG0–LOG4, EXTCODECOPY, the four CALL-family opcodes, and CREATE and CREATE2.
   The SSTORE and SELFDESTRUCT producers restate private helpers of
   EthVmInstructions. From `STFSpec/Vm/Instructions/Sstore.lean` they restate
   `payCharges`, `readChargeWrite`, `sentryPrice`, `afterPops` and

@@ -2683,6 +2683,13 @@ its PC, the request records both grants and the sender nonce update is already
 in the returned world. The final pop and preflight depth guard supply the
 strict stack and depth proofs.
 
+The internal `createWithCoordinates` action preserves the opening
+state-gas baseline and committed spill on a reached continuation,
+halt or CREATE suspension. The ordinary erasure law returns the
+complete original CREATE or CREATE2 action, including the selected
+address derivation, provider effects and typed failures. EthVmRunner
+§7 uses the certificate in the complete certified fetch.
+
 At Id a continuation spends at least the configured `createAccess` in Φ.
 A suspended parent plus its execution-grant field satisfies the same bound
 against the input frame. The pinned price is 12000. State charging and

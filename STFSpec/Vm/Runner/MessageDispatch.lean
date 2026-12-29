@@ -15,6 +15,7 @@ import STFSpec.Vm.Instructions.Call
 import STFSpec.Vm.Instructions.CallChildContext
 import STFSpec.Vm.Instructions.CallResume
 import STFSpec.Vm.Instructions.ChildFrame
+import STFSpec.Vm.Instructions.Create
 import STFSpec.Vm.Instructions.CreateChildContext
 import STFSpec.Vm.Instructions.CreateResume
 import STFSpec.Vm.Instructions.Dispatch
@@ -14574,5 +14575,95 @@ private local instance : KeccakQuery Probe where
   selectedMcopyBytes extcodecopyOverrides
 
 end CertifiedCallFamily
+
+section CertifiedCreationFamily
+
+open STFSpec.Vm.Instructions (Ops opImplementation)
+open STFSpec.Vm.Instructions.Internal (CertifiedCreate createWithCoordinates createWithCoordinates_erases)
+
+/-- The reached CREATE result preserves the settlement coordinates of the opening frame. -/
+private theorem creationOpcodeCoordinates {ctx : FrameCtx} (opening : Frame)
+    (annotated : CertifiedCreate ctx opening.gasMeter) : OpcodeCoordinates opening annotated.val := by
+  obtain ⟨result, kept⟩ := annotated
+  cases result <;> first | exact ⟨kept.1, kept.2⟩ | exact False.elim kept
+
+private def certifyCreationFamily {m : Type → Type} [Monad m] [KeccakQuery m] (salted : Bool)
+    (ctx : FrameCtx) (opening : Frame) :
+    VmM m {result : StepResult ctx // OpcodeCoordinates opening result} :=
+  (fun packed ↦ ⟨packed.val, creationOpcodeCoordinates opening packed⟩) <$>
+    createWithCoordinates salted ctx opening
+
+/-- Add CREATE and CREATE2 to the earlier certified instruction groups. -/
+private def creationFamilyOverrides {m : Type → Type} [Monad m] [KeccakQuery m] :
+    PartialCertifiedInstruction m
+  | .create, ctx, opening => some (certifyCreationFamily false ctx opening)
+  | .create2, ctx, opening => some (certifyCreationFamily true ctx opening)
+  | op, ctx, opening => callFamilyOverrides op ctx opening
+
+private theorem certifyCreationFamily_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (salted : Bool) (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> certifyCreationFamily (m := m) salted ctx opening =
+      (if salted then STFSpec.Vm.Instructions.create2 else STFSpec.Vm.Instructions.create) ctx opening := by
+  simp only [certifyCreationFamily, Functor.map_map]
+  exact createWithCoordinates_erases salted ctx opening
+
+private theorem creationFamilyOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) (action)
+    (selected : creationFamilyOverrides (m := m) op ctx opening = some action) :
+    Subtype.val <$> action = opImplementation op ctx opening := by
+  cases op <;> simp only [creationFamilyOverrides, Option.some.injEq] at selected
+  case create =>
+    subst action
+    exact certifyCreationFamily_erases false ctx opening
+  case create2 =>
+    subst action
+    exact certifyCreationFamily_erases true ctx opening
+  all_goals exact callFamilyOverrides_erases _ _ _ _ selected
+
+set_option maxHeartbeats 1500000 in
+/-- Every recognized opcode selects a certified instruction independently of its frame. -/
+private theorem creationFamilyOverrides_complete {m : Type → Type} [Monad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    (creationFamilyOverrides (m := m) op ctx opening).isSome = true := by
+  cases op <;> rfl
+
+/-- Select the certified action for any decoded opcode. -/
+private def completeCertifiedInstruction {m : Type → Type} [Monad m] [KeccakQuery m] :
+    CertifiedInstruction m := fun op ctx opening ↦
+  match selected : creationFamilyOverrides op ctx opening with
+  | some action => action
+  | none => False.elim (by
+    have covered := creationFamilyOverrides_complete (m := m) op ctx opening
+    rw [selected] at covered
+    cases covered)
+
+private theorem completeCertifiedInstruction_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> completeCertifiedInstruction (m := m) op ctx opening = opImplementation op ctx opening := by
+  unfold completeCertifiedInstruction
+  split
+  · rename_i action selected
+    exact creationFamilyOverrides_erases op ctx opening action selected
+  · rename_i selected
+    have covered := creationFamilyOverrides_complete (m := m) op ctx opening
+    rw [selected] at covered
+    cases covered
+
+private def completeCertifiedFetch {m : Type → Type} [Monad m] [KeccakQuery m] : CertifiedOpcodeFetch m :=
+  fetchCertifiedOpcode completeCertifiedInstruction
+
+private theorem completeCertifiedFetch_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (ctx : FrameCtx) (opening : Frame) :
+    eraseOpcode <$> completeCertifiedFetch (m := m) ctx opening = step ctx opening :=
+  fetchCertifiedOpcode_erases _ completeCertifiedInstruction_erases ctx opening
+
+private local instance : KeccakQuery Probe where
+  keccak _ := pure HashConsts.literals.emptyCodeHash
+
+#guard (selectedMcopyBytes creationFamilyOverrides).length == 153
+#guard (selectedMcopyBytes creationFamilyOverrides).filter
+    (fun n ↦ !([0xf0, 0xf5] : List Nat).contains n) == selectedMcopyBytes callFamilyOverrides
+
+end CertifiedCreationFamily
 
 end STFSpec.Vm.Runner.Internal

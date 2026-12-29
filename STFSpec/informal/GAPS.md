@@ -1524,7 +1524,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   same fetch proof for its reached storage read and warmth. The private fetch
   also covers GASPRICE, NUMBER, GASLIMIT, BASEFEE, BLOBBASEFEE, PC, GAS, MCOPY
   and KECCAK. It also covers SSTORE, MLOAD, MSTORE, MSTORE8, SELFDESTRUCT,
-  LOG0–LOG4, EXTCODECOPY and the four CALL-family opcodes.
+  LOG0–LOG4, EXTCODECOPY, the four CALL-family opcodes, and CREATE and CREATE2.
   The SSTORE and SELFDESTRUCT producers restate private helpers of
   EthVmInstructions. From `STFSpec/Vm/Instructions/Sstore.lean` they restate
   `payCharges`, `readChargeWrite`, `sentryPrice`, `afterPops` and
