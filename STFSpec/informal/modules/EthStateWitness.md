@@ -581,6 +581,14 @@ The historical storage baseline repeats work that the source shares by root
   can omit acquisition queries. Whole runtime composition remains open. W6
   replay acquisitions stay fresh, and its prerequisite and original-account
   reads still use W3. Q55 owns the generic query-effect comparison.
+- [C] **Mathematical agreement for reached reads (F6, S2).**
+  Private `fullCachedRead_observations_of_reached` compares the cached
+  read program with the matching mathematical view. At each reached
+  request, the witness read must succeed and the mathematical observer
+  must return the same value. From a sound entry cache, the two runs
+  return the same result and complete ordered observations, and the
+  reached witness cache stays sound. Success-only `ModelsLookups` and
+  success of the reached calls also imply this local premise.
 - [C] **Recorded roots of a read program (W7).** For each address,
   `recordedReadProgramRoots` gives the reached cache entry. If the fresh
   run visited the address in an account or storage request and the fresh
@@ -662,12 +670,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   wherever finalization needs the fallback.
 - **Read-memo integration and refinement (F6).** The private provider binds
   W3–W5 and takes a supplied root action. Connect it to the reached runtime
-  execution with the selected W6 action. Prove the complete ordered
-  comparison with the mathematical `PreState Id`. The concrete local read
-  laws now preserve the address and trie memo invariant and give the fresh
-  account and storage results. Finite response-dependent read programs also
-  preserve the memo invariant and agree on every ordered request and reply.
-  Prove the reached runtime composition and rollback scope. Keep W6 replay
+  execution with the selected W6 action. The local read laws give the fresh
+  account and storage results and preserve the memo invariant. Finite
+  response-dependent programs agree with the mathematical read view under
+  the reached success and observation premises in §7. Prove those premises
+  on reached runtime calls, including the rollback scope. Keep W6 replay
   acquisitions fresh. Outer runtime construction and projection, relative
   costs, replacement checks, backend availability and W1/S2 remain open.
 - **Witness read error projection (W3–W4, Q145).** The private readers supply
