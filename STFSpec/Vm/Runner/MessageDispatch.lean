@@ -14579,14 +14579,18 @@ end CertifiedCallFamily
 section CertifiedCreationFamily
 
 open STFSpec.Vm.Instructions (Ops opImplementation)
-open STFSpec.Vm.Instructions.Internal (CertifiedCreate createWithCoordinates createWithCoordinates_erases)
+open STFSpec.Vm.Instructions.Internal
+  (CertifiedCreate createWithCoordinates createWithCoordinates_erases)
 
 /-- The reached CREATE result preserves the settlement coordinates of the opening frame. -/
 private theorem creationOpcodeCoordinates {ctx : FrameCtx} (opening : Frame)
-    (annotated : CertifiedCreate ctx opening.gasMeter) : OpcodeCoordinates opening annotated.val := by
+    (annotated : CertifiedCreate ctx opening.gasMeter) :
+    OpcodeCoordinates opening annotated.val := by
   obtain ⟨result, kept⟩ := annotated
   cases result <;> first | exact ⟨kept.1, kept.2⟩ | exact False.elim kept
 
+/-- Run the certified CREATE, or CREATE2 when `salted` is true, and restate its proof as
+opcode coordinates. -/
 private def certifyCreationFamily {m : Type → Type} [Monad m] [KeccakQuery m] (salted : Bool)
     (ctx : FrameCtx) (opening : Frame) :
     VmM m {result : StepResult ctx // OpcodeCoordinates opening result} :=
@@ -14600,15 +14604,18 @@ private def creationFamilyOverrides {m : Type → Type} [Monad m] [KeccakQuery m
   | .create2, ctx, opening => some (certifyCreationFamily true ctx opening)
   | op, ctx, opening => callFamilyOverrides op ctx opening
 
-private theorem certifyCreationFamily_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
-    (salted : Bool) (ctx : FrameCtx) (opening : Frame) :
+/-- Erasure turns the certified CREATE or CREATE2 action into its handler. -/
+private theorem certifyCreationFamily_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m] (salted : Bool) (ctx : FrameCtx) (opening : Frame) :
     Subtype.val <$> certifyCreationFamily (m := m) salted ctx opening =
-      (if salted then STFSpec.Vm.Instructions.create2 else STFSpec.Vm.Instructions.create) ctx opening := by
+      (if salted then STFSpec.Vm.Instructions.create2 else STFSpec.Vm.Instructions.create)
+        ctx opening := by
   simp only [certifyCreationFamily, Functor.map_map]
   exact createWithCoordinates_erases salted ctx opening
 
-private theorem creationFamilyOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
-    (op : Ops) (ctx : FrameCtx) (opening : Frame) (action)
+/-- Forgetting the scheduler proof preserves the complete selected handler action. -/
+private theorem creationFamilyOverrides_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m] (op : Ops) (ctx : FrameCtx) (opening : Frame) (action)
     (selected : creationFamilyOverrides (m := m) op ctx opening = some action) :
     Subtype.val <$> action = opImplementation op ctx opening := by
   cases op <;> simp only [creationFamilyOverrides, Option.some.injEq] at selected
@@ -14637,9 +14644,11 @@ private def completeCertifiedInstruction {m : Type → Type} [Monad m] [KeccakQu
     rw [selected] at covered
     cases covered)
 
-private theorem completeCertifiedInstruction_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
-    (op : Ops) (ctx : FrameCtx) (opening : Frame) :
-    Subtype.val <$> completeCertifiedInstruction (m := m) op ctx opening = opImplementation op ctx opening := by
+/-- Forgetting the scheduler proof gives `opImplementation` for every decoded opcode. -/
+private theorem completeCertifiedInstruction_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m] (op : Ops) (ctx : FrameCtx) (opening : Frame) :
+    Subtype.val <$> completeCertifiedInstruction (m := m) op ctx opening =
+      opImplementation op ctx opening := by
   unfold completeCertifiedInstruction
   split
   · rename_i action selected
@@ -14649,11 +14658,14 @@ private theorem completeCertifiedInstruction_erases {m : Type → Type} [Monad m
     rw [selected] at covered
     cases covered
 
-private def completeCertifiedFetch {m : Type → Type} [Monad m] [KeccakQuery m] : CertifiedOpcodeFetch m :=
+/-- The certified fetch that uses `completeCertifiedInstruction` for every decoded opcode. -/
+private def completeCertifiedFetch {m : Type → Type} [Monad m] [KeccakQuery m] :
+    CertifiedOpcodeFetch m :=
   fetchCertifiedOpcode completeCertifiedInstruction
 
-private theorem completeCertifiedFetch_erases {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
-    (ctx : FrameCtx) (opening : Frame) :
+/-- The erased complete fetch equals `step`, including invalid bytes and the end of code. -/
+private theorem completeCertifiedFetch_erases {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m] (ctx : FrameCtx) (opening : Frame) :
     eraseOpcode <$> completeCertifiedFetch (m := m) ctx opening = step ctx opening :=
   fetchCertifiedOpcode_erases _ completeCertifiedInstruction_erases ctx opening
 

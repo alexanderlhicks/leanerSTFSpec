@@ -1507,8 +1507,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   set with the projected result. The private fetch adapter supplies the byte
   and result routing. STOP, JUMPDEST, JUMP, JUMPI, PUSH0–PUSH32, DUP1–DUP16,
   SWAP1–SWAP16, the eleven arithmetic opcodes, the fifteen comparison and
-  bitwise opcodes, POP, DUPN, SWAPN and EXCHANGE have concrete proofs under a
-  supplied producer for the other opcodes. The same private fetch covers
+  bitwise opcodes, POP, DUPN, SWAPN and EXCHANGE have concrete fetch proofs.
+  The same private fetch covers
   ADDRESS, ORIGIN, CALLER, CALLVALUE, COINBASE, TIMESTAMP, PREVRANDAO, CHAINID
   and SLOTNUM. BALANCE has the same private fetch proof, including its paid
   account read. RETURN and REVERT have private fetch proofs for the ordered
@@ -1525,6 +1525,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   also covers GASPRICE, NUMBER, GASLIMIT, BASEFEE, BLOBBASEFEE, PC, GAS, MCOPY
   and KECCAK. It also covers SSTORE, MLOAD, MSTORE, MSTORE8, SELFDESTRUCT,
   LOG0–LOG4, EXTCODECOPY, the four CALL-family opcodes, and CREATE and CREATE2.
+  The private `completeCertifiedFetch` therefore selects a certified action
+  for every recognized opcode and needs no supplied producer.
   The SSTORE and SELFDESTRUCT producers restate private helpers of
   EthVmInstructions. From `STFSpec/Vm/Instructions/Sstore.lean` they restate
   `payCharges`, `readChargeWrite`, `sentryPrice`, `afterPops` and
@@ -1532,8 +1534,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   they restate `recordSweep`, `logKeepsMeterAndPc`, `recordSweepMeterAndPc`,
   `afterPaid`, `afterPaid_run`, `requiresCreation`, `payAndSweep`,
   `completeQuote` and `afterPop`. Exporting a shared owner for these helpers
-  remains open. Bind the remaining instruction proofs and prove the pinned
-  ordinary and system caller projections with the reached reads and restored
+  remains open. Install `completeCertifiedFetch` in the configured runner and
+  prove the pinned ordinary and system caller projections with the reached reads and restored
   State. Q137 specifies the returned set at the call boundary.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
@@ -1545,9 +1547,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   supplies the committed-spill clause at child entry. The local terminal
   producer is supplied. The supplied-fetch scheduler uses the reached CALL
   snapshot and the two CREATE snapshots, transports the entry's zero committed
-  spill, and passes the proof-carrying settled result to resume. Prove the
-  settlement-coordinate and F10 copied-window premises for the concrete
-  fetch. The opening bound of `returned_le_grant` and the general child-return
+  spill, and passes the proof-carrying settled result to resume. The private
+  `completeCertifiedFetch` carries the settlement-coordinate and F10
+  copied-window premises for every recognized opcode. Install it in the
+  configured runner. The opening bound of `returned_le_grant` and the general child-return
   Φ bound still require caller proofs (G2).
 
 - **Creation wiring (R-CRE-1/2).** The private stages in §7
