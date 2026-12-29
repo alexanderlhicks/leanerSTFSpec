@@ -1,6 +1,6 @@
 # `EthVmRunner`: message-call and create execution, child frames, precompile dispatch, termination
 
-*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, raw precompile adapter, local Q138 precompile adapter, private message selection and nested creation stages, top-level value-transfer charge, authorization fold, top-level frame preparation with the shared Q132 price, local checked preparation rollback (Q137), checked post-dispatch output projection (R-TOP-3), private top dispatch, private ordinary segment, private top message settlement, private ordinary top-message continuation, private authorization commit, reached checked opening baseline, private top-level creation stages, generic checked opening, private checked top routing, private supplied-fetch scheduling and private instruction producers supplied, with their opcodes listed in the §10 Q137 item. Date: 2026-12-26. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, raw precompile adapter, local Q138 precompile adapter, private message selection and nested creation stages, top-level value-transfer charge, authorization fold, top-level frame preparation with the shared Q132 price, local checked preparation rollback (Q137), checked post-dispatch output projection (R-TOP-3), private top dispatch, private ordinary segment, private top message settlement, private ordinary top-message continuation, private authorization commit, reached checked opening baseline, private top-level creation stages, generic checked opening, private checked top routing, private supplied-fetch scheduling and private instruction producers supplied, with their opcodes listed in the §10 Q137 item. The raw frame entry is supplied. Date: 2026-12-29. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F3, F8, F10, F11, F12, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D13, D14, D17, D22, D23, D24, D26 · questions: B11/Q28, B12/Q4, B14, F11, Q6/Q20, Q82, Q83, Q91, Q92, Q94, Q108, Q121, Q129, Q130, Q137, Q138.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference not yet checked by proof or execution. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -326,8 +326,9 @@ execution/fuel/resource/readiness obligations remain open.
 | Project constant policy (§5); no EELS budget function | `constBudget (n : Nat) : BudgetPolicy` | Exactly `n` for every meter and every Nat, including zero; no update or failure | Private defining/callback/input-independence clients and complete finite observations |
 
 These are the only three authored public declarations in `STFSpec.Vm.Runner.Budget`,
-exported by `STFSpec.Vm.Runner`. No new public theorem is supplied. This is selectable
-vocabulary only: no runner, installed default, fuel-indexed family choice or G2–G7 result.
+exported by `STFSpec.Vm.Runner`. No new public theorem is supplied. `runFrame`
+uses the caller's policy at ordinary child entries. The production selection, fuel-indexed
+family and G2–G7 results remain open.
 B11/Q28 remains open as recorded in DECISIONS. The source grounding is the existing
 complete Core meter and its project mathematical potential, not an original Python
 budget call or differential claim.
@@ -499,9 +500,22 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 | `src/ethereum/forks/amsterdam/vm/instructions/system.py:369–441,465–704,781–984` at `59c1473d` | Private `callFamilyOverrides`, `certifyCallFamily` and `callFamilyFetch` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Select CALL, CALLCODE, DELEGATECALL and STATICCALL. Preserve the opening baseline and committed spill on a reached continuation, halt or suspension. A suspension carries its output-window proof. Erasure preserves the complete selected action. |
 | `src/ethereum/forks/amsterdam/vm/instructions/system.py:59–171,188–239,242–304` and `vm/gas.py:54–56` at `59c1473d` | Internal `createWithCoordinates` in `STFSpec/Vm/Instructions/Create.lean` and private `creationFamilyOverrides` and `completeCertifiedFetch` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Add CREATE and CREATE2 with their opening settlement coordinates. The complete private fetch covers all 153 recognized opcodes. Erasure preserves the complete step action, including provider effects, reached failures and the end-of-code fetch. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:339–392,414–469` and `src/ethereum/forks/amsterdam/vm/instructions/system.py:133–185,402–462` | Private `runExplicitBudgetFrame`, `runExplicitBudgetCall` and `runExplicitBudgetCreation` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Run a supplied certified fetch with an explicit budget. A continuing frame and a resumed parent use the remaining parent fuel. The reached ordinary child fetch starts with a fresh budget from its entry meter. CALL uses the selected precompile result or ordinary message settlement. CREATE uses the prepared init frame, inner settlement and outer deposit or rollback before parent resume. The fetch certifies preservation of baseline and committed spill and provides the reached CALL copied-window proof. |
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:438–448` for the starting frame, with `src/ethereum/forks/amsterdam/vm/interpreter.py:339–392,414–469` and `src/ethereum/forks/amsterdam/vm/instructions/system.py:133–185,402–462` for reached children, at `59c1473d` | `runFrame` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Select the complete opcode fetch and run the recursive frame scheduler. The explicit `fuel` pays for the starting frame and the supplied `BudgetPolicy` is applied to reached ordinary children. Return the terminal frame, output and error through `RunM` (§§4 and 7). |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:261–321,339–392,414–469` | Private `explicitBudgetTopExecution` and `explicitBudgetTop` in the same module | Supply frame execution to the checked top router. Calculate its first budget from the reached opening meter and forward its terminal baseline equality to the projector. The checked router retains its existing preparation, settlement and failure routing. |
 
 ## 4. Tests
+
+- **Raw frame entry.** Out-of-tree controls execute the public Runner facade. They
+  check zero fuel, end of code, STOP, an invalid byte, paid and denied JUMPDEST,
+  the exact KECCAK query and the ordinary child and precompile branches. Six
+  controls compare the reached frame at pinned Amsterdam prices with both EELS
+  interpreter modes, before call-level failure settlement. Other controls
+  distinguish parent fuel, ordinary child fuel and precompile execution under
+  a supplied schedule. The repository does not commit these controls. EELS
+  `src/ethereum/forks/amsterdam/vm/interpreter.py:438–448` for the starting
+  frame, with `src/ethereum/forks/amsterdam/vm/interpreter.py:339–392,414–469`
+  and `src/ethereum/forks/amsterdam/vm/instructions/system.py:133–185,402–462`
+  for reached children, at `59c1473d`.
 
 - **Certified fetch adapter.** Same-file controls exercise end of code, an
   invalid byte and a selected opcode. They check the terminal output and meter,
@@ -1074,7 +1088,9 @@ structure TransactionOutput where
   gasLeft : Nat; refundCounter : Nat; logs : LogRope; accountsToDelete : AddrSet
   error : Option FrameError; returnData : Bytes; stateGasLeft : Nat; stateGasUsed : Int
 
--- The runner (public; mutual, terminating by (1024 − depth, stage, fuel))
+-- The runner (public). `runFrame` is supplied (§7). It recurses through the private
+-- explicit-budget schedulers, which terminate by (1024 − depth, stage, fuel).
+-- `processCall` and `processCreate` are not yet supplied.
 def runFrame      (env : RunnerEnv m) (b : BudgetPolicy) (ctx : FrameCtx) (f : Frame) (fuel : Nat) : RunM m FrameResult
 def processCall   (env : RunnerEnv m) (b : BudgetPolicy) (ctx : FrameCtx) (f : Frame) : RunM m FrameResult
 def processCreate (env : RunnerEnv m) (b : BudgetPolicy) (ctx : FrameCtx) (f : Frame) : RunM m FrameResult
@@ -1463,8 +1479,16 @@ continuations, halts and suspensions. Its action erases to the existing
 CREATE or CREATE2 handler. The selector adds these two bytes to the
 earlier 151 and proves that every recognized opcode selects an action.
 Erasing the full fetch recovers `step`, including rejected opcodes and
-the end-of-code case. The configured runner installation and the G2–G7
-proof obligations stay with their respective owners.
+the end-of-code case. The public raw frame entry uses this fetch. The
+checked top-level entry and G2–G7 proof obligations stay with their
+respective owners.
+
+**Raw frame entry (supplied).** `runFrame` selects the complete certified fetch
+and maps the terminal certificate to its `FrameResult`. A terminal return keeps
+all reached fields, and the raw entry retains the checked VM and fuel error channels.
+The caller gives the starting frame fuel and the budget function used at reached
+ordinary child entries. The entry begins at the frame loop after message
+preparation. Checked top-level wiring and production fuel policy remain open.
 
 **Private scheduler for a certified fetch (supplied).** The fetch certifies
 that each terminal, continuing or held frame retains its opening baseline and
@@ -1904,13 +1928,14 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   its exact relation form and every execution/termination obligation remain open.
 - **Supplied budget seam:** reuse the existing `EthVmCore.GasMeter` and its `phi`
   directly; the public Runner facade exports the three policies and EthConformance
-  imports their private clients/guards. Callbacks accept every raw meter. No runner
-  consumes a policy yet. B11 and O11 remain open.
+  imports their private clients and guards. Callbacks accept every raw meter.
+  `runFrame` uses the caller's policy at reached ordinary CALL and CREATE entries.
+  Production selection under B11 and the O11 guest guarantee remain open.
 - **Supplied checked-carrier seam:** the Runner facade exports `InternalError`,
   `CheckedResult` and `CheckedT`; EthConformance imports their private clients. The
-  F14 RunM/runVmChecked adapter and ordinary equation are supplied; actual caller
-  propagation, wiring the supplied local settlement producer into CALL and
-  CREATE (F11) and O11 projection remain open.
+  F14 RunM/runVmChecked adapter and ordinary equation are supplied. The raw
+  frame entry keeps the checked result channels and uses the F11 producer in
+  ordinary children. Checked top-level propagation and O11 projection remain open.
 - **Depends on:** `EthVmInstructions`, `EthCurve` (secp256k1 recovery for EIP-7702 authorities, D26; the runner calls `secp256k1Recover` directly, as EELS does).
 - **Used by:** `EthBlock` (`processTopLevelChecked` for user and system transactions; `TransactionOutput`), transitively `EthFork` (supplies `RunnerEnv`: the precompile table from `EthPrecompiles`, one `VmConfig` and `systemAddress` through BlockConfig.runnerEnv; recovery is a direct `EthCurve` call).
 - **Seams:** consumes `step`, the request/resume operations and delegation resolution (EthVmInstructions), the meter and settlement laws (EthVmCore), EthState snapshot/restore and account operations; provides the transaction-level execution function and the four fuel guarantees. Cross-module invariants relied on: `EthBlock` validates the transaction before calling (intrinsic gas affordable, sender balance and nonce, `is_create → authorizations = ()`); `EthFork`'s table satisfies `lookup_iff`/`meter_law`. Guaranteed: settlement post-conditions above; `InternalError` is the only non-`VmFault` failure.
@@ -2028,11 +2053,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   F11 and F14 caller proofs, D5 coupling and G2–G7 remain separate.
 
 - **Output records and child outcome conversion are supplied.** §3/§4/§5/§7 own
-  the records, proof-taking adapter and private facade clients. Actual
-  opcode producers and public `processTopLevelChecked` wiring are open,
-  along with the execution, fuel, resource and readiness gates.
+  the records, proof-taking adapter and private facade clients. The raw
+  frame entry supplies explicit-budget recursion. The checked
+  `processTopLevelChecked` entry, fuel, resource and readiness gates remain
+  open.
 
-- **Raw RunnerEnv is supplied:** §3/§5/§7 own its exact three-field Monad-only storage and private complete facade clients. Top-frame copying is supplied. Actual config/table assembly, child transport, execution, the F11 producer proof, D5 coupling, fuel, resource and guest/readiness remain open.
+- **Raw RunnerEnv is supplied:** §3/§5/§7 own its exact three-field Monad-only storage and private complete facade clients. Top-frame copying is supplied. Checked top-level installation, composed F11 proofs, D5 coupling, fuel, resource and guest/readiness remain open.
 
 - **F8 immutable address transport.** EthVmCore §3/§7 supplies the transfer-log
   helper. EthVmInstructions §7 supplies local CALL and CREATE inheritance. The
