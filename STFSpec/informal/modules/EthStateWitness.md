@@ -133,7 +133,7 @@
 | `forks/amsterdam/witness_state.py::WitnessState.get_account_optional` | 96–110 at `59c1473d` | Private `readAccount` and `cachedProvider.getAccount?` in `STFSpec/StateWitness/WitnessBackend.lean` | Runs `readTriePath` at the parent root, projects the reached Q145 error and runs SC5 on a present leaf. Success records the storage root or the empty root for account absence. The provider returns the result and both reached tables. |
 | `forks/amsterdam/witness_state.py::WitnessState.get_storage` | 112–127 at `59c1473d` | Private `readStorage` and `cachedProvider.getStorage` in `STFSpec/StateWitness/WitnessBackend.lean` | Completes the account prerequisite on an address-table miss. Returns zero at an empty storage root. At a nonempty root it runs `readTriePath`, projects the reached Q145 error and runs SC6 on a present leaf. The provider returns the result and both reached tables. |
 | `forks/amsterdam/witness_state.py::WitnessState.get_code` | 129–137 at `59c1473d` | `CodeDB.getCode` in `STFSpec/StateWitness/CodeDB.lean` and private `cachedProvider.getCode` | Standalone W5 read supplied (Q133). The provider lifts its complete result and retains both tables. The successful-read authentication law is in §7. |
-| `forks/amsterdam/witness_state.py::WitnessState.compute_state_root` | 139–202 at `59c1473d` | Private `replayBlockDiffPrefix` (151–178), `replaySuppliedImplicit` (179–190) and `finalizeBlockDiff` (192–202) in `STFSpec/StateWitness/WitnessBackend.lean`. `replaySuppliedRoot` composes the phases. | The caller supplies the eligible step-3 order. Private `tracedSuppliedImplicit` records each reached W3 address key after acquisition and projects to the existing complete replay result. Production order (F7), the root-only helper and provider binding (Q139) remain open. |
+| `forks/amsterdam/witness_state.py::WitnessState.compute_state_root` | 139–202 at `59c1473d` | Private `replayBlockDiffPrefix` (151–178), `replaySuppliedImplicit` (179–190) and `finalizeBlockDiff` (192–202) in `STFSpec/StateWitness/WitnessBackend.lean`. `replaySuppliedRoot` composes the phases. | The caller supplies the eligible step-3 order. Private `tracedSuppliedImplicit` records each reached W3 address key after acquisition and projects to the existing complete replay result. On success it records exactly the supplied address keys in order (§7). Production order (F7), the root-only helper and provider binding (Q139) remain open. |
 
 EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and the trie decoder and lookup used by W2–W4. EthStateCommit owns `_decode_account_from_leaf` and storage-leaf decoding (SC5–SC6).
 
@@ -532,9 +532,14 @@ The historical storage baseline repeats work that the source shares by root
   complete replay result and reached read tables. A failed prefix returns
   only its reached keys, error and tables. A successful prefix appends the
   remaining observations. A sound memo and a successful fresh parent
-  acquisition give the exact key for that address. Source correspondence
-  still requires matching preparation, first reached typed results and the
-  supplied schedule. Q55 owns the separate full query trace.
+  acquisition give the exact key for that address. A successful rewrite also
+  establishes that the original-account read acquired its trie. On success,
+  `tracedSuppliedImplicit_success_keys` gives exactly the supplied address
+  bytes in order, including an empty schedule and repeated addresses.
+  `tracedSuppliedRoot_success_keys` prefixes them with the preparation keys
+  when complete replay succeeds. Source correspondence still requires matching
+  preparation, first reached typed results and the supplied schedule. Q55 owns
+  the separate full query trace.
 
 - [C] **Concrete replay finalization (W6 steps 4 and 5).**
   `finalizeBlockDiff` takes the trie and read tables reached after step 3.
