@@ -770,9 +770,11 @@ def tableHashReference (x : Hash32) : UInt64 :=
   ((List.range 32).map (observationHashByte 32 x.toNat)).foldl observationHashStep
     14695981039346656037
 
+/-- Byte `index` of `word`, counting from the most significant byte. -/
 private def tableWordByte (word : UInt64) (index : Nat) : UInt8 :=
   (word >>> UInt64.ofNat (8 * (7 - index))).toUInt8
 
+/-- A byte of a truncated word is the corresponding byte of the full Nat observer. -/
 private theorem tableWordByte_eq (value offset index : Nat) (inside : index < 8) :
     tableWordByte (UInt64.ofNat (value >>> offset)) index =
       UInt8.ofNat (value >>> (offset + 8 * (7 - index))) := by
@@ -783,7 +785,8 @@ private theorem tableWordByte_eq (value offset index : Nat) (inside : index < 8)
   apply UInt8.toNat.inj
   change ((UInt64.ofNat (value >>> offset) >>> UInt64.ofNat digitOffset).toUInt8).toNat =
     (UInt8.ofNat (value >>> (offset + digitOffset))).toNat
-  simp only [UInt64.toNat_toUInt8, UInt64.toNat_shiftRight, UInt64.toNat_ofNat', UInt8.toNat_ofNat']
+  simp only [UInt64.toNat_toUInt8, UInt64.toNat_shiftRight, UInt64.toNat_ofNat',
+    UInt8.toNat_ofNat']
   rw [Nat.mod_eq_of_lt (by omega : digitOffset < 2 ^ 64),
     Nat.mod_eq_of_lt (by omega : digitOffset < 64), Nat.shiftRight_add]
   simp only [Nat.shiftRight_eq_div_pow]
@@ -792,9 +795,11 @@ private theorem tableWordByte_eq (value offset index : Nat) (inside : index < 8)
   rw [split, Nat.mod_mul_right_div_self,
     Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow 2 (by omega : 8 ≤ 64 - digitOffset))]
 
+/-- Fold the eight bytes of one word into the accumulator in big-endian order. -/
 @[inline] private def tableWordFold (word : UInt64) (acc : UInt64) : UInt64 :=
   observationHashFold (fun i a ↦ observationHashStep a (tableWordByte word i)) 8 0 acc
 
+/-- Fold word `group` of the observer, counting from the most significant word. -/
 @[inline] private def tableWord (value group : Nat) (acc : UInt64) : UInt64 :=
   tableWordFold (UInt64.ofNat (value >>> (64 * (3 - group)))) acc
 
@@ -807,6 +812,7 @@ def tableHash (x : Hash32) : UInt64 :=
   let third := tableWord digits 2 second
   tableWord digits 3 third
 
+/-- Word `group` folds the eight reference digit positions starting at `8 * group`. -/
 private theorem tableWord_eq (value group : Nat) (valid : group < 4) (acc : UInt64) :
     tableWord value group acc =
       ((List.range' (8 * group) 8).map (observationHashByte 32 value)).foldl

@@ -567,20 +567,22 @@ regressions; they do not establish physical release or recommend HashMap for
 revertible snapshots. Public lookup laws apply regardless of support-hash or
 bucket collisions; the driver does not depend on an internal bucket layout.
 
-The word fold assigns byte extraction within each word to `UInt64` shifts.
-The previous position fold repeatedly shifted the complete Nat observer. A
-historical standalone comparison measured 5.4 µs per call for the earlier
-callback form and 4.0 µs per call for the position fold after validating 4,098
-whole values.
+The word fold extracts the bytes within each word with `UInt64` shifts. It
+shifts the complete Nat observer four times, where the position fold shifted it
+32 times, so Nat shifts can still allocate. An out-of-tree standalone
+comparison measured 5.4 µs per call for the earlier callback form and 4.0 µs
+per call for the position fold after validating 4,098 whole values.
 
-A native comparison of the position fold and the four-word fold checked every
-binding and bucket occupancy array on 896 authenticated NodeDB witnesses with
-15,812 preimages. With the protocol keys prepared before timing, eight paired
-samples of 16 corpus repetitions gave median construction times of 1.988 s
-and 0.510 s. The median paired ratio was 3.92. These times describe construction
-and release of the measured small tables. The broader C1–C4, D2 fixed-byte
-representation, distribution and end-to-end comparisons in ARCHITECTURE §5.0
-remain open.
+An out-of-tree native comparison of the position fold and the four-word fold
+checked every binding and bucket occupancy array on 896 authenticated NodeDB
+witnesses with 15,812 preimages. With the protocol keys prepared before timing,
+eight paired samples of 16 corpus repetitions gave median construction times of
+1.988 s for the position fold and 0.510 s for the four-word fold. The median
+paired ratio was 3.92. These times describe construction and release of the
+measured small tables. The repository does not commit these comparisons.
+Actual NodeDB construction, adversarial-distribution and allocation
+measurements remain open (§10), as do the broader C1–C4, D2 fixed-byte
+representation and end-to-end comparisons in ARCHITECTURE §5.0.
 
 ### Implemented observation-key table support (Q84)
 
