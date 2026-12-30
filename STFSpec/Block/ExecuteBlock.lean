@@ -577,6 +577,41 @@ private theorem prepareBlockEntry_sizeAccepted
 
 end
 
+/-- Every reply from block admission retains `start` if the query on the encoded
+parent header retains `start`. -/
+private theorem prepareBlockEntry_keeps_state {σ : Type} [KeccakQuery (_root_.StateM σ)]
+    (consts : HashConsts) (preState : PreState (_root_.StateM σ))
+    (costs : GasCosts) (params : BlockParams) (parent : ParentHeader) (block : Block)
+    (blobDivisors : ExcessBlobGasDivisors costs parent)
+    (feeDivisors : HeaderBaseFeeDivisors costs params parent block.header)
+    (limitFits : params.maxRlpBlockSize + 1 < 2 ^ 32) (start : σ)
+    (queryKeepsState :
+      ((KeccakQuery.keccak (m := _root_.StateM σ) (Rlp.encodeOf parent)).run start).2 = start) :
+    ((prepareBlockEntry consts preState costs params parent block blobDivisors feeDivisors
+      limitFits).run start).2 = start := by
+  let validate := validateHeader (m := _root_.StateM σ) consts costs params parent block.header
+    blobDivisors feeDivisors
+  have headerKeepsState : (validate.run start).2 = start := by
+    dsimp only [validate]
+    unfold validateHeader
+    split
+    · rfl
+    · exact queryKeepsState
+  unfold prepareBlockEntry
+  split
+  · rfl
+  · have runBind {α β : Type} (head : _root_.StateM σ α) (next : α → _root_.StateM σ β) :
+        (head >>= next).run start =
+          let (value, reached) := head.run start
+          (next value).run reached := rfl
+    change (((validate >>= _) : _root_.StateM σ _).run start).2 = start
+    rw [runBind]
+    rcases seen : validate.run start with ⟨problem | admitted, reached⟩
+    · rw [seen] at headerKeepsState
+      exact headerKeepsState
+    · rw [seen] at headerKeepsState
+      exact headerKeepsState
+
 /-- The map from nibble keys to byte values that `collectCommitments` passes to
 `mathRoot`. -/
 private abbrev PositionMap := Std.ExtTreeMap Nibbles ByteArray
