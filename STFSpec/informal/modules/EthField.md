@@ -1,7 +1,7 @@
 # `EthField`: prime fields, extension towers and modular arithmetic
 
 *Status: informal specification, draft. Reference carrier, basic residue arithmetic, natural powers, canonical sign, checked byte decoding, exact-width reference byte encoding, graph-specified inverse, reference division, eight natural moduli and raw quadratic coefficients, componentwise addition, subtraction and negation, conjugation, and Q126 multiplication are supplied. Date: 2026-12-04. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
-*Navigation: Montgomery backend results in §6 and D6 · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D15, D18, D21, D25, D26 · questions: Q39, Q45, Q86, Q89, Q126.*
+*Navigation: Montgomery backend results in §6 and D6 · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D15, D18, D21, D25, D26 · questions: Q39, Q45, Q86, Q89, Q126, Q147.*
 
 Tags used below: **[V]** verified by reading the pinned source or running the pinned dependency
 (venv `esvenv`, versions as in `reference.toml`); **[I]** inference, not yet checked.
@@ -474,11 +474,12 @@ also accounts for the source constructor's initial reduction of integer
 coefficients. The Field facade includes the module for the library
 checks. The carrier, multiplication, and laws are private to the leaf.
 
-### Supplied private BN254 flat product (R4)
+### Supplied BN254 flat reference product (R4, Q147)
 
 | Pinned py-ecc 8.0.0 source | Supplied Lean operation | Complete local behavior |
 |---|---|---|
 | `py_ecc/fields/__init__.py:78–80`, `py_ecc/fields/field_properties.py:23–27`, and `py_ecc/fields/optimized_field_elements.py:280–297` | Private `flatProduct` in `Field/BnFlatProduct.lean` | Multiply the twelve natural coefficients in ascending degree order. Reduce the degree-at-most-22 convolution by `w¹² − 18w⁶ + 82` and return twelve canonical residues modulo `Bn254.q`. |
+| `py_ecc/fields/optimized_field_elements.py:280–297` | `STFSpec.Field.Internal.bn254FlatMul` and `bn254FlatMul_coefficient` in `Field/BnFlatProduct.lean` | The callable reference accepts any two twelve-coefficient natural vectors. Its ordinary law specifies each reduced output coefficient (§7). Caller controls cover unreduced convolution, polynomial reduction and a noncanonical input. |
 | R4, `py_ecc/fields/field_properties.py:23–27`, `py_ecc/fields/optimized_field_elements.py:280–297`, and `py_ecc/optimized_bn128/optimized_curve.py:166–171` (`twist`, for the `(a − 9b, b)` orientation) | Private `bnToFlat`, `towerProductCoefficient`, and `concreteFlatProduct_eq_towerCoefficient` in `Field/BnFlatProduct.lean` | Convert each of the six canonical tower pairs `(a, b)` at degree `k` to flat coefficients `a − 9b` at degree `k` and `b` at degree `k + 6`, modulo `Bn254.q`. The theorem equates every result coefficient of the flat product to the corresponding flat-basis coefficient of the tower product. |
 | R4, the BN254 flat polynomial at `py_ecc/fields/field_properties.py:23–27`, and the coordinate map of `twist` at `py_ecc/optimized_bn128/optimized_curve.py:166–171` | Private `bnFromFlat` in `Field/BnFlatProduct.lean` | Recover the six canonical tower pairs. A low and high pair `(c, d)` at degrees `k` and `k + 6` becomes `(c + 9d, d)` modulo `Bn254.q`. |
 
@@ -1158,12 +1159,16 @@ representation:
   `w⁶ = 1 + i`, then reducing modulo `Bls12381.q`. The proof checks agreement
   for every pair of basis monomials, extends it by bilinearity and transports it
   through modular reduction.
-- [C] R4 (supplied private BN254 flat reference). Write `c[i]` for degree
+- [C] R4 (supplied BN254 flat reference, Q147). For any two natural
+  coefficient vectors, `bn254FlatMul_coefficient` specifies each output
+  degree of `bn254FlatMul`. Write `c[i]` for degree
   `i` of the ordinary convolution. The result at `k < 6` is
   `c[k] − 82c[k+12] − 1476c[k+18]` modulo `Bn254.q`. The result
   at `6 ≤ k < 12` is `c[k] + 18c[k+6] + 242c[k+12]` modulo the
   same base modulus. Each residue is canonical. The two reduction
-  laws identify the multiples of `w¹² − 18w⁶ + 82` removed.
+  laws identify the multiples of `w¹² − 18w⁶ + 82` removed. The callable
+  law needs only the vectors and the output degree. The private
+  convolution and reduction proofs stay with the Field owner.
 - [C] R4 (supplied private BN254 multiplication equation). For any two
   canonical six-pair inputs, convert them to the flat basis and apply
   `flatProduct`. Every result coordinate is equal to the flat-basis
@@ -1250,6 +1255,7 @@ open.
   result. Section 3 supplies the reference encoder and its three laws.
   The standalone BN254 ECADD and ECMUL entries use it for each 32-byte
   output coordinate (EthPrecompiles §§3 and 7).
+- **Q147** owns the callable BN254 reference product and its coefficient law.
 - **Q126** owns the direct raw quadratic multiplication contract
   in §§5 and 7. The field representation and backend remain under D6.
 - **D6** (provisional; field arithmetic source): the width is settled, a carry-preserving CIOS

@@ -1922,6 +1922,16 @@ concrete proof, reached setter error projection and implementation before
 selecting a production order. Q145 and Q146 govern their existing
 acquisition stages.
 
+**Flat BN254 reference multiplication options (Q147).** DECISIONS Q147
+owns the selection. EthField R4 and §7 own the reference operation and law.
+
+| Option | Field boundary | Effect on the pairing reference |
+|---|---|---|
+| A. Flat operation and coefficient law | Supply the existing flat multiplication and its complete public law in `STFSpec.Field.Internal`. | The plain pairing reference can use a Field-owned product without waiting for typed degree-six and degree-twelve operations. |
+| B. Typed tower first | Keep flat multiplication private while constructing typed higher extensions and their basis bridge. | The pairing reference can use the typed product once the bridge relates it to the pinned flat model. |
+
+Q40 still fixes the public result of the pairing checks.
+
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).
