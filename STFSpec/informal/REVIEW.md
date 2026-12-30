@@ -2118,7 +2118,8 @@ C1's native State snapshot benchmark at STFspec revision
 `f3578a90bef0e94ffb11ac60eb397e2d034b4a71` used two accounts with 16 or
 128 initial slots each. It measured nested snapshots and repeated
 siblings from one parent at 1, 32, 256 and 1,024 iterations. Each
-workload repeated slot writes and included storage clears. The sibling
+workload repeated slot writes. Both families included storage clears
+in the cases with at least 32 iterations. The sibling
 workload restored the parent after every child and retained the child
 snapshot on the designated success iterations. All 80 runs matched an
 independent list model for each retained version and the persistent
@@ -2136,8 +2137,19 @@ Separate allocation probes for the same two largest cases recorded
 nested construction requests of 3,626,816 small-object bytes and
 159,776 general-object bytes, and sibling construction requests of
 3,812,272 and 192,544 bytes. The two allocator entry points report
-requested bytes. The current benchmark still owes peak live space
-including keys, payloads and runtime metadata, and whole-guest costs.
+requested bytes.
+
+A phased allocation probe reran each of the 16 shapes twice. All 32 runs
+matched the independent list model and the archived allocation counters.
+At 1,024 iterations and 128 initial slots per account, the construction
+peak of tracked live requested bytes was 2,713,920 bytes above its start
+for nested snapshots and 1,339,336 bytes above its start for siblings.
+The later restore and release phase freed objects allocated during
+construction that accounted for 2,704,488 requested bytes in nested
+snapshots and 1,329,864 in siblings. The probe tracked requests and
+matching releases across the wrapped Lean and mimalloc entry points.
+Process-wide peak heap use, including unobserved allocations and allocator
+metadata, and whole-guest costs remain open.
 
 C2's native node-table measurements paired the word-fold implementation
 from STFspec revision `c9d58678aebe01f5db115c30645d8c829cf7010c` with the
