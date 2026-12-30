@@ -3114,6 +3114,8 @@ private theorem payloadModel_typed (body : Bytes) (tails : PayloadTails) (head :
     hn 420 8 (by decide), hn 428 8 (by decide), hx, hn 440 32 (by decide), hb 472 32 (by decide),
     ht, hw, hn 512 8 (by decide), hn 520 8 (by decide), hbAl, hn 532 8 (by decide)]
 
+/-- A successful raw payload read has the head size, bounded extra data and payload model shape
+of its framed tails. -/
 private theorem readModel_shape (body : Bytes) (v : SszValue)
     (parsed : readModel body = some v) :
     ∃ tails : PayloadTails, ∃ transactions : List Bytes,
@@ -3126,14 +3128,17 @@ private theorem readModel_shape (body : Bytes) (v : SszValue)
   · next valid =>
     simp only [Option.bind_eq_some_iff, pure, Option.some.injEq] at parsed
     obtain ⟨transactions, _, model⟩ := parsed
-    exact ⟨tails, transactions, ((readTails_eq_some body tails).mp framed).1.1, valid.1, model.symm⟩
+    exact ⟨tails, transactions, ((readTails_eq_some body tails).mp framed).1.1, valid.1,
+      model.symm⟩
   · contradiction
 
+/-- A successful raw payload read is well typed for the payload schema. -/
 private theorem readModel_typed (body : Bytes) (v : SszValue)
     (parsed : readModel body = some v) : SszValue.WellTyped payloadSchema.type v := by
   obtain ⟨tails, transactions, head, extra, rfl⟩ := readModel_shape body v parsed
   exact payloadModel_typed body tails head extra transactions
 
+/-- An in-range fixed-width slice is the byte value of some fixed-width field. -/
 private theorem readFixed_complete (body : Bytes) (start width : Nat)
     (inside : start + width ≤ body.size) :
     ∃ field : FixedBytes width, readBytes body start width = .bytes field.toBytes.toByteArray := by
@@ -3144,23 +3149,26 @@ private theorem readFixed_complete (body : Bytes) (start width : Nat)
   change SszValue.bytes bytes.toByteArray = SszValue.bytes _
   rw [LittleEndian.fixed_roundtrip width bytes size]
 
+/-- An in-range 20-byte slice is the byte value of some address. -/
 private theorem readAddress_complete (body : Bytes) (start : Nat)
     (inside : start + 20 ≤ body.size) :
     ∃ address : Address, readBytes body start 20 = .bytes address.toBytes.toByteArray := by
   let bytes := body.extract start (start + 20)
   have size : bytes.size = 20 := by
     rw [Bytes.size_extract, Nat.min_eq_left inside, Nat.add_sub_cancel_left]
-  have present : Address.ofBytes? bytes ≠ none := fun h =>
+  have present : Address.ofBytes? bytes ≠ none := fun h ↦
     (Address.ofBytes?_eq_none_iff.mp h) size
   obtain ⟨address, value⟩ := Option.ne_none_iff_exists'.mp present
   refine ⟨address, ?_⟩
   change SszValue.bytes bytes.toByteArray = SszValue.bytes address.toBytes.toByteArray
   rw [(Address.ofBytes?_eq_some_iff.mp value).2]
 
+/-- An in-range 8-byte little-endian integer survives the U64 conversion exactly. -/
 private theorem readUint64_exact (body : Bytes) (start : Nat) (inside : start + 8 ≤ body.size) :
     (U64.ofNat (uintAt body start 8)).toNat = uintAt body start 8 :=
   U64.toNat_ofNat_of_lt (uintAt_bound body start 8 inside)
 
+/-- An in-range 44-byte withdrawal model is the schema value of some withdrawal. -/
 private theorem withdrawalModel_complete (body : Bytes) (start : Nat)
     (inside : start + 44 ≤ body.size) :
     ∃ withdrawal, withdrawalSchema.toValue withdrawal = withdrawalModel body start := by
@@ -3172,6 +3180,7 @@ private theorem withdrawalModel_complete (body : Bytes) (start : Nat)
     readUint64_exact body (start + 8) (by omega),
     readUint64_exact body (start + 36) (by omega)]
 
+/-- Every list of withdrawal models is the schema value of some ordered withdrawal list. -/
 private theorem withdrawalModels_complete (body : Bytes) :
     ∃ withdrawals : List Block.Withdrawal, withdrawals.map withdrawalSchema.toValue =
       withdrawalModels body := by
@@ -3185,13 +3194,15 @@ private theorem withdrawalModels_complete (body : Bytes) :
     exact withdrawalModel_complete body (44 * i) (by omega)
   intro models
   induction models with
-  | nil => exact fun _ => ⟨[], rfl⟩
+  | nil => exact fun _ ↦ ⟨[], rfl⟩
   | cons model rest ih =>
     intro present
     obtain ⟨withdrawal, exactHead⟩ := present model List.mem_cons_self
-    obtain ⟨withdrawals, exactTail⟩ := ih (fun v hv => present v (List.mem_cons_of_mem _ hv))
+    obtain ⟨withdrawals, exactTail⟩ := ih (fun v hv ↦ present v (List.mem_cons_of_mem _ hv))
     exact ⟨withdrawal :: withdrawals, by rw [List.map_cons, exactHead, exactTail]⟩
 
+/-- A successful raw payload read gives one typed payload that the schema inverse and the payload
+reader both return, and whose schema value is the complete raw model. -/
 private theorem readPayload_complete (body : Bytes) (v : SszValue)
     (parsed : readModel body = some v) :
     ∃ payload, payloadSchema.ofValue? v = some payload ∧
