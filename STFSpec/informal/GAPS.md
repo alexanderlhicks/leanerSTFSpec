@@ -926,9 +926,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Witness root replay (W6, Q139).** The private concrete composition
   takes an eligible order as input. Implement the root-only helper and
   bind the existing provider field directly to its partial application
-  (§§5 and 7). Establish the backend argument and factory receiver. The
-  setter error adapter, F6 integration, F7 order and Q55 observations
-  remain open.
+  (§§5 and 7). The private concrete receiver supplies the Q139 account
+  and root together on a cold storage lookup. The generic backend argument,
+  factory receiver, setter error adapter, F6 integration, F7 order and Q55
+  observations remain open.
 - **Guest projection of fresh replay acquisition errors (Q146).** The
   concrete preparation supplies the §7 projection and first-failure order.
   The guest adapter still owes the W9 projection to O4(b) for a reached

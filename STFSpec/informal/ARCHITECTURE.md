@@ -1816,6 +1816,15 @@ The current EELS action returns the hash. Host witness construction has a separa
 preimage collection contract. Backend representation, the first-failure adapter,
 read-memo realization and replay-order agreement have their own obligations.
 
+**Witness original-account receiver options (Q139).** DECISIONS Q139 owns
+the selection. Both options retain the W3 path, the reached read tables
+and the separate original-account read in W6 step 3.
+
+| Option | Cold storage replay | Effect on the receiver |
+|---|---|---|
+| A. Return the account and root together | Read the original account with its decoded root. Use the empty root on successful absence. | The caller takes the root from the same action that read the account. |
+| B. Read the account and look up its recorded root | Use the thin account action and then read the reached address table. | The receiver contract must relate that lookup to the table returned by the account action. |
+
 **Selected Branch lookup observation options (Q140).** DECISIONS Q140 owns
 the selection. EthCommit §7.0.11 owns the exact statement.
 

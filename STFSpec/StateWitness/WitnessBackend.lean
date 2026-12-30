@@ -193,11 +193,13 @@ private def trieReadError (requestedRoot : Hash32) : TrieError → WitnessError
 /-- The result of one account read: a witness error or the optional account. -/
 private abbrev AccountRead := Except WitnessError (Option Account)
 
-/-- Finish an account read from its reached path. A path error maps through
-`trieReadError` at the parent root. An absent path records the empty trie root, a decoded
-leaf records its storage root, and a leaf decode error leaves the table unchanged. -/
-private def finishAccountRead (consts : HashConsts) (parent : Hash32) (address : Address)
-    (roots : AddressRoots) (path : ReadPathResult) : AccountRead × AddressRoots :=
+private abbrev AccountReadWithRoot := Except WitnessError (Option (Account × Hash32))
+
+/-- Finish the reached account path and return a present account with its decoded storage root.
+Absence records the empty trie root. A read or leaf decode error leaves the table unchanged. -/
+private def finishAccountReadWithRoot (consts : HashConsts) (parent : Hash32)
+    (address : Address) (roots : AddressRoots) (path : ReadPathResult) :
+    AccountReadWithRoot × AddressRoots :=
   match path with
   | .error problem | .ok (.error problem) =>
     (.error (trieReadError parent problem), roots)
@@ -205,7 +207,31 @@ private def finishAccountRead (consts : HashConsts) (parent : Hash32) (address :
   | .ok (.ok (some leaf)) =>
     match decodeAccountLeaf consts leaf with
     | .error problem => (.error problem, roots)
-    | .ok (account, storageRoot) => (.ok (some account), roots.insert address storageRoot)
+    | .ok (account, storageRoot) => (.ok (some (account, storageRoot)), roots.insert address storageRoot)
+
+/-- Finish the account read for the existing account provider field. -/
+private def finishAccountRead (consts : HashConsts) (parent : Hash32) (address : Address)
+    (roots : AddressRoots) (path : ReadPathResult) : AccountRead × AddressRoots :=
+  let (observed, reached) := finishAccountReadWithRoot consts parent address roots path
+  (observed.map (Option.map Prod.fst), reached)
+
+private def accountReadStorageRoot (consts : HashConsts) (observed : Option (Account × Hash32)) : Hash32 :=
+  (observed.map Prod.snd).getD consts.emptyTrieRoot
+
+private theorem finishAccount_readStorageRoot (consts : HashConsts) (parent : Hash32)
+    (address : Address) (roots : AddressRoots) (path : ReadPathResult) :
+    let (observed, reached) := finishAccountReadWithRoot consts parent address roots path
+    observed.map (accountReadStorageRoot consts) =
+      (observed.map (Option.map Prod.fst)).map (fun _ ↦ reached[address]?.getD consts.emptyTrieRoot) := by
+  rcases path with fault | (fault | (_ | leaf))
+  · rfl
+  · rfl
+  · simp [finishAccountReadWithRoot, Except.map, accountReadStorageRoot]
+  · cases decoded : decodeAccountLeaf consts leaf with
+    | error problem => simp [finishAccountReadWithRoot, decoded, Except.map]
+    | ok reached =>
+      obtain ⟨account, storage⟩ := reached
+      simp [finishAccountReadWithRoot, decoded, Except.map, accountReadStorageRoot]
 
 /-- Read the account through the parent state root. Record its storage root or the empty
 root on absence. EELS `src/ethereum/forks/amsterdam/witness_state.py:96–110` at the pin. -/
@@ -307,6 +333,49 @@ private def readCachedAccount (ctx : ReadContext) (parent : Hash32) (address : A
     (readAccount ctx parent address cache.addresses).run cache.tries
   (observed, ⟨addresses, tries⟩)
 
+/-- Read the original account with its selected root and keep both reached tables.
+EELS `src/ethereum/forks/amsterdam/witness_state.py:96–110` at the pin. -/
+private def readCachedAccountWithRoot (ctx : ReadContext) (parent : Hash32) (address : Address) :
+    StateM ProviderReadCache AccountReadWithRoot := fun cache ↦
+  let (path, tries) := (readTriePath ctx parent address.toBytes.toByteArray).run cache.tries
+  let (observed, roots) := finishAccountReadWithRoot ctx.consts parent address cache.addresses path
+  (observed, ⟨roots, tries⟩)
+
+private theorem readCachedAccountWithRoot_projects (ctx : ReadContext) (parent : Hash32)
+    (address : Address) (cache : ProviderReadCache) :
+    let enriched := (readCachedAccountWithRoot ctx parent address).run cache
+    (enriched.1.map (Option.map Prod.fst), enriched.2) = (readCachedAccount ctx parent address).run cache := by
+  dsimp only
+  unfold readCachedAccountWithRoot readCachedAccount
+  simp only [StateT.run]
+  have reached := readAccount_run ctx parent address cache.addresses cache.tries
+  simp only [StateT.run] at reached
+  rw [reached]
+  generalize readTriePath ctx parent address.toBytes.toByteArray cache.tries = selection
+  rcases selection with ⟨path, tries⟩
+  cases finished : finishAccountReadWithRoot ctx.consts parent address cache.addresses path with
+  | mk observed roots => simp only [finishAccountRead, finished]
+
+private theorem readCachedAccountWithRoot_selectedRoot (ctx : ReadContext) (parent : Hash32)
+    (address : Address) (cache : ProviderReadCache) :
+    let enriched := (readCachedAccountWithRoot ctx parent address).run cache
+    let thin := (readCachedAccount ctx parent address).run cache
+    (enriched.1.map (accountReadStorageRoot ctx.consts), enriched.2) =
+      (thin.1.map (fun _ ↦ thin.2.addresses[address]?.getD ctx.consts.emptyTrieRoot), thin.2) := by
+  dsimp only
+  unfold readCachedAccountWithRoot readCachedAccount
+  simp only [StateT.run]
+  have reached := readAccount_run ctx parent address cache.addresses cache.tries
+  simp only [StateT.run] at reached
+  rw [reached]
+  generalize readTriePath ctx parent address.toBytes.toByteArray cache.tries = selection
+  rcases selection with ⟨path, tries⟩
+  have agreement := finishAccount_readStorageRoot ctx.consts parent address cache.addresses path
+  cases finished : finishAccountReadWithRoot ctx.consts parent address cache.addresses path with
+  | mk observed roots =>
+    simp only [finishAccountRead, finished]
+    exact Prod.ext (by simpa only [finished] using agreement) rfl
+
 /-- Install the witness reads in the existing `PreState` fields and forward the supplied
 root action. EELS `src/ethereum/forks/amsterdam/witness_state.py:75–81,96–137` at the pin. -/
 private def cachedProvider (ctx : ReadContext) (parent : Hash32) (codes : CodeDB)
@@ -394,7 +463,7 @@ private theorem finishAccount_keepsBinding (consts : HashConsts) (parent : Hash3
     (address selected : Address) (roots : AddressRoots) (path : ReadPathResult)
     (different : selected ≠ address) :
     (finishAccountRead consts parent address roots path).2[selected]? = roots[selected]? := by
-  unfold finishAccountRead
+  unfold finishAccountRead finishAccountReadWithRoot
   rcases path with fault | (fault | (_ | leaf))
   · rfl
   · rfl
@@ -411,7 +480,7 @@ private theorem finishAccount_selectedBinding (consts : HashConsts) (parent : Ha
     (address : Address) (roots : AddressRoots) (path : ReadPathResult) :
     (finishAccountRead consts parent address roots path).2[address]? =
     ((finishAccountRead consts parent address ∅ path).2[address]?).or roots[address]? := by
-  unfold finishAccountRead
+  unfold finishAccountRead finishAccountReadWithRoot
   rcases path with fault | (fault | (_ | leaf))
   · simp
   · simp
@@ -526,7 +595,7 @@ private theorem finishAccount_result (consts : HashConsts) (parent : Hash32)
     (address : Address) (roots : AddressRoots) (path : ReadPathResult) :
     (finishAccountRead consts parent address roots path).1 =
       (finishAccountRead consts parent address ∅ path).1 := by
-  unfold finishAccountRead
+  unfold finishAccountRead finishAccountReadWithRoot
   rcases path with fault | (fault | (_ | leaf))
   · rfl
   · rfl
@@ -542,8 +611,8 @@ private theorem finishAccount_failure_binding (consts : HashConsts) (parent : Ha
     (address : Address) (path : ReadPathResult) (problem : WitnessError)
     (failed : (finishAccountRead consts parent address ∅ path).1 = .error problem) :
     (finishAccountRead consts parent address ∅ path).2[address]? = none := by
-  unfold finishAccountRead
-  unfold finishAccountRead at failed
+  unfold finishAccountRead finishAccountReadWithRoot
+  unfold finishAccountRead finishAccountReadWithRoot at failed
   rcases path with fault | (fault | (_ | leaf))
   · simp
   · simp
@@ -1014,11 +1083,11 @@ private theorem accountRead_of_openedLeaf (ctx : ReadContext) (parent : Hash32) 
     unfold freshStorageRoot freshAccountRead
     rw [opened]
     cases found : model.account? address with
-    | none => simp [finishAccountRead]
+    | none => simp [finishAccountRead, finishAccountReadWithRoot, Except.map]
     | some account =>
       have decoded := STFSpec.StateCommit.decodeAccountLeaf_encodeAccount ctx.consts account
         storageRoot (domain account found)
-      simp [finishAccountRead, decoded]
+      simp [finishAccountRead, finishAccountReadWithRoot, Except.map, decoded]
   refine ⟨(providerAccount_result ctx parent codes root address cache sound).trans fresh.1, ?_, ?_,
     providerAccount_sound ctx parent codes root address cache sound⟩
   · have selected := accountReadRecordedRoots ctx parent codes root address cache sound address
@@ -1313,9 +1382,9 @@ private def materializeStoragePatches (diff : BlockDiff) (order : List Address) 
         orderedSlots patch (diff.storageSlotOrder[address]?.getD [])⟩
 
 /-- Select the storage root that W6 step 1 replays for `address`. A cleared address selects the
-empty trie root with no read. An uncleared address uses its recorded root. On a miss it first
-runs `readCachedAccount` and then takes the recorded root, with the empty trie root as the
-fallback. A failed account read returns its error with the reached tables.
+empty trie root with no read. An uncleared address uses its recorded root. On a miss it reads the
+original account and uses the root returned with it, or the empty trie root on absence. A failed
+account read returns its error with the reached tables.
 EELS `src/ethereum/forks/amsterdam/witness_state.py:152–161` at the pin. -/
 private def chooseStorageReplayRoot (ctx : ReadContext) (parent : Hash32)
     (address : Address) (cleared : Bool) : StateM ProviderReadCache (Except WitnessError Hash32) :=
@@ -1324,8 +1393,8 @@ private def chooseStorageReplayRoot (ctx : ReadContext) (parent : Hash32)
     else match cache.addresses[address]? with
       | some root => (.ok root, cache)
       | none =>
-        let (observed, reached) := (readCachedAccount ctx parent address).run cache
-        (observed.map fun _ ↦ reached.addresses[address]?.getD ctx.consts.emptyTrieRoot, reached)
+        let reached := (readCachedAccountWithRoot ctx parent address).run cache
+        (reached.1.map (accountReadStorageRoot ctx.consts), reached.2)
 
 /-- Use the fresh secured decoder and the Q146 requested-root projection.
 EELS `src/ethereum/forks/amsterdam/witness_state.py:162–167` and
@@ -1484,8 +1553,10 @@ private theorem chooseStorageReplayRoot_cold (ctx : ReadContext) (parent : Hash3
     (chooseStorageReplayRoot ctx parent address false).run cache =
       (observed.map fun _ ↦ reached.addresses[address]?.getD ctx.consts.emptyTrieRoot,
         reached) := by
-  simp only [StateT.run] at read
-  simp only [chooseStorageReplayRoot, StateT.run, Bool.false_eq_true, ite_false, missing, read]
+  have selection := readCachedAccountWithRoot_selectedRoot ctx parent address cache
+  simp only [StateT.run] at read selection
+  simp only [chooseStorageReplayRoot, StateT.run, Bool.false_eq_true, ite_false, missing]
+  simpa only [read] using selection
 
 /-- For an uncleared patch whose address has no recorded root, a failed account read returns
 `.prerequisite` with the address and the complete error, and the reached cache. -/
