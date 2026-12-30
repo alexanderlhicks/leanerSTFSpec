@@ -3114,18 +3114,138 @@ private theorem payloadModel_typed (body : Bytes) (tails : PayloadTails) (head :
     hn 420 8 (by decide), hn 428 8 (by decide), hx, hn 440 32 (by decide), hb 472 32 (by decide),
     ht, hw, hn 512 8 (by decide), hn 520 8 (by decide), hbAl, hn 532 8 (by decide)]
 
-private theorem readModel_typed (body : Bytes) (v : SszValue)
-    (parsed : readModel body = some v) : SszValue.WellTyped payloadSchema.type v := by
+private theorem readModel_shape (body : Bytes) (v : SszValue)
+    (parsed : readModel body = some v) :
+    ∃ tails : PayloadTails, ∃ transactions : List Bytes,
+      540 ≤ body.size ∧ tails.extraData.size ≤ maxExtraDataBytes ∧
+        v = payloadModel body tails transactions (withdrawalModels tails.withdrawals) := by
   unfold readModel at parsed
   simp only [bind, Option.bind_eq_some_iff] at parsed
   obtain ⟨tails, framed, parsed⟩ := parsed
   split at parsed
   · next valid =>
     simp only [Option.bind_eq_some_iff, pure, Option.some.injEq] at parsed
-    obtain ⟨transactions, _, rfl⟩ := parsed
-    have head := ((readTails_eq_some body tails).mp framed).1.1
-    exact payloadModel_typed body tails head valid.1 transactions
+    obtain ⟨transactions, _, model⟩ := parsed
+    exact ⟨tails, transactions, ((readTails_eq_some body tails).mp framed).1.1, valid.1, model.symm⟩
   · contradiction
+
+private theorem readModel_typed (body : Bytes) (v : SszValue)
+    (parsed : readModel body = some v) : SszValue.WellTyped payloadSchema.type v := by
+  obtain ⟨tails, transactions, head, extra, rfl⟩ := readModel_shape body v parsed
+  exact payloadModel_typed body tails head extra transactions
+
+private theorem readFixed_complete (body : Bytes) (start width : Nat)
+    (inside : start + width ≤ body.size) :
+    ∃ field : FixedBytes width, readBytes body start width = .bytes field.toBytes.toByteArray := by
+  let bytes := body.extract start (start + width)
+  have size : bytes.size = width := by
+    rw [Bytes.size_extract, Nat.min_eq_left inside, Nat.add_sub_cancel_left]
+  refine ⟨FixedBytes.ofLeNat (Uint.ofLeBytes bytes), ?_⟩
+  change SszValue.bytes bytes.toByteArray = SszValue.bytes _
+  rw [LittleEndian.fixed_roundtrip width bytes size]
+
+private theorem readAddress_complete (body : Bytes) (start : Nat)
+    (inside : start + 20 ≤ body.size) :
+    ∃ address : Address, readBytes body start 20 = .bytes address.toBytes.toByteArray := by
+  let bytes := body.extract start (start + 20)
+  have size : bytes.size = 20 := by
+    rw [Bytes.size_extract, Nat.min_eq_left inside, Nat.add_sub_cancel_left]
+  have present : Address.ofBytes? bytes ≠ none := fun h =>
+    (Address.ofBytes?_eq_none_iff.mp h) size
+  obtain ⟨address, value⟩ := Option.ne_none_iff_exists'.mp present
+  refine ⟨address, ?_⟩
+  change SszValue.bytes bytes.toByteArray = SszValue.bytes address.toBytes.toByteArray
+  rw [(Address.ofBytes?_eq_some_iff.mp value).2]
+
+private theorem readUint64_exact (body : Bytes) (start : Nat) (inside : start + 8 ≤ body.size) :
+    (U64.ofNat (uintAt body start 8)).toNat = uintAt body start 8 :=
+  U64.toNat_ofNat_of_lt (uintAt_bound body start 8 inside)
+
+private theorem withdrawalModel_complete (body : Bytes) (start : Nat)
+    (inside : start + 44 ≤ body.size) :
+    ∃ withdrawal, withdrawalSchema.toValue withdrawal = withdrawalModel body start := by
+  obtain ⟨address, addressBytes⟩ := readAddress_complete body (start + 16) (by omega)
+  refine ⟨⟨U64.ofNat (uintAt body start 8), U64.ofNat (uintAt body (start + 8) 8),
+    address, U64.ofNat (uintAt body (start + 36) 8)⟩, ?_⟩
+  simp only [SszSchema.toValue, withdrawalModel, addressBytes, readUint,
+    readUint64_exact body start (by omega),
+    readUint64_exact body (start + 8) (by omega),
+    readUint64_exact body (start + 36) (by omega)]
+
+private theorem withdrawalModels_complete (body : Bytes) :
+    ∃ withdrawals : List Block.Withdrawal, withdrawals.map withdrawalSchema.toValue =
+      withdrawalModels body := by
+  suffices rebuild : ∀ models : List SszValue,
+      (∀ model ∈ models, ∃ withdrawal, withdrawalSchema.toValue withdrawal = model) →
+        ∃ withdrawals : List Block.Withdrawal, withdrawals.map withdrawalSchema.toValue = models by
+    apply rebuild
+    intro model member
+    obtain ⟨i, present, rfl⟩ := List.mem_map.mp member
+    have inside := List.mem_range.mp present
+    exact withdrawalModel_complete body (44 * i) (by omega)
+  intro models
+  induction models with
+  | nil => exact fun _ => ⟨[], rfl⟩
+  | cons model rest ih =>
+    intro present
+    obtain ⟨withdrawal, exactHead⟩ := present model List.mem_cons_self
+    obtain ⟨withdrawals, exactTail⟩ := ih (fun v hv => present v (List.mem_cons_of_mem _ hv))
+    exact ⟨withdrawal :: withdrawals, by rw [List.map_cons, exactHead, exactTail]⟩
+
+private theorem readPayload_complete (body : Bytes) (v : SszValue)
+    (parsed : readModel body = some v) :
+    ∃ payload, payloadSchema.ofValue? v = some payload ∧
+      readPayload body = some payload ∧ payloadSchema.toValue payload = v := by
+  obtain ⟨tails, transactions, head, extra, rfl⟩ := readModel_shape body v parsed
+  obtain ⟨parent, parentBytes⟩ := readFixed_complete body 0 32 (by omega)
+  obtain ⟨recipient, recipientBytes⟩ := readAddress_complete body 32 (by omega)
+  obtain ⟨state, stateBytes⟩ := readFixed_complete body 52 32 (by omega)
+  obtain ⟨receipts, receiptsBytes⟩ := readFixed_complete body 84 32 (by omega)
+  obtain ⟨bloom, bloomBytes⟩ := readFixed_complete body 116 256 (by omega)
+  obtain ⟨randao, randaoBytes⟩ := readFixed_complete body 372 32 (by omega)
+  obtain ⟨blockHash, blockBytes⟩ := readFixed_complete body 472 32 (by omega)
+  obtain ⟨withdrawals, withdrawalValues⟩ := withdrawalModels_complete tails.withdrawals
+  let payload : ExecutionPayload := {
+    parentHash := Hash32.ofBytes32 parent
+    feeRecipient := recipient
+    stateRoot := Hash32.ofBytes32 state
+    receiptsRoot := Hash32.ofBytes32 receipts
+    logsBloom := bloom
+    prevRandao := randao
+    blockNumber := U64.ofNat (uintAt body 404 8)
+    gasLimit := U64.ofNat (uintAt body 412 8)
+    gasUsed := U64.ofNat (uintAt body 420 8)
+    timestamp := U64.ofNat (uintAt body 428 8)
+    extraData := tails.extraData.toByteArray
+    baseFeePerGas := U256.ofNat (uintAt body 440 32)
+    blockHash := Hash32.ofBytes32 blockHash
+    transactions := (transactions.map Bytes.toByteArray).toArray
+    withdrawals := withdrawals.toArray
+    blobGasUsed := U64.ofNat (uintAt body 512 8)
+    excessBlobGas := U64.ofNat (uintAt body 520 8)
+    blockAccessList := tails.blockAccessList.toByteArray
+    slotNumber := U64.ofNat (uintAt body 532 8)
+  }
+  have model : payloadSchema.toValue payload =
+      payloadModel body tails transactions (withdrawalModels tails.withdrawals) := by
+    rw [payloadModel, ← withdrawalValues]
+    simp only [SszSchema.toValue, payload,
+      Hash32.toBytes_ofBytes32, parentBytes, recipientBytes, stateBytes,
+      receiptsBytes, bloomBytes, randaoBytes, blockBytes, readUint,
+      readUint64_exact body 404 (by omega), readUint64_exact body 412 (by omega),
+      readUint64_exact body 420 (by omega), readUint64_exact body 428 (by omega),
+      U256.toNat_ofNat_of_lt (uintAt_bound body 440 32 (by omega)),
+      readUint64_exact body 512 (by omega), readUint64_exact body 520 (by omega),
+      readUint64_exact body 532 (by omega), List.map_map,
+      Function.comp_def]
+  have valid : payloadSchema.valid payload := by
+    change tails.extraData.toByteArray.size ≤ maxExtraDataBytes
+    simpa only [Bytes.size_toByteArray] using extra
+  have typed := (ExecutionPayload.ssz_ofValue_toValue payload valid).1
+  rw [model] at typed
+  refine ⟨payload, typed, ?_, model⟩
+  rw [readPayload, parsed]
+  exact typed
 
 private theorem readPayload_valid (body : Bytes) (p : ExecutionPayload)
     (parsed : readPayload body = some p) :

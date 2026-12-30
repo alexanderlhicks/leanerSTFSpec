@@ -614,8 +614,11 @@ big-endian UInt16 on an unsupported identifier and wraps each selected body
 rejection with `DecodeError.ssz`. The body reads the 16-byte input head and its
 exact request, witness and chain ID fields. The request reader checks the 44-byte head
 and preserves the ordered versioned hashes and the exact parent root. The payload and
-execution-request aggregate use their actual schema adapters. The witness
-checks its declared limits and preserves the complete ordered byte lists.
+execution-request aggregate use their actual schema adapters. The private
+`readPayload_complete` proof shows that each successful raw payload model
+projects to a typed payload with the same complete value and that the payload
+reader returns it. The witness checks its declared limits and preserves the
+complete ordered byte lists.
 The shared variable-list framer checks extents before slicing and keeps empty and repeated members. Only the
 selected `StatelessInput` schema is dispatched here (Q88).
 
