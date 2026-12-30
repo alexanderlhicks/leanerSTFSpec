@@ -2114,12 +2114,69 @@ commit. The probe counted requests and releases through the wrapped Lean and
 mimalloc symbols between the workload's clock calls. The remaining C1 workloads
 and aggregate costs still need measurement.
 
-C3's supplied local LogRope component evidence is scoped by EthVmCore §4: 102
-retained native process receipts, all 22 complete controls and measured full input-recipe equality,
-explicit final-owner cleanup, actual generated-C loops and metric distributions.
-Expanded occurrence counts include repeated shared empty/A-B subtrees; physical
-cleanup follows actual ownership. This supplies bounded component evidence, not
-universal host-stack/heap bounds or actual frame-incorporation cost coverage.
+C3's local LogRope measurements cover 102 native process receipts with all 22
+complete controls, full input-recipe equality, generated-C traversal loops and
+explicit final-owner cleanup (EthVmCore §4). Expanded occurrence counts include
+repeated shared subtrees. Physical cleanup follows actual ownership.
+
+Out-of-tree C3 measurements used native Lean 4.35.0 on the published
+`5197c3668bcc80cbacd53754efae3ebaf86b607d` snapshot. The prepared-frame controls
+followed 324 reached CALLs across three synthetic workloads. They mixed children
+that succeed or revert, both with logs and with empty log ropes. The pinned EELS
+observations and stock Lean controls check the complete ordered log values,
+including every address, topic and data byte, and the complete parent frame
+fields, output and termination.
+
+The stock runner passed 120 timed parent checks and 15 warmup checks. The table
+gives medians over five one-CPU processes per workload, each with a batch of
+eight frames. The frame clock covers prepared-frame execution and result storage,
+including child incorporation and disposal. Separate clocks cover the first
+flatten and the clear of the last retained rope owner after releasing the
+temporary flattened output. Exact field and log comparisons are outside the
+clocks.
+
+| Reached CALLs per frame | Retained logs | Expanded nodes | Frame action (ms/batch) | First flatten (µs/batch) | Last rope owner clear (µs/batch) |
+|---:|---:|---:|---:|---:|---:|
+| 4 | 19 | 43 | 1.339 | 8.209 | 6.476 |
+| 64 | 274 | 613 | 23.007 | 269.410 | 89.286 |
+| 256 | 1,090 | 2,437 | 91.838 | 1,267.508 | 854.574 |
+
+Median first-flatten counts were 338, 4,658 and 18,482 small allocations per
+batch. The counter measures allocation events. The largest workload's frame
+time ranged from 82.799 to 132.934 ms per batch.
+
+A separate native diagnostic bracketed the actual failed-child rope decrement
+in the same three workloads. All 120 timed parents and 15 warmups passed the
+stock result checks. The diagnostic took 6,480 decrement samples, split equally
+between exclusive 16-log roots and scalar empty roots. It recorded zero shared
+roots. Exclusive-root medians were 798, 748 and 722 ns per decrement. Empty-root
+medians were 30, 29 and 29 ns. The empty clock-pair median was 28 ns at each
+size. These are raw intervals, including synchronous release work.
+
+Two admitted receipt workloads used the same exact signed transaction against
+prepared fixture states with 4 or 256 sibling CALLs. The controls matched pinned
+EELS on the complete receipt bytes and ordered logs, and checked the exact
+transaction wire, bloom, gas counters, payer nonce and settled balances.
+The native harness checked 40 timed full results, 40 independently timed
+conversions followed by complete settlement checks, and 10 warmups.
+The full clock includes wire decode, admission, sender recovery, debit, checked
+execution, indexed settlement and result storage. It includes the harness's
+executable receipt-domain check, which traverses the rope and builds a temporary
+array before the stock receipt conversion. The independent conversion clock
+covers the first rope traversal, list-to-array conversion and array storage on
+a separately executed result. The result-owner clear follows exact comparison
+in its own interval. Exact comparisons and reporting are outside the clocks.
+
+| Reached CALLs per transaction | Retained logs | Receipt bytes | Full path (ms/batch) | Independent conversion (µs/batch) | Complete result owner clear (µs/batch) |
+|---:|---:|---:|---:|---:|---:|
+| 4 | 19 | 1,387 | 65.420 | 8.680 | 12.712 |
+| 256 | 1,090 | 64,514 | 1,932.822 | 554.364 | 442.494 |
+
+Receipt times are medians over five one-CPU processes per workload, each with a
+batch of four. The independent conversion counter recorded medians of 170 and
+9,242 small allocations per batch. The component and composed measurements leave
+shared-root reclamation, exact allocated bytes and peak live space, general host
+resource bounds and whole-guest costs open.
 
 The component records distinguish source checks, analytical bounds and runtime measurements. A saved-root selection is O(1), while reclamation may traverse released objects. Benchmark methodology: no checksum inside the timed loop; include allocation, conversions and composition, and retain cleanup inside the measured workload. Report timings in the unit the workload was divided by (per frame versus per write), so that end-to-end workload averages are not mistaken for isolated operation costs.
 
