@@ -217,7 +217,7 @@ Preserve it through execution and use the internal settled result at resume
 
 - **R-TERM-1** The runner is a mutual recursion `processCreate`/`processCall`/`runFrame` with the lexicographic measure `(STACK_DEPTH_LIMIT − depth, stage, frameFuel)`, stage ranks `processCreate = 2 > processCall = 1 > runFrame = 0`, via `termination_by`. Depth is in `FrameCtx`, which handlers cannot modify; only `childCtxOf*` builds a deeper context, from a proof `depth < 1024`, so the first component strictly decreases without saturating subtraction.
 - **R-TERM-2** Fuel exists only in `runFrame`. Each frame receives its own budget from a `BudgetPolicy : GasMeter → Nat` applied to the frame's **entry** meter; there is no global fuel argument. One fuel unit pays for one parent iteration, including a whole child execution and the resume. Running out yields `InternalError.fuelExhausted`, carried in a layer separate from `ExceptionalHalt` and `VmFault`.
-- **R-TERM-3** The default policy is `phiBudget m = m.phi + 1` (candidate, unproved). Φ = `gas_left + state_gas_spilled + state_gas_committed_spill`.
+- **R-TERM-3** B11 selects `phiBudget m = m.phi + 1` at each reached configured Amsterdam frame entry. Φ = `gas_left + state_gas_spilled + state_gas_committed_spill`. Raw callers can supply a policy.
 - **R-TERM-4 Checked runner versus public function.** This library exposes `processTopLevelChecked : … → VmM m (Except InternalError (TransactionOutput × AddrSet))`, and owns `CheckedT ε m := ExceptT ε (ExceptT InternalError m)`, the checked monad the block and guest layers use (F14). There is no VM-level fallback value: `EthBlock` propagates `InternalError` to `EthStateless`, whose public `runStatelessGuest` projects it (O11). Conformance runs the checked path and reports any `InternalError` as a spec bug.
 
 ## 3. EELS source map
@@ -322,16 +322,16 @@ execution/fuel/resource/readiness obligations remain open.
 | Source/model | Lean declaration | Domain, effects and failures | Validation |
 |---|---|---|---|
 | Project mathematical policy (§5); no EELS budget function | `BudgetPolicy := GasMeter → Nat` | Every finite raw six-field Core meter; pure callback type with no class or proof premise | Private exact-signature and ordinary callback clients |
-| Project candidate (§5), consuming Core `GasMeter.phi` | `phiBudget : BudgetPolicy` | Exactly `m.phi + 1`; no meter update, query, cast, cap or failure | Private defining/positive/transport clients; signed-refund and reservoir-drain independence through public Core laws; complete finite observations |
+| Project budget (B11), consuming Core `GasMeter.phi` | `phiBudget : BudgetPolicy` | Exactly `m.phi + 1`; no meter update, query, cast, cap or failure | Private defining/positive/transport clients; signed-refund and reservoir-drain independence through public Core laws; complete finite observations |
 | Project constant policy (§5); no EELS budget function | `constBudget (n : Nat) : BudgetPolicy` | Exactly `n` for every meter and every Nat, including zero; no update or failure | Private defining/callback/input-independence clients and complete finite observations |
 
 These are the only three authored public declarations in `STFSpec.Vm.Runner.Budget`,
 exported by `STFSpec.Vm.Runner`. No new public theorem is supplied. `runFrame`
-uses the caller's policy at ordinary child entries. The production selection, fuel-indexed
-family and G2–G7 results remain open.
-B11/Q28 remains open as recorded in DECISIONS. The source grounding is the existing
-complete Core meter and its project mathematical potential, not an original Python
-budget call or differential claim.
+uses the caller's policy at ordinary child entries. B11 selects `phiBudget` for the
+configured Amsterdam caller. The configured stability target uses policies with
+`∀ meter, meter.phi < budget meter` and compares the complete checked result and
+reached memo. The returned world is included on success. The policy measures the
+existing complete Core meter. Production installation and G2–G7 remain open.
 
 ### Supplied execution entry-kind vocabulary
 
@@ -397,9 +397,9 @@ is asserted. EELS uses a different operational termination model.
 All checked-carrier clients are private in
 `STFSpec/Conformance/Vm/Runner/CheckedCallerProofs.lean`, importing only the
 public Runner facade. The sole constructor is `fuelExhausted`. F11 carries
-the settlement proof on the internal return (§7). Actual caller propagation, execution,
-budget, exhaustion-unreachability and guest projection remain open. The F14
-adapter is supplied below.
+the settlement proof on the internal return (§7). Caller propagation, checked
+execution wiring, B11 policy installation, exhaustion unreachability and guest
+projection remain open. The F14 adapter is supplied below.
 
 **Supplied checked VM adapter (source-free; F14).** This project adapter has no
 corresponding EELS function and asserts no source execution correspondence.
@@ -1189,6 +1189,9 @@ inductive ExecKind | frameLoop | call | create   -- supplied nominal carrier onl
 inductive Exec (env : RunnerEnv Id) (kind : ExecKind) : FrameCtx → Frame → VmWorld Id → FrameResult → VmWorld Id → Prop   -- big-step, built from Step and the resume ops
 ```
 
+The generic `processTopLevelChecked` signature is planned. Its displayed default remains provisional.
+B11 selects `phiBudget` for the configured Amsterdam caller.
+
 `Exec` is parameterised by the runner environment and entry kind, so precompile dispatch and call/create settlement are fixed rather than hidden existential choices. The call laws below use `.call`; corresponding laws are required for `.create` and the raw `.frameLoop`. `Exec` is defined by the same `step` function (through `Step`, EthVmInstructions) and the same resume operations and settlement functions; it is not a second semantics ([REVIEW §7](../REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks), "Scope and evidence").
 
 ## 6. Data structures
@@ -1488,7 +1491,8 @@ and maps the terminal certificate to its `FrameResult`. A terminal return keeps
 all reached fields, and the raw entry retains the checked VM and fuel error channels.
 The caller gives the starting frame fuel and the budget function used at reached
 ordinary child entries. The entry begins at the frame loop after message
-preparation. Checked top-level wiring and production fuel policy remain open.
+preparation. Checked top-level wiring and installation of the B11 policy
+remain open.
 
 **Private scheduler for a certified fetch (supplied).** The fetch certifies
 that each terminal, continuing or held frame retains its opening baseline and
@@ -1567,8 +1571,8 @@ creation, and relates the held meter to the opening meter.
 **Supplied entry-kind carrier.** `ExecKind` has exactly the three nullary
 constructors specified in §5, with exhaustive dependent elimination and pairwise
 disjointness checked by private ordinary facade clients. There are no parameters
-and no authored instance, default or observer. No `Exec` relation or execution law is supplied;
-D13/B11, the F11 producer proof and G2–G7 remain open.
+and no authored instance, default or observer. The `Exec` relation and execution
+laws, the D13 and F11 producer proofs, and G2–G7 remain open.
 
 **Checked control storage (supplied).** §3/§5 own exactly `InternalError` with
 `fuelExhausted (depth : Nat)`, `CheckedResult` and `CheckedT`, with ordinary
@@ -1577,7 +1581,8 @@ Private facade proofs preserve arbitrary complete payloads, both exact alias
 unfoldings and the entire underlying `m` action without a Monad, KeccakQuery or
 lawful-monad premise. Local Id binds exercise distinct short-circuit channels.
 F11 uses the internal settlement proof described above. Actual caller
-propagation, execution, budget policy, G2–G7 and O11 guest projection remain open.
+propagation, checked execution wiring, B11 policy installation, G2–G7 and
+O11 guest projection remain open.
 
 **Checked VM action routing (supplied/discharged; F14).** `RunM` is the
 class-free alias in §5. The sole public law `runVmChecked_eq` is the complete
@@ -1655,18 +1660,21 @@ resumption and the per-frame policy.
 
 **Settlement** [C]: after `processCall`/`processCreate` returns `r` with `r.error = some _`: for non-top frames, `ChildSettled r.frame true` (spill 0, refund 0, reservoir = baseline, committed spill 0 for non-top frames), the transaction state equals the snapshot taken at entry of that call (processCall) or of the create (processCreate), and observations are a superset of those at entry (EthState). On `r.error = none`, the non-top child satisfies `ChildSettled r.frame false`. Top-level settlement has its separate entry/committed-spill law. Halts additionally have `r.frame.gasMeter.gasLeft = 0` and `r.output = ∅`.
 
-**Φ obligations** (G2; source-checked, unproved):
-- *Frame non-increase:* for every child frame, `Φ(final meter) ≤ Φ(entry meter)`, by induction on the runner using EthVmInstructions' gas-progress lemmas, EthVmCore's Φ table and settlement (restore is Φ-neutral; forfeit decreases). Code deposit charges decrease Φ.
-- *Whole-iteration progress:* every `.continue` step, and every `.call/.create` step followed by the child and the resume, decreases the parent's Φ by at least 1: `Φ(resume) = Φ(parent) + Φ(child final) ≤ Φ(parent) + req.gas ≤ Φ(before) − 100` (calls; `− 12000` for creates).
-- *Top frame:* preparation charges happen before the frame's entry meter is measured; the committed spill of the top frame is included in Φ and never increases.
+**Φ obligations for configured Amsterdam** (B11, G2). The configuration owner supplies `env.vm = STFSpec.Fork.Amsterdam.vmConfig`. The tracked integration proofs remain open.
+
+- *Frame non-increase.* Every reached child satisfies `Φ(final meter) ≤ Φ(entry meter)`. The induction uses EthVmInstructions' gas-progress lemmas, EthVmCore's Φ table, and settlement. Restoration preserves Φ. Forfeiture and code-deposit payments preserve or decrease it.
+- *Whole-iteration progress.* At each reached CALL or CREATE suspension, the held parent's Φ plus the actual child grant is less than the opening Φ. Use the child return and resume bounds to prove that every continuing iteration, including one that runs a child, decreases Φ by at least 1. A terminal step may preserve Φ. The extra unit in `phiBudget` allows that fetch.
+- *Top frame.* Measure the entry meter after preparation payments. The top frame's Φ includes committed spill, which never increases.
 
 **Fuel guarantees** (the four of ARCHITECTURE §5.5; G4–G7), stated at `m := Id` and quantified over well-formed inputs (`Wf` frames and meters, a `VmWorld` satisfying EthState's invariants):
 1. *Soundness* [T/R]: `processCall env b ctx f w = .ok (.ok r, w') → Exec env .call ctx f w r w'` for **every** policy `b`.
 2. *Completeness* [T]: `Exec env .call ctx f w r w' → ∃ N, ∀ n ≥ N, processCall env (constBudget n) ctx f w = .ok (.ok r, w')`.
 3. *Fuel monotonicity at fixed semantic gas* [T]: `processCall env (constBudget n) ctx f w = .ok (.ok r, w') → processCall env (constBudget (n + k)) ctx f w = .ok (.ok r, w')`; similarly for pointwise-larger policies.
-4. *Fuel sufficiency* [T]: `processCall env phiBudget ctx f w ≠ .ok (.error (.fuelExhausted _), w')` for all `w'`, including executions ending in revert, exceptional halt or EVM out-of-gas. Lift this to `processTopLevelChecked` and prove the complete checked guest's O11 target `∀ input, ∃ out, runStatelessGuestChecked input = .ok out` (G7).
+4. *Fuel sufficiency* [T]. Under `env.vm = STFSpec.Fork.Amsterdam.vmConfig`, using `phiBudget` at each reached frame entry rules out fuel exhaustion, including runs that end in revert, exceptional halt or EVM out-of-gas. Carry this bound through `processTopLevelChecked`. G7 separately asks for internal-error freedom of the complete checked byte entry, `∀ input, ∃ out, runStatelessGuestChecked input = .ok out`.
 
-These are separate results: 2 does not give a computable budget and 4 does not give agreement with `Exec`. No gas-monotonicity statement is claimed: more *gas* can change behaviour (GAS, 63/64 forwarding).
+B11's configured stability target takes two policies, each satisfying `∀ meter, meter.phi < budget meter`. Fix the Amsterdam environment, block, transaction, paid set, opening world and memo. Both policies give the same complete checked result and reached memo. The result retains the returned VM fault or the successful value with its reached world. The raw entry still accepts supplied policies.
+
+Completeness gives an adequate threshold, while sufficiency identifies a computable policy. Agreement with `Exec` is the soundness obligation. These guarantees keep semantic gas fixed because changes to gas can affect GAS and call forwarding.
 
 **Resume and depth** [C]: `childCtxOf*` produces `depth + 1 ≤ 1024`; the EELS depth guard is provably dead (R-CALL-1).
 
@@ -1906,7 +1914,9 @@ checked runner retains its separate `InternalError` channel. The
 Block adapter and the proof for the actual decoded caller belong to
 EthBlock §7.
 
-**Relational view for consumers** [R]: `Exec` is deterministic; per-transaction refinement targets are `processTopLevelChecked` under `phiBudget` together with guarantee 4.
+**Relational view for consumers** [R]. The target relation `Exec` is
+deterministic. For configured Amsterdam, per-transaction refinement targets
+`processTopLevelChecked` under `phiBudget` with guarantee 4.
 
 ### Informal correctness argument
 
@@ -1930,7 +1940,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   directly; the public Runner facade exports the three policies and EthConformance
   imports their private clients and guards. Callbacks accept every raw meter.
   `runFrame` uses the caller's policy at reached ordinary CALL and CREATE entries.
-  Production selection under B11 and the O11 guest guarantee remain open.
+  B11 selects the configured Amsterdam caller's policy. Production wiring and the O11 guest guarantee remain open.
 - **Supplied checked-carrier seam:** the Runner facade exports `InternalError`,
   `CheckedResult` and `CheckedT`; EthConformance imports their private clients. The
   F14 RunM/runVmChecked adapter and ordinary equation are supplied. The raw
@@ -1950,7 +1960,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **D22/D23**: snapshots are persistent `TxRevertible` values; `created_accounts` and read observations survive restore.
 - **D24**: child logs merge as a rope append.
 - NEW-VM-5: resolved by D26 (DECISIONS Q27).
-- **NEW-VM-6** (DECISIONS B11, Q28): Φ + 1 remains an unproved candidate, settled by the fuel-adequacy investigation; also open is whether the fuel-indexed family for guarantees 2–3 is `constBudget n` or "all policies pointwise ≥ some policy".
+- **NEW-VM-6** (DECISIONS B11, Q28) records the configured Amsterdam policy and stability domain. Installation and the tracked G2–G7 proofs remain open.
 - **Q137** (accepted): R-TOP-2 fixes the checked result's entry set on a
   typed preparation halt. R-TOP-3 retains the successfully prepared set
   on the dispatched path. §7 owns the pinned caller-outcome projection.
@@ -2041,7 +2051,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   output projection. Bind the concrete fetch and discharge its grant and
   held-frame premises, source agreement, oracle and resource obligations.
 
-- **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. End-to-end F11 and G2–G7 proofs remain open, including exhaustion unreachability.
+- **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Caller propagation, checked execution wiring, B11 policy installation and guest projection remain open. End-to-end F11 and G2–G7 proofs remain open, including exhaustion unreachability.
 
 - **Q138 precompile adapter.** The local R-LOOP-3 action, lawful erasure
   and local F11 and returned-potential facts are supplied (§7). The private
@@ -2077,7 +2087,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   supplied-fetch scheduler uses the staged measure. Prove that a complete
   concrete parent iteration, including child execution and resume, decreases
   Φ. G2–G7 remain open for the composed runner and guest.
-- **Φ + 1 per frame is only a candidate.** It relies on "every continuing opcode costs ≥ 1 execution gas" and "a child returns ≤ the potential it was granted", neither proved; the stipend accounting (2300 returned through `restore_child_gas` on preflight failure, or inside `sub_call` to the child) is covered only by the inequality `transfer cost − stipend = 9000`.
+- **Configured frame progress.** For the B11 policy, the runner proof needs a
+  strict Φ decrease on each reached continuing iteration and the grant, return
+  and resume bounds for CALL and CREATE. G6 tracks their installation in the
+  configured Amsterdam entry.
 - **Top-level refund range.** The R-TOP-3 helper supplies the local
   check and existing conversion fault. The private selected projection
   transports the opening baseline bound. The ordinary continuation carries
