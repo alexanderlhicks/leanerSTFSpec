@@ -1559,6 +1559,29 @@ private def capacityErrorAt (index : Nat) : CapacityError → BlockError
 private def currentBlockGas (output : BlockOutput) : BlockGasCounters :=
   ⟨output.blockGasUsed, output.blockStateGasUsed, output.blobGasUsed⟩
 
+/-- A successful capacity check bounds the cumulative blob gas by the selected U64 maximum. -/
+private theorem admittedBlobSettlementWidth (costs : GasCosts) (blobMaximum : U64)
+    (env : BlockEnvironment) (counters : BlockGasCounters) (execution : Nat) (blobs : U64)
+    (executionFits : counters.blockGasUsed ≤ env.blockGasLimit)
+    (stateFits : counters.blockStateGasUsed ≤ env.blockGasLimit)
+    (blobFits : counters.blobGasUsed.toNat ≤ blobMaximum.toNat)
+    (accepted : checkBlockGasCapacity costs blobMaximum env counters execution blobs
+      executionFits stateFits blobFits = .ok ()) :
+    counters.blobGasUsed.toNat + blobs.toNat < 2 ^ 64 := by
+  rw [checkBlockGasCapacity_eq] at accepted
+  dsimp only at accepted
+  split at accepted
+  · cases accepted
+  · split at accepted
+    · cases accepted
+    · split at accepted
+      · cases accepted
+      · rename_i withinBlobRoom
+        have room := Nat.le_of_not_gt withinBlobRoom
+        have withinMaximum : counters.blobGasUsed.toNat + blobs.toNat ≤ blobMaximum.toNat := by
+          omega
+        exact Nat.lt_of_le_of_lt withinMaximum blobMaximum.toNat_lt
+
 /-- Run the reached capacity check before observing the sender account.
 EELS `src/ethereum/forks/amsterdam/fork.py:542–546` at the pin. -/
 private def checkCapacityThenRead {m : Type → Type} [Monad m]
@@ -1615,6 +1638,43 @@ private theorem checkCapacityThenRead_accepted {m : Type → Type} [Monad m]
   unfold checkCapacityThenRead
   dsimp only at accepted ⊢
   rw [accepted]
+
+/-- The successful sender read returns the blob amount checked against this block's counters. -/
+private theorem checkCapacityThenRead_blobSettlementWidth {σ : Type}
+    (cfg : BlockConfig (_root_.StateM σ)) (blobMaximum : U64) (env : BlockEnvironment)
+    (output : BlockOutput) (tx : Transaction) (index : Nat) (admitted : AcceptedIntrinsic cfg tx)
+    (started : TxState (_root_.StateM σ)) (width : BlobRequestFits cfg tx)
+    (executionFits : output.blockGasUsed ≤ env.blockGasLimit)
+    (stateFits : output.blockStateGasUsed ≤ env.blockGasLimit)
+    (blobFits : output.blobGasUsed.toNat ≤ blobMaximum.toNat)
+    (blob : U64) (payer : Account) (reached : TxState (_root_.StateM σ)) (before after : σ)
+    (accepted : (checkCapacityThenRead cfg blobMaximum env output tx index admitted started width
+      executionFits stateFits blobFits).run before = (.ok (blob, payer, reached), after)) :
+    output.blobGasUsed.toNat + blob.toNat < 2 ^ 64 := by
+  let requested := admittedGasRequests cfg tx admitted width
+  cases checked : checkBlockGasCapacity cfg.gas blobMaximum env (currentBlockGas output)
+      requested.1 requested.2.val executionFits stateFits blobFits with
+  | error problem =>
+    rw [checkCapacityThenRead_reject cfg blobMaximum env output tx index admitted started width
+      executionFits stateFits blobFits problem checked] at accepted
+    cases accepted
+  | ok success =>
+    cases success
+    rw [checkCapacityThenRead_accepted cfg blobMaximum env output tx index admitted started width
+      executionFits stateFits blobFits checked] at accepted
+    rw [StateT.run_bind] at accepted
+    rcases observed : (((getAccount admitted.sender).run started).run).run before with
+      ⟨error | ⟨account, tracker⟩, state⟩
+    · rw [observed] at accepted
+      cases accepted
+    · rw [observed] at accepted
+      change (Except.ok (requested.2.val, account, tracker), state) =
+        (Except.ok (blob, payer, reached), after) at accepted
+      have sameBlob : requested.2.val = blob :=
+        congrArg Prod.fst (Except.ok.inj (Prod.mk.inj accepted).1)
+      rw [← sameBlob]
+      exact admittedBlobSettlementWidth cfg.gas blobMaximum env (currentBlockGas output)
+        requested.1 requested.2.val executionFits stateFits blobFits checked
 
 /-- Recover and statically admit the transaction before checking capacity and reading
 the payer. The reached continuation keeps the admitted sender and intrinsic cost.
