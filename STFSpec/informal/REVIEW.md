@@ -2091,6 +2091,28 @@ Capture baseline caller proof files before each exercise. Rebuild the same proof
 
 Each exercise uses small complete alternative implementations and ordinary equivalence proofs. `@[csimp]` is banned (D21); a faster implementation is adopted as a representation replacement proved against the same contract.
 
+A four-limb U256 replacement of the configured Amsterdam guest at STFspec
+revision `f3578a90bef0e94ffb11ac60eb397e2d034b4a71` matched the BitVec
+build and the pinned fixture replies on all 67,685 records under each of
+the two supplied witness replay schedules. The comparison checked each
+complete 43-byte reply. The alternate rebuilt and replayed 597 affected
+modules. It retained the tracked opcode caller sources. Two out-of-tree
+proof scripts needed updates, one to supply existing arguments explicitly
+and one to raise the local elaboration allowance. Each adjusted proof
+then replayed with identical source bytes under both representations.
+The full alternate build used the adjusted files. In the stock binding,
+the adjusted files regenerated the exact native objects linked by the
+full stock build with the original versions.
+
+The native ADD loop at that revision measured 4,096 and 65,536 reached
+instructions, including a word conversion and stack push for each
+iteration. Both builds matched the checked frame and world observations.
+At 65,536 instructions, the median of three uninstrumented runs was
+159.37 ms for BitVec and 203.33 ms for four limbs. Separate allocation
+probes requested 41,419,121 bytes and 42,468,121 bytes, respectively.
+These are single-workload measurements. The experiment leaves the
+production representation decision open.
+
 ### 7.5 Composed cost checks
 
 These are measurement gates, separate from the semantic proof gates. Include them in the slice report and label toy versus production coverage. They do not require implementing every candidate collection before the checks can be completed.
