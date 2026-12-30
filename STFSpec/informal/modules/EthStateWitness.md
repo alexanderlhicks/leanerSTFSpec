@@ -551,6 +551,11 @@ The historical storage baseline repeats work that the source shares by root
 - [C] **Private W3 and W4 read laws.** `readAccount_run` finishes the result
   of `readTriePath` with the complete reached trie memo. The address table
   gains an entry only on account success or authenticated absence.
+  From a sound cache, `accountRead_of_openedLeaf` uses the exact opened
+  account path and the RLP encoding domain of a present leaf. The provider
+  returns the selected mathematical account or its absence. It records
+  the root from the leaf or the supplied empty root on absence. It keeps
+  other address entries and the soundness of the reached cache.
   `readStorage_empty` returns zero with the original trie memo after an empty
   root is selected. `readStorage_forwards_account_failure` proves that a failed
   account prerequisite returns its full error and both reached tables.

@@ -988,6 +988,46 @@ private theorem accountReadRecordedRoots (ctx : ReadContext) (parent : Hash32) (
   · rw [ite_eq_right same]
     exact other key same
 
+/-- An exact opening of the selected account gives the typed result and records the
+root supplied in the leaf, or the empty root on absence. Other address entries stay
+unchanged and the reached cache stays sound. -/
+private theorem accountRead_of_openedLeaf (ctx : ReadContext) (parent : Hash32) (codes : CodeDB)
+    (root : RootProvider) (address : Address) (cache : ProviderReadCache) (model : MathState)
+    (storageRoot : Hash32) (sound : ProviderReadCache.Sound ctx parent cache)
+    (opened : freshTriePath ctx parent address.toBytes.toByteArray =
+      .ok (.ok ((model.account? address).map
+        (fun account ↦ STFSpec.StateCommit.encodeAccount account storageRoot))))
+    (domain : ∀ account, model.account? address = some account →
+      STFSpec.Codec.Rlp.Encodable (.list [STFSpec.Codec.Rlp.ofNat account.nonce,
+        STFSpec.Codec.Rlp.ofNat account.balance.toNat, .bytes storageRoot.toBytes.toByteArray,
+        .bytes account.codeHash.toBytes.toByteArray])) :
+    let reached := ((cachedProvider ctx parent codes root).getAccount? address).run cache
+    let expectedRoot := if (model.account? address).isSome then storageRoot else ctx.consts.emptyTrieRoot
+    reached.1 = .ok (model.account? address) ∧
+      recordedStorageRoot reached.2 address = some expectedRoot ∧
+      (∀ key, key ≠ address → recordedStorageRoot reached.2 key = recordedStorageRoot cache key) ∧
+      ProviderReadCache.Sound ctx parent reached.2 := by
+  have fresh :
+      (freshAccountRead ctx parent address).1 = .ok (model.account? address) ∧
+      freshStorageRoot ctx parent address =
+        some (if (model.account? address).isSome then storageRoot else ctx.consts.emptyTrieRoot) := by
+    unfold freshStorageRoot freshAccountRead
+    rw [opened]
+    cases found : model.account? address with
+    | none => simp [finishAccountRead]
+    | some account =>
+      have decoded := STFSpec.StateCommit.decodeAccountLeaf_encodeAccount ctx.consts account
+        storageRoot (domain account found)
+      simp [finishAccountRead, decoded]
+  refine ⟨(providerAccount_result ctx parent codes root address cache sound).trans fresh.1, ?_, ?_,
+    providerAccount_sound ctx parent codes root address cache sound⟩
+  · have selected := accountReadRecordedRoots ctx parent codes root address cache sound address
+    rw [ite_eq_left rfl, fresh.2, Option.some_or] at selected
+    exact selected
+  · intro key other
+    simpa only [ite_eq_right other] using
+      accountReadRecordedRoots ctx parent codes root address cache sound key
+
 /-- Storage lookup records the same account root. On a hit, cache soundness
 identifies the recorded root with the fresh account read. -/
 private theorem storageReadRecordedRoots (ctx : ReadContext) (parent : Hash32) (codes : CodeDB)
