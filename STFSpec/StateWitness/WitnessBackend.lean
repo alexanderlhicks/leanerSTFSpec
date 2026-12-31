@@ -2402,6 +2402,78 @@ private theorem replaySuppliedRoot_complete_suffix (ctx : ReadContext) (parent :
     rw [observed] at kept
     exact Prod.ext rfl kept
 
+/-- An implicit rewrite from a sound memo returns a sound memo, the one reached by its
+original-account read. -/
+private theorem rewriteImplicitAccount_sound (ctx : ReadContext) (parent : Hash32)
+    (computed : ComputedStorageRoots) (address : Address) (current : IncrementalMPT)
+    (cache : ProviderReadCache) (sound : ProviderReadCache.Sound ctx parent cache) :
+    ProviderReadCache.Sound ctx parent
+      ((rewriteImplicitAccount ctx parent computed address current).run cache).2 := by
+  have readSound : ProviderReadCache.Sound ctx parent
+      ((readCachedAccount ctx parent address).run cache).2 :=
+    readAccount_sound ctx parent address cache.addresses cache.tries sound.1 sound.2
+  change ProviderReadCache.Sound ctx parent
+    (rewriteImplicitAccount ctx parent computed address current cache).2
+  rw [rewriteImplicitAccount.eq_def]
+  rcases observed : (readCachedAccount ctx parent address).run cache with ⟨reply, reached⟩
+  rw [observed] at readSound
+  cases reply with
+  | error problem => exact readSound
+  | ok account =>
+    cases account with
+    | none => exact readSound
+    | some account => exact readSound
+
+/-- Each reached implicit rewrite keeps the memo sound, including the first failed rewrite. -/
+private theorem replaySuppliedImplicit_sound (ctx : ReadContext) (parent : Hash32)
+    (computed : ComputedStorageRoots) (schedule : List Address) (current : IncrementalMPT)
+    (cache : ProviderReadCache) (sound : ProviderReadCache.Sound ctx parent cache) :
+    ProviderReadCache.Sound ctx parent
+      ((replaySuppliedImplicit ctx parent computed schedule current).run cache).2 := by
+  induction schedule generalizing current cache with
+  | nil => exact sound
+  | cons address later ih =>
+    have stepSound := rewriteImplicitAccount_sound ctx parent computed address current cache sound
+    rcases seen : (rewriteImplicitAccount ctx parent computed address current).run cache with
+      ⟨reply, reached⟩
+    rw [seen] at stepSound
+    change ProviderReadCache.Sound ctx parent (match
+      (rewriteImplicitAccount ctx parent computed address current).run cache with
+      | (.error problem, reached) =>
+        ((.error problem, reached) :
+          Except ImplicitReplayFailure IncrementalMPT × ProviderReadCache)
+      | (.ok next, reached) =>
+        (replaySuppliedImplicit ctx parent computed later next).run reached).2
+    rw [seen]
+    cases reply with
+    | error problem => exact stepSound
+    | ok next => exact ih next reached stepSound
+
+/-- W6 keeps the read memo sound at the original parent for every reached reply.
+Preparation and implicit replay preserve soundness. Finalization keeps the reached memo. -/
+private theorem replaySuppliedRoot_sound (ctx : ReadContext) (parent : Hash32)
+    (diff : BlockDiff) (schedule : List Address) (cache : ProviderReadCache)
+    (sound : ProviderReadCache.Sound ctx parent cache) :
+    ProviderReadCache.Sound ctx parent
+      ((replaySuppliedRoot ctx parent diff schedule).run cache).2 := by
+  have prefixSound := replayBlockDiffPrefix_sound ctx parent diff cache sound
+  rcases prefixRun : (replayBlockDiffPrefix ctx parent diff).run cache with
+    ⟨problem | ⟨roots, accounts⟩, reached⟩
+  · rw [replaySuppliedRoot_preparation_failure ctx parent diff schedule cache reached problem
+      prefixRun]
+    simpa only [prefixRun] using prefixSound
+  · rw [prefixRun] at prefixSound
+    have implicitSound :=
+      replaySuppliedImplicit_sound ctx parent roots schedule accounts reached prefixSound
+    rcases implicit : (replaySuppliedImplicit ctx parent roots schedule accounts).run reached with
+      ⟨problem | changed, after⟩
+    · rw [replaySuppliedRoot_implicit_failure ctx parent diff schedule cache reached after roots
+        accounts problem prefixRun implicit]
+      simpa only [implicit] using implicitSound
+    · rw [replaySuppliedRoot_complete_suffix ctx parent diff schedule cache reached after roots
+        accounts changed prefixRun implicit]
+      simpa only [implicit] using implicitSound
+
 /-- Control helper: the node preimages from the pinned Amsterdam `test_max_stack` SSTORE
 witness at block index zero. Both the blockchain and engine records supply this node list. -/
 private def maxStackSstoreNodes : Array ByteArray :=
