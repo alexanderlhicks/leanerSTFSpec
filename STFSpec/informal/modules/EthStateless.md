@@ -160,7 +160,7 @@ The payload's BAL bytes are only hashed at this level; `execute_block` compares 
 | `forks/amsterdam/stateless.py::compute_new_payload_request_root` | 210–216, 261–263 | Private `prepareGuestInput` in `STFSpec/Stateless/Guest.lean` | R3 uses the actual request model and the proof from `decodeAdmittedInput` with `Ssz.hashTreeRoot` and `Hash32.ofBytes32` before R4. The raw-value R3 interface remains open. See §§4 and 7. |
 | `forks/amsterdam/stateless.py::_decode_header` | 219–227 | Private `decodeHeader` in `STFSpec/Stateless/HeaderChain.lean` | Select the two named EthBlock dictionaries in R4 order (Q141). A reached fallback follows the Amsterdam RLP error. Preserve both errors if the fallback also fails. |
 | `forks/amsterdam/stateless.py::validate_headers` | 230–252 | `validateHeaders` in `STFSpec/Stateless/HeaderChain.lean` | Checks the count, completes indexed decoding, hashes the original wires in order, and reports the first broken link. Sections 4 and 7 give the controls and action equations. |
-| `forks/amsterdam/stateless.py::verify_stateless_new_payload` | 255, 273–302 | Private `prepareGuestInputWith`, `prepareGuestInput`, `prepareWitnessContext`, `prepareAfterHeaders`, `prepareWitness` and `classifyGuestThrough` in `STFSpec/Stateless/Guest.lean` | The byte entry calls witness preparation after R3 and retains the reached root, input chain ID and exact R4 or R5 rejection. The classifier calls the supplied payload action once on successful preparation. It preserves the root and chain ID when classifying a typed rejection or success. F14 keeps internal failures in the checked channel. See §§4 and 7. |
+| `forks/amsterdam/stateless.py::verify_stateless_new_payload` | 255, 273–302 | Private `prepareGuestInputWith`, `prepareGuestInput`, `prepareWitnessContext`, `prepareAfterHeaders`, `prepareWitness`, `classifyGuestThrough` and `classifyGuestWithProvider` in `STFSpec/Stateless/Guest.lean` | The byte entry calls witness preparation after R3 and retains the reached root, input chain ID and exact R4 or R5 rejection. The classifier calls the supplied payload action once on successful preparation. The leaf path supplies the reached provider. Both paths preserve the root and chain ID on typed rejection or success. F14 retains internal failures in the checked channel. See §§4 and 7. |
 | `forks/amsterdam/stateless_guest.py::serialize_stateless_output` | 19–23 | `serializeStatelessOutput` (`STFSpec/Stateless/Output.lean`) | supplied on every raw carrier value; §7 complete layout/size/injectivity laws; §4 whole-byte controls |
 | `forks/amsterdam/stateless_guest.py::_default_failed_stateless_output` | 41–50 | `zeroSentinel` (`STFSpec/Stateless/Output.lean`) | supplied; §7 complete field and byte equations; §4 controls |
 | `forks/amsterdam/stateless_guest.py::deserialize_stateless_input` | 26–38 | `deserializeStatelessInput` and `decodeAdmittedInput` in `STFSpec/Stateless/InputDecode.lean` | R2 raw decode and the admitted-input adapter are supplied. The admitted result carries the actual request-root proof and projects to the raw decode for every wire. See §§4, 5 and 7. |
@@ -1263,6 +1263,13 @@ admission passes the actual request and its root proof to the supplied root
 function. The guard checks the returned root, the complete header input and
 its place before the F20, node and code queries.
 
+The supplied-leaf classifier controls also check that the payload uses the
+provider built from the reached parent. They record the header hook, F20
+and database queries, one provider access, and one payload call. The typed
+rejection retains the supplied request root and chain ID. An internal
+failure retains its diagnostic. A decode failure reaches neither the
+provider action nor the payload.
+
 **`core` `#guard` cases.**
 - Typical: a minimal valid input (one parent header, empty block, empty witness DB except the root node) → `(root, true, 1, 0x1501)`; the expected root computed independently.
 - Edge: header list of length 0 (O3a), 1, 256; a BPO5-shape parent header; payload with zero requests (all lists empty → `encodeExecutionRequests = #[]`); `extra_data` of 32 bytes.
@@ -1618,9 +1625,11 @@ private `prepareGuestInput` supplies `decodeAdmittedInput`, the certified R3
 root and `validateHeaders`. Both prepare the witness through
 `prepareAfterHeaders` and return `Except GuestOutcome PreparedGuestInput`
 inside the query monad. The success record retains the root, decoded request,
-chain context and prepared witness for the next stage. The planned
-leaf-parametric composition and its test leaves follow the same admission
-domain.
+chain context and prepared witness for the next stage. The private
+`classifyGuestWithProvider` passes that witness to a supplied provider
+constructor and calls the payload leaf with the reached constants, request,
+provider and chain context. It shares the classification of every checked
+reply with `classifyGuestThrough`.
 
 The concrete `Id` instantiation `classifyWith (m := Id) amsterdamLeaves` is
 the reference for the complete public checked outcome. The planned concrete
@@ -2370,9 +2379,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   parent and builds the context and witness databases with the acquired F20
   constants (§§3–4 and 7). The private byte entry calls this action after R3
   and returns the successful preparation with the admitted root and request.
-  The four-field `GuestLeaves` carrier and private preparation hooks are supplied
-  (§§4–5 and 7). The witness backend, W3/W4 diagnostics through the guest and
-  handoff to payload execution remain open.
+  The four-field `GuestLeaves` carrier, preparation hooks and private classifier
+  with a supplied provider constructor are implemented (§§4–5 and 7).
+  Production witness provider installation, W3/W4 diagnostics through the
+  guest and the configured payload action remain open.
 
 - **R7 payload errors and versioned hashes.** The nominal `PayloadError` carrier
   and the Boolean with its private whole-sequence law are supplied (§§3–5 and 7).

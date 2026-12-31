@@ -269,18 +269,33 @@ typed `StatelessError` rejection or a success value of type `α`. -/
 private abbrev ExecutePreparedGuest (m : Type → Type) (α : Type) :=
   PreparedGuestInput → m (CheckedResult StatelessError α)
 
-/-- Classify the reply of the supplied payload action after actual guest preparation.
+/-- Classify the reply of the supplied payload action after the supplied preparation.
 Keep internal errors in the F14 channel. EELS
 `src/ethereum/forks/amsterdam/stateless.py:288–302` at the pin. -/
-private def classifyGuestThrough {m : Type → Type} {α : Type} [Monad m] [KeccakQuery m]
-    (execute : ExecutePreparedGuest m α) (wire : ByteArray) :
+private def classifyGuestFrom {m : Type → Type} {α : Type} [Monad m]
+    (prepare : m (Except GuestOutcome PreparedGuestInput)) (execute : ExecutePreparedGuest m α) :
     m (Except InternalError GuestOutcome) := do
-  match ← prepareGuestInput wire with
+  match ← prepare with
   | .error rejected => pure (.ok rejected)
   | .ok prepared =>
     return (← execute prepared).map fun
       | .error problem => .invalid prepared.root prepared.context.chainId problem
       | .ok _ => .valid prepared.root prepared.context.chainId
+
+/-- Classify the supplied payload action after concrete guest preparation. -/
+private def classifyGuestThrough {m : Type → Type} {α : Type} [Monad m] [KeccakQuery m]
+    (execute : ExecutePreparedGuest m α) (wire : ByteArray) :
+    m (Except InternalError GuestOutcome) :=
+  classifyGuestFrom (prepareGuestInput wire) execute
+
+/-- Run the supplied leaves and construct the selected provider in the reached payload branch. -/
+private def classifyGuestWithProvider {m : Type → Type} [Monad m] [KeccakQuery m]
+    (leaves : GuestLeaves m) (provider : PreparedWitness → PreState m) (wire : ByteArray) :
+    m (Except InternalError GuestOutcome) :=
+  classifyGuestFrom
+    (prepareGuestInputWith leaves.decodeInput leaves.requestRoot leaves.validateHeaders wire)
+    (fun prepared ↦ leaves.executePayload prepared.witness.consts prepared.request
+      (provider prepared.witness) prepared.context)
 
 /-- Serialize the classified guest outcome in the successful checked channel. EELS
 `src/ethereum/forks/amsterdam/stateless_guest.py:53–64` at the pin. -/
@@ -291,6 +306,29 @@ private def runGuestCheckedThrough {m : Type → Type} {α : Type} [Monad m] [Ke
 
 /-- Preparation and the reached payload callback are bound once in order.
 The checked result selects the internal error, typed rejection or success branch. -/
+private theorem classifyGuestFrom_eq {m : Type → Type} {α : Type} [Monad m]
+    (prepare : m (Except GuestOutcome PreparedGuestInput)) (execute : ExecutePreparedGuest m α) :
+    classifyGuestFrom prepare execute = (do
+      match ← prepare with
+      | .error rejected => pure (.ok rejected)
+      | .ok prepared =>
+        match ← execute prepared with
+        | .error internal => pure (.error internal)
+        | .ok (.error problem) =>
+          pure (.ok (.invalid prepared.root prepared.context.chainId problem))
+        | .ok (.ok _) => pure (.ok (.valid prepared.root prepared.context.chainId))) := by
+  unfold classifyGuestFrom
+  congr 1
+  funext reached
+  cases reached with
+  | error rejected => rfl
+  | ok prepared =>
+    dsimp only
+    apply congrArg (fun next ↦ execute prepared >>= next)
+    funext reply
+    rcases reply with internal | ⟨problem | result⟩ <;> rfl
+
+/-- The complete concrete action specializes the shared classification equation. -/
 private theorem classifyGuestThrough_eq {m : Type → Type} {α : Type} [Monad m] [KeccakQuery m]
     (execute : ExecutePreparedGuest m α) (wire : ByteArray) :
     classifyGuestThrough execute wire = (do
@@ -301,17 +339,8 @@ private theorem classifyGuestThrough_eq {m : Type → Type} {α : Type} [Monad m
         | .error internal => pure (.error internal)
         | .ok (.error problem) =>
           pure (.ok (.invalid prepared.root prepared.context.chainId problem))
-        | .ok (.ok _) => pure (.ok (.valid prepared.root prepared.context.chainId))) := by
-  unfold classifyGuestThrough
-  congr 1
-  funext reached
-  cases reached with
-  | error rejected => rfl
-  | ok prepared =>
-    dsimp only
-    apply congrArg (fun next ↦ execute prepared >>= next)
-    funext reply
-    rcases reply with internal | ⟨problem | result⟩ <;> rfl
+        | .ok (.ok _) => pure (.ok (.valid prepared.root prepared.context.chainId))) :=
+  classifyGuestFrom_eq _ _
 
 /-- A pure preparation rejection returns its complete outcome before the payload callback. -/
 private theorem classifyGuestThrough_rejected {m : Type → Type} {α : Type}
@@ -1122,6 +1151,62 @@ private def recordHeaders (wires : Array ByteArray) :
       prepared.context.blockHashes == #[preparationHash 8, preparationHash 9] &&
       prepared.context.parentHeader.number == 42 &&
       prepared.witness.stateRoot == preparationHash 42
+  | _ => false
+
+/-- Control provider: its code action records the call and identifies the reached parent root. -/
+private def hookProbeProvider (prepared : PreparedWitness) : PreState GuestPreparationHookProbe where
+  getAccount? _ := pure (.ok none)
+  getStorage _ _ := pure (.ok (U256.ofNat 0))
+  getCode queried := do
+    modify (#[ByteArray.mk #[0xA8]] :: ·)
+    pure (.ok (prepared.stateRoot.toBytes.toByteArray ++ queried.toBytes.toByteArray))
+  stateRoot _ := pure (.ok prepared.stateRoot)
+
+/-- Control leaves: the payload verifies the supplied input and uses the reached provider. -/
+private def classifierHookLeaves (reply : CheckedResult StatelessError (BlockDiff × Block)) :
+    GuestLeaves GuestPreparationHookProbe where
+  decodeInput wire :=
+    if wire == ByteArray.mk #[0xA7] then decodeAdmittedInput (admittedInputWire secondPreparationWire)
+    else .error .missingSchemaId
+  requestRoot _ _ := preparationHash 83
+  validateHeaders := recordHeaders
+  executePayload consts request pre context := do
+    let queried := preparationHash 84
+    let expected := (preparationHash 42).toBytes.toByteArray ++ queried.toBytes.toByteArray
+    let code ← pre.getCode queried
+    let fromProvider := match code with
+      | .error _ => false
+      | .ok bytes => bytes == expected
+    let correct := fromProvider && context.chainId == U64.ofNat 0x0102030405060708 &&
+      context.parentHeader.number == 42 && consts.emptyCodeHash == keccak256 ByteArray.empty &&
+      request.executionPayload.blockNumber == U64.ofNat 43
+    modify (#[ByteArray.mk #[if correct then 0xA9 else 0xAA]] :: ·)
+    pure reply
+
+/-- Control trace: header hook, F20 queries and database queries, then provider and payload. -/
+private def classifierHookTrace : List (Array ByteArray) :=
+  [#[firstPreparationWire, secondPreparationWire]] ++
+  (preparationConstants ++ preparationWitness.state.toList ++ preparationWitness.codes.toList).map
+    (fun query ↦ #[query]) ++ [#[ByteArray.mk #[0xA8]], #[ByteArray.mk #[0xA9]]]
+
+#guard
+  let leaves := classifierHookLeaves (.ok (.error (.payload .invalidBlockHash)))
+  match (classifyGuestWithProvider leaves hookProbeProvider (ByteArray.mk #[0xA7])).run [] with
+  | (.ok (.invalid root chain (.payload .invalidBlockHash)), trace) =>
+    root == preparationHash 83 && chain == U64.ofNat 0x0102030405060708 &&
+      trace.reverse == classifierHookTrace
+  | _ => false
+
+#guard
+  let leaves := classifierHookLeaves (.error (.fuelExhausted 91))
+  match (classifyGuestWithProvider leaves hookProbeProvider (ByteArray.mk #[0xA7])).run [] with
+  | (.error (.fuelExhausted 91), trace) => trace.reverse == classifierHookTrace
+  | _ => false
+
+#guard
+  let leaves := classifierHookLeaves (.error (.fuelExhausted 91))
+  match (classifyGuestWithProvider leaves hookProbeProvider ByteArray.empty).run [] with
+  | (.ok (.decodeFailed .missingSchemaId), []) => true
   | _ => false
 
 /-- Control helper: the expected 43 output bytes. They hold `admittedRoot`, the validation byte
