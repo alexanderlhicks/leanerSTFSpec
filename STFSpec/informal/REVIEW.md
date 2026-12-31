@@ -2153,28 +2153,29 @@ roots. Exclusive-root medians were 798, 748 and 722 ns per decrement. Empty-root
 medians were 30, 29 and 29 ns. The empty clock-pair median was 28 ns at each
 size. These are raw intervals, including synchronous release work.
 
-A stock prepared-frame workload on the same snapshot called a factory with 1,
-4 or 16 sibling CREATEs. The init code alternated successful one-byte deposits
-and reverts, emitting logs in both cases. The factory then returned or reverted.
-Lean and both pinned EELS modes agreed in all six controls on the complete
-parent frame, ordered logs including duplicates, and reached state observations.
-The returning factory left 7, 10 and 28 logs in ropes with 19, 27 and 75 expanded
-nodes. The reverting factory left 2 logs and 5 nodes at each size. It restored
-the factory's entry account and discarded the account and code writes of its
-creations. The created-account observations survived.
+An out-of-tree stock prepared-frame workload on the same snapshot called a
+factory with 1, 4 or 16 sibling CREATEs. The init code alternated successful
+one-byte deposits and reverts, emitting logs in both cases. The factory then
+returned or reverted. Lean and both pinned EELS modes agreed in all six controls
+on the complete parent frame, ordered logs including duplicates, and reached
+state observations. The returning factory left 7, 10 and 28 logs in ropes with
+19, 27 and 75 expanded nodes. The reverting factory left 2 logs and 5 nodes at
+each size. It restored the factory's entry account and discarded the account and
+code writes of its creations. The created-account observations survived.
 
 Each of 36 one-CPU processes checked one warmup and a batch of eight timed
 frames, giving 288 complete timed checks. At 16 siblings, the frame action
 medians for factory return and revert were 49.969 and 51.171 ms per batch. First
 flatten took 35.779 and 9.370 µs, and complete result release took 96.243 and
 33.313 µs, respectively. The frame clock includes child execution, settlement,
-disposal and result storage. The flatten clock traverses the held rope once.
-The release clock clears the complete result, including reached world data,
-after exact comparisons and disposal of the temporary flattened list. Data
-shared with the prepared input can remain live. Pre-trial samples recorded 708
-idle ticks out of 717 on a CPU with no SMT sibling. Three post-process samples
-found runnable tasks. Whole-process accounting recorded 208 involuntary and 673
+disposal and result storage. The flatten clock traverses the held rope once. The
+release clock clears the complete result, including reached world data, after
+exact comparisons and disposal of the temporary flattened list. Data shared with
+the prepared input can remain live. Pre-trial samples recorded 708 idle ticks
+out of 717 on a CPU with no SMT sibling. Three post-process samples found
+runnable tasks. Whole-process accounting recorded 208 involuntary and 673
 voluntary context switches. The distributions include all 36 measured batches.
+The repository does not commit this workload.
 
 Two admitted receipt workloads used the same exact signed transaction against
 prepared fixture states with 4 or 256 sibling CALLs. The controls matched pinned
