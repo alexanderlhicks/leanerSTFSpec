@@ -2114,15 +2114,15 @@ commit. The probe counted requests and releases through the wrapped Lean and
 mimalloc symbols between the workload's clock calls. The remaining C1 workloads
 and aggregate costs still need measurement.
 
-C1's native State snapshot benchmark at STFspec revision
-`f3578a90bef0e94ffb11ac60eb397e2d034b4a71` used two accounts with 16 or
-128 initial slots each. It measured nested snapshots and repeated
-siblings from one parent at 1, 32, 256 and 1,024 iterations. Each
-workload repeated slot writes and included storage clears. The sibling
-workload restored the parent after every child and retained the child
-snapshot on the designated success iterations. All 80 runs matched an
-independent list model for each retained version and the persistent
-read observations. The checks ran outside the timed phases.
+C1's out-of-tree native State snapshot benchmark at STFspec revision
+`f3578a90bef0e94ffb11ac60eb397e2d034b4a71` used two accounts with 16 or 128
+initial slots each. It measured nested snapshots and repeated siblings from one
+parent at 1, 32, 256 and 1,024 iterations. Each workload repeated slot writes.
+Both families included storage clears in the cases with at least 32 iterations.
+The sibling workload restored the parent after every child and retained the
+child snapshot on the designated success iterations. All 80 runs matched an
+independent list model for each retained version and the persistent read
+observations. The checks ran outside the timed phases.
 
 At 1,024 iterations and 128 initial slots, median construction took
 8.032 ms for nested snapshots and 21.992 ms for siblings. Median restore
@@ -2132,12 +2132,12 @@ occurrences for nested snapshots, and 9,688 nodes among 153,941
 occurrences for siblings. The retained slot-tree constructors occupied
 774,000 and 465,024 bytes. These counts cover the retained slot trees.
 
-Separate allocation probes for the same two largest cases recorded
-nested construction requests of 3,626,816 small-object bytes and
-159,776 general-object bytes, and sibling construction requests of
-3,812,272 and 192,544 bytes. The two allocator entry points report
-requested bytes. The current benchmark still owes peak live space
-including keys, payloads and runtime metadata, and whole-guest costs.
+Separate allocation probes for the same two largest cases recorded nested
+construction requests of 3,626,816 small-object bytes and 159,776 general-object
+bytes, and sibling construction requests of 3,812,272 and 192,544 bytes. The two
+allocator entry points report requested bytes. The current benchmark still owes
+peak live space including keys, payloads and runtime metadata, and whole-guest
+costs. The repository does not commit this benchmark or its probes.
 
 C2's native node-table measurements paired the word-fold implementation
 from STFspec revision `c9d58678aebe01f5db115c30645d8c829cf7010c` with the
