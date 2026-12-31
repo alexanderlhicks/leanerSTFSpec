@@ -1071,7 +1071,8 @@ private theorem accountRead_of_openedLeaf (ctx : ReadContext) (parent : Hash32) 
         STFSpec.Codec.Rlp.ofNat account.balance.toNat, .bytes storageRoot.toBytes.toByteArray,
         .bytes account.codeHash.toBytes.toByteArray])) :
     let reached := ((cachedProvider ctx parent codes root).getAccount? address).run cache
-    let expectedRoot := if (model.account? address).isSome then storageRoot else ctx.consts.emptyTrieRoot
+    let expectedRoot :=
+      if (model.account? address).isSome then storageRoot else ctx.consts.emptyTrieRoot
     reached.1 = .ok (model.account? address) ∧
       recordedStorageRoot reached.2 address = some expectedRoot ∧
       (∀ key, key ≠ address → recordedStorageRoot reached.2 key = recordedStorageRoot cache key) ∧
@@ -1079,7 +1080,8 @@ private theorem accountRead_of_openedLeaf (ctx : ReadContext) (parent : Hash32) 
   have fresh :
       (freshAccountRead ctx parent address).1 = .ok (model.account? address) ∧
       freshStorageRoot ctx parent address =
-        some (if (model.account? address).isSome then storageRoot else ctx.consts.emptyTrieRoot) := by
+        some (if (model.account? address).isSome then storageRoot
+          else ctx.consts.emptyTrieRoot) := by
     unfold freshStorageRoot freshAccountRead
     rw [opened]
     cases found : model.account? address with
