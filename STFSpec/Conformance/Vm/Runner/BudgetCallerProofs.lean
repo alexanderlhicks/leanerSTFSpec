@@ -7,13 +7,13 @@ import STFSpec.Vm.Runner
 /-!
 # Ordinary budget-policy clients
 
-Library `EthConformance`. Private generic clients reduce only the owned simple policy
-definitions and use public meter laws. No runner or adequacy claim follows.
+Library `EthConformance`. Private clients check the budget callbacks and public meter laws.
+The checked top-level client checks its explicit budget and result through the Runner facade.
 Spec guidance: `STFSpec/informal/modules/EthVmRunner.md` §§3/5/7.
 -/
 
 namespace STFSpec.Conformance.Vm.Runner.BudgetCallerProofs
-open STFSpec.Vm.Core STFSpec.Vm.Runner
+open STFSpec.Hash STFSpec.Vm.Core STFSpec.Vm.Runner
 
 private def callback (policy : GasMeter → Nat) (meter : GasMeter) : Nat := policy meter
 
@@ -47,5 +47,20 @@ private theorem signed_refund_independent (meter : GasMeter) (refund : Int) :
 private theorem reservoir_drain_independent (meter : GasMeter) :
     phiBudget (drainStateGasReservoir meter).2 = phiBudget meter :=
   potential_transport _ _ (drainStateGasReservoir_phi meter)
+
+private def checked_top_signature {m : Type → Type} [Monad m] [KeccakQuery m] :
+    RunnerEnv m → BudgetPolicy → BlockEnvironment → TransactionEnvironment → AddrSet →
+      VmM m (Except InternalError (TransactionOutput × AddrSet)) :=
+  fun env budget block tx paid ↦ processTopLevelChecked env budget block tx paid
+
+private theorem checked_top_requires_budget {m : Type → Type} [Monad m] [KeccakQuery m]
+    (env : RunnerEnv m) (budget : BudgetPolicy) (block : BlockEnvironment)
+    (tx : TransactionEnvironment) (paid : AddrSet) :
+    checked_top_signature env budget block tx paid =
+      processTopLevelChecked env (budget := budget) (block := block) (tx := tx) (paid := paid) := by
+  fail_if_success
+    have _omitted : VmM m (Except InternalError (TransactionOutput × AddrSet)) :=
+      processTopLevelChecked env (block := block) (tx := tx) (paid := paid)
+  rfl
 
 end STFSpec.Conformance.Vm.Runner.BudgetCallerProofs
