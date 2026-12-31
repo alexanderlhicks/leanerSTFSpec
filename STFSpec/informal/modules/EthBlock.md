@@ -360,6 +360,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::state_transition` | 228 | `stateTransition` | full-state path only (blockchain_tests) |
 | `forks/amsterdam/fork.py::execute_block` | 267–358 | Private `executeBlockThrough` and `executeBlockThroughReceiptEntry` in `STFSpec/Block/ExecuteBlock.lean` | Supplies admission and fresh state, the prepared body input, a supplied body action at :319–323 and the existing result checker at :324–358. Preserves both checked result layers. The production body and public entries remain open. See §§4 and 7. |
 | R-EB/R-AB body entry | `fork.py:301–323,813–819`, `vm/__init__.py:43–61,98–114` and `block_access_lists.py:305–333` | Private `blockEnvironmentAtEntry`, `initialBodyAccumulator`, `prepareBlockBody` and `prepareReceiptBody` in `STFSpec/Block/ExecuteBlock.lean` | Pure body entry supplies all eleven environment fields, the admitted state, the empty output and index-zero builder, and the admitted final BAL index proof. The receipt-certified body entry also carries its initial receipt and gas proofs (§§4 and 7). |
+| R-EB final commitments | `fork.py:324–358` | Private `checkBlockExecutionResultWithRoot` and `checkBlockExecutionResult` in `STFSpec/Block/ExecuteBlock.lean` | Extracts the exact reached diff, runs the installed root action through the wrapper, then computes and checks the remaining commitments. The state-backed equation returns the state reached by the action (§7). |
 | R-AB system calls, transaction loop and suffix | `fork.py:815–850` | Private `applyReceiptBodyThrough` in `STFSpec/Block/ApplyBody.lean` | Uses the unchecked system action and the existing lazy scan. Carries the certificate from the supplied transaction action to the withdrawal, request and BAL suffix (§7). |
 | R-AB final index, withdrawals and BAL | `fork.py:830–850` | Private `finishBodyThrough` in `STFSpec/Block/ApplyBody.lean` | Accepts the supplied final-index bound and positive BAL price. Stores the complete withdrawal encodings, proceeds through R-RQ and validates the BAL from the reached accumulator. |
 | R-RQ ordered execution requests | `fork.py:855–920` and `requests.py:274–304` | Private `processRequestsWith` and `processGeneralPurposeRequestsThrough` in `STFSpec/Block/ApplyBody.lean` | Scans the certified receipt array before the four checked system actions with empty calldata. Appends the configured tag and exact bytes for each nonempty group. |
@@ -2931,6 +2932,12 @@ rejection and the complete accepted-size continuation under bare `Monad`.
 The continuation preserves the first reached header or ommer error.
 EELS `fork.py:292–301`.
 
+The private `prepareBlockEntry_keeps_state` shows that every reply in
+`StateM` retains the starting state if the Keccak query on the encoded
+parent header retains that state at the supplied start. Size and early
+header rejections precede the query. The remaining entry checks retain
+the state reached by the query.
+
 **Block environment and initial accumulator (R-EB/R-AB).** The private
 `blockEnvironmentAtEntry_eq` gives the complete eleven-field projection.
 `prepareBlockBody_eq` gives the whole result from the supplied entry. It keeps
@@ -2975,15 +2982,19 @@ maintained block caller remains open.
 EELS `fork.py:815–850,1034–1049` and `transactions.py:860–875`.
 
 **Block commitments after body execution (R-EB steps 6–9).** The private
-`checkBlockExecutionResult` extracts the reached accumulator's block diff
-and calls its own pre-state root action with that exact diff. A reached
-root error returns the existing witness diagnostic. On success it computes
-the other six commitments in R-EB order, then makes all nine comparisons
-in the specified order. It returns the extracted diff on success. Each
-positional array fold agrees with the List model of the same encoded
-values at their RLP ordinal keys. The state-root and gas-mismatch laws
-expose the preceding actions. The successful pure comparison requires
-equality at every checked field. EELS `fork.py:324–358`.
+`checkBlockExecutionResult` supplies the reached accumulator's installed
+pre-state root action to `checkBlockExecutionResultWithRoot`. The private
+worker extracts the exact block diff and passes it to that action. A
+reached root error returns the existing witness diagnostic. On success it
+computes the other six commitments in R-EB order, then makes all nine
+comparisons in the specified order. It returns the extracted diff on
+success. The worker's state-backed equation retains the state reached by a
+failed root action and starts commitment collection from the state reached
+by a successful root action. Each positional array fold agrees with the
+List model of the same encoded values at their RLP ordinal keys. The
+state-root and gas-mismatch laws expose the preceding actions. The
+successful pure comparison requires equality at every checked field. EELS
+`fork.py:324–358`.
 
 **Checked block composition (R-EB).** `executeBlockThrough` runs the
 existing admission action with its local arithmetic and size premises.
@@ -2998,6 +3009,11 @@ to discharge the corresponding pure binds. Source correspondence uses
 a production body that retains the admitted provider and F20 constants
 in the reached state. The production body and
 public entries remain open. EELS `fork.py:292–358`.
+
+The private `executeBlockThroughWith_at` equation gives the complete
+checked reply and reached state for `StateM`. A failed admission or body
+returns its reached state. On body success the final check runs on the
+reached accumulator and state, and its reply carries the final state.
 
 `executeBlockThroughReceiptEntry` passes the receipt-certified body entry to
 the supplied body after the same admission. Erasure of that proof-bearing
@@ -3613,6 +3629,9 @@ interpretation of host limits. EELS
   three counter bounds and the selected maximum. Its rejection equation
   returns the exact indexed capacity error. Its success equation reaches
   the first account read and retains the returned account and tracker.
+  Successful capacity bounds the prior blob gas plus the checked request
+  by the selected U64 maximum. The successful state-threaded read
+  returns that request, giving the cumulative blob width used by settlement.
   EELS `src/ethereum/forks/amsterdam/fork.py:542–546`. [R][T]
 - **Admission through the first sender read.** Private
   `beginAdmissionThroughCapacity` composes the supplied recovery, static
@@ -3643,7 +3662,12 @@ interpretation of host limits. EELS
   creates a contract, it first queries the address from the payer
   nonce. All variants then query the exact signed transaction wire.
   `checkRegisteredTransaction` selects `recoverAdmittedSender` with the
-  registered ordinal and preserves the tracker from the admitted reads. EELS
+  registered ordinal and preserves the tracker from the admitted reads.
+  For fixed remaining inputs and valid local bounds,
+  `checkAdmittedTransaction_eq_of_capacity` gives equality of the complete
+  action when the execution, state and blob gas counters are equal. The
+  law covers the reached rejection or the exact environment, paid set and
+  tracker returned before the debit. EELS
   `src/ethereum/forks/amsterdam/fork.py:571–624` at `59c1473d`. [R][T]
 - **Upfront payer debit.** `prepareRegisteredDebitId` selects the exact
   registered counters and the admitted payer. The Id reread preserves the
@@ -3661,8 +3685,14 @@ interpretation of host limits. EELS
   reached tracker, initial paid writes, original payer balance and checked
   blob gas. The execution debit fits that balance, the effective price
   covers the base fee, and the calldata floor fits the gas limit. Both
-  ordinary erasure equations preserve the complete monadic action. EELS
-  `src/ethereum/forks/amsterdam/fork.py:577–624,947–962` at `59c1473d`. [R][T]
+  ordinary erasure equations preserve the complete monadic action.
+  Under concrete pure Keccak, `buildCertifiedTransactionEnvironment_pure`
+  proves that environment construction leaves the outer state untouched.
+  Given the actual certified reread result and reached state,
+  `fundAfterPayerChecks_of_reached_read` equates the complete funding reply
+  and final state with funding from that state using the same reread
+  reply. EELS `src/ethereum/forks/amsterdam/fork.py:577–624,947–962` at
+  `59c1473d`. [R][T]
 - **Checked execution and settlement handoff.** The private indexed adapter
   gives the supplied preparation worker the registered transaction and its
   chain-ID admission equation. Preparation failure stops before execution.
@@ -3672,6 +3702,10 @@ interpretation of host limits. EELS
   A runner result passes its output and world tracker to indexed settlement
   at that state. The caller supplies local bounds for the reached refund,
   returned gas, positive state usage, blob counter and receipt encoding.
+  `executeReachedRegistered_internalError_iff` characterizes an outer
+  internal error by the actual funded runner returning the same error and
+  reached state. Settlement keeps fee, receipt, clearing and BAL outcomes in
+  the typed channel.
   Installation of the production executor and proofs of its reached bounds
   remain open. EELS `src/ethereum/forks/amsterdam/fork.py:1055–1093` at
   `59c1473d`. [R][T]
@@ -3947,10 +3981,13 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   are supplied (§§3–5 and 7). The indexed caller mapping and inclusion-order
   proof remain open (§§2.5 and 2.12).
 
-- **Block gas capacity (Q110).** Prove the three actual counter bounds
-  and transport the selected U64 blob maximum (B8). Implement the
-  ordered R-CT call and indexed rejection after blob-gas calculation and
-  before the sender read (§§2.5 and 2.12). EthVmCore supplies the helper.
+- **Block gas capacity (Q110).** The private R-CT action takes the
+  selected U64 blob maximum (B8) and checks capacity after calculating
+  the blob request and before the sender read. It maps rejection at the
+  transaction index (§§2.5 and 2.12). The successful state-threaded read
+  supplies the cumulative blob width (§7). Derive the three counter
+  bounds at each reached registered entry and carry the admitted blob
+  amount through funding to indexed settlement.
 - **Static transaction admission (Q113).** The ordered R-VT operation,
   complete result law, conditional local success law and pinned controls
   are supplied (§§2.4, 3, 4 and 7). Transport of the bounds to R-CT

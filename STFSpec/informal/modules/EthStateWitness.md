@@ -86,8 +86,8 @@
   premises include Q105, an explicit account-change key for every clear,
   common successful ordered storage preparation and fresh account decode,
   complete duplicate-free eligible lists, and a common explicit suffix
-  whose writes agree with the diff. The reached setter error adapter still
-  owes its O4 classification (W9).
+  whose writes agree with the diff. W9 defines the reached setter diagnostic
+  and CONTRACT O4 defines its guest classification.
 
   Under matching schedules, compare the exact first reached typed result
   at the corresponding stage using that stage's projection. Include a
@@ -101,6 +101,13 @@
   W6 steps 1 and 2. Q55 owns the separate generic oracle coupling.
   Production step-3 order remains open.
 - W9. **Typed witness failures are O4** and become `false` (`stateless.py:294`): missing root preimage, malformed reachable node, stub on a lookup/update path or collapsing onto a stub, missing code, and leaf-decoding failures (`EthStateCommit` SC5–SC6). Underlying Q55 query-monad failures propagate in their original channel until the caller's owning adapter; no new O4/O11/O12 projection is supplied.
+  On a raw setter failure, retain the exact missing or unresolved hash.
+  A malformed setter failure uses `.malformed (.node requestedRoot)`.
+  Step 1 uses the selected storage acquisition root. Steps 3 and 4 use the
+  parent account acquisition root. After earlier writes, the mutated trie
+  can have a different root. Forward any earlier typed read or acquisition
+  failure in full. Project only the first reached failure and retain both
+  reached read tables.
 - W10. **Read-memo ownership** (F6 and ARCHITECTURE §7). One witness backend
   owns one initially empty memo. The root is sufficient as the key only with
   the same immutable node database, caller constants and stable secured
@@ -136,7 +143,7 @@
 | `forks/amsterdam/witness_state.py::WitnessState.get_account_optional` | 96–110 at `59c1473d` | Private `readAccount` and `cachedProvider.getAccount?` in `STFSpec/StateWitness/WitnessBackend.lean` | Runs `readTriePath` at the parent root, projects the reached Q145 error and runs SC5 on a present leaf. Success records the storage root or the empty root for account absence. The provider returns the result and both reached tables. |
 | `forks/amsterdam/witness_state.py::WitnessState.get_storage` | 112–127 at `59c1473d` | Private `readStorage` and `cachedProvider.getStorage` in `STFSpec/StateWitness/WitnessBackend.lean` | Completes the account prerequisite on an address-table miss. Returns zero at an empty storage root. At a nonempty root it runs `readTriePath`, projects the reached Q145 error and runs SC6 on a present leaf. The provider returns the result and both reached tables. |
 | `forks/amsterdam/witness_state.py::WitnessState.get_code` | 129–137 at `59c1473d` | `CodeDB.getCode` in `STFSpec/StateWitness/CodeDB.lean` and private `cachedProvider.getCode` | Standalone W5 read supplied (Q133). The provider lifts its complete result and retains both tables. The successful-read authentication law is in §7. |
-| `forks/amsterdam/witness_state.py::WitnessState.compute_state_root` | 139–202 at `59c1473d` | Private `replayBlockDiffPrefix` (151–178), `replaySuppliedImplicit` (179–190) and `finalizeBlockDiff` (192–202) in `STFSpec/StateWitness/WitnessBackend.lean`. `replaySuppliedRoot` composes the phases. | The caller supplies the eligible step-3 order. Private `tracedSuppliedImplicit` records each reached W3 address key after acquisition and projects to the existing complete replay result. Production order (F7), the root-only helper and provider binding (Q139) remain open. |
+| `forks/amsterdam/witness_state.py::WitnessState.compute_state_root` | 139–202 at `59c1473d` | Private `replayBlockDiffPrefix` (151–178), `replaySuppliedImplicit` (179–190) and `finalizeBlockDiff` (192–202) in `STFSpec/StateWitness/WitnessBackend.lean`. `replaySuppliedRoot` composes the phases. Private `projectWitnessReplayError` and `replayRootWithError` supply the W9 typed result. | The caller supplies the eligible step-3 order. Private `tracedSuppliedImplicit` records each reached W3 address key after acquisition and projects to the existing complete replay result. On success it records exactly the supplied address keys in order (§7). The W9 run equation preserves the successful root and both reached tables. Out-of-tree controls cover missing and malformed fresh storage roots, unresolved collapse and a complete sibling witness. The repository does not commit these controls. Production order (F7), the root-only helper and provider binding (Q139) remain open. |
 
 EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and the trie decoder and lookup used by W2–W4. EthStateCommit owns `_decode_account_from_leaf` and storage-leaf decoding (SC5–SC6).
 
@@ -494,6 +501,16 @@ The historical storage baseline repeats work that the source shares by root
   Forward any earlier W3 failure in full and any ambient query failure in
   its original channel. W9 owns the typed failure outcome. Setter errors
   have a separate contract.
+- [C] **Concrete supplied-order setter projection (W9, Q139).**
+  `replayRootWithError` runs `replaySuppliedRoot` on the supplied order and
+  uses `projectWitnessReplayError` for the first failure. Its run equation
+  leaves a successful root and the complete reached cache as returned by
+  the replay. The storage and account mutation stages use their own
+  acquisition root when they project a malformed error. The original
+  account-read and both fresh-acquisition errors pass through in full.
+  Pinned EELS `src/ethereum/forks/amsterdam/witness_state.py:151–202` fixes
+  the phase order. CONTRACT O4 fixes the guest outcome. The concrete
+  comparison uses the reached error premises for that phase.
 - [C] **Concrete replay preparation (W6 steps 1 and 2).**
   `replayBlockDiffPrefix` uses the caller's storage-address and slot orders.
   The Q105 domain gives complete, duplicate-free orders. Within each
@@ -508,6 +525,15 @@ The historical storage baseline repeats work that the source shares by root
   use the concrete `Id` decoder and leave the read memo intact. The
   result identifies the reached prerequisite, storage acquisition,
   storage setter or parent acquisition on failure.
+  `replayBlockDiffPrefix_sound` preserves cache soundness at the original
+  parent on every reply. Root selection preserves it through W3 when a
+  read is needed. The storage fold uses the invariant at each reached
+  patch, and neither a fresh acquisition nor a trie write changes the
+  reached cache (EELS `src/ethereum/forks/amsterdam/witness_state.py:149–178`).
+  `replayBlockDiffPrefix_keepsUnpatchedRecord` preserves the recorded root
+  of a key absent from `diff.storageChanges` on success and on the first
+  failure. No storage patch names that key, and root selection for another
+  address leaves its record in place.
 - [C] **Concrete replay on a supplied order (W6 step 3 and composition).**
   `replaySuppliedImplicit` takes the trie from preparation and the caller's
   eligible order. Each address runs W3 against the original parent.
@@ -535,9 +561,14 @@ The historical storage baseline repeats work that the source shares by root
   complete replay result and reached read tables. A failed prefix returns
   only its reached keys, error and tables. A successful prefix appends the
   remaining observations. A sound memo and a successful fresh parent
-  acquisition give the exact key for that address. Source correspondence
-  still requires matching preparation, first reached typed results and the
-  supplied schedule. Q55 owns the separate full query trace.
+  acquisition give the exact key for that address. A successful rewrite also
+  establishes that the original-account read acquired its trie. On success,
+  `tracedSuppliedImplicit_success_keys` gives exactly the supplied address
+  bytes in order, including an empty schedule and repeated addresses.
+  `tracedSuppliedRoot_success_keys` prefixes them with the preparation keys
+  when complete replay succeeds. Source correspondence still requires matching
+  preparation, first reached typed results and the supplied schedule. Q55 owns
+  the separate full query trace.
 
 - [C] **Concrete replay finalization (W6 steps 4 and 5).**
   `finalizeBlockDiff` takes the trie and read tables reached after step 3.
@@ -551,6 +582,11 @@ The historical storage baseline repeats work that the source shares by root
   later writes or committing a root. After all setters succeed, commit
   the resulting trie with the supplied empty root. The concrete `Id`
   action returns both read tables unchanged on success and failure.
+- [C] **Supplied replay memo soundness (F6, W6).** `replaySuppliedRoot_sound`
+  keeps both read tables sound at the original parent on success and failure.
+  Preparation and each reached implicit rewrite preserve soundness.
+  Finalization leaves the reached tables unchanged. The law takes the
+  supplied schedule and an initially sound memo.
 - [C] **Private W3 and W4 read laws.** `readAccount_run` finishes the result
   of `readTriePath` with the complete reached trie memo. The address table
   gains an entry only on account success or authenticated absence.
@@ -638,7 +674,7 @@ pre-state queries and read-before-write for changed accounts. The historical
 
 **Argument.** Build node and code dictionaries in input order with the reference's duplicate-key policy. Lookup authenticates the relevant path and updates the account storage-root cache. On a reachable trace, read-before-write records a storage root for every explicitly changed account. When replay uses that cache entry, the concrete Id provider can repeat the successful immutable read to obtain the same root (W7). Root computation processes storage addresses in the order retained in BlockDiff, with nonzero writes before zero deletions and slot order preserved within each group. EELS decodes the account trie afresh, applies the storage-root-only rewrites in its set order and applies the explicit account changes in first-write order. W8 gives the proof standard for comparing step-3 schedules. Induct over these operations, applying the path/update agreement or extracting a collision. Preserve original raw encodings of unchanged nodes.
 
-**Open obligations.** Prove the reached F7 comparison in W8 and the setter error projection under W9 before selecting the production step-3 order. Complete cache-history reachability and implement the collision extractor including σ's code bytes. Canonical full-state agreement is conditional; witness availability and host-resource compatibility cannot be deduced from the root alone.
+**Open obligations.** Prove the reached F7 comparison in W8 and compose the W9 diagnostics with the guest before selecting the production step-3 order. Complete cache-history reachability and implement the collision extractor including σ's code bytes. Canonical full-state agreement is conditional; witness availability and host-resource compatibility cannot be deduced from the root alone.
 
 See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [REVIEW](../REVIEW.md) for implementation gates. This is a conditional informal argument, not a completed Lean proof.
 
@@ -674,7 +710,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   availability and guest error classification remain open.
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
-- **Witness step-3 order (F7, W8).** Prove the reached cross-schedule result for the ascending candidate and the matching-schedule typed result and observation comparison. Prove the setter error projection to O4 (W9). Production order, step-1 independence and generic oracle coupling remain open. A minimal example establishes step-4 order dependence [executed at `e1a316a0`]. No fixture in `tests-zkevm@v21.0.0` tests it on the account trie.
+- **Witness step-3 order (F7, W8).** Prove the reached cross-schedule result for the ascending candidate and the matching-schedule typed result and observation comparison. Compose the supplied W9 diagnostic with the guest O4 outcome. Production order, step-1 independence and generic oracle coupling remain open. A minimal example establishes step-4 order dependence [executed at `e1a316a0`]. No fixture in `tests-zkevm@v21.0.0` tests it on the account trie.
 - **Generic action lifetime (Q55).** Prove sequencing at reached W2 decoder calls, successful-result ownership and lifetime, first-failure behavior and
   the adapter. Stable Id results do not prove generic stateful or failing-query
   equivalence.
@@ -699,8 +735,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   takes an eligible order as input. Implement the root-only helper and
   bind the existing provider field directly to its partial application
   (§§5 and 7). The private concrete receiver supplies the Q139 account
-  and root together on a cold storage lookup. The generic backend argument,
-  factory receiver, setter error adapter, F6 integration, F7 order and Q55
+  and root together on a cold storage lookup. The private W9 adapter
+  supplies the root-only result for a concrete supplied order. The generic
+  backend argument, factory receiver, F6 integration, F7 order and Q55
   observations remain open.
 - **Guest projection of fresh replay acquisition errors (Q146).** The
   concrete preparation supplies the §7 projection and first-failure order.

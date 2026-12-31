@@ -323,7 +323,7 @@ root and availability premises remain separate obligations.
 - **Shape, adopted from EVMLean (`step_semantics` @cdbd150).**
   - A lexicographic measure `(STACK_DEPTH_LIMIT − depth, stage rank, frame fuel)` via `termination_by` (EVMLean `Semantics.lean:228, 701, 795`).
   - Establish the depth bound and handle failed depth checks before recursive child descent. Saturating `Nat` subtraction would otherwise hide a failure of strict decrease at the limit. Preserve the reference's preflight/charging order while doing so.
-  - **Fuel only in each frame loop,** seeded by a computable bound from that frame's entry potential (candidate: Φ + 1, not yet proved). The runner has no global fuel parameter; each child receives its own derived frame budget. One fuel unit accounts for a completed parent opcode iteration, including executing a child request and resuming the parent. Codecs, trie traversal and other helpers have separate termination measures.
+  - **Fuel only in each frame loop,** seeded from that frame's entry potential. B11 specifies Φ + 1 for configured Amsterdam. The runner has no global fuel parameter; each child receives its own derived frame budget. One fuel unit accounts for a completed parent opcode iteration, including executing a child request and resuming the parent. Codecs, trie traversal and other helpers have separate termination measures.
   - Fuel sufficiency follows EVMLean's lemmas: `X_no_OufOfFuel_of_gas_lt_fuel` (`NoOutOfFuel.lean:318`), resting on "a continuing step decreases gas" and "a child returns no more gas than it received" (`Theta_gas_le`, `GasLemmas.lean:1327`). Together that is about 2,150 lines for 1-D gas, so budget for more with 2-D gas.
   - The 1-D theorem is a proof pattern, not a theorem about Amsterdam. Bound returned child **potential**, rather than only `gas_left`, and include stipend accounting in the parent's whole-iteration progress law.
   - **Improvement over EVMLean:** pass depth in a context argument which `step` cannot return or mutate; only the runner constructs a child's context. This avoids EVMLean's depth reset after each step ("ugly", `Semantics.lean:774`).
@@ -333,7 +333,13 @@ root and availability premises remain separate obligations.
   3. **Fuel monotonicity at fixed semantic gas:** increasing *fuel* preserves the result.
   4. **Fuel sufficiency:** a computable frame-budget policy rules out internal fuel exhaustion (O11), including for executions ending in revert or EVM out-of-gas.
 
-  It must define the fuel-indexed family precisely: a frame loop with explicit test fuel and derived child budgets, or an equivalent policy assigning budgets to all frames. Guarantees 2–3 quantify over that fuel/policy at fixed input and semantic gas; they do not silently introduce a global guest fuel argument. Guarantee 4 also requires `∀ input, ∃ out, runStatelessGuestChecked input = .ok out`, so **every** internal-error fallback is unreachable, even if `InternalError` later gains constructors.
+  Define the fuel-indexed family as a frame loop with explicit test fuel and
+  derived child budgets, or as an equivalent policy assigning budgets to all
+  frames. Guarantees 2–3 quantify over that fuel or policy at fixed input and
+  semantic gas. The guest has no global fuel argument. Guarantee 4 is REVIEW G6.
+  At guest integration, REVIEW G7 separately requires
+  `∀ input, ∃ out, runStatelessGuestChecked input = .ok out` to rule out every
+  internal-error fallback, including any future `InternalError` constructor.
 - **Fuel is not gas.** Increasing *gas* can change the output: the GAS opcode, gas-dependent control flow, and the gas forwarded to calls all see it. So statements of the form "enough gas preserves behaviour" (for example eip8200's `∀ g ≥ g₀, …`) hold only for restricted computations, or under an explicit hypothesis. They are never a general property of the spec.
 - **Avoid:**
   - `partial` runners with heuristic fuel (powdr `evm-semantics` `Tx.lean:239`, fuel `2·gasLimit + 100000`, no theorem);
@@ -1825,6 +1831,15 @@ and the separate original-account read in W6 step 3.
 | A. Return the account and root together | Read the original account with its decoded root. Use the empty root on successful absence. | The caller takes the root from the same action that read the account. |
 | B. Read the account and look up its recorded root | Use the thin account action and then read the reached address table. | The receiver contract must relate that lookup to the table returned by the account action. |
 
+**Witness setter diagnostic options (Q139, W9).** DECISIONS Q139 owns the
+selection. EthStateWitness W9 defines the stage-specific root and preserves
+the exact missing and unresolved hashes under both options.
+
+| Option | Reached malformed setter error | Effect on consumers |
+|---|---|---|
+| A. Existing node item | `.malformed (.node requestedRoot)` | Keep the existing `WitnessItem` cases. The root identifies the original acquisition for that mutation replay. |
+| B. Mutation-root item | `.malformed (.mutationRoot requestedRoot)` | Give the same root a separate constructor and add a case to exhaustive matches. |
+
 **Selected Branch lookup observation options (Q140).** DECISIONS Q140 owns
 the selection. EthCommit §7.0.11 owns the exact statement.
 
@@ -1931,12 +1946,22 @@ concrete proof, reached setter error projection and implementation before
 selecting a production order. Q145 and Q146 govern their existing
 acquisition stages.
 
+**Flat BN254 reference multiplication options (Q147).** DECISIONS Q147
+owns the selection. EthField R4 and §7 own the reference operation and law.
+
+| Option | Field boundary | Effect on the pairing reference |
+|---|---|---|
+| A. Flat operation and coefficient law | Supply the existing flat multiplication and its complete public law in `STFSpec.Field.Internal`. | The plain pairing reference can use a Field-owned product without waiting for typed degree-six and degree-twelve operations. |
+| B. Typed tower first | Keep flat multiplication private while constructing typed higher extensions and their basis bridge. | The pairing reference can use the typed product once the bridge relates it to the pinned flat model. |
+
+Q40 still fixes the public result of the pairing checks.
+
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).
 - Production order for W6 step 3 remains open (F7, DECISIONS §3). EthStateWitness §10 tracks its proof and the realization and refinement of the F6 read memo.
 - **O2** (request-root unreachability) remains open in DECISIONS §3.
-- The fuel budget policy Φ + 1 (B11; the fuel-adequacy investigation, [REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks) G2–G7).
+- Configured Amsterdam's fuel budget is fixed by B11. [REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks) G2–G7 tracks its installation and the production proofs.
 - **Compilation (future work).** A compiler from the spec to a verified assembly shape comes only after the guest assembly (evm-asm, or Pancake with autoresearch-style optimisation) has been fine-tuned and verified; veir or Lean's IR become relevant then. Nothing in the current phase depends on it. Keep abstract types behind interfaces so that implementations can refine representations locally.
 
 - Exact module file names (they follow EELS).

@@ -3479,6 +3479,29 @@ private def processTopLevelThrough {m : Type → Type} [Monad m] [KeccakQuery m]
     let dispatch ← ExceptT.lift (prepareTopDispatchBounded env be te paid)
     continueBoundedTop execute env budget dispatch) : RunM m (TransactionOutput × AddrSet)).run
 
+/-- Run bounded preparation exactly once. A VM fault returns through the
+typed checked channel. Successful preparation passes the exact dispatch and
+world to the checked continuation in the same base monad. -/
+private theorem processTopLevelThrough_reached {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m]
+    (execute : TopFrameExecution m)
+    (env : RunnerEnv m) (budget : BudgetPolicy) (block : BlockEnvironment)
+    (tx : TransactionEnvironment) (paid : AddrSet) (world : VmWorld m) :
+    runVmChecked (processTopLevelThrough execute env budget block tx paid) world =
+      (do
+        match ← ((prepareTopDispatchBounded env block tx paid).run world).run with
+        | .error fault => pure (.ok (.error fault))
+        | .ok (dispatch, reached) =>
+          runVmChecked (continueBoundedTop execute env budget dispatch).run reached) := by
+  rw [runVmChecked_eq, processTopLevelThrough, ExceptT.run_bind, ExceptT.run_lift,
+    StateT.run_bind, ExceptT.run_bind, StateT.run_map, ExceptT.run_map]
+  simp only [← bind_pure_comp, bind_assoc]
+  congr 1
+  funext reply
+  rcases reply with fault | ⟨selected, reached⟩
+  · simp only [Except.map, pure_bind]
+  · simp only [Except.map, pure_bind, runVmChecked_eq]
+
 /-- At `Id`, `processTopLevelThrough` runs bounded preparation on the supplied world. A
 VM fault from preparation returns in the typed checked channel. Otherwise the reached
 dispatch and world pass to `continueBoundedTop`. -/
@@ -3490,14 +3513,9 @@ private theorem processTopLevelThrough_run (execute : TopFrameExecution Id)
       | .error fault => .ok (.error fault)
       | .ok (dispatch, reached) =>
         runVmChecked (continueBoundedTop execute env budget dispatch).run reached := by
-  rw [runVmChecked_eq, processTopLevelThrough, ExceptT.run_bind, ExceptT.run_lift,
-    StateT.run_bind, ExceptT.run_bind, StateT.run_map, ExceptT.run_map]
+  rw [processTopLevelThrough_reached]
   generalize ((prepareTopDispatchBounded env be te paid).run world).run = prepared
-  cases prepared with
-  | error fault => rfl
-  | ok pair =>
-    rcases pair with ⟨dispatch, reached⟩
-    rfl
+  rcases prepared with fault | ⟨dispatch, reached⟩ <;> rfl
 
 section ExplicitBudgetScheduler
 

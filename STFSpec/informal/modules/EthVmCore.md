@@ -937,7 +937,7 @@ raw zero price and explicit stipend. State credit may repay preexisting pending
 spill and redistribute the reservoir; potential preservation is not raw rollback.
 Actual state/code access and error ordering, cfg/grant coherence and reachability,
 child returned-potential bounds, runner incorporation/settlement/step/loop,
-the settlement producer proof (F11), B11/D5/S2, G2–G7 and resource/readiness
+the settlement producer proof (F11), B11 production integration, D5, S2, G2–G7 and resource/readiness
 obligations remain separate. In particular, the local
 child-phi bridge assumes its quantitative hypothesis. No running child is proved
 to satisfy it, and ChildSettled alone does not establish it. Source/default/host
@@ -3513,7 +3513,7 @@ The local child-meter bridge derives gasLeft≤grant from a supplied phi≤grant
 while the raw-Frame countermodel satisfies ChildSettled at gasLeft=grant+1 for
 either failure flag. The runner must prove the returned-phi bound and produce
 the settlement proof (F11). Real child/handler effects, successful-child credit
-bookkeeping, settlement/step/loop, source/default/host agreement, B11/D5/S2/G2–G7,
+bookkeeping, settlement/step/loop, source/default/host agreement, B11 production integration, D5, S2, G2–G7,
 resources, security and guest/readiness remain open.
 
 The charge, three rollback, two refund, four local transfer and signed-addition/scalar equations are supplied
@@ -3811,7 +3811,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   cap consistency, system-call separation, returned/state/floor derivation,
   validated unsigned refund/range reconstruction at the unchanged Runner Nat
   boundary, checked-failure precedence, fees/providers/conservation, compiled
-  resources, G1/G2–G7, the F11 producer proof, B11 and VM/guest/EEST/readiness
+  resources, G1/G2–G7, the F11 producer proof, B11 production integration and VM/guest/EEST/readiness
   remain open. No finite source observation supplies a universal theorem or
   these actual caller premises.
 
@@ -3862,7 +3862,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   standalone handler. Source ZERO coherence, the effect-order refinement,
   numeric-law composition, saved grants/config identity and reachability, child
   returned-potential bound, runner incorporation/settlement/step/loop, the F11
-  producer proof, B11/D5/S2, G2–G7, source/default/host agreement, resources,
+  producer proof, B11 production integration, D5, S2, G2–G7, source/default/host agreement, resources,
   security and guest/readiness remain open.
 
 - **Jump-destination analysis is supplied locally:** §3/§5/§7 own the abstract immutable packed map, existing two operations and three discharged ordinary lookup equations, with all-code/all-Nat private reference refinement. Public-only clients, the unchanged 32 handwritten controls and the dated external 940-case comparisons scoped in §3/§4 are local evidence. Code/map provenance, a future cache's authenticity/coherence, actual JUMP/JUMPI operands/gas/error ordering, typed source/host generalization, compiled allocation/sharing/ownership, random campaigns and measured asymptotic/resource costs remain open. This closes no C1–C4, G1–G7, whole VM/guest/EEST or readiness gate.

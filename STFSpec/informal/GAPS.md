@@ -338,7 +338,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   convention comparison and honest-opening equation. Concrete Miller-loop
   bilinearity, generator-pair nondegeneracy and the model bridges remain open.
 - **No BN254 curve or extension-tower reference** (cryptography-specs is BLS12-381 only; CompPoly has only
-  the BN254 scalar field) [V]. EthField supplies only the BN254 moduli and the prime-field Nat reference. BN254 Miller loop, twist, Frobenius constants are all to be written.
+  the BN254 scalar field) [V]. EthField supplies the BN254 moduli, the
+  prime-field Nat reference, and the callable flat reference product with
+  its coefficient law (Q147). The typed tower, Miller loop, twist and
+  Frobenius remain separate work.
 - **`py_ecc` BLS12-381 sign convention** (R2) is inferred, not checked; it matters only for
   exact-value differential tests.
 - **Speed is unmeasured.** The "seconds per pairing" guess for a pure-Lean `Nat` pairing
@@ -902,7 +905,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   availability and guest error classification remain open.
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
-- **Witness step-3 order (F7, W8).** Prove the reached cross-schedule result for the ascending candidate and the matching-schedule typed result and observation comparison. Prove the setter error projection to O4 (W9). Production order, step-1 independence and generic oracle coupling remain open. A minimal example establishes step-4 order dependence [executed at `e1a316a0`]. No fixture in `tests-zkevm@v21.0.0` tests it on the account trie.
+- **Witness step-3 order (F7, W8).** Prove the reached cross-schedule result for the ascending candidate and the matching-schedule typed result and observation comparison. Compose the supplied W9 diagnostic with the guest O4 outcome. Production order, step-1 independence and generic oracle coupling remain open. A minimal example establishes step-4 order dependence [executed at `e1a316a0`]. No fixture in `tests-zkevm@v21.0.0` tests it on the account trie.
 - **Generic action lifetime (Q55).** Prove sequencing at reached W2 decoder calls, successful-result ownership and lifetime, first-failure behavior and
   the adapter. Stable Id results do not prove generic stateful or failing-query
   equivalence.
@@ -927,8 +930,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   takes an eligible order as input. Implement the root-only helper and
   bind the existing provider field directly to its partial application
   (§§5 and 7). The private concrete receiver supplies the Q139 account
-  and root together on a cold storage lookup. The generic backend argument,
-  factory receiver, setter error adapter, F6 integration, F7 order and Q55
+  and root together on a cold storage lookup. The private W9 adapter
+  supplies the root-only result for a concrete supplied order. The generic
+  backend argument, factory receiver, F6 integration, F7 order and Q55
   observations remain open.
 - **Guest projection of fresh replay acquisition errors (Q146).** The
   concrete preparation supplies the §7 projection and first-failure order.
@@ -1080,7 +1084,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   cap consistency, system-call separation, returned/state/floor derivation,
   validated unsigned refund/range reconstruction at the unchanged Runner Nat
   boundary, checked-failure precedence, fees/providers/conservation, compiled
-  resources, G1/G2–G7, the F11 producer proof, B11 and VM/guest/EEST/readiness
+  resources, G1/G2–G7, the F11 producer proof, B11 production integration and VM/guest/EEST/readiness
   remain open. No finite source observation supplies a universal theorem or
   these actual caller premises.
 
@@ -1131,7 +1135,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   standalone handler. Source ZERO coherence, the effect-order refinement,
   numeric-law composition, saved grants/config identity and reachability, child
   returned-potential bound, runner incorporation/settlement/step/loop, the F11
-  producer proof, B11/D5/S2, G2–G7, source/default/host agreement, resources,
+  producer proof, B11 production integration, D5, S2, G2–G7, source/default/host agreement, resources,
   security and guest/readiness remain open.
 
 - **Jump-destination analysis is supplied locally:** §3/§5/§7 own the abstract immutable packed map, existing two operations and three discharged ordinary lookup equations, with all-code/all-Nat private reference refinement. Public-only clients, the unchanged 32 handwritten controls and the dated external 940-case comparisons scoped in §3/§4 are local evidence. Code/map provenance, a future cache's authenticity/coherence, actual JUMP/JUMPI operands/gas/error ordering, typed source/host generalization, compiled allocation/sharing/ownership, random campaigns and measured asymptotic/resource costs remain open. This closes no C1–C4, G1–G7, whole VM/guest/EEST or readiness gate.
@@ -1560,7 +1564,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   output projection. Bind the concrete fetch and discharge its grant and
   held-frame premises, source agreement, oracle and resource obligations.
 
-- **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. End-to-end F11 and G2–G7 proofs remain open, including exhaustion unreachability.
+- **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Caller propagation, checked execution wiring, B11 policy installation and guest projection remain open. End-to-end F11 and G2–G7 proofs remain open, including exhaustion unreachability.
 
 - **Q138 precompile adapter.** The local R-LOOP-3 action, lawful erasure
   and local F11 and returned-potential facts are supplied (§7). The private
@@ -1596,7 +1600,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   supplied-fetch scheduler uses the staged measure. Prove that a complete
   concrete parent iteration, including child execution and resume, decreases
   Φ. G2–G7 remain open for the composed runner and guest.
-- **Φ + 1 per frame is only a candidate.** It relies on "every continuing opcode costs ≥ 1 execution gas" and "a child returns ≤ the potential it was granted", neither proved; the stipend accounting (2300 returned through `restore_child_gas` on preflight failure, or inside `sub_call` to the child) is covered only by the inequality `transfer cost − stipend = 9000`.
+- **Configured frame progress.** For the B11 policy, the runner proof needs a
+  strict Φ decrease on each reached continuing iteration and the grant, return
+  and resume bounds for CALL and CREATE. G6 tracks their installation in the
+  configured Amsterdam entry.
 - **Top-level refund range.** The R-TOP-3 helper supplies the local
   check and existing conversion fault. The private selected projection
   transports the opening baseline bound. The ordinary continuation carries
@@ -1634,10 +1641,13 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   are supplied (§§3–5 and 7). The indexed caller mapping and inclusion-order
   proof remain open (§§2.5 and 2.12).
 
-- **Block gas capacity (Q110).** Prove the three actual counter bounds
-  and transport the selected U64 blob maximum (B8). Implement the
-  ordered R-CT call and indexed rejection after blob-gas calculation and
-  before the sender read (§§2.5 and 2.12). EthVmCore supplies the helper.
+- **Block gas capacity (Q110).** The private R-CT action takes the
+  selected U64 blob maximum (B8) and checks capacity after calculating
+  the blob request and before the sender read. It maps rejection at the
+  transaction index (§§2.5 and 2.12). The successful state-threaded read
+  supplies the cumulative blob width (§7). Derive the three counter
+  bounds at each reached registered entry and carry the admitted blob
+  amount through funding to indexed settlement.
 - **Static transaction admission (Q113).** The ordered R-VT operation,
   complete result law, conditional local success law and pinned controls
   are supplied (§§2.4, 3, 4 and 7). Transport of the bounds to R-CT
@@ -1919,8 +1929,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   parent and builds the context and witness databases with the acquired F20
   constants (§§3–4 and 7). The private byte entry calls this action after R3
   and returns the successful preparation with the admitted root and request.
-  The witness backend, W3/W4 diagnostics through the guest and handoff to
-  payload execution remain open.
+  The four-field `GuestLeaves` carrier, preparation hooks and private
+  classifier that takes a provider constructor are supplied (§§4–5 and 7).
+  Production witness provider installation, W3/W4 diagnostics through the
+  guest and the configured payload action remain open.
 
 - **R7 payload errors and versioned hashes.** The nominal `PayloadError` carrier
   and the Boolean with its private whole-sequence law are supplied (§§3–5 and 7).
@@ -2013,16 +2025,24 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   exact prefix diagnostics and whole-value controls. Its ordinary canonicality
   proof composes the actual payload and aggregate inverses with the witness,
   request and input layouts. The private witness row-width and count bounds
-  follow from successful decoding (§7). Integration of the generic raw decoder
-  with the selected input decoder, source serialization agreement, the
-  raw-value R3 interface and O2, guest execution,
+  follow from successful decoding (§7). The private generic reference agrees
+  with the selected input decoder on the complete optional input (§7).
+  Runtime selection of the generic decoder, typed decoder diagnostics, source
+  serialization agreement, the raw-value R3 interface and O2, guest execution,
   errors/fuel/F20/D5/backend/S2, source-host agreement and
   resource/security/cost/readiness obligations remain open.
   Other owners' X16 execution/hint migration remains separate, as recorded below.
 
 - **Output composition.** The output codec laws are supplied in §7 and EthConformance §7. Whole-guest classification, execution and byte projection, F20 composition and the O-row, fuel, backend and resource gates remain open.
 
-- **Checked control handoff:** Runner §3/§5/§7 supplies minimal source-free internal-error and checked carriers. Actual classification/propagation and O11 checked/public guest projection remain unimplemented. The F11 producer proof, G2–G7 and internal-error freedom remain open.
+- **Checked control handoff.** EthVmRunner §§3, 5 and 7 supply the
+  internal-error and checked result carriers. The private
+  `classifyGuestThrough` routes preparation rejections and classifies
+  replies from the supplied payload action. The private
+  `runGuestCheckedThrough` serializes the classified outcomes and
+  propagates reached internal errors unchanged. Installing the configured
+  payload action and exposing the public guest projection (O11) remain
+  open, along with the F11 producer proof, G2–G7 and internal-error freedom.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
@@ -2040,9 +2060,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   0.1.31 for progressive decoding and merkleization (EIP-7495/EIP-7916).
   EthCodec implements progressive merkleization, roots, forward encoding and
   canonical raw decoding (Q75, Q79, Q80, Q88). The selected input decoder reads
-  the actual progressive types. Generic decoder integration and complete source
-  and host correspondence remain open. The pin supplies one dependency reference
-  for these operations.
+  the actual progressive types, and the private generic reference agrees with
+  it on the complete optional input (§7). Runtime selection of the generic
+  decoder, typed decoder diagnostics and complete source and host
+  correspondence remain open. The pin supplies one dependency reference for
+  these operations.
 - **`payloadHeader` totality** is inferred: EELS catches any exception there, and the spec asserts none can occur on decoded values. Needs a line-by-line check of `Header` field constructors (e.g. `Uint`/`U256` widening, `Bytes8`).
 - **Order of `legacyDecode`.** `_payload_transaction_to_block_transaction` asserts the decoded type is legacy; after `is_valid_versioned_hashes` succeeds this is believed dead [I]; unproved.
 - **Input hint retirement.** CONTRACT §2/O5 and P1 retire this module's L-hint-equivalence obligation. This supplies no sender-recovery proof or backend/security theorem; the other owners' migration remains X16 work.
