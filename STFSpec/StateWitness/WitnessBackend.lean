@@ -2402,7 +2402,8 @@ private theorem replaySuppliedRoot_complete_suffix (ctx : ReadContext) (parent :
     rw [observed] at kept
     exact Prod.ext rfl kept
 
-/-- Each implicit rewrite returns the memo reached by its original-account read. -/
+/-- An implicit rewrite from a sound memo returns a sound memo, the one reached by its
+original-account read. -/
 private theorem rewriteImplicitAccount_sound (ctx : ReadContext) (parent : Hash32)
     (computed : ComputedStorageRoots) (address : Address) (current : IncrementalMPT)
     (cache : ProviderReadCache) (sound : ProviderReadCache.Sound ctx parent cache) :
@@ -2439,8 +2440,10 @@ private theorem replaySuppliedImplicit_sound (ctx : ReadContext) (parent : Hash3
     change ProviderReadCache.Sound ctx parent (match
       (rewriteImplicitAccount ctx parent computed address current).run cache with
       | (.error problem, reached) =>
-        ((.error problem, reached) : Except ImplicitReplayFailure IncrementalMPT × ProviderReadCache)
-      | (.ok next, reached) => (replaySuppliedImplicit ctx parent computed later next).run reached).2
+        ((.error problem, reached) :
+          Except ImplicitReplayFailure IncrementalMPT × ProviderReadCache)
+      | (.ok next, reached) =>
+        (replaySuppliedImplicit ctx parent computed later next).run reached).2
     rw [seen]
     cases reply with
     | error problem => exact stepSound
@@ -2451,11 +2454,13 @@ Preparation and implicit replay preserve soundness. Finalization keeps the reach
 private theorem replaySuppliedRoot_sound (ctx : ReadContext) (parent : Hash32)
     (diff : BlockDiff) (schedule : List Address) (cache : ProviderReadCache)
     (sound : ProviderReadCache.Sound ctx parent cache) :
-    ProviderReadCache.Sound ctx parent ((replaySuppliedRoot ctx parent diff schedule).run cache).2 := by
+    ProviderReadCache.Sound ctx parent
+      ((replaySuppliedRoot ctx parent diff schedule).run cache).2 := by
   have prefixSound := replayBlockDiffPrefix_sound ctx parent diff cache sound
   rcases prefixRun : (replayBlockDiffPrefix ctx parent diff).run cache with
     ⟨problem | ⟨roots, accounts⟩, reached⟩
-  · rw [replaySuppliedRoot_preparation_failure ctx parent diff schedule cache reached problem prefixRun]
+  · rw [replaySuppliedRoot_preparation_failure ctx parent diff schedule cache reached problem
+      prefixRun]
     simpa only [prefixRun] using prefixSound
   · rw [prefixRun] at prefixSound
     have implicitSound :=
