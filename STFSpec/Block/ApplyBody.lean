@@ -2967,6 +2967,7 @@ private def IsTypedSettlementAction {m : Type → Type} [Monad m] {α : Type}
     (action : BlockM m α) : Prop :=
   ∃ typed : m (Except BlockError α), action.run.run = Except.ok <$> typed
 
+/-- Typed settlement actions are closed under bind. -/
 private theorem isTypedSettlementAction_bind {m : Type → Type} [Monad m] [LawfulMonad m]
     {α β : Type} (head : BlockM m α) (next : α → BlockM m β)
     (headTyped : IsTypedSettlementAction head)
@@ -2985,6 +2986,7 @@ private theorem isTypedSettlementAction_bind {m : Type → Type} [Monad m] [Lawf
   | error problem => simp only [ExceptT.run_pure, map_pure]
   | ok value => exact Classical.choose_spec (nextTyped value)
 
+/-- A base action lifted through both checked layers is typed. -/
 private theorem isTypedSettlementAction_lift {m : Type → Type} [Monad m] [LawfulMonad m]
     {α : Type} (action : m α) :
     IsTypedSettlementAction (ExceptT.lift (ExceptT.lift action)) := by
@@ -2992,6 +2994,7 @@ private theorem isTypedSettlementAction_lift {m : Type → Type} [Monad m] [Lawf
   simp only [ExceptT.run_lift, map_eq_pure_bind, ExceptT.run_bind, ExceptT.run_pure, bind_assoc,
     pure_bind]
 
+/-- Ordered clearing followed by the BAL update is a typed settlement action. -/
 private theorem finishCertifiedTransactionWith_isTyped {m : Type → Type} [Monad m]
     [LawfulMonad m] {α : Type} (acc : BlockAcc m) (ordered : List Address) (tx : TxState m)
     (complete : (reached : BlockAcc m) → reached.1 = acc.1 → α) :
@@ -3020,17 +3023,20 @@ private theorem settleReachedRegistered_lawfulTyped {m : Type → Type} [Monad m
     [KeccakQuery m] (env : BlockEnvironment) (position : Nat)
     (registered : IndexedReceipt m position) (transaction : Transaction)
     (funded : FundedTransaction m env) (output : TransactionOutput) (world : VmWorld m)
-    (ordered : List Address) (facts : ReachedRegisteredSettlement env position registered funded output) :
+    (ordered : List Address)
+    (facts : ReachedRegisteredSettlement env position registered funded output) :
     IsTypedSettlementAction
-      (settleReachedRegistered env position registered transaction funded output world ordered facts) := by
+      (settleReachedRegistered env position registered transaction funded output world ordered
+        facts) := by
   rw [settleReachedRegistered.eq_def, settleIndexed.eq_def]
   unfold settleTransactionTailCertifiedWith
   apply isTypedSettlementAction_bind
-  · let settlement := settleOutput funded.context output facts.returned facts.stateFits funded.floorFits
-    have fees := settledFeeWidths funded.context.gasLimit funded.context.calldataFloor output.gasLeft
-      output.stateGasLeft funded.context.effectiveGasPrice (U256.ofNat output.refundCounter)
-      output.stateGasUsed funded.payerBalance facts.returned facts.stateFits funded.floorFits
-      funded.executionDebit env.baseFeePerGas
+  · let settlement :=
+      settleOutput funded.context output facts.returned facts.stateFits funded.floorFits
+    have fees := settledFeeWidths funded.context.gasLimit funded.context.calldataFloor
+      output.gasLeft output.stateGasLeft funded.context.effectiveGasPrice
+      (U256.ofNat output.refundCounter) output.stateGasUsed funded.payerBalance facts.returned
+      facts.stateFits funded.floorFits funded.executionDebit env.baseFeePerGas
     let pay := disburseSettledFees (m := m) funded.context.origin env.coinbase settlement
       funded.context.effectiveGasPrice env.baseFeePerGas funded.baseFits fees.1 fees.2
     refine ⟨(do
