@@ -2056,6 +2056,11 @@ an outcome as input, makes no queries and selects no validation phase.
   The decoder returns that proof before the reached caller performs its
   root action. The existing input canonicality and request bounds supply
   the private certificate. The decoder makes no hash query.
+- [C] **Generic SSZ admission reference (Q88).** The private
+  `genericAdmittedInput_eq` compares the admitted input with the selected
+  schema prefix followed by `Ssz.decode` and typed reconstruction. The
+  optional replies agree for every wire. Success retains the complete
+  `StatelessInput` after projecting away its request-root proof.
 - [T] **L-root**: prove that the reached request-root computation covers
   admitted decoded values and discharges both source failure sites at
   `stateless.py:216`. The local `Rootable` proof supplies the Lean SSZ
@@ -2352,8 +2357,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   `PayloadHeader`. See §§5 and 7.
 - **Q88**. The selected `deserializeStatelessInput` supplies the exact canonical
   success domain (§7). CONTRACT O1 governs guest routing of each rejection.
-  EthCodec §§3 and 7 supply the raw `Ssz.decode` and its two laws. Integration
-  with the selected input decoder remains open.
+  EthCodec §§3 and 7 supply the raw `Ssz.decode` and its two laws. The
+  private generic reference agrees on the complete optional input (§7).
+  Runtime selection and typed decoder diagnostics remain separate.
 - **D13** (runner shape): fuel is internal to the runner; fuel exhaustion reaches this module only as `InternalError` in `CheckedT` (O11).
 - **D8**, **D19** (witness errors, eager decoding): consumed through `BlockError.witness`.
 - **D3** (Amsterdam only): the previous-fork header is the one place a second fork's type appears; it is decoded only, never executed.
@@ -2475,9 +2481,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   exact prefix diagnostics and whole-value controls. Its ordinary canonicality
   proof composes the actual payload and aggregate inverses with the witness,
   request and input layouts. The private witness row-width and count bounds
-  follow from successful decoding (§7). Integration of the generic raw decoder
-  with the selected input decoder, source serialization agreement, the
-  raw-value R3 interface and O2, guest execution,
+  follow from successful decoding (§7). The private generic reference agrees
+  with the selected input decoder on the complete optional input (§7).
+  Runtime selection of the generic decoder, typed decoder diagnostics, source
+  serialization agreement, the raw-value R3 interface and O2, guest execution,
   errors/fuel/F20/D5/backend/S2, source-host agreement and
   resource/security/cost/readiness obligations remain open.
   Other owners' X16 execution/hint migration remains separate, as recorded below.
@@ -2509,9 +2516,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   0.1.31 for progressive decoding and merkleization (EIP-7495/EIP-7916).
   EthCodec implements progressive merkleization, roots, forward encoding and
   canonical raw decoding (Q75, Q79, Q80, Q88). The selected input decoder reads
-  the actual progressive types. Generic decoder integration and complete source
-  and host correspondence remain open. The pin supplies one dependency reference
-  for these operations.
+  the actual progressive types, and the private generic reference agrees with
+  it on the complete optional input (§7). Runtime selection of the generic
+  decoder, typed decoder diagnostics and complete source and host
+  correspondence remain open. The pin supplies one dependency reference for
+  these operations.
 - **`payloadHeader` totality** is inferred: EELS catches any exception there, and the spec asserts none can occur on decoded values. Needs a line-by-line check of `Header` field constructors (e.g. `Uint`/`U256` widening, `Bytes8`).
 - **Order of `legacyDecode`.** `_payload_transaction_to_block_transaction` asserts the decoded type is legacy; after `is_valid_versioned_hashes` succeeds this is believed dead [I]; unproved.
 - **Input hint retirement.** CONTRACT §2/O5 and P1 retire this module's L-hint-equivalence obligation. This supplies no sender-recovery proof or backend/security theorem; the other owners' migration remains X16 work.
