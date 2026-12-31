@@ -2,10 +2,12 @@
 Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 -/
 
+import STFSpec.Block.Block
 import STFSpec.Block.ChainContext
 import STFSpec.Block.Header
 import STFSpec.Codec.SszRoot
 import STFSpec.Commit.NodeDB
+import STFSpec.State.PreState
 import STFSpec.StateWitness.CodeDB
 import STFSpec.Stateless.ExecutionWitness
 import STFSpec.Stateless.GuestOutcome
@@ -25,6 +27,31 @@ Spec guidance: `STFSpec/informal/modules/EthStateless.md` R1, R3–R5 and §7.
 namespace STFSpec.Stateless
 
 open STFSpec.Base STFSpec.Block STFSpec.Codec STFSpec.Commit STFSpec.Hash STFSpec.StateWitness
+open STFSpec.State (BlockDiff PreState)
+open STFSpec.Vm.Runner (CheckedResult InternalError)
+
+set_option autoImplicit false in
+/-- Supplied operations for guest composition, with the request-root proof from input admission. -/
+structure GuestLeaves (m : Type → Type) where
+  decodeInput : ByteArray → Except DecodeError
+    { input : StatelessInput //
+      Ssz.Rootable NewPayloadRequest.instSszSchema.type
+        (NewPayloadRequest.instSszSchema.toValue input.newPayloadRequest) }
+  requestRoot (req : NewPayloadRequest) :
+    Ssz.Rootable NewPayloadRequest.instSszSchema.type
+      (NewPayloadRequest.instSszSchema.toValue req) → Hash32
+  validateHeaders : Array ByteArray → m (Except HeaderError (Array ParentHeader × Array Hash32))
+  executePayload : HashConsts → NewPayloadRequest → PreState m → ChainContext →
+    m (CheckedResult StatelessError (BlockDiff × Block))
+
+/-- Each `GuestLeaves` field projects unchanged from the constructor. -/
+private theorem guestLeaves_projections {m : Type → Type} (leaves : GuestLeaves m) :
+    let copy := GuestLeaves.mk leaves.decodeInput leaves.requestRoot leaves.validateHeaders
+      leaves.executePayload
+    copy.decodeInput = leaves.decodeInput ∧ copy.requestRoot = leaves.requestRoot ∧
+      copy.validateHeaders = leaves.validateHeaders ∧
+        copy.executePayload = leaves.executePayload :=
+  ⟨rfl, rfl, rfl, rfl⟩
 
 /-- The prepared witness for the selected parent: the node database, the parent state root,
 the code database and the caller's hash constants. -/
@@ -104,14 +131,23 @@ private theorem prepareAfterHeaders_parent {m : Type → Type} [Monad m] [Keccak
       pure (.ok (⟨chainId, hashes, parent⟩, prepared))) := by
   simp only [prepareAfterHeaders, selected]
 
-/-- Validate the witness headers, then prepare the context and databases for the
-selected parent. EELS `src/ethereum/forks/amsterdam/stateless.py:273–286`
+/-- Validate the witness headers with the supplied check, then prepare the context and
+databases for the selected parent. EELS `src/ethereum/forks/amsterdam/stateless.py:273–286`
+at the pin. -/
+private def prepareWitnessContextWith {m : Type → Type} [Monad m] [KeccakQuery m]
+    (checkHeaders : Array ByteArray → m (Except HeaderError (Array ParentHeader × Array Hash32)))
+    (chainId : U64) (witness : ExecutionWitness) :
+    m (Except StatelessError (ChainContext × PreparedWitness)) := do
+  let checked ← checkHeaders witness.headers
+  prepareAfterHeaders checked chainId witness
+
+/-- Validate the witness headers with `validateHeaders`, then prepare the context and
+databases for the selected parent. EELS `src/ethereum/forks/amsterdam/stateless.py:273–286`
 at the pin. -/
 private def prepareWitnessContext {m : Type → Type} [Monad m] [KeccakQuery m]
     (chainId : U64) (witness : ExecutionWitness) :
-    m (Except StatelessError (ChainContext × PreparedWitness)) := do
-  let checked ← validateHeaders witness.headers
-  prepareAfterHeaders checked chainId witness
+    m (Except StatelessError (ChainContext × PreparedWitness)) :=
+  prepareWitnessContextWith validateHeaders chainId witness
 
 /-- `prepareWitnessContext` binds header validation once and passes its result to
 `prepareAfterHeaders`. -/
@@ -127,7 +163,7 @@ private theorem prepareWitnessContext_rejected {m : Type → Type} [Monad m] [La
     [KeccakQuery m] (chainId : U64) (witness : ExecutionWitness) (problem : HeaderError)
     (validated : validateHeaders (m := m) witness.headers = pure (.error problem)) :
     prepareWitnessContext (m := m) chainId witness = pure (.error (.headers problem)) := by
-  simp only [prepareWitnessContext, validated, pure_bind, prepareAfterHeaders_error]
+  simp only [prepareWitnessContext_eq, validated, pure_bind, prepareAfterHeaders_error]
 
 /-- If header validation is `pure (.ok (#[], #[]))`, `prepareWitnessContext` returns
 `missingParentHeader`. EELS `src/ethereum/forks/amsterdam/stateless.py:274`. -/
@@ -135,7 +171,7 @@ private theorem prepareWitnessContext_missingParent {m : Type → Type} [Monad m
     [KeccakQuery m] (chainId : U64) (witness : ExecutionWitness)
     (validated : validateHeaders (m := m) witness.headers = pure (.ok (#[], #[]))) :
     prepareWitnessContext (m := m) chainId witness = pure (.error .missingParentHeader) := by
-  simp only [prepareWitnessContext, validated, pure_bind]
+  simp only [prepareWitnessContext_eq, validated, pure_bind]
   exact prepareAfterHeaders_noParent #[] #[] rfl chainId witness
 
 /-- If header validation is `pure (.ok (headers, hashes))` and the last of `headers` is
@@ -153,7 +189,7 @@ private theorem prepareWitnessContext_selected {m : Type → Type} [Monad m] [La
       let nodes ← NodeDB.build witness.state
       let codes ← CodeDB.build witness.codes
       pure (.ok (⟨chainId, hashes, parent⟩, ⟨nodes, parent.stateRoot, codes, consts⟩))) := by
-  simp only [prepareWitnessContext, validated, pure_bind,
+  simp only [prepareWitnessContext_eq, validated, pure_bind,
     prepareAfterHeaders_parent headers hashes parent selected, prepareWitness_eq, bind_assoc]
 
 /-- The request and witness context carried from byte admission to payload validation. -/
@@ -163,21 +199,38 @@ private structure PreparedGuestInput where
   context : ChainContext
   witness : PreparedWitness
 
-/-- Admit the input and root its request before preparing the witness context. Retain the
-reached root, input chain ID and exact error on witness rejection.
+/-- Admit the input with the supplied decoder, root its request with the supplied hook and
+prepare the witness context with the supplied header check. -/
+private def prepareGuestInputWith {m : Type → Type} [Monad m] [KeccakQuery m]
+    (decodeInput : ByteArray → Except DecodeError
+      { input : StatelessInput //
+        Ssz.Rootable NewPayloadRequest.instSszSchema.type
+          (NewPayloadRequest.instSszSchema.toValue input.newPayloadRequest) })
+    (requestRoot : (req : NewPayloadRequest) →
+      Ssz.Rootable NewPayloadRequest.instSszSchema.type
+        (NewPayloadRequest.instSszSchema.toValue req) → Hash32)
+    (checkHeaders : Array ByteArray → m (Except HeaderError (Array ParentHeader × Array Hash32)))
+    (wire : ByteArray) : m (Except GuestOutcome PreparedGuestInput) :=
+  match decodeInput wire with
+  | .error problem => pure (.error (.decodeFailed problem))
+  | .ok ⟨input, rootable⟩ => do
+    let root := requestRoot input.newPayloadRequest rootable
+    match ← prepareWitnessContextWith checkHeaders input.chainId input.witness with
+    | .error problem => pure (.error (.invalid root input.chainId problem))
+    | .ok (context, witness) => pure (.ok ⟨root, input.newPayloadRequest, context, witness⟩)
+
+/-- Admit the input, root its request and prepare the witness context with the
+concrete operations. A witness rejection carries the reached root, input chain ID
+and exact error.
 EELS `src/ethereum/forks/amsterdam/stateless_guest.py:26–38,53–64` and
 `src/ethereum/forks/amsterdam/stateless.py:210–216,261–286,293–302` at the pin. -/
 private def prepareGuestInput {m : Type → Type} [Monad m] [KeccakQuery m]
     (wire : ByteArray) : m (Except GuestOutcome PreparedGuestInput) :=
-  match decodeAdmittedInput wire with
-  | .error problem => pure (.error (.decodeFailed problem))
-  | .ok ⟨input, rootable⟩ => do
-    let schema := NewPayloadRequest.instSszSchema
-    let root := Hash32.ofBytes32
-      (Ssz.hashTreeRoot schema.type (schema.toValue input.newPayloadRequest) rootable)
-    match ← prepareWitnessContext input.chainId input.witness with
-    | .error problem => pure (.error (.invalid root input.chainId problem))
-    | .ok (context, witness) => pure (.ok ⟨root, input.newPayloadRequest, context, witness⟩)
+  prepareGuestInputWith decodeAdmittedInput
+    (fun request rootable ↦
+      let schema := NewPayloadRequest.instSszSchema
+      Hash32.ofBytes32 (Ssz.hashTreeRoot schema.type (schema.toValue request) rootable))
+    validateHeaders wire
 
 /-- The byte entry roots the admitted request and binds the maintained witness action once.
 Its rejection and success branches carry the fields reached by that action. -/
@@ -210,8 +263,6 @@ private theorem prepareGuestInput_decodeFailed {m : Type → Type} [Monad m] [Ke
   | ok input =>
     rw [admitted] at projected
     contradiction
-
-open STFSpec.Vm.Runner (CheckedResult InternalError)
 
 /-- A payload action on the prepared guest input. Its checked result is an internal error, a
 typed `StatelessError` rejection or a success value of type `α`. -/
@@ -315,11 +366,186 @@ private theorem guestStateRunBind {σ α β : Type} (head : StateM σ α) (next 
       let (reply, reached) := head.run start
       (next reply).run reached := rfl
 
+/-- Lift a concrete `Id` action into `StateM` without touching the state. -/
+private abbrev guestLiftId {σ α : Type} (action : Id α) : StateM σ α := pure (Id.run action)
+
+/-- The `Id` lift commutes with bind. -/
+private theorem guestLiftId_bind {σ α β : Type} (head : Id α) (next : α → Id β) :
+    guestLiftId (σ := σ) (head >>= next) =
+      guestLiftId head >>= fun value ↦ guestLiftId (next value) := rfl
+
+/-- The lifted `Id` Keccak query is the `StateM` Keccak query. -/
+private theorem guestLiftId_keccak {σ : Type} (wire : ByteArray) :
+    guestLiftId (KeccakQuery.keccak (m := Id) wire) =
+      KeccakQuery.keccak (m := StateM σ) wire := rfl
+
+/-- The lifted `Id` reference node build is the `StateM` reference node build. -/
+private theorem guestLiftId_nodeReference {σ : Type} (rows : List ByteArray) (db : NodeDB) :
+    guestLiftId (NodeDB.buildReference (m := Id) rows db) =
+      NodeDB.buildReference (m := StateM σ) rows db := by
+  induction rows generalizing db with
+  | nil => rfl
+  | cons row rest ih =>
+    simp only [NodeDB.buildReference_cons, guestLiftId_bind, guestLiftId_keccak, ih]
+
+/-- The lifted `Id` node build is the `StateM` node build. -/
+private theorem guestLiftId_nodeBuild {σ : Type} (rows : Array ByteArray) :
+    guestLiftId (NodeDB.build (m := Id) rows) = NodeDB.build (m := StateM σ) rows := by
+  simp only [NodeDB.build_eq_reference, guestLiftId_nodeReference]
+
+/-- Witness preparation in `StateM` retains the node table built at `Id`. -/
+private theorem prepareWitness_nodes {σ : Type} (consts : HashConsts)
+    (witness : ExecutionWitness) (parent : ParentHeader) (start reached : σ)
+    (prepared : PreparedWitness)
+    (seen : (prepareWitness (m := StateM σ) consts witness parent).run start =
+      (prepared, reached)) :
+    prepared.nodes = NodeDB.build (m := Id) witness.state := by
+  rw [prepareWitness_eq, ← guestLiftId_nodeBuild] at seen
+  simp only [guestLiftId, pure_bind, guestStateRunBind] at seen
+  rcases read : (CodeDB.build (m := StateM σ) witness.codes).run start with ⟨codes, finish⟩
+  rw [read] at seen
+  exact (congrArg PreparedWitness.nodes (Prod.mk.inj seen).1).symm
+
+/-- A successful witness context in `StateM` retains the node table built at `Id`. -/
+private theorem prepareWitnessContext_nodes {σ : Type} (chainId : U64)
+    (witness : ExecutionWitness) (start reached : σ) (ctx : ChainContext)
+    (prepared : PreparedWitness)
+    (seen : (prepareWitnessContext (m := StateM σ) chainId witness).run start =
+      (.ok (ctx, prepared), reached)) :
+    prepared.nodes = NodeDB.build (m := Id) witness.state := by
+  rw [prepareWitnessContext_eq, guestStateRunBind] at seen
+  rcases checked : (validateHeaders (m := StateM σ) witness.headers).run start with
+    ⟨problem | pair, middle⟩
+  · rw [checked] at seen
+    change (prepareAfterHeaders (m := StateM σ) (.error problem) chainId witness).run middle =
+      (.ok (ctx, prepared), reached) at seen
+    rw [prepareAfterHeaders_error] at seen
+    cases (Prod.mk.inj seen).1
+  · rcases pair with ⟨headers, hashes⟩
+    rw [checked] at seen
+    change
+      (prepareAfterHeaders (m := StateM σ) (.ok (headers, hashes)) chainId witness).run middle =
+        (.ok (ctx, prepared), reached) at seen
+    cases selected : headers.back? with
+    | none =>
+      rw [prepareAfterHeaders_noParent headers hashes selected chainId witness] at seen
+      cases (Prod.mk.inj seen).1
+    | some parent =>
+      rw [prepareAfterHeaders_parent headers hashes parent selected chainId witness,
+        guestStateRunBind] at seen
+      rcases constants : (HashConsts.query (m := StateM σ)).run middle with
+        ⟨consts, afterConstants⟩
+      rw [constants] at seen
+      change ((prepareWitness consts witness parent >>= _) :
+        StateM σ (Except StatelessError (ChainContext × PreparedWitness))).run afterConstants =
+        (.ok (ctx, prepared), reached) at seen
+      rw [guestStateRunBind] at seen
+      rcases successful : (prepareWitness (m := StateM σ) consts witness parent).run afterConstants
+        with ⟨found, finish⟩
+      rw [successful] at seen
+      have equal := (Prod.mk.inj (Except.ok.inj (Prod.mk.inj seen).1)).2
+      rw [← equal]
+      exact prepareWitness_nodes consts witness parent afterConstants finish found successful
+
+/-- Successful preparation retains the concrete node table built from the admitted witness. -/
+private theorem prepareGuestInput_nodes {σ : Type} (wire : ByteArray)
+    (ready : PreparedGuestInput) (start reached : σ)
+    (seen : (prepareGuestInput (m := StateM σ) wire).run start = (.ok ready, reached)) :
+    ∃ admitted : { input : StatelessInput // Ssz.Rootable NewPayloadRequest.instSszSchema.type
+        (NewPayloadRequest.instSszSchema.toValue input.newPayloadRequest) },
+      decodeAdmittedInput wire = .ok admitted ∧
+        ready.witness.nodes = NodeDB.build (m := Id) admitted.val.witness.state := by
+  rw [prepareGuestInput_eq] at seen
+  cases decoded : decodeAdmittedInput wire with
+  | error problem =>
+    rw [decoded] at seen
+    cases (Prod.mk.inj seen).1
+  | ok admitted =>
+    rcases admitted with ⟨input, domain⟩
+    rw [decoded, guestStateRunBind] at seen
+    rcases observed :
+        (prepareWitnessContext (m := StateM σ) input.chainId input.witness).run start with
+      ⟨problem | pair, finish⟩
+    · rw [observed] at seen
+      cases (Prod.mk.inj seen).1
+    · rcases pair with ⟨ctx, prepared⟩
+      rw [observed] at seen
+      have sameReady := Except.ok.inj (Prod.mk.inj seen).1
+      rw [← sameReady]
+      refine ⟨⟨input, domain⟩, rfl, ?_⟩
+      exact prepareWitnessContext_nodes input.chainId input.witness start finish ctx prepared
+        observed
+
+/-- The retained table has the authenticity property of the concrete node builder. -/
+private theorem prepareGuestInput_nodes_authentic {σ : Type} (wire : ByteArray)
+    (ready : PreparedGuestInput) (start reached : σ)
+    (seen : (prepareGuestInput (m := StateM σ) wire).run start = (.ok ready, reached)) :
+    NodeDB.Authentic keccak256 ready.witness.nodes := by
+  obtain ⟨admitted, _, exactTable⟩ := prepareGuestInput_nodes wire ready start reached seen
+  rw [exactTable]
+  exact NodeDB.authentic_build_id admitted.val.witness.state
+
 /-- Running a mapped state-backed action maps the reply and keeps the reached state. -/
 private theorem guestStateRunMap {σ β γ : Type} (action : StateM σ β) (f : β → γ)
     (start : σ) : (f <$> action).run start =
       let (value, reached) := action.run start
       (f value, reached) := rfl
+
+/-- An internal result records a reached prepared payload and its exact internal error
+and final state. A preparation rejection remains in the serialized outcome channel. -/
+private theorem runGuestCheckedThrough_internal_iff {σ α : Type} [KeccakQuery (StateM σ)]
+    (execute : ExecutePreparedGuest (StateM σ) α) (wire : ByteArray)
+    (start finish : σ) (problem : InternalError) :
+    (runGuestCheckedThrough execute wire).run start = (.error problem, finish) ↔
+      ∃ (ready : PreparedGuestInput) (middle : σ),
+        ((prepareGuestInput wire : StateM σ (Except GuestOutcome PreparedGuestInput)).run
+          start) = (.ok ready, middle) ∧
+        (execute ready).run middle = (.error problem, finish) := by
+  rw [runGuestCheckedThrough_eq, guestStateRunMap,
+    classifyGuestThrough_eq, guestStateRunBind]
+  constructor
+  · intro completed
+    rcases prepared : (prepareGuestInput wire :
+        StateM σ (Except GuestOutcome PreparedGuestInput)).run start with
+      ⟨rejected | ready, middle⟩
+    · rw [prepared] at completed
+      cases completed
+    · rw [prepared] at completed
+      dsimp only at completed
+      rw [guestStateRunBind] at completed
+      rcases executed : (execute ready).run middle with ⟨actual | (rejected | accepted), reached⟩
+      · rw [executed] at completed
+        change (Except.error actual, reached) = _ at completed
+        cases completed
+        exact ⟨ready, middle, rfl, executed⟩
+      · rw [executed] at completed
+        cases completed
+      · rw [executed] at completed
+        cases completed
+  · rintro ⟨ready, middle, prepared, executed⟩
+    rw [prepared]
+    dsimp only
+    rw [guestStateRunBind, executed]
+    rfl
+
+/-- If every prepared payload reached from this wire returns a typed result, the
+checked entry returns serialized bytes at the state reached by its execution. -/
+private theorem runGuestCheckedThrough_returnsBytes {σ α : Type} [KeccakQuery (StateM σ)]
+    (execute : ExecutePreparedGuest (StateM σ) α) (wire : ByteArray) (start : σ)
+    (available : ∀ (ready : PreparedGuestInput) (middle : σ),
+      (prepareGuestInput wire : StateM σ (Except GuestOutcome PreparedGuestInput)).run
+        start = (.ok ready, middle) →
+      ∃ (reply : Except StatelessError α) (finish : σ),
+        (execute ready).run middle = (.ok reply, finish)) :
+    ∃ (bytes : ByteArray) (finish : σ),
+      (runGuestCheckedThrough execute wire).run start = (.ok bytes, finish) := by
+  rcases completed : (runGuestCheckedThrough execute wire).run start with ⟨problem | bytes, finish⟩
+  · obtain ⟨ready, middle, prepared, executed⟩ :=
+      (runGuestCheckedThrough_internal_iff execute wire start finish problem).mp completed
+    obtain ⟨result, reached, available⟩ := available ready middle prepared
+    have impossible := executed.symm.trans available
+    cases impossible
+  · exact ⟨bytes, finish, rfl⟩
 
 /-- A reached preparation rejection has a false validation flag. -/
 private theorem prepareGuestInput_reachedRejected {σ : Type} [KeccakQuery (StateM σ)]
@@ -850,6 +1076,53 @@ private def admittedInputWire (last : ByteArray) : ByteArray :=
 private def admittedRoot : Hash32 :=
   Hash32.ofBytes32
     (FixedBytes.ofNat 0x71097900d1b71c9d6e1511d0668add7a418e4338e5e7761e95b412046f044531)
+
+/-- Control helper: a state monad that records header wires and Keccak inputs, newest first. -/
+private abbrev GuestPreparationHookProbe := StateM (List (Array ByteArray))
+
+/-- Control helper: record each Keccak input before returning its digest. -/
+private local instance : KeccakQuery GuestPreparationHookProbe where
+  keccak input := do
+    modify (#[input] :: ·)
+    pure (keccak256 input)
+
+/-- Control helper: record the header wires and return two fixed parents and hashes. -/
+private def recordHeaders (wires : Array ByteArray) :
+    GuestPreparationHookProbe (Except HeaderError (Array ParentHeader × Array Hash32)) := do
+  modify (wires :: ·)
+  pure (.ok (#[preparationParent 41, preparationParent 42],
+    #[preparationHash 8, preparationHash 9]))
+
+#guard
+  let wire := ByteArray.mk #[0xA7]
+  let prepare := prepareGuestInputWith
+    (fun input ↦ .error (if input == wire then .unsupportedSchema 0xA701 else .missingSchemaId))
+    (fun _ _ ↦ preparationHash 83) recordHeaders wire
+  match prepare.run [] with
+  | (.error (.decodeFailed (.unsupportedSchema id)), []) => id == 0xA701
+  | _ => false
+
+#guard
+  let wire := ByteArray.mk #[0xA7]
+  let decode := fun input ↦
+    if input == wire then decodeAdmittedInput (admittedInputWire secondPreparationWire)
+    else .error .missingSchemaId
+  let rootHook := fun request rootable ↦
+    let schema := NewPayloadRequest.instSszSchema
+    let root := Hash32.ofBytes32 (Ssz.hashTreeRoot schema.type (schema.toValue request) rootable)
+    if root == admittedRoot then preparationHash 83 else root
+  match (prepareGuestInputWith decode rootHook recordHeaders wire).run [] with
+  | (.ok prepared, observed) =>
+    let queryInputs := preparationConstants ++ preparationWitness.state.toList ++
+      preparationWitness.codes.toList
+    let expected := #[firstPreparationWire, secondPreparationWire] ::
+      queryInputs.map (fun query ↦ #[query])
+    observed.reverse == expected && prepared.root == preparationHash 83 &&
+      prepared.context.chainId == U64.ofNat 0x0102030405060708 &&
+      prepared.context.blockHashes == #[preparationHash 8, preparationHash 9] &&
+      prepared.context.parentHeader.number == 42 &&
+      prepared.witness.stateRoot == preparationHash 42
+  | _ => false
 
 /-- Control helper: the expected 43 output bytes. They hold `admittedRoot`, the validation byte
 `passed`, the chain ID `0x0102030405060708` and the schema ID `0x1501`. Both integers are

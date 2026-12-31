@@ -508,6 +508,11 @@ The historical storage baseline repeats work that the source shares by root
   use the concrete `Id` decoder and leave the read memo intact. The
   result identifies the reached prerequisite, storage acquisition,
   storage setter or parent acquisition on failure.
+  `replayBlockDiffPrefix_sound` preserves cache soundness at the original
+  parent on every reply. Root selection preserves it through W3 when a
+  read is needed. The storage fold uses the invariant at each reached
+  patch, and neither a fresh acquisition nor a trie write changes the
+  reached cache (EELS `src/ethereum/forks/amsterdam/witness_state.py:149–178`).
 - [C] **Concrete replay on a supplied order (W6 step 3 and composition).**
   `replaySuppliedImplicit` takes the trie from preparation and the caller's
   eligible order. Each address runs W3 against the original parent.
