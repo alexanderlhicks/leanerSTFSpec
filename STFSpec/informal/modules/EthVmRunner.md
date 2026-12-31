@@ -1268,9 +1268,10 @@ checked routing below binds the corresponding continuation. Trace emission
 and fuel guarantees remain open.
 
 **Private checked top routing (supplied).** `processTopLevelThrough` runs
-`prepareTopDispatchBounded` once. The complete `Id` equation sends a reached
-VM fault to the typed checked channel and otherwise passes the exact dispatch
-and world to the continuation. A typed preparation halt returns its entry
+`prepareTopDispatchBounded` once. For a lawful base monad,
+`processTopLevelThrough_reached` sends a reached VM fault to the typed checked
+channel and otherwise passes the exact dispatch and world to the continuation
+in that monad. The complete `Id` equation specializes this law. A typed preparation halt returns its entry
 paid set. A selected precompile result projects the reached certified output.
 A disabled hit projects empty output on the reached frame. Both selections
 proceed directly to the output projector after preparation. The ordinary and
