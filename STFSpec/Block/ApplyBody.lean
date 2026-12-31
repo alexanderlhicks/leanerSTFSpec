@@ -2962,6 +2962,92 @@ private def settleReachedRegistered {m : Type → Type} [Monad m] [KeccakQuery m
       floorFits := funded.floorFits }
     funded.blobGas facts.blobFits ordered facts.receiptFits
 
+/-- A checked action that is the outer success projection of a typed action. -/
+private def IsTypedSettlementAction {m : Type → Type} [Monad m] {α : Type}
+    (action : BlockM m α) : Prop :=
+  ∃ typed : m (Except BlockError α), action.run.run = Except.ok <$> typed
+
+private theorem isTypedSettlementAction_bind {m : Type → Type} [Monad m] [LawfulMonad m]
+    {α β : Type} (head : BlockM m α) (next : α → BlockM m β)
+    (headTyped : IsTypedSettlementAction head)
+    (nextTyped : ∀ value, IsTypedSettlementAction (next value)) :
+    IsTypedSettlementAction (head >>= next) := by
+  obtain ⟨step, stepEq⟩ := headTyped
+  let following := fun value ↦ Classical.choose (nextTyped value)
+  refine ⟨(do
+    match ← step with
+    | .error problem => pure (.error problem)
+    | .ok value => following value), ?_⟩
+  rw [ExceptT.run_bind, ExceptT.run_bind, stepEq, bind_map_left, map_bind]
+  congr 1
+  funext result
+  cases result with
+  | error problem => simp only [ExceptT.run_pure, map_pure]
+  | ok value => exact Classical.choose_spec (nextTyped value)
+
+private theorem isTypedSettlementAction_lift {m : Type → Type} [Monad m] [LawfulMonad m]
+    {α : Type} (action : m α) :
+    IsTypedSettlementAction (ExceptT.lift (ExceptT.lift action)) := by
+  refine ⟨Except.ok <$> action, ?_⟩
+  simp only [ExceptT.run_lift, map_eq_pure_bind, ExceptT.run_bind, ExceptT.run_pure, bind_assoc,
+    pure_bind]
+
+private theorem finishCertifiedTransactionWith_isTyped {m : Type → Type} [Monad m]
+    [LawfulMonad m] {α : Type} (acc : BlockAcc m) (ordered : List Address) (tx : TxState m)
+    (complete : (reached : BlockAcc m) → reached.1 = acc.1 → α) :
+    IsTypedSettlementAction (finishCertifiedTransactionWith acc ordered tx complete) := by
+  refine ⟨(do
+    match ← ((ordered.forM clearAccountPreservingBalance : StateM m Unit).run tx).run with
+    | .error fault => pure (.error (BlockError.ofStateError fault))
+    | .ok ((), cleared) =>
+      match ← updateBuilderFromTx acc.2.2 cleared with
+      | .error fault => pure (.error (BlockError.ofBalUpdateError fault))
+      | .ok (nextBuilder, observed) =>
+        pure (.ok (complete (acc.1, (incorporateTxIntoBlock observed).1, nextBuilder) rfl))), ?_⟩
+  rw [finishCertifiedTransactionWith.eq_def, ExceptT.run_mk, ExceptT.run_mk, map_bind]
+  congr 1
+  funext result
+  rcases result with fault | ⟨⟨⟩, cleared⟩
+  · simp only [map_pure]
+  · dsimp only
+    rw [map_bind]
+    congr 1
+    funext result
+    rcases result with fault | ⟨builder, observed⟩ <;> simp only [map_pure]
+
+/-- Certified settlement returns a typed result in the original lawful base action. -/
+private theorem settleReachedRegistered_lawfulTyped {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m] (env : BlockEnvironment) (position : Nat)
+    (registered : IndexedReceipt m position) (transaction : Transaction)
+    (funded : FundedTransaction m env) (output : TransactionOutput) (world : VmWorld m)
+    (ordered : List Address) (facts : ReachedRegisteredSettlement env position registered funded output) :
+    IsTypedSettlementAction
+      (settleReachedRegistered env position registered transaction funded output world ordered facts) := by
+  rw [settleReachedRegistered.eq_def, settleIndexed.eq_def]
+  unfold settleTransactionTailCertifiedWith
+  apply isTypedSettlementAction_bind
+  · let settlement := settleOutput funded.context output facts.returned facts.stateFits funded.floorFits
+    have fees := settledFeeWidths funded.context.gasLimit funded.context.calldataFloor output.gasLeft
+      output.stateGasLeft funded.context.effectiveGasPrice (U256.ofNat output.refundCounter)
+      output.stateGasUsed funded.payerBalance facts.returned facts.stateFits funded.floorFits
+      funded.executionDebit env.baseFeePerGas
+    let pay := disburseSettledFees (m := m) funded.context.origin env.coinbase settlement
+      funded.context.effectiveGasPrice env.baseFeePerGas funded.baseFits fees.1 fees.2
+    refine ⟨(do
+      match ← (pay.run world.tx).run with
+      | .error problem => pure (.error (BlockError.ofStateError problem))
+      | .ok ((), reached) => pure (.ok reached)), ?_⟩
+    rw [ExceptT.run_mk, ExceptT.run_mk, map_bind]
+    dsimp only
+    congr 1
+    funext result
+    rcases result with problem | ⟨⟨⟩, reached⟩ <;> simp only [map_pure]
+  · intro afterFees
+    apply isTypedSettlementAction_bind
+    · exact isTypedSettlementAction_lift _
+    · intro receipt
+      exact finishCertifiedTransactionWith_isTyped _ _ _ _
+
 /-- Run a supplied checked executor once from the funded tracker. If it returns a frame
 result, settle on its reached world and state. EELS
 `src/ethereum/forks/amsterdam/fork.py:1055–1093`. -/
@@ -3000,30 +3086,6 @@ private def settlementReturnsTyped {σ α : Type} (action : BlockM (_root_.State
   ∃ (outcome : Except BlockError α) (reached : σ),
     action.run.run.run start = (.ok outcome, reached)
 
-/-- Bind in `StateM` runs the head and then the continuation from the reached state. -/
-private theorem settlementRunBind {σ α β : Type} (head : _root_.StateM σ α)
-    (next : α → _root_.StateM σ β) (start : σ) :
-    (head >>= next).run start =
-      let (value, reached) := head.run start
-      (next value).run reached := rfl
-
-/-- A typed head followed by a continuation that is typed at every successful reached state
-is typed. -/
-private theorem settlementReturnsTyped_bind {σ α β : Type}
-    (action : BlockM (_root_.StateM σ) α) (next : α → BlockM (_root_.StateM σ) β)
-    (start : σ) (head : settlementReturnsTyped action start)
-    (tail : ∀ (value : α) (reached : σ),
-      action.run.run.run start = (.ok (.ok value), reached) →
-      settlementReturnsTyped (next value) reached) :
-    settlementReturnsTyped (action >>= next) start := by
-  obtain ⟨error | value, reached, observed⟩ := head
-  · exact ⟨.error error, reached, by
-      simp only [ExceptT.run_bind, ExceptT.run_pure, settlementRunBind, observed]
-      rfl⟩
-  · obtain ⟨outcome, finish, returns⟩ := tail value reached observed
-    exact ⟨outcome, finish, by
-      simpa only [ExceptT.run_bind, settlementRunBind, observed] using returns⟩
-
 /-- Certified settlement stays in the typed channel through the reached fee,
 receipt, clearing and BAL actions. The final state is the state of that run. -/
 private theorem settleReachedRegistered_returnsTyped {σ : Type}
@@ -3036,33 +3098,12 @@ private theorem settleReachedRegistered_returnsTyped {σ : Type}
       (settleReachedRegistered env position registered transaction funded output world ordered
         facts)
       start := by
-  rw [settleReachedRegistered.eq_def, settleIndexed.eq_def]
-  unfold settleTransactionTailCertifiedWith
-  apply settlementReturnsTyped_bind
-  · simp only [settlementReturnsTyped, ExceptT.run_mk, settlementRunBind]
-    split
-    next value reached _ =>
-      rcases value with problem | ⟨⟨⟩, reachedTracker⟩
-      all_goals exact ⟨_, _, rfl⟩
-  · intro afterFees middle _
-    apply settlementReturnsTyped_bind
-    · simp only [settlementReturnsTyped, ExceptT.run_lift, map_eq_pure_bind, ExceptT.run_bind,
-        ExceptT.run_pure, bind_assoc, pure_bind, settlementRunBind]
-      split
-      next value reached _ => exact ⟨.ok value, reached, rfl⟩
-    · intro receipt reached _
-      simp only [settlementReturnsTyped, finishCertifiedTransactionWith.eq_def, ExceptT.run_mk,
-        settlementRunBind]
-      rcases clears : (((ordered.forM clearAccountPreservingBalance :
-        StateM (_root_.StateM σ) Unit).run afterFees).run).run reached with
-        ⟨error | ⟨⟨⟩, cleared⟩, middle⟩
-      · exact ⟨_, _, rfl⟩
-      · dsimp only
-        rw [settlementRunBind]
-        split
-        next value reached _ =>
-          rcases value with problem | ⟨builder, observed⟩
-          all_goals exact ⟨_, _, rfl⟩
+  obtain ⟨typed, projects⟩ :=
+    settleReachedRegistered_lawfulTyped env position registered transaction funded output world
+      ordered facts
+  refine ⟨(typed.run start).1, (typed.run start).2, ?_⟩
+  rw [projects]
+  rfl
 
 /-- An outer error in the registered step comes from the actual funded runner.
 The equivalence preserves the runner's error and exact reached state. -/
