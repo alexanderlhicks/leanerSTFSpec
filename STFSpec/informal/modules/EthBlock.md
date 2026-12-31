@@ -2931,6 +2931,12 @@ rejection and the complete accepted-size continuation under bare `Monad`.
 The continuation preserves the first reached header or ommer error.
 EELS `fork.py:292–301`.
 
+The private `prepareBlockEntry_keeps_state` shows that every reply in
+`StateM` retains the starting state if the Keccak query on the encoded
+parent header retains that state at the supplied start. Size and early
+header rejections precede the query. The remaining entry checks retain
+the state reached by the query.
+
 **Block environment and initial accumulator (R-EB/R-AB).** The private
 `blockEnvironmentAtEntry_eq` gives the complete eleven-field projection.
 `prepareBlockBody_eq` gives the whole result from the supplied entry. It keeps
