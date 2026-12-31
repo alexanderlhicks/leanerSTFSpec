@@ -62,8 +62,11 @@
   The replay acquisitions in steps 1 and 2 do not consult or mutate a read
   memo entry. Prerequisite or original-account reads in steps 1 and 3 use W3
   and the ordinary read memo, with the read interpretation distinct from both
-  replay defaults. Q146 projects the fresh decoder error at the root
-  passed to the reached acquisition (§7).
+  replay defaults. The selected Q139 receiver gives an uncleared cold replay
+  the optional original account with its storage root. It records the empty
+  root on successful absence and uses that root for the patch. The quiet
+  lookup supplies existing entries and the step-4 fallback. Q146 projects
+  the fresh decoder error at the root passed to the reached acquisition (§7).
 - W7. **History condition.** Step 4's default means EELS's root depends on which addresses were looked up earlier. `EthState` guarantees every address in `accountChanges` was looked up (`AccountWritesLookedUp`, `EthState` R32). Under that condition, at concrete Id with its stable hash interpretation, looking the account up again (deterministic, and certain to succeed because it succeeded before) gives the same storage root; the Id prototype does so and needs no mutable cache. This is a reachable-value argument, not a generic stateful/failing-query effect equivalence (Q55).
 - W8. **Order.** W6 steps 1 and 4 use the B1 storage-address and account
   first-write orders. Step 1 partitions the stored slot order into nonzero
@@ -592,6 +595,12 @@ The historical storage baseline repeats work that the source shares by root
   returns the selected mathematical account or its absence. It records
   the root from the leaf or the supplied empty root on absence. It keeps
   other address entries and the soundness of the reached cache.
+  `readCachedAccountWithRoot` uses the same W3 path and table update.
+  Projecting away the optional root gives the complete thin account result
+  and both reached tables. For a cold uncleared storage replay,
+  `chooseStorageReplayRoot` uses the returned root or the empty root on
+  successful absence. Its cold-path law identifies the same complete result
+  and tables as the thin account read followed by a quiet lookup.
   `readStorage_empty` returns zero with the original trie memo after an empty
   root is selected. `readStorage_forwards_account_failure` proves that a failed
   account prerequisite returns its full error and both reached tables.
@@ -725,9 +734,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Witness root replay (W6, Q139).** The private concrete composition
   takes an eligible order as input. Implement the root-only helper and
   bind the existing provider field directly to its partial application
-  (§§5 and 7). The private W9 adapter supplies the root-only result for a
-  concrete supplied order. The backend argument, factory receiver, F6
-  integration, F7 order and Q55 observations remain open.
+  (§§5 and 7). The private concrete receiver supplies the Q139 account
+  and root together on a cold storage lookup. The private W9 adapter
+  supplies the root-only result for a concrete supplied order. The generic
+  backend argument, factory receiver, F6 integration, F7 order and Q55
+  observations remain open.
 - **Guest projection of fresh replay acquisition errors (Q146).** The
   concrete preparation supplies the §7 projection and first-failure order.
   The guest adapter still owes the W9 projection to O4(b) for a reached
