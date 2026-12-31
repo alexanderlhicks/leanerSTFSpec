@@ -2024,7 +2024,14 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Output composition.** The output codec laws are supplied in §7 and EthConformance §7. Whole-guest classification, execution and byte projection, F20 composition and the O-row, fuel, backend and resource gates remain open.
 
-- **Checked control handoff:** Runner §3/§5/§7 supplies minimal source-free internal-error and checked carriers. Actual classification/propagation and O11 checked/public guest projection remain unimplemented. The F11 producer proof, G2–G7 and internal-error freedom remain open.
+- **Checked control handoff.** EthVmRunner §§3, 5 and 7 supply the
+  internal-error and checked result carriers. The private
+  `classifyGuestThrough` routes preparation rejections and classifies
+  replies from the supplied payload action. The private
+  `runGuestCheckedThrough` serializes the classified outcomes and
+  propagates reached internal errors unchanged. Installing the configured
+  payload action and exposing the public guest projection (O11) remain
+  open, along with the F11 producer proof, G2–G7 and internal-error freedom.
 
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
