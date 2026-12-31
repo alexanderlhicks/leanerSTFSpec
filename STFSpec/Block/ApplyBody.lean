@@ -2994,6 +2994,140 @@ private def executeReachedRegistered {σ : Type}
       (settleReachedRegistered env position registered transaction funded output world
         (ordered output) facts).run.run.run reached
 
+/-- The settlement action returns a typed result, never an outer error, from `start`. -/
+private def settlementReturnsTyped {σ α : Type} (action : BlockM (_root_.StateM σ) α)
+    (start : σ) : Prop :=
+  ∃ (outcome : Except BlockError α) (reached : σ),
+    action.run.run.run start = (.ok outcome, reached)
+
+/-- Bind in `StateM` runs the head and then the continuation from the reached state. -/
+private theorem settlementRunBind {σ α β : Type} (head : _root_.StateM σ α)
+    (next : α → _root_.StateM σ β) (start : σ) :
+    (head >>= next).run start =
+      let (value, reached) := head.run start
+      (next value).run reached := rfl
+
+/-- A typed head followed by a continuation that is typed at every successful reached state
+is typed. -/
+private theorem settlementReturnsTyped_bind {σ α β : Type}
+    (action : BlockM (_root_.StateM σ) α) (next : α → BlockM (_root_.StateM σ) β)
+    (start : σ) (head : settlementReturnsTyped action start)
+    (tail : ∀ (value : α) (reached : σ),
+      action.run.run.run start = (.ok (.ok value), reached) →
+      settlementReturnsTyped (next value) reached) :
+    settlementReturnsTyped (action >>= next) start := by
+  obtain ⟨error | value, reached, observed⟩ := head
+  · exact ⟨.error error, reached, by
+      simp only [ExceptT.run_bind, ExceptT.run_pure, settlementRunBind, observed]
+      rfl⟩
+  · obtain ⟨outcome, finish, returns⟩ := tail value reached observed
+    exact ⟨outcome, finish, by
+      simpa only [ExceptT.run_bind, settlementRunBind, observed] using returns⟩
+
+/-- Certified settlement stays in the typed channel through the reached fee,
+receipt, clearing and BAL actions. The final state is the state of that run. -/
+private theorem settleReachedRegistered_returnsTyped {σ : Type}
+    [KeccakQuery (_root_.StateM σ)] (env : BlockEnvironment) (position : Nat)
+    (registered : IndexedReceipt (_root_.StateM σ) position)
+    (transaction : Transaction) (funded : FundedTransaction (_root_.StateM σ) env)
+    (output : TransactionOutput) (world : VmWorld (_root_.StateM σ)) (ordered : List Address)
+    (facts : ReachedRegisteredSettlement env position registered funded output) (start : σ) :
+    settlementReturnsTyped
+      (settleReachedRegistered env position registered transaction funded output world ordered
+        facts)
+      start := by
+  rw [settleReachedRegistered.eq_def, settleIndexed.eq_def]
+  unfold settleTransactionTailCertifiedWith
+  apply settlementReturnsTyped_bind
+  · simp only [settlementReturnsTyped, ExceptT.run_mk, settlementRunBind]
+    split
+    next value reached _ =>
+      rcases value with problem | ⟨⟨⟩, reachedTracker⟩
+      all_goals exact ⟨_, _, rfl⟩
+  · intro afterFees middle _
+    apply settlementReturnsTyped_bind
+    · simp only [settlementReturnsTyped, ExceptT.run_lift, map_eq_pure_bind, ExceptT.run_bind,
+        ExceptT.run_pure, bind_assoc, pure_bind, settlementRunBind]
+      split
+      next value reached _ => exact ⟨.ok value, reached, rfl⟩
+    · intro receipt reached _
+      simp only [settlementReturnsTyped, finishCertifiedTransactionWith.eq_def, ExceptT.run_mk,
+        settlementRunBind]
+      rcases clears : (((ordered.forM clearAccountPreservingBalance :
+        StateM (_root_.StateM σ) Unit).run afterFees).run).run reached with
+        ⟨error | ⟨⟨⟩, cleared⟩, middle⟩
+      · exact ⟨_, _, rfl⟩
+      · dsimp only
+        rw [settlementRunBind]
+        split
+        next value reached _ =>
+          rcases value with problem | ⟨builder, observed⟩
+          all_goals exact ⟨_, _, rfl⟩
+
+/-- An outer error in the registered step comes from the actual funded runner.
+The equivalence preserves the runner's error and exact reached state. -/
+private theorem executeReachedRegistered_internalError_iff {σ : Type}
+    [KeccakQuery (_root_.StateM σ)]
+    (config : BlockConfig (_root_.StateM σ)) (env : BlockEnvironment)
+    (position : Nat) (registered : IndexedReceipt (_root_.StateM σ) position)
+    (transaction : Transaction)
+    (prepare : Except BlockError (FundedTransaction (_root_.StateM σ) env) × σ)
+    (execute : RunnerEnv (_root_.StateM σ) → BlockEnvironment → TransactionEnvironment →
+      AddrSet → VmWorld (_root_.StateM σ) →
+      _root_.StateM σ
+        (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld (_root_.StateM σ))))
+    (ordered : TransactionOutput → List Address)
+    (certify : ∀ funded start output paid world reached,
+      prepare = (.ok funded, start) →
+      (execute config.runnerEnv env funded.context funded.paid ⟨funded.tracker⟩).run start =
+        (.ok (.ok ((output, paid), world)), reached) →
+      ReachedRegisteredSettlement env position registered funded output)
+    (problem : InternalError) (finish : σ) :
+    executeReachedRegistered config env position registered transaction prepare execute ordered
+      certify = (.error problem, finish) ↔
+      ∃ (funded : FundedTransaction (_root_.StateM σ) env) (start : σ),
+        prepare = (.ok funded, start) ∧
+        (execute config.runnerEnv env funded.context funded.paid ⟨funded.tracker⟩).run start =
+          (.error problem, finish) := by
+  rw [executeReachedRegistered.eq_def]
+  obtain ⟨rejected | funded, start⟩ := prepare
+  · constructor
+    · intro impossible
+      cases impossible
+    · rintro ⟨_, _, impossible, _⟩
+      cases impossible
+  · dsimp only
+    constructor
+    · intro completed
+      split at completed
+      next actual reached executed =>
+        cases completed
+        exact ⟨funded, start, rfl, executed⟩
+      next fault reached executed =>
+        cases completed
+      next output paid world reached executed =>
+        obtain ⟨outcome, finish, observed⟩ := settleReachedRegistered_returnsTyped env position
+          registered transaction funded output world (ordered output)
+          (certify funded start output paid world reached rfl executed) reached
+        rw [observed] at completed
+        cases completed
+    · rintro ⟨actual, entered, prepared, executed⟩
+      have actualEq : funded = actual := Except.ok.inj (congrArg Prod.fst prepared)
+      have enteredEq : start = entered := congrArg Prod.snd prepared
+      subst actual
+      subst entered
+      split
+      next actual reached observed =>
+        rw [observed] at executed
+        cases executed
+        rfl
+      next fault reached observed =>
+        rw [observed] at executed
+        cases executed
+      next output paid world reached observed =>
+        rw [observed] at executed
+        cases executed
+
 /-- Adapt a supplied reached preparation and checked runner to the existing indexed scan.
 The chain-ID equation comes from registration. The output retains the same index. -/
 private def processRegisteredAtState {σ : Type} [KeccakQuery (_root_.StateM σ)]

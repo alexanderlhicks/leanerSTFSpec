@@ -3702,6 +3702,10 @@ interpretation of host limits. EELS
   A runner result passes its output and world tracker to indexed settlement
   at that state. The caller supplies local bounds for the reached refund,
   returned gas, positive state usage, blob counter and receipt encoding.
+  `executeReachedRegistered_internalError_iff` characterizes an outer
+  internal error by the actual funded runner returning the same error and
+  reached state. Settlement keeps fee, receipt, clearing and BAL outcomes in
+  the typed channel.
   Installation of the production executor and proofs of its reached bounds
   remain open. EELS `src/ethereum/forks/amsterdam/fork.py:1055–1093` at
   `59c1473d`. [R][T]
