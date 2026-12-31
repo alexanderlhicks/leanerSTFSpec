@@ -369,9 +369,23 @@ complete key. They still own account and storage routing and leaf adapters.
 The private F6 `cachedProvider` supplies `PreState (StateM ProviderReadCache)`.
 It takes the fixed read context, selected parent root, code database and a
 root action in the same monad. The existing fields and their result types
-apply at that monad. EthStateless R5 owns the reached execution run. The
-mathematical signatures and Q57 predicates above retain their `Id`
-instantiation.
+apply at that monad. The mathematical signatures and Q57 predicates above retain
+their `Id` instantiation.
+
+The F6 caller boundary receives the constants, node and code databases, and
+parent root of one prepared witness. Each run supplies one `PreState` to the
+callback and returns its result type, chosen outside the quantifier over the
+execution monad. The owner initializes a fresh sound memo and keeps it private.
+EthStateless calls this operation at the reached R5 stage.
+
+```lean
+def withWitness {α : Type} (consts : HashConsts) (nodes : NodeDB) (codes : CodeDB) (parent : Hash32)
+    (execute : ∀ {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m], PreState m → m α) : α
+```
+
+This scope uses the concrete memo carrier with the selected W9 result projection
+and F7 ascending replay. The callback has the four provider fields. The Block
+continuation still needs the reached admission and settlement observations.
 
 **Generic decoder action lifetime (Q55; unimplemented).** The displayed
 `WitnessBackend` record is the historical Id prototype, not a representation of a
@@ -623,6 +637,12 @@ The historical storage baseline repeats work that the source shares by root
   `cachedProvider_getCode_run` gives `CodeDB.getCode` with the caller's
   constants and keeps the cache. `cachedProvider_stateRoot` gives equality
   of the root field to the supplied action on the full `BlockDiff`.
+- [C] **Fixed-scope callback (F6).** `withSoundCache` uses each existing
+  action result and retains the reached tables with their invariant.
+  `ascendingRootProvider_sound` preserves this invariant after the W9
+  projection of the ascending W6 replay. `runWitnessObserved` starts from
+  the empty sound memo and `withWitness` returns the callback result.
+
 - [C] **F6 read-memo refinement.** `ProviderReadCache.Sound` requires each
   remembered trie to equal a fresh successful acquisition in the same fixed
   context. It also requires each remembered address root to agree with the
@@ -709,7 +729,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - NEW-STATE-1 (from `EthState`): resolved: DECISIONS B1 (Q29).
 - NEW-WIT-1: resolved: DECISIONS B1 (Q36). F7 separately governs step 3.
 - NEW-WIT-2: resolved: DECISIONS B4 (Q37): no construction-time decoding (W11).
-- F6 selects the shared concrete read policy and the internal runtime carrier (W2/W10). The private provider is supplied. Integrated refinement remains open (§10).
+- F6 selects the shared concrete read policy, pure internal runtime and fixed-scope callback (W2/W10, §5). Block and guest refinement remain open (§10).
 - F7 (production order and comparison scope approved): use ascending eligible addresses and the reached comparison in W8.
 
 ## 10. Gaps
@@ -730,9 +750,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   recorded roots. Relate the actual block's read history to that program
   and prove that every reached explicit account write has a recorded root
   wherever finalization needs the fallback.
-- **Read-memo integration and refinement (F6).** The private provider binds
-  W3–W5 and takes a supplied root action. Connect it to the reached runtime
-  execution with the selected W6 action. The local read laws give the fresh
+- **Read-memo integration and refinement (F6).** The fixed-scope callback binds
+  W3–W6 and runs with a fresh sound memo. Connect the actual Block continuation
+  and R5 guest entry through this callback. The local read laws give the fresh
   account and storage results and preserve the memo invariant. Finite
   response-dependent programs agree with the mathematical read view under
   the reached success and observation premises in §7. Prove those premises
