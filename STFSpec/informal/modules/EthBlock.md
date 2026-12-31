@@ -3010,6 +3010,11 @@ a production body that retains the admitted provider and F20 constants
 in the reached state. The production body and
 public entries remain open. EELS `fork.py:292–358`.
 
+The private `executeBlockThroughWith_at` equation gives the complete
+checked reply and reached state for `StateM`. A failed admission or body
+returns its reached state. On body success the final check runs on the
+reached accumulator and state, and its reply carries the final state.
+
 `executeBlockThroughReceiptEntry` passes the receipt-certified body entry to
 the supplied body after the same admission. Erasure of that proof-bearing
 entry recovers the complete original checked action by definition.
