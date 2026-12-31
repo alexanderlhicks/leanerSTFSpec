@@ -914,4 +914,25 @@ private def towerProductMatches (left right : CanonicalTower) (expected : Array 
 
 end BnTowerProduct
 
+namespace Internal
+
+/-- Multiply two flat BN254 coefficient vectors modulo `w¹² − 18w⁶ + 82`.
+Coefficients are in ascending degree order and the result is reduced modulo `Bn254.q`. -/
+def bn254FlatMul (left right : Vector Nat 12) : Vector Nat 12 :=
+  flatProduct left right
+
+/-- The complete reduced convolution coefficient at an output degree. -/
+theorem bn254FlatMul_coefficient (left right : Vector Nat 12) (degree : Fin 12) :
+    let c (n : Nat) : Int :=
+      ((List.range 12).foldl (fun sum i ↦
+        if i ≤ n then sum + left.toArray[i]?.getD 0 * right.toArray[n - i]?.getD 0
+        else sum) 0 : Nat)
+    let k := degree.val
+    (bn254FlatMul left right)[k] =
+      ((if k < 6 then c k - 82 * c (k + 12) - 1476 * c (k + 18)
+        else c k + 18 * c (k + 6) + 242 * c (k + 12)) % (Bn254.q : Int)).toNat :=
+  flatProduct_coefficient left right degree
+
+end Internal
+
 end STFSpec.Field
