@@ -23,9 +23,11 @@ namespace STFSpec.Pairing.Bn254
 open STFSpec.Curve STFSpec.Field
 
 private local instance : FieldModulus Bn254.q := ⟨by decide, none⟩
+/-- The BN254 base field reference. -/
 private abbrev Fq := PrimeFieldRef Bn254.q
 private local instance (n : Nat) : OfNat Fq n := ⟨PrimeFieldRef.ofNat n⟩
 private local instance : QuadNonResidue Fq := ⟨-1⟩
+/-- The quadratic extension of `Fq` with non-residue −1. -/
 private abbrev Fq2 := Fp2 Fq
 
 private local instance (n : Nat) : OfNat Fq2 n := ⟨⟨PrimeFieldRef.ofNat n, 0⟩⟩
@@ -39,6 +41,7 @@ private theorem pairCoordinates (a b : Fq2) : a = b ↔ a.c0 = b.c0 ∧ a.c1 = b
 private local instance : DecidableEq Fq2 := fun a b ↦
   decidable_of_iff (a.c0 = b.c0 ∧ a.c1 = b.c1) (pairCoordinates a b).symm
 
+/-- A flat degree-12 BN254 element as twelve natural coefficients in ascending degree order. -/
 private abbrev Fq12 := Vector Nat 12
 
 /-- Build a flat degree-12 element from coefficient values, reducing each modulo `Bn254.q`. -/
