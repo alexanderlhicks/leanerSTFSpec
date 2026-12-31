@@ -3482,7 +3482,8 @@ private def processTopLevelThrough {m : Type → Type} [Monad m] [KeccakQuery m]
 /-- Run bounded preparation exactly once. A VM fault returns through the
 typed checked channel. Successful preparation passes the exact dispatch and
 world to the checked continuation in the same base monad. -/
-private theorem processTopLevelThrough_reached {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+private theorem processTopLevelThrough_reached {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m]
     (execute : TopFrameExecution m)
     (env : RunnerEnv m) (budget : BudgetPolicy) (block : BlockEnvironment)
     (tx : TransactionEnvironment) (paid : AddrSet) (world : VmWorld m) :
