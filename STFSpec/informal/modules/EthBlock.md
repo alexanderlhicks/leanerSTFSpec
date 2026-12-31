@@ -2978,17 +2978,17 @@ EELS `fork.py:815–850,1034–1049` and `transactions.py:860–875`.
 **Block commitments after body execution (R-EB steps 6–9).** The private
 `checkBlockExecutionResult` supplies the reached accumulator's installed
 pre-state root action to `checkBlockExecutionResultWithRoot`. The private
-worker extracts the exact block diff and passes it to that action. A reached
-root error returns the existing witness diagnostic. On success it computes
-the other six commitments in R-EB order, then makes all nine comparisons
-in the specified order. It returns the extracted diff on success. The
-worker's state-backed equation retains the state reached by a failed root
-action and starts commitment collection from the state reached by a
-successful root action. Each
-positional array fold agrees with the List model of the same encoded
-values at their RLP ordinal keys. The state-root and gas-mismatch laws
-expose the preceding actions. The successful pure comparison requires
-equality at every checked field. EELS `fork.py:324–358`.
+worker extracts the exact block diff and passes it to that action. A
+reached root error returns the existing witness diagnostic. On success it
+computes the other six commitments in R-EB order, then makes all nine
+comparisons in the specified order. It returns the extracted diff on
+success. The worker's state-backed equation retains the state reached by a
+failed root action and starts commitment collection from the state reached
+by a successful root action. Each positional array fold agrees with the
+List model of the same encoded values at their RLP ordinal keys. The
+state-root and gas-mismatch laws expose the preceding actions. The
+successful pure comparison requires equality at every checked field. EELS
+`fork.py:324–358`.
 
 **Checked block composition (R-EB).** `executeBlockThrough` runs the
 existing admission action with its local arithmetic and size premises.

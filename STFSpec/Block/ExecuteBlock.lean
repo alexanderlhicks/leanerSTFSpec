@@ -749,6 +749,7 @@ private theorem checkBlockExecutionResult_gasMismatch {m : Type → Type} [Monad
 
 open STFSpec.Vm.Core (BlockEnvironment)
 
+/-- Running a `StateM` bind runs the head and then the tail at the reached state. -/
 private theorem runBlockStateBind {σ α β : Type} (head : _root_.StateM σ α)
     (tail : α → _root_.StateM σ β) (start : σ) : (head >>= tail).run start =
       let (reply, reached) := head.run start
@@ -763,7 +764,8 @@ private theorem checkBlockExecutionResultWithRoot_at {σ : Type} [KeccakQuery (_
       match (stateRoot diff).run start with
       | (.error problem, reached) => (.error (.witness problem), reached)
       | (.ok root, reached) =>
-        let (values, finish) := (collectCommitments (m := _root_.StateM σ) acc.2.1.consts acc.1 root).run reached
+        let (values, finish) :=
+          (collectCommitments (m := _root_.StateM σ) acc.2.1.consts acc.1 root).run reached
         ((checkCommitments header acc.1 values).map fun _ ↦ diff, finish) := by
   unfold checkBlockExecutionResultWithRoot
   rw [runBlockStateBind]
