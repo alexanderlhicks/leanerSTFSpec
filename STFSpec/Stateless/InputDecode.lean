@@ -7227,16 +7227,22 @@ namespace STFSpec.Stateless.Decoder.GenericAdmission
 
 open STFSpec.Base STFSpec.Codec STFSpec.Stateless
 
+/-- The SSZ schema of the selected stateless input. -/
 private abbrev schema := StatelessInput.instSszSchema
 
-private abbrev canonical := STFSpec.Stateless.Decoder.Canonicality.deserializeStatelessInput_ok_iff
+/-- The canonical success domain of the selected input decoder. -/
+private abbrev canonical :=
+  STFSpec.Stateless.Decoder.Canonicality.deserializeStatelessInput_ok_iff
 
+/-- Byte arrays that are equal after a common prefix have equal suffixes. -/
 private theorem cancelPrefix (prefixBytes left right : ByteArray)
     (same : prefixBytes ++ left = prefixBytes ++ right) : left = right := by
   have observed := congrArg (fun bytes : ByteArray ↦ bytes.data.toList) same
   simp only [ByteArray.data_append, Array.toList_append] at observed
   exact ByteArray.ext (Array.ext' (List.append_cancel_left observed))
 
+/-- The selected decoder admits an input exactly when the wire is the schema prefix followed
+by a body that the generic decoder reads as the input's SSZ value. -/
 private theorem selectedAdmitsIffGenericModel (wire : ByteArray) (input : StatelessInput) :
     deserializeStatelessInput wire = .ok input ↔
       ∃ body, wire = schemaIdBytes ++ body ∧
@@ -7246,23 +7252,30 @@ private theorem selectedAdmitsIffGenericModel (wire : ByteArray) (input : Statel
     obtain ⟨supports, counts, recognized⟩ := (canonical wire input).mp accepted
     exact ⟨Ssz.encode _ _ supports, recognized, Ssz.decode_encode _ _ supports counts⟩
   · rintro ⟨body, tagged, decoded⟩
-    obtain ⟨supports, counts, encoded⟩ := (Ssz.decode_eq_ok_iff schema.type body (schema.toValue input)).mp decoded
-    exact (canonical wire input).mpr ⟨supports, counts, tagged.trans (congrArg (schemaIdBytes ++ ·) encoded.symm)⟩
+    obtain ⟨supports, counts, encoded⟩ :=
+      (Ssz.decode_eq_ok_iff schema.type body (schema.toValue input)).mp decoded
+    exact (canonical wire input).mpr
+      ⟨supports, counts, tagged.trans (congrArg (schemaIdBytes ++ ·) encoded.symm)⟩
 
+/-- A serializable SSZ value is well typed at its type. -/
 private theorem serializableWellTyped (ty : SszType) (value : SszValue)
     (supported : Ssz.Serializable ty value) : SszValue.WellTyped ty value := by
   cases ty <;> cases value_eq : value <;>
     (try rw [value_eq] at supported) <;>
-    rw [Ssz.serializable_iff] at supported <;> rw [SszValue.wellTyped_iff] <;> dsimp only at supported ⊢
+    rw [Ssz.serializable_iff] at supported <;> rw [SszValue.wellTyped_iff] <;>
+    dsimp only at supported ⊢
   all_goals try first | contradiction | exact True.intro | exact supported | exact supported.2
   case list.list element _ children =>
-    exact ⟨supported.1, fun child member ↦ serializableWellTyped element child (supported.2.1 child member)⟩
+    exact ⟨supported.1, fun child member ↦
+      serializableWellTyped element child (supported.2.1 child member)⟩
   case progressiveList.list element children =>
     exact fun child member ↦ serializableWellTyped element child (supported.1 child member)
   case container.container fields children =>
-    exact ⟨supported.1, fun pair member ↦ serializableWellTyped pair.1 pair.2 (supported.2.1 pair member)⟩
+    exact ⟨supported.1, fun pair member ↦
+      serializableWellTyped pair.1 pair.2 (supported.2.1 pair member)⟩
   case progressiveContainer.container _ fields children =>
-    exact ⟨supported.1, fun pair member ↦ serializableWellTyped pair.1 pair.2 (supported.2.1 pair member)⟩
+    exact ⟨supported.1, fun pair member ↦
+      serializableWellTyped pair.1 pair.2 (supported.2.1 pair member)⟩
 termination_by sizeOf value
 decreasing_by
   all_goals
@@ -7276,26 +7289,31 @@ decreasing_by
       try simp only [SszValue.list.sizeOf_spec]
       omega
 
-private theorem selectedAdmitsOfGenericTypedAdapter (wire body : ByteArray) (raw : SszValue) (input : StatelessInput)
-    (tagged : wire = schemaIdBytes ++ body) (decoded : Ssz.decode schema.type body = .ok raw)
-    (projected : schema.ofValue? raw = some input) : deserializeStatelessInput wire = .ok input := by
+/-- A schema prefix, a generic decode of the body and a typed reconstruction of `input` give
+selected admission of `input`. -/
+private theorem selectedAdmitsOfGenericTypedAdapter (wire body : ByteArray) (raw : SszValue)
+    (input : StatelessInput) (tagged : wire = schemaIdBytes ++ body)
+    (decoded : Ssz.decode schema.type body = .ok raw)
+    (projected : schema.ofValue? raw = some input) :
+    deserializeStatelessInput wire = .ok input := by
   obtain ⟨supports, _, _⟩ := (Ssz.decode_eq_ok_iff _ _ _).mp decoded
   have typed := serializableWellTyped schema.type raw supports
   have exactValue := (StatelessInput.ssz_toValue_ofValue raw input ⟨typed, projected⟩).2
   rw [← exactValue] at decoded
   exact (selectedAdmitsIffGenericModel wire input).mpr ⟨body, tagged, decoded⟩
 
+/-- The well-typed SSZ value of a stateless input satisfies the schema validity predicate. -/
 private theorem actualInputValid (input : StatelessInput)
     (typed : SszValue.WellTyped schema.type (schema.toValue input)) : schema.valid input := by
   have fields := (SszValue.wellTyped_iff schema.type (schema.toValue input)).mp typed
   have request : SszValue.WellTyped NewPayloadRequest.instSszSchema.type
       (NewPayloadRequest.instSszSchema.toValue input.newPayloadRequest) :=
-    fields.2 (NewPayloadRequest.instSszSchema.type, NewPayloadRequest.instSszSchema.toValue input.newPayloadRequest)
-      (by simp)
+    fields.2 (NewPayloadRequest.instSszSchema.type,
+      NewPayloadRequest.instSszSchema.toValue input.newPayloadRequest) (by simp)
   have witness : SszValue.WellTyped ExecutionWitness.instSszSchema.type
       (ExecutionWitness.instSszSchema.toValue input.witness) :=
-    fields.2 (ExecutionWitness.instSszSchema.type, ExecutionWitness.instSszSchema.toValue input.witness)
-      (by simp)
+    fields.2 (ExecutionWitness.instSszSchema.type,
+      ExecutionWitness.instSszSchema.toValue input.witness) (by simp)
   have requestFields := (SszValue.wellTyped_iff NewPayloadRequest.instSszSchema.type
     (NewPayloadRequest.instSszSchema.toValue input.newPayloadRequest)).mp request
   have payload : SszValue.WellTyped ExecutionPayload.instSszSchema.type
@@ -7306,14 +7324,19 @@ private theorem actualInputValid (input : StatelessInput)
   have payloadFields := (SszValue.wellTyped_iff ExecutionPayload.instSszSchema.type
     (ExecutionPayload.instSszSchema.toValue input.newPayloadRequest.executionPayload)).mp payload
   have extra := payloadFields.2
-    (.byteList maxExtraDataBytes, .bytes input.newPayloadRequest.executionPayload.extraData) (by simp)
+    (.byteList maxExtraDataBytes, .bytes input.newPayloadRequest.executionPayload.extraData)
+    (by simp)
   have witnessValid : ExecutionWitness.instSszSchema.valid input.witness := by
-    dsimp only [SszSchema.type, SszSchema.toValue, SszSchema.valid, ExecutionWitness.instSszSchema] at witness ⊢
+    dsimp only [SszSchema.type, SszSchema.toValue, SszSchema.valid,
+      ExecutionWitness.instSszSchema] at witness ⊢
     simpa [SszValue.wellTyped_iff (.container _) (.container _),
-      SszValue.wellTyped_iff (.progressiveList _) (.list _), SszValue.wellTyped_iff (.list _ _) (.list _),
+      SszValue.wellTyped_iff (.progressiveList _) (.list _),
+      SszValue.wellTyped_iff (.list _ _) (.list _),
       SszValue.wellTyped_iff (.byteList _) (.bytes _), Array.length_toList] using witness
   exact ⟨⟨(SszValue.wellTyped_iff _ _).mp extra, trivial⟩, witnessValid⟩
 
+/-- The selected decoder admits an input exactly when the generic decode of the body after
+the schema prefix reconstructs that input. -/
 private theorem selectedAdmitsIffGenericTypedAdapter (wire : ByteArray) (input : StatelessInput) :
     deserializeStatelessInput wire = .ok input ↔
       ∃ body raw, wire = schemaIdBytes ++ body ∧
@@ -7338,6 +7361,7 @@ private def genericSelectedInput (wire : ByteArray) : Option StatelessInput :=
     | .ok raw => schema.ofValue? raw
   else none
 
+/-- The generic adapter returns an input exactly when the selected decoder admits it. -/
 private theorem genericSelectedInput_some_iff (wire : ByteArray) (input : StatelessInput) :
     genericSelectedInput wire = some input ↔ deserializeStatelessInput wire = .ok input := by
   let bytes := Bytes.ofByteArray wire
@@ -7361,11 +7385,13 @@ private theorem genericSelectedInput_some_iff (wire : ByteArray) (input : Statel
         exact selectedAdmitsOfGenericTypedAdapter wire body raw input split decoded projected
     · contradiction
   · intro accepted
-    have standard := (STFSpec.Stateless.Decoder.Canonicality.production_ok_iff wire input).mp accepted
+    have standard :=
+      (STFSpec.Stateless.Decoder.Canonicality.production_ok_iff wire input).mp accepted
     have tagged := (STFSpec.Stateless.Decoder.prefix_success wire input standard).2.1
     change headBytes = schemaIdBytes at tagged
     rw [tagged] at split
-    obtain ⟨otherBody, raw, full, decoded, projected⟩ := (selectedAdmitsIffGenericTypedAdapter wire input).mp accepted
+    obtain ⟨otherBody, raw, full, decoded, projected⟩ :=
+      (selectedAdmitsIffGenericTypedAdapter wire input).mp accepted
     have same := cancelPrefix schemaIdBytes body otherBody (split.symm.trans full)
     rw [← same] at decoded
     change (if headBytes = schemaIdBytes then
@@ -7376,6 +7402,8 @@ private theorem genericSelectedInput_some_iff (wire : ByteArray) (input : Statel
     rw [ite_eq_left tagged, decoded]
     exact projected
 
+/-- The generic adapter and the selected decoder agree on rejection and on each admitted
+input. -/
 private theorem genericSelectedInput_eq (wire : ByteArray) :
     genericSelectedInput wire = (deserializeStatelessInput wire).toOption := by
   cases observed : deserializeStatelessInput wire with

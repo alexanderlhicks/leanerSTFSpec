@@ -2016,9 +2016,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   exact prefix diagnostics and whole-value controls. Its ordinary canonicality
   proof composes the actual payload and aggregate inverses with the witness,
   request and input layouts. The private witness row-width and count bounds
-  follow from successful decoding (§7). Integration of the generic raw decoder
-  with the selected input decoder, source serialization agreement, the
-  raw-value R3 interface and O2, guest execution,
+  follow from successful decoding (§7). The private generic reference agrees
+  with the selected input decoder on the complete optional input (§7).
+  Runtime selection of the generic decoder, typed decoder diagnostics, source
+  serialization agreement, the raw-value R3 interface and O2, guest execution,
   errors/fuel/F20/D5/backend/S2, source-host agreement and
   resource/security/cost/readiness obligations remain open.
   Other owners' X16 execution/hint migration remains separate, as recorded below.
@@ -2050,9 +2051,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   0.1.31 for progressive decoding and merkleization (EIP-7495/EIP-7916).
   EthCodec implements progressive merkleization, roots, forward encoding and
   canonical raw decoding (Q75, Q79, Q80, Q88). The selected input decoder reads
-  the actual progressive types. Generic decoder integration and complete source
-  and host correspondence remain open. The pin supplies one dependency reference
-  for these operations.
+  the actual progressive types, and the private generic reference agrees with
+  it on the complete optional input (§7). Runtime selection of the generic
+  decoder, typed decoder diagnostics and complete source and host
+  correspondence remain open. The pin supplies one dependency reference for
+  these operations.
 - **`payloadHeader` totality** is inferred: EELS catches any exception there, and the spec asserts none can occur on decoded values. Needs a line-by-line check of `Header` field constructors (e.g. `Uint`/`U256` widening, `Bytes8`).
 - **Order of `legacyDecode`.** `_payload_transaction_to_block_transaction` asserts the decoded type is legacy; after `is_valid_versioned_hashes` succeeds this is believed dead [I]; unproved.
 - **Input hint retirement.** CONTRACT §2/O5 and P1 retire this module's L-hint-equivalence obligation. This supplies no sender-recovery proof or backend/security theorem; the other owners' migration remains X16 work.
