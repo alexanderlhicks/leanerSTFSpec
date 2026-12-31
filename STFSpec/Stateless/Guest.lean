@@ -365,7 +365,8 @@ private theorem runGuestCheckedThrough_returnsBytes {σ α : Type} [KeccakQuery 
     (available : ∀ (ready : PreparedGuestInput) (middle : σ),
       (prepareGuestInput wire : StateM σ (Except GuestOutcome PreparedGuestInput)).run
         start = (.ok ready, middle) →
-      ∃ (reply : Except StatelessError α) (finish : σ), (execute ready).run middle = (.ok reply, finish)) :
+      ∃ (reply : Except StatelessError α) (finish : σ),
+        (execute ready).run middle = (.ok reply, finish)) :
     ∃ (bytes : ByteArray) (finish : σ),
       (runGuestCheckedThrough execute wire).run start = (.ok bytes, finish) := by
   rcases completed : (runGuestCheckedThrough execute wire).run start with ⟨problem | bytes, finish⟩
