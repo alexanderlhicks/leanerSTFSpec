@@ -1559,6 +1559,29 @@ private def capacityErrorAt (index : Nat) : CapacityError → BlockError
 private def currentBlockGas (output : BlockOutput) : BlockGasCounters :=
   ⟨output.blockGasUsed, output.blockStateGasUsed, output.blobGasUsed⟩
 
+/-- A successful capacity check bounds the cumulative blob gas by the selected U64 maximum. -/
+private theorem admittedBlobSettlementWidth (costs : GasCosts) (blobMaximum : U64)
+    (env : BlockEnvironment) (counters : BlockGasCounters) (execution : Nat) (blobs : U64)
+    (executionFits : counters.blockGasUsed ≤ env.blockGasLimit)
+    (stateFits : counters.blockStateGasUsed ≤ env.blockGasLimit)
+    (blobFits : counters.blobGasUsed.toNat ≤ blobMaximum.toNat)
+    (accepted : checkBlockGasCapacity costs blobMaximum env counters execution blobs
+      executionFits stateFits blobFits = .ok ()) :
+    counters.blobGasUsed.toNat + blobs.toNat < 2 ^ 64 := by
+  rw [checkBlockGasCapacity_eq] at accepted
+  dsimp only at accepted
+  split at accepted
+  · cases accepted
+  · split at accepted
+    · cases accepted
+    · split at accepted
+      · cases accepted
+      · rename_i withinBlobRoom
+        have room := Nat.le_of_not_gt withinBlobRoom
+        have withinMaximum : counters.blobGasUsed.toNat + blobs.toNat ≤ blobMaximum.toNat := by
+          omega
+        exact Nat.lt_of_le_of_lt withinMaximum blobMaximum.toNat_lt
+
 /-- Run the reached capacity check before observing the sender account.
 EELS `src/ethereum/forks/amsterdam/fork.py:542–546` at the pin. -/
 private def checkCapacityThenRead {m : Type → Type} [Monad m]
@@ -1615,6 +1638,43 @@ private theorem checkCapacityThenRead_accepted {m : Type → Type} [Monad m]
   unfold checkCapacityThenRead
   dsimp only at accepted ⊢
   rw [accepted]
+
+/-- The successful sender read returns the blob amount checked against this block's counters. -/
+private theorem checkCapacityThenRead_blobSettlementWidth {σ : Type}
+    (cfg : BlockConfig (_root_.StateM σ)) (blobMaximum : U64) (env : BlockEnvironment)
+    (output : BlockOutput) (tx : Transaction) (index : Nat) (admitted : AcceptedIntrinsic cfg tx)
+    (started : TxState (_root_.StateM σ)) (width : BlobRequestFits cfg tx)
+    (executionFits : output.blockGasUsed ≤ env.blockGasLimit)
+    (stateFits : output.blockStateGasUsed ≤ env.blockGasLimit)
+    (blobFits : output.blobGasUsed.toNat ≤ blobMaximum.toNat)
+    (blob : U64) (payer : Account) (reached : TxState (_root_.StateM σ)) (before after : σ)
+    (accepted : (checkCapacityThenRead cfg blobMaximum env output tx index admitted started width
+      executionFits stateFits blobFits).run before = (.ok (blob, payer, reached), after)) :
+    output.blobGasUsed.toNat + blob.toNat < 2 ^ 64 := by
+  let requested := admittedGasRequests cfg tx admitted width
+  cases checked : checkBlockGasCapacity cfg.gas blobMaximum env (currentBlockGas output)
+      requested.1 requested.2.val executionFits stateFits blobFits with
+  | error problem =>
+    rw [checkCapacityThenRead_reject cfg blobMaximum env output tx index admitted started width
+      executionFits stateFits blobFits problem checked] at accepted
+    cases accepted
+  | ok success =>
+    cases success
+    rw [checkCapacityThenRead_accepted cfg blobMaximum env output tx index admitted started width
+      executionFits stateFits blobFits checked] at accepted
+    rw [StateT.run_bind] at accepted
+    rcases observed : (((getAccount admitted.sender).run started).run).run before with
+      ⟨error | ⟨account, tracker⟩, state⟩
+    · rw [observed] at accepted
+      cases accepted
+    · rw [observed] at accepted
+      change (Except.ok (requested.2.val, account, tracker), state) =
+        (Except.ok (blob, payer, reached), after) at accepted
+      have sameBlob : requested.2.val = blob :=
+        congrArg Prod.fst (Except.ok.inj (Prod.mk.inj accepted).1)
+      rw [← sameBlob]
+      exact admittedBlobSettlementWidth cfg.gas blobMaximum env (currentBlockGas output)
+        requested.1 requested.2.val executionFits stateFits blobFits checked
 
 /-- Recover and statically admit the transaction before checking capacity and reading
 the payer. The reached continuation keeps the admitted sender and intrinsic cost.
@@ -2084,6 +2144,24 @@ private def buildCertifiedTransactionEnvironment {m : Type → Type} [Monad m] [
     (fun context paid gasLimit price floor reservoir ↦
       ⟨(context, paid), ⟨gasLimit, price, floor, reservoir⟩⟩)
 
+/-- With concrete pure Keccak queries, environment construction leaves the outer state
+untouched. -/
+private theorem buildCertifiedTransactionEnvironment_pure {σ : Type}
+    [KeccakQuery (_root_.StateM σ)]
+    (concrete : ∀ input, KeccakQuery.keccak (m := _root_.StateM σ) input =
+      pure (Id.run (KeccakQuery.keccak (m := Id) input)))
+    (cfg : BlockConfig (_root_.StateM σ)) (tx : Transaction) (index effective : Nat)
+    (admitted : AcceptedIntrinsic cfg tx) (payer : Account) :
+    ∃ prepared, buildCertifiedTransactionEnvironment cfg tx index effective admitted payer =
+      pure prepared := by
+  simp only [buildCertifiedTransactionEnvironment, buildAdmittedTransactionEnvironmentWith]
+  split
+  · simp only [getTransactionHash, concrete, pure_bind]
+    exact ⟨_, rfl⟩
+  · rw [STFSpec.Codec.computeContractAddressQ_eq]
+    simp only [getTransactionHash, concrete, pure_bind]
+    exact ⟨_, rfl⟩
+
 /-- Erasure recovers the complete original construction, including the creation address
 query when creating and the transaction hash query. -/
 private theorem buildCertifiedTransactionEnvironment_erases {m : Type → Type}
@@ -2117,6 +2195,40 @@ private def checkAdmittedTransaction {m : Type → Type} [Monad m] [KeccakQuery 
     let (environment, paid) ←
       buildAdmittedTransactionEnvironment cfg tx index effective admitted payer
     pure (.ok (environment, paid, reached))
+
+/-- At fixed admission inputs, equality of all three capacity counters preserves
+the complete action, including the reached error or environment and tracker. -/
+private theorem checkAdmittedTransaction_eq_of_capacity {m : Type → Type} [Monad m] [KeccakQuery m]
+    (cfg : BlockConfig m) (blobMaximum : U64) (env : BlockEnvironment) (left right : BlockOutput)
+    (tx : Transaction) (index : Nat) (block : BlockState m)
+    (chain : admitTransactionChainId env.chainId index tx = .ok ())
+    (recover : (candidate : Transaction) →
+      admitTransactionChainId env.chainId index candidate = .ok () → m (Except BlockError Address))
+    (width : BlobRequestFits cfg tx)
+    (leftExecution : left.blockGasUsed ≤ env.blockGasLimit)
+    (leftState : left.blockStateGasUsed ≤ env.blockGasLimit)
+    (leftBlob : left.blobGasUsed.toNat ≤ blobMaximum.toNat)
+    (rightExecution : right.blockGasUsed ≤ env.blockGasLimit)
+    (rightState : right.blockStateGasUsed ≤ env.blockGasLimit)
+    (rightBlob : right.blobGasUsed.toNat ≤ blobMaximum.toNat)
+    (ready : BlobFeeReady cfg.gas tx)
+    (same : currentBlockGas left = currentBlockGas right) :
+    checkAdmittedTransaction cfg blobMaximum env left tx index block chain recover
+      width leftExecution leftState leftBlob ready =
+    checkAdmittedTransaction cfg blobMaximum env right tx index block chain recover
+      width rightExecution rightState rightBlob ready := by
+  have execution := congrArg BlockGasCounters.blockGasUsed same
+  have state := congrArg BlockGasCounters.blockStateGasUsed same
+  have blob := congrArg BlockGasCounters.blobGasUsed same
+  cases left with
+  | mk leftGas leftStateGas _ _ _ _ _ leftBlobGas _ _ =>
+    cases right with
+    | mk rightGas rightStateGas _ _ _ _ _ rightBlobGas _ _ =>
+      change leftGas = rightGas at execution
+      change leftStateGas = rightStateGas at state
+      change leftBlobGas = rightBlobGas at blob
+      subst rightGas rightStateGas rightBlobGas
+      rfl
 
 /-- Recover the admitted sender for the receipt-indexed continuation.
 EELS `src/ethereum/forks/amsterdam/fork.py:538–546` at the pin. -/
@@ -2785,6 +2897,32 @@ private theorem fundAfterPayerChecks_erases {m : Type → Type} [Monad m] [Lawfu
   funext reply
   cases reply <;> simp only [map_pure, Except.map, packFundedTransaction]
 
+/-- Under concrete pure Keccak, a reached reread fixes the complete funding
+reply and final outer state obtained by resuming with that reread reply. -/
+private theorem fundAfterPayerChecks_of_reached_read {σ : Type}
+    [KeccakQuery (_root_.StateM σ)]
+    (concrete : ∀ input, KeccakQuery.keccak (m := _root_.StateM σ) input =
+      pure (Id.run (KeccakQuery.keccak (m := Id) input)))
+    (cfg : BlockConfig (_root_.StateM σ)) (env : BlockEnvironment) (index : Nat)
+    (tx : Transaction) (ready : BlobFeeReady cfg.gas tx)
+    (payer : PricedPayer cfg env index tx ready)
+    (read :
+      _root_.StateM σ (Except StateError (DebitRead (_root_.StateM σ) payer.account.balance)))
+    (reply : Except StateError (DebitRead (_root_.StateM σ) payer.account.balance))
+    (start reached : σ) (observed : read.run start = (reply, reached)) :
+    (fundAfterPayerChecks cfg env index tx ready payer read).run start =
+      (fundAfterPayerChecks cfg env index tx ready payer (pure reply)).run reached := by
+  have runBind {α β : Type} (head : _root_.StateM σ α) (next : α → _root_.StateM σ β)
+      (state : σ) : (head >>= next).run state =
+        let (value, after) := head.run state
+        (next value).run after := rfl
+  obtain ⟨prepared, built⟩ := buildCertifiedTransactionEnvironment_pure concrete cfg tx index
+    payer.effective payer.admitted payer.account
+  have debit : (debitPricedPayer cfg env index tx ready payer read).run start =
+      (debitPricedPayer cfg env index tx ready payer (pure reply)).run reached := by
+    simp only [debitPricedPayer, runBind, observed] <;> rfl
+  simp only [fundAfterPayerChecks, built, pure_bind, runBind, debit]
+
 /-- Settlement premises supplied for the reached checked runner result. -/
 private structure ReachedRegisteredSettlement {m : Type → Type} (env : BlockEnvironment)
     (position : Nat) (registered : IndexedReceipt m position)
@@ -2855,6 +2993,140 @@ private def executeReachedRegistered {σ : Type}
       let facts := certify funded start output paid world reached rfl executed
       (settleReachedRegistered env position registered transaction funded output world
         (ordered output) facts).run.run.run reached
+
+/-- The settlement action returns a typed result, never an outer error, from `start`. -/
+private def settlementReturnsTyped {σ α : Type} (action : BlockM (_root_.StateM σ) α)
+    (start : σ) : Prop :=
+  ∃ (outcome : Except BlockError α) (reached : σ),
+    action.run.run.run start = (.ok outcome, reached)
+
+/-- Bind in `StateM` runs the head and then the continuation from the reached state. -/
+private theorem settlementRunBind {σ α β : Type} (head : _root_.StateM σ α)
+    (next : α → _root_.StateM σ β) (start : σ) :
+    (head >>= next).run start =
+      let (value, reached) := head.run start
+      (next value).run reached := rfl
+
+/-- A typed head followed by a continuation that is typed at every successful reached state
+is typed. -/
+private theorem settlementReturnsTyped_bind {σ α β : Type}
+    (action : BlockM (_root_.StateM σ) α) (next : α → BlockM (_root_.StateM σ) β)
+    (start : σ) (head : settlementReturnsTyped action start)
+    (tail : ∀ (value : α) (reached : σ),
+      action.run.run.run start = (.ok (.ok value), reached) →
+      settlementReturnsTyped (next value) reached) :
+    settlementReturnsTyped (action >>= next) start := by
+  obtain ⟨error | value, reached, observed⟩ := head
+  · exact ⟨.error error, reached, by
+      simp only [ExceptT.run_bind, ExceptT.run_pure, settlementRunBind, observed]
+      rfl⟩
+  · obtain ⟨outcome, finish, returns⟩ := tail value reached observed
+    exact ⟨outcome, finish, by
+      simpa only [ExceptT.run_bind, settlementRunBind, observed] using returns⟩
+
+/-- Certified settlement stays in the typed channel through the reached fee,
+receipt, clearing and BAL actions. The final state is the state of that run. -/
+private theorem settleReachedRegistered_returnsTyped {σ : Type}
+    [KeccakQuery (_root_.StateM σ)] (env : BlockEnvironment) (position : Nat)
+    (registered : IndexedReceipt (_root_.StateM σ) position)
+    (transaction : Transaction) (funded : FundedTransaction (_root_.StateM σ) env)
+    (output : TransactionOutput) (world : VmWorld (_root_.StateM σ)) (ordered : List Address)
+    (facts : ReachedRegisteredSettlement env position registered funded output) (start : σ) :
+    settlementReturnsTyped
+      (settleReachedRegistered env position registered transaction funded output world ordered
+        facts)
+      start := by
+  rw [settleReachedRegistered.eq_def, settleIndexed.eq_def]
+  unfold settleTransactionTailCertifiedWith
+  apply settlementReturnsTyped_bind
+  · simp only [settlementReturnsTyped, ExceptT.run_mk, settlementRunBind]
+    split
+    next value reached _ =>
+      rcases value with problem | ⟨⟨⟩, reachedTracker⟩
+      all_goals exact ⟨_, _, rfl⟩
+  · intro afterFees middle _
+    apply settlementReturnsTyped_bind
+    · simp only [settlementReturnsTyped, ExceptT.run_lift, map_eq_pure_bind, ExceptT.run_bind,
+        ExceptT.run_pure, bind_assoc, pure_bind, settlementRunBind]
+      split
+      next value reached _ => exact ⟨.ok value, reached, rfl⟩
+    · intro receipt reached _
+      simp only [settlementReturnsTyped, finishCertifiedTransactionWith.eq_def, ExceptT.run_mk,
+        settlementRunBind]
+      rcases clears : (((ordered.forM clearAccountPreservingBalance :
+        StateM (_root_.StateM σ) Unit).run afterFees).run).run reached with
+        ⟨error | ⟨⟨⟩, cleared⟩, middle⟩
+      · exact ⟨_, _, rfl⟩
+      · dsimp only
+        rw [settlementRunBind]
+        split
+        next value reached _ =>
+          rcases value with problem | ⟨builder, observed⟩
+          all_goals exact ⟨_, _, rfl⟩
+
+/-- An outer error in the registered step comes from the actual funded runner.
+The equivalence preserves the runner's error and exact reached state. -/
+private theorem executeReachedRegistered_internalError_iff {σ : Type}
+    [KeccakQuery (_root_.StateM σ)]
+    (config : BlockConfig (_root_.StateM σ)) (env : BlockEnvironment)
+    (position : Nat) (registered : IndexedReceipt (_root_.StateM σ) position)
+    (transaction : Transaction)
+    (prepare : Except BlockError (FundedTransaction (_root_.StateM σ) env) × σ)
+    (execute : RunnerEnv (_root_.StateM σ) → BlockEnvironment → TransactionEnvironment →
+      AddrSet → VmWorld (_root_.StateM σ) →
+      _root_.StateM σ
+        (CheckedResult VmFault ((TransactionOutput × AddrSet) × VmWorld (_root_.StateM σ))))
+    (ordered : TransactionOutput → List Address)
+    (certify : ∀ funded start output paid world reached,
+      prepare = (.ok funded, start) →
+      (execute config.runnerEnv env funded.context funded.paid ⟨funded.tracker⟩).run start =
+        (.ok (.ok ((output, paid), world)), reached) →
+      ReachedRegisteredSettlement env position registered funded output)
+    (problem : InternalError) (finish : σ) :
+    executeReachedRegistered config env position registered transaction prepare execute ordered
+      certify = (.error problem, finish) ↔
+      ∃ (funded : FundedTransaction (_root_.StateM σ) env) (start : σ),
+        prepare = (.ok funded, start) ∧
+        (execute config.runnerEnv env funded.context funded.paid ⟨funded.tracker⟩).run start =
+          (.error problem, finish) := by
+  rw [executeReachedRegistered.eq_def]
+  obtain ⟨rejected | funded, start⟩ := prepare
+  · constructor
+    · intro impossible
+      cases impossible
+    · rintro ⟨_, _, impossible, _⟩
+      cases impossible
+  · dsimp only
+    constructor
+    · intro completed
+      split at completed
+      next actual reached executed =>
+        cases completed
+        exact ⟨funded, start, rfl, executed⟩
+      next fault reached executed =>
+        cases completed
+      next output paid world reached executed =>
+        obtain ⟨outcome, finish, observed⟩ := settleReachedRegistered_returnsTyped env position
+          registered transaction funded output world (ordered output)
+          (certify funded start output paid world reached rfl executed) reached
+        rw [observed] at completed
+        cases completed
+    · rintro ⟨actual, entered, prepared, executed⟩
+      have actualEq : funded = actual := Except.ok.inj (congrArg Prod.fst prepared)
+      have enteredEq : start = entered := congrArg Prod.snd prepared
+      subst actual
+      subst entered
+      split
+      next actual reached observed =>
+        rw [observed] at executed
+        cases executed
+        rfl
+      next fault reached observed =>
+        rw [observed] at executed
+        cases executed
+      next output paid world reached observed =>
+        rw [observed] at executed
+        cases executed
 
 /-- Adapt a supplied reached preparation and checked runner to the existing indexed scan.
 The chain-ID equation comes from registration. The output retains the same index. -/

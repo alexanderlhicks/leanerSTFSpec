@@ -3114,18 +3114,149 @@ private theorem payloadModel_typed (body : Bytes) (tails : PayloadTails) (head :
     hn 420 8 (by decide), hn 428 8 (by decide), hx, hn 440 32 (by decide), hb 472 32 (by decide),
     ht, hw, hn 512 8 (by decide), hn 520 8 (by decide), hbAl, hn 532 8 (by decide)]
 
-private theorem readModel_typed (body : Bytes) (v : SszValue)
-    (parsed : readModel body = some v) : SszValue.WellTyped payloadSchema.type v := by
+/-- A successful raw payload read has the head size, bounded extra data and payload model shape
+of its framed tails. -/
+private theorem readModel_shape (body : Bytes) (v : SszValue)
+    (parsed : readModel body = some v) :
+    ∃ tails : PayloadTails, ∃ transactions : List Bytes,
+      540 ≤ body.size ∧ tails.extraData.size ≤ maxExtraDataBytes ∧
+        v = payloadModel body tails transactions (withdrawalModels tails.withdrawals) := by
   unfold readModel at parsed
   simp only [bind, Option.bind_eq_some_iff] at parsed
   obtain ⟨tails, framed, parsed⟩ := parsed
   split at parsed
   · next valid =>
     simp only [Option.bind_eq_some_iff, pure, Option.some.injEq] at parsed
-    obtain ⟨transactions, _, rfl⟩ := parsed
-    have head := ((readTails_eq_some body tails).mp framed).1.1
-    exact payloadModel_typed body tails head valid.1 transactions
+    obtain ⟨transactions, _, model⟩ := parsed
+    exact ⟨tails, transactions, ((readTails_eq_some body tails).mp framed).1.1, valid.1,
+      model.symm⟩
   · contradiction
+
+/-- A successful raw payload read is well typed for the payload schema. -/
+private theorem readModel_typed (body : Bytes) (v : SszValue)
+    (parsed : readModel body = some v) : SszValue.WellTyped payloadSchema.type v := by
+  obtain ⟨tails, transactions, head, extra, rfl⟩ := readModel_shape body v parsed
+  exact payloadModel_typed body tails head extra transactions
+
+/-- An in-range fixed-width slice is the byte value of some fixed-width field. -/
+private theorem readFixed_complete (body : Bytes) (start width : Nat)
+    (inside : start + width ≤ body.size) :
+    ∃ field : FixedBytes width, readBytes body start width = .bytes field.toBytes.toByteArray := by
+  let bytes := body.extract start (start + width)
+  have size : bytes.size = width := by
+    rw [Bytes.size_extract, Nat.min_eq_left inside, Nat.add_sub_cancel_left]
+  refine ⟨FixedBytes.ofLeNat (Uint.ofLeBytes bytes), ?_⟩
+  change SszValue.bytes bytes.toByteArray = SszValue.bytes _
+  rw [LittleEndian.fixed_roundtrip width bytes size]
+
+/-- An in-range 20-byte slice is the byte value of some address. -/
+private theorem readAddress_complete (body : Bytes) (start : Nat)
+    (inside : start + 20 ≤ body.size) :
+    ∃ address : Address, readBytes body start 20 = .bytes address.toBytes.toByteArray := by
+  let bytes := body.extract start (start + 20)
+  have size : bytes.size = 20 := by
+    rw [Bytes.size_extract, Nat.min_eq_left inside, Nat.add_sub_cancel_left]
+  have present : Address.ofBytes? bytes ≠ none := fun h ↦
+    (Address.ofBytes?_eq_none_iff.mp h) size
+  obtain ⟨address, value⟩ := Option.ne_none_iff_exists'.mp present
+  refine ⟨address, ?_⟩
+  change SszValue.bytes bytes.toByteArray = SszValue.bytes address.toBytes.toByteArray
+  rw [(Address.ofBytes?_eq_some_iff.mp value).2]
+
+/-- An in-range 8-byte little-endian integer survives the U64 conversion exactly. -/
+private theorem readUint64_exact (body : Bytes) (start : Nat) (inside : start + 8 ≤ body.size) :
+    (U64.ofNat (uintAt body start 8)).toNat = uintAt body start 8 :=
+  U64.toNat_ofNat_of_lt (uintAt_bound body start 8 inside)
+
+/-- An in-range 44-byte withdrawal model is the schema value of some withdrawal. -/
+private theorem withdrawalModel_complete (body : Bytes) (start : Nat)
+    (inside : start + 44 ≤ body.size) :
+    ∃ withdrawal, withdrawalSchema.toValue withdrawal = withdrawalModel body start := by
+  obtain ⟨address, addressBytes⟩ := readAddress_complete body (start + 16) (by omega)
+  refine ⟨⟨U64.ofNat (uintAt body start 8), U64.ofNat (uintAt body (start + 8) 8),
+    address, U64.ofNat (uintAt body (start + 36) 8)⟩, ?_⟩
+  simp only [SszSchema.toValue, withdrawalModel, addressBytes, readUint,
+    readUint64_exact body start (by omega),
+    readUint64_exact body (start + 8) (by omega),
+    readUint64_exact body (start + 36) (by omega)]
+
+/-- Every list of withdrawal models is the schema value of some ordered withdrawal list. -/
+private theorem withdrawalModels_complete (body : Bytes) :
+    ∃ withdrawals : List Block.Withdrawal, withdrawals.map withdrawalSchema.toValue =
+      withdrawalModels body := by
+  suffices rebuild : ∀ models : List SszValue,
+      (∀ model ∈ models, ∃ withdrawal, withdrawalSchema.toValue withdrawal = model) →
+        ∃ withdrawals : List Block.Withdrawal, withdrawals.map withdrawalSchema.toValue = models by
+    apply rebuild
+    intro model member
+    obtain ⟨i, present, rfl⟩ := List.mem_map.mp member
+    have inside := List.mem_range.mp present
+    exact withdrawalModel_complete body (44 * i) (by omega)
+  intro models
+  induction models with
+  | nil => exact fun _ ↦ ⟨[], rfl⟩
+  | cons model rest ih =>
+    intro present
+    obtain ⟨withdrawal, exactHead⟩ := present model List.mem_cons_self
+    obtain ⟨withdrawals, exactTail⟩ := ih (fun v hv ↦ present v (List.mem_cons_of_mem _ hv))
+    exact ⟨withdrawal :: withdrawals, by rw [List.map_cons, exactHead, exactTail]⟩
+
+/-- A successful raw payload read gives one typed payload that the schema inverse and the payload
+reader both return, and whose schema value is the complete raw model. -/
+private theorem readPayload_complete (body : Bytes) (v : SszValue)
+    (parsed : readModel body = some v) :
+    ∃ payload, payloadSchema.ofValue? v = some payload ∧
+      readPayload body = some payload ∧ payloadSchema.toValue payload = v := by
+  obtain ⟨tails, transactions, head, extra, rfl⟩ := readModel_shape body v parsed
+  obtain ⟨parent, parentBytes⟩ := readFixed_complete body 0 32 (by omega)
+  obtain ⟨recipient, recipientBytes⟩ := readAddress_complete body 32 (by omega)
+  obtain ⟨state, stateBytes⟩ := readFixed_complete body 52 32 (by omega)
+  obtain ⟨receipts, receiptsBytes⟩ := readFixed_complete body 84 32 (by omega)
+  obtain ⟨bloom, bloomBytes⟩ := readFixed_complete body 116 256 (by omega)
+  obtain ⟨randao, randaoBytes⟩ := readFixed_complete body 372 32 (by omega)
+  obtain ⟨blockHash, blockBytes⟩ := readFixed_complete body 472 32 (by omega)
+  obtain ⟨withdrawals, withdrawalValues⟩ := withdrawalModels_complete tails.withdrawals
+  let payload : ExecutionPayload := {
+    parentHash := Hash32.ofBytes32 parent
+    feeRecipient := recipient
+    stateRoot := Hash32.ofBytes32 state
+    receiptsRoot := Hash32.ofBytes32 receipts
+    logsBloom := bloom
+    prevRandao := randao
+    blockNumber := U64.ofNat (uintAt body 404 8)
+    gasLimit := U64.ofNat (uintAt body 412 8)
+    gasUsed := U64.ofNat (uintAt body 420 8)
+    timestamp := U64.ofNat (uintAt body 428 8)
+    extraData := tails.extraData.toByteArray
+    baseFeePerGas := U256.ofNat (uintAt body 440 32)
+    blockHash := Hash32.ofBytes32 blockHash
+    transactions := (transactions.map Bytes.toByteArray).toArray
+    withdrawals := withdrawals.toArray
+    blobGasUsed := U64.ofNat (uintAt body 512 8)
+    excessBlobGas := U64.ofNat (uintAt body 520 8)
+    blockAccessList := tails.blockAccessList.toByteArray
+    slotNumber := U64.ofNat (uintAt body 532 8)
+  }
+  have model : payloadSchema.toValue payload =
+      payloadModel body tails transactions (withdrawalModels tails.withdrawals) := by
+    rw [payloadModel, ← withdrawalValues]
+    simp only [SszSchema.toValue, payload,
+      Hash32.toBytes_ofBytes32, parentBytes, recipientBytes, stateBytes,
+      receiptsBytes, bloomBytes, randaoBytes, blockBytes, readUint,
+      readUint64_exact body 404 (by omega), readUint64_exact body 412 (by omega),
+      readUint64_exact body 420 (by omega), readUint64_exact body 428 (by omega),
+      U256.toNat_ofNat_of_lt (uintAt_bound body 440 32 (by omega)),
+      readUint64_exact body 512 (by omega), readUint64_exact body 520 (by omega),
+      readUint64_exact body 532 (by omega), List.map_map,
+      Function.comp_def]
+  have valid : payloadSchema.valid payload := by
+    change tails.extraData.toByteArray.size ≤ maxExtraDataBytes
+    simpa only [Bytes.size_toByteArray] using extra
+  have typed := (ExecutionPayload.ssz_ofValue_toValue payload valid).1
+  rw [model] at typed
+  refine ⟨payload, typed, ?_, model⟩
+  rw [readPayload, parsed]
+  exact typed
 
 private theorem readPayload_valid (body : Bytes) (p : ExecutionPayload)
     (parsed : readPayload body = some p) :
@@ -7091,3 +7222,205 @@ theorem decodeAdmittedInput_project (wire : ByteArray) :
     rfl
 
 end STFSpec.Stateless
+
+namespace STFSpec.Stateless.Decoder.GenericAdmission
+
+open STFSpec.Base STFSpec.Codec STFSpec.Stateless
+
+/-- The SSZ schema of the selected stateless input. -/
+private abbrev schema := StatelessInput.instSszSchema
+
+/-- The canonical success domain of the selected input decoder. -/
+private abbrev canonical :=
+  STFSpec.Stateless.Decoder.Canonicality.deserializeStatelessInput_ok_iff
+
+/-- Byte arrays that are equal after a common prefix have equal suffixes. -/
+private theorem cancelPrefix (prefixBytes left right : ByteArray)
+    (same : prefixBytes ++ left = prefixBytes ++ right) : left = right := by
+  have observed := congrArg (fun bytes : ByteArray ↦ bytes.data.toList) same
+  simp only [ByteArray.data_append, Array.toList_append] at observed
+  exact ByteArray.ext (Array.ext' (List.append_cancel_left observed))
+
+/-- The selected decoder admits an input exactly when the wire is the schema prefix followed
+by a body that the generic decoder reads as the input's SSZ value. -/
+private theorem selectedAdmitsIffGenericModel (wire : ByteArray) (input : StatelessInput) :
+    deserializeStatelessInput wire = .ok input ↔
+      ∃ body, wire = schemaIdBytes ++ body ∧
+        Ssz.decode schema.type body = .ok (schema.toValue input) := by
+  constructor
+  · intro accepted
+    obtain ⟨supports, counts, recognized⟩ := (canonical wire input).mp accepted
+    exact ⟨Ssz.encode _ _ supports, recognized, Ssz.decode_encode _ _ supports counts⟩
+  · rintro ⟨body, tagged, decoded⟩
+    obtain ⟨supports, counts, encoded⟩ :=
+      (Ssz.decode_eq_ok_iff schema.type body (schema.toValue input)).mp decoded
+    exact (canonical wire input).mpr
+      ⟨supports, counts, tagged.trans (congrArg (schemaIdBytes ++ ·) encoded.symm)⟩
+
+/-- A serializable SSZ value is well typed at its type. -/
+private theorem serializableWellTyped (ty : SszType) (value : SszValue)
+    (supported : Ssz.Serializable ty value) : SszValue.WellTyped ty value := by
+  cases ty <;> cases value_eq : value <;>
+    (try rw [value_eq] at supported) <;>
+    rw [Ssz.serializable_iff] at supported <;> rw [SszValue.wellTyped_iff] <;>
+    dsimp only at supported ⊢
+  all_goals try first | contradiction | exact True.intro | exact supported | exact supported.2
+  case list.list element _ children =>
+    exact ⟨supported.1, fun child member ↦
+      serializableWellTyped element child (supported.2.1 child member)⟩
+  case progressiveList.list element children =>
+    exact fun child member ↦ serializableWellTyped element child (supported.1 child member)
+  case container.container fields children =>
+    exact ⟨supported.1, fun pair member ↦
+      serializableWellTyped pair.1 pair.2 (supported.2.1 pair member)⟩
+  case progressiveContainer.container _ fields children =>
+    exact ⟨supported.1, fun pair member ↦
+      serializableWellTyped pair.1 pair.2 (supported.2.1 pair member)⟩
+termination_by sizeOf value
+decreasing_by
+  all_goals
+    simp_wf
+    rw [value_eq]
+    first
+    | have smaller := List.sizeOf_lt_of_mem (List.of_mem_zip member).2
+      try simp only [SszValue.container.sizeOf_spec]
+      omega
+    | have smaller := List.sizeOf_lt_of_mem member
+      try simp only [SszValue.list.sizeOf_spec]
+      omega
+
+/-- A schema prefix, a generic decode of the body and a typed reconstruction of `input` give
+selected admission of `input`. -/
+private theorem selectedAdmitsOfGenericTypedAdapter (wire body : ByteArray) (raw : SszValue)
+    (input : StatelessInput) (tagged : wire = schemaIdBytes ++ body)
+    (decoded : Ssz.decode schema.type body = .ok raw)
+    (projected : schema.ofValue? raw = some input) :
+    deserializeStatelessInput wire = .ok input := by
+  obtain ⟨supports, _, _⟩ := (Ssz.decode_eq_ok_iff _ _ _).mp decoded
+  have typed := serializableWellTyped schema.type raw supports
+  have exactValue := (StatelessInput.ssz_toValue_ofValue raw input ⟨typed, projected⟩).2
+  rw [← exactValue] at decoded
+  exact (selectedAdmitsIffGenericModel wire input).mpr ⟨body, tagged, decoded⟩
+
+/-- The well-typed SSZ value of a stateless input satisfies the schema validity predicate. -/
+private theorem actualInputValid (input : StatelessInput)
+    (typed : SszValue.WellTyped schema.type (schema.toValue input)) : schema.valid input := by
+  have fields := (SszValue.wellTyped_iff schema.type (schema.toValue input)).mp typed
+  have request : SszValue.WellTyped NewPayloadRequest.instSszSchema.type
+      (NewPayloadRequest.instSszSchema.toValue input.newPayloadRequest) :=
+    fields.2 (NewPayloadRequest.instSszSchema.type,
+      NewPayloadRequest.instSszSchema.toValue input.newPayloadRequest) (by simp)
+  have witness : SszValue.WellTyped ExecutionWitness.instSszSchema.type
+      (ExecutionWitness.instSszSchema.toValue input.witness) :=
+    fields.2 (ExecutionWitness.instSszSchema.type,
+      ExecutionWitness.instSszSchema.toValue input.witness) (by simp)
+  have requestFields := (SszValue.wellTyped_iff NewPayloadRequest.instSszSchema.type
+    (NewPayloadRequest.instSszSchema.toValue input.newPayloadRequest)).mp request
+  have payload : SszValue.WellTyped ExecutionPayload.instSszSchema.type
+      (ExecutionPayload.instSszSchema.toValue input.newPayloadRequest.executionPayload) :=
+    requestFields.2 (ExecutionPayload.instSszSchema.type,
+      ExecutionPayload.instSszSchema.toValue input.newPayloadRequest.executionPayload)
+      (by simp)
+  have payloadFields := (SszValue.wellTyped_iff ExecutionPayload.instSszSchema.type
+    (ExecutionPayload.instSszSchema.toValue input.newPayloadRequest.executionPayload)).mp payload
+  have extra := payloadFields.2
+    (.byteList maxExtraDataBytes, .bytes input.newPayloadRequest.executionPayload.extraData)
+    (by simp)
+  have witnessValid : ExecutionWitness.instSszSchema.valid input.witness := by
+    dsimp only [SszSchema.type, SszSchema.toValue, SszSchema.valid,
+      ExecutionWitness.instSszSchema] at witness ⊢
+    simpa [SszValue.wellTyped_iff (.container _) (.container _),
+      SszValue.wellTyped_iff (.progressiveList _) (.list _),
+      SszValue.wellTyped_iff (.list _ _) (.list _),
+      SszValue.wellTyped_iff (.byteList _) (.bytes _), Array.length_toList] using witness
+  exact ⟨⟨(SszValue.wellTyped_iff _ _).mp extra, trivial⟩, witnessValid⟩
+
+/-- The selected decoder admits an input exactly when the generic decode of the body after
+the schema prefix reconstructs that input. -/
+private theorem selectedAdmitsIffGenericTypedAdapter (wire : ByteArray) (input : StatelessInput) :
+    deserializeStatelessInput wire = .ok input ↔
+      ∃ body raw, wire = schemaIdBytes ++ body ∧
+        Ssz.decode schema.type body = .ok raw ∧ schema.ofValue? raw = some input := by
+  constructor
+  · intro accepted
+    obtain ⟨body, tagged, decoded⟩ := (selectedAdmitsIffGenericModel wire input).mp accepted
+    obtain ⟨supports, _, _⟩ := (Ssz.decode_eq_ok_iff _ _ _).mp decoded
+    have typed := serializableWellTyped schema.type (schema.toValue input) supports
+    exact ⟨body, schema.toValue input, tagged, decoded,
+      (StatelessInput.ssz_ofValue_toValue input (actualInputValid input typed)).1⟩
+  · rintro ⟨body, raw, tagged, decoded, projected⟩
+    exact selectedAdmitsOfGenericTypedAdapter wire body raw input tagged decoded projected
+
+/-- The selected schema prefix followed by generic SSZ decoding and typed
+reconstruction. The resulting option records rejection or the complete input. -/
+private def genericSelectedInput (wire : ByteArray) : Option StatelessInput :=
+  let bytes := Bytes.ofByteArray wire
+  if (bytes.extract 0 schemaIdSize).toByteArray = schemaIdBytes then
+    match Ssz.decode schema.type (bytes.extract schemaIdSize bytes.size).toByteArray with
+    | .error _ => none
+    | .ok raw => schema.ofValue? raw
+  else none
+
+/-- The generic adapter returns an input exactly when the selected decoder admits it. -/
+private theorem genericSelectedInput_some_iff (wire : ByteArray) (input : StatelessInput) :
+    genericSelectedInput wire = some input ↔ deserializeStatelessInput wire = .ok input := by
+  let bytes := Bytes.ofByteArray wire
+  let headBytes := (bytes.extract 0 schemaIdSize).toByteArray
+  let body := (bytes.extract schemaIdSize bytes.size).toByteArray
+  have split := STFSpec.Stateless.Decoder.split_input bytes schemaIdSize
+  change wire = headBytes ++ body at split
+  constructor
+  · intro projected
+    change (if headBytes = schemaIdBytes then
+      match Ssz.decode schema.type body with
+      | .error _ => none
+      | .ok raw => schema.ofValue? raw
+      else none) = some input at projected
+    split at projected
+    · rename_i tagged
+      rw [tagged] at split
+      split at projected
+      · contradiction
+      · rename_i raw decoded
+        exact selectedAdmitsOfGenericTypedAdapter wire body raw input split decoded projected
+    · contradiction
+  · intro accepted
+    have standard :=
+      (STFSpec.Stateless.Decoder.Canonicality.production_ok_iff wire input).mp accepted
+    have tagged := (STFSpec.Stateless.Decoder.prefix_success wire input standard).2.1
+    change headBytes = schemaIdBytes at tagged
+    rw [tagged] at split
+    obtain ⟨otherBody, raw, full, decoded, projected⟩ :=
+      (selectedAdmitsIffGenericTypedAdapter wire input).mp accepted
+    have same := cancelPrefix schemaIdBytes body otherBody (split.symm.trans full)
+    rw [← same] at decoded
+    change (if headBytes = schemaIdBytes then
+      match Ssz.decode schema.type body with
+      | .error _ => none
+      | .ok raw => schema.ofValue? raw
+      else none) = some input
+    rw [ite_eq_left tagged, decoded]
+    exact projected
+
+/-- The generic adapter and the selected decoder agree on rejection and on each admitted
+input. -/
+private theorem genericSelectedInput_eq (wire : ByteArray) :
+    genericSelectedInput wire = (deserializeStatelessInput wire).toOption := by
+  cases observed : deserializeStatelessInput wire with
+  | ok input => exact (genericSelectedInput_some_iff wire input).mpr observed
+  | error problem =>
+    cases generic : genericSelectedInput wire with
+    | none => rfl
+    | some input =>
+      have impossible := (genericSelectedInput_some_iff wire input).mp generic
+      rw [observed] at impossible
+      contradiction
+
+/-- The generic adapter and the admitted decoder agree on rejection and on
+every field of each admitted input after forgetting the root-domain proof. -/
+private theorem genericAdmittedInput_eq (wire : ByteArray) :
+    genericSelectedInput wire = ((decodeAdmittedInput wire).map Subtype.val).toOption := by
+  rw [decodeAdmittedInput_project]
+  exact genericSelectedInput_eq wire
+
+end STFSpec.Stateless.Decoder.GenericAdmission

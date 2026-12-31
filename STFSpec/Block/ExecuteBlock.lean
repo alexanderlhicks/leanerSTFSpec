@@ -577,6 +577,41 @@ private theorem prepareBlockEntry_sizeAccepted
 
 end
 
+/-- Every reply from block admission retains `start` if the query on the encoded
+parent header retains `start`. -/
+private theorem prepareBlockEntry_keeps_state {σ : Type} [KeccakQuery (_root_.StateM σ)]
+    (consts : HashConsts) (preState : PreState (_root_.StateM σ))
+    (costs : GasCosts) (params : BlockParams) (parent : ParentHeader) (block : Block)
+    (blobDivisors : ExcessBlobGasDivisors costs parent)
+    (feeDivisors : HeaderBaseFeeDivisors costs params parent block.header)
+    (limitFits : params.maxRlpBlockSize + 1 < 2 ^ 32) (start : σ)
+    (queryKeepsState :
+      ((KeccakQuery.keccak (m := _root_.StateM σ) (Rlp.encodeOf parent)).run start).2 = start) :
+    ((prepareBlockEntry consts preState costs params parent block blobDivisors feeDivisors
+      limitFits).run start).2 = start := by
+  let validate := validateHeader (m := _root_.StateM σ) consts costs params parent block.header
+    blobDivisors feeDivisors
+  have headerKeepsState : (validate.run start).2 = start := by
+    dsimp only [validate]
+    unfold validateHeader
+    split
+    · rfl
+    · exact queryKeepsState
+  unfold prepareBlockEntry
+  split
+  · rfl
+  · have runBind {α β : Type} (head : _root_.StateM σ α) (next : α → _root_.StateM σ β) :
+        (head >>= next).run start =
+          let (value, reached) := head.run start
+          (next value).run reached := rfl
+    change (((validate >>= _) : _root_.StateM σ _).run start).2 = start
+    rw [runBind]
+    rcases seen : validate.run start with ⟨problem | admitted, reached⟩
+    · rw [seen] at headerKeepsState
+      exact headerKeepsState
+    · rw [seen] at headerKeepsState
+      exact headerKeepsState
+
 /-- The map from nibble keys to byte values that `collectCommitments` passes to
 `mathRoot`. -/
 private abbrev PositionMap := Std.ExtTreeMap Nibbles ByteArray
@@ -689,20 +724,25 @@ private theorem checkedFields (header : Header) (out : BlockOutput) (c : Commitm
       c.blockAccessListHash = header.blockAccessListHash := by
   simp only [checkCommitments, guardAccepts, Decidable.not_not, and_true]
 
-/-- Extract the block diff from the block state of `acc`, and compute the state root of the
-diff with the pre-state. A witness error becomes `BlockError.witness`. Otherwise collect the
-commitments, check them against `header`, and return the diff if the check accepts or the
-first mismatch error otherwise. EELS
+/-- Extract the block diff from the reached accumulator and pass it to the root action.
+A witness error becomes `BlockError.witness`. Otherwise compute and check the commitments
+against the header. EELS
 `src/ethereum/forks/amsterdam/fork.py:324–358` at the pin. -/
-private def checkBlockExecutionResult {m : Type → Type} [Monad m] [KeccakQuery m]
-    (header : Header) (acc : BlockAcc m) : m (Except BlockError BlockDiff) := do
+private def checkBlockExecutionResultWithRoot {m : Type → Type} [Monad m] [KeccakQuery m]
+    (header : Header) (acc : BlockAcc m) (stateRoot : BlockDiff → m (Except WitnessError Hash32)) :
+    m (Except BlockError BlockDiff) := do
   let state := acc.2.1
   let diff := extractBlockDiff state
-  match ← state.preState.stateRoot diff with
+  match ← stateRoot diff with
   | .error error => return .error (.witness error)
   | .ok root =>
     let commitments ← collectCommitments state.consts acc.1 root
     return (checkCommitments header acc.1 commitments).map fun _ ↦ diff
+
+/-- Finish execution with the root action installed on the reached block state. -/
+private def checkBlockExecutionResult {m : Type → Type} [Monad m] [KeccakQuery m]
+    (header : Header) (acc : BlockAcc m) : m (Except BlockError BlockDiff) :=
+  checkBlockExecutionResultWithRoot header acc acc.2.1.preState.stateRoot
 
 /-- The definition of `checkBlockExecutionResult` as an equation, which holds by `rfl`. -/
 private theorem checkBlockExecutionResult_run {m : Type → Type} [Monad m] [KeccakQuery m]
@@ -723,7 +763,7 @@ private theorem checkBlockExecutionResult_rootError {m : Type → Type}
     (header : Header) (acc : BlockAcc m) (error : WitnessError)
     (failure : acc.2.1.preState.stateRoot (extractBlockDiff acc.2.1) = pure (.error error)) :
     checkBlockExecutionResult header acc = pure (.error (.witness error)) := by
-  simp only [checkBlockExecutionResult, failure, pure_bind]
+  simp only [checkBlockExecutionResult_run, failure, pure_bind]
 
 /-- If the maximum of `acc.1.blockGasUsed` and `acc.1.blockStateGasUsed` differs from
 `header.gasUsed`, then `checkBlockExecutionResult` still runs the state root action on the
@@ -740,9 +780,37 @@ private theorem checkBlockExecutionResult_gasMismatch {m : Type → Type} [Monad
       | .ok root =>
         let _ ← collectCommitments state.consts acc.1 root
         return .error .gasUsedMismatch) := by
-  simp only [checkBlockExecutionResult, gasMismatchFirst header acc.1 _ mismatch, Except.map]
+  simp only [checkBlockExecutionResult_run, gasMismatchFirst header acc.1 _ mismatch, Except.map]
 
 open STFSpec.Vm.Core (BlockEnvironment)
+
+/-- Running a `StateM` bind runs the head and then the tail at the reached state. -/
+private theorem runBlockStateBind {σ α β : Type} (head : _root_.StateM σ α)
+    (tail : α → _root_.StateM σ β) (start : σ) : (head >>= tail).run start =
+      let (reply, reached) := head.run start
+      (tail reply).run reached := rfl
+
+/-- Factor the final checked action at the exact reached diff and state. -/
+private theorem checkBlockExecutionResultWithRoot_at {σ : Type} [KeccakQuery (_root_.StateM σ)]
+    (header : Header) (acc : BlockAcc (_root_.StateM σ))
+    (stateRoot : BlockDiff → _root_.StateM σ (Except WitnessError Hash32)) (start : σ) :
+    (checkBlockExecutionResultWithRoot header acc stateRoot).run start =
+      let diff := extractBlockDiff acc.2.1
+      match (stateRoot diff).run start with
+      | (.error problem, reached) => (.error (.witness problem), reached)
+      | (.ok root, reached) =>
+        let (values, finish) :=
+          (collectCommitments (m := _root_.StateM σ) acc.2.1.consts acc.1 root).run reached
+        ((checkCommitments header acc.1 values).map fun _ ↦ diff, finish) := by
+  unfold checkBlockExecutionResultWithRoot
+  rw [runBlockStateBind]
+  dsimp only
+  generalize (stateRoot (extractBlockDiff acc.2.1)).run start = reply
+  rcases reply with ⟨error | root, reached⟩
+  · rfl
+  · dsimp only
+    rw [runBlockStateBind]
+    rfl
 
 /-- The block environment at block entry, without the block state and the BAL builder. It takes
 the chain ID and the ordered prior block hashes from `ctx` and the other nine fields from
@@ -829,6 +897,42 @@ private def executeBlockThroughWith {m : Type → Type} [Monad m] [KeccakQuery m
     | .ok (.ok reached) => do
       let checked ← checkBlockExecutionResult block.header reached
       pure (.ok checked)
+
+/-- Give the complete checked reply and reached state after admission, the body and
+the final check. Admission and body failures return their reached states directly. -/
+private theorem executeBlockThroughWith_at {σ : Type} [KeccakQuery (_root_.StateM σ)]
+    (cfg : BlockConfig (_root_.StateM σ)) (consts : HashConsts) (block : Block)
+    (preState : PreState (_root_.StateM σ)) (ctx : ChainContext)
+    (blob : ExcessBlobGasDivisors cfg.gas ctx.parentHeader)
+    (fees : HeaderBaseFeeDivisors cfg.gas cfg.block ctx.parentHeader block.header)
+    (size : cfg.block.maxRlpBlockSize + 1 < 2 ^ 32)
+    (body : PreparedBlockEntry (_root_.StateM σ) block →
+      BlockM (_root_.StateM σ) (BlockAcc (_root_.StateM σ))) (start : σ) :
+    (executeBlockThroughWith cfg consts block preState ctx blob fees size body).run start =
+      match (prepareBlockEntry consts preState cfg.gas cfg.block ctx.parentHeader block blob fees
+          size).run start with
+      | (.error problem, afterEntry) => (.ok (.error problem), afterEntry)
+      | (.ok entry, afterEntry) =>
+        match ((body entry).run.run).run afterEntry with
+        | (.error problem, afterBody) => (.error problem, afterBody)
+        | (.ok (.error problem), afterBody) => (.ok (.error problem), afterBody)
+        | (.ok (.ok acc), afterBody) =>
+          let (reply, finish) := (checkBlockExecutionResult block.header acc).run afterBody
+          (.ok reply, finish) := by
+  rw [executeBlockThroughWith.eq_def, runBlockStateBind]
+  generalize (prepareBlockEntry consts preState cfg.gas cfg.block ctx.parentHeader block blob fees
+    size).run start = admission
+  rcases admission with ⟨error | entry, afterEntry⟩
+  · rfl
+  · dsimp only
+    rw [runBlockStateBind]
+    generalize ((body entry).run.run).run afterEntry = executed
+    rcases executed with ⟨error | (rejected | acc), afterBody⟩
+    · rfl
+    · rfl
+    · dsimp only
+      rw [runBlockStateBind]
+      rfl
 
 /-- Execute a block through `executeBlockThroughWith`, passing the body the prepared body
 of the admitted entry (`fork.py:292–358`). -/

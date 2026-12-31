@@ -77,7 +77,7 @@ Every row is required before claiming that module's corresponding refinement, in
 | EthVmCore | The raw one-field VmWorld and exact VmM StateT-over-ExceptT alias are supplied under EthVmCore §3/§4/§5/§7, with private complete public-facade wiring clients and no class/WF/coherence premises. The functional liftState and its sole ordinary complete literal run equation are supplied separately under EthVmCore §3/§4/§5/§7: Monad only, one action on world.tx, complete success value/transaction retention or complete StateError wrapping, with underlying effects/failures retained in m. Private facade clients cover arbitrary Id values/states/errors, read/replace/read, skipped continuations, complete lawful ordered traces and outer Option failure. Remaining State/source obligations, initialization, trackers/lifetimes and all execution/resource/readiness obligations remain separate. The two nominal OverflowSite/VmFault carriers and private complete facade clients/controls are supplied under EthVmCore §3/§4/§5/§7. EthVmInstructions supplies the Q93 raw fee producers. Other fault producers, execution propagation/outcome adapters, reachability and B14 classification/freezing remain open. The raw ChildSettled predicate and constructive Decidable instance, with private clause/all-frame/decision and conditional public rollback/forfeit clients, are supplied under EthVmCore §3/§5/§7; EthVmCore §7 supplies local `incorporateChild`. Non-top committed-spill preservation through execution, settlement and snapshots, F11 proof production and runner integration remain open. The exact raw eleven-field BlockEnvironment and sixteen-field TransactionEnvironment, private complete facade constructor/projection/type/reconstruction/update clients and full-value controls are supplied under EthVmCore §3/§5/§7; intended history/source coherence, actual assembly/admission/lookup and consumers remain open. The exact two persistent ExtTreeSet aliases and raw nine-field mutable Frame with private complete construction/projection/reconstruction/update/set clients and nontrivial full-field controls are supplied under EthVmCore §3/§5/§7; EthVmRunner §§3 and 7 supply the standalone depth-0 frame in `createEvm`; checked and composed creation, whole source-Evm refinement/control/parent integration, F8 transport/actual producer emission and execution/resource/readiness gates remain open. The exact fifteen-data-field FrameCtx with its sole local literal depth proof and two-field Evm, private complete facade clients and boundary controls are supplied under EthVmCore §3/§5/§7; raw config limits and code/maps remain independent. EthVmInstructions owns the supplied read-only result/signature types. RunnerEnv assembly, checked and composed creation and inheritance, source coherence, world/control/parent integration and F8 transport/actual producer emission remain open. The supplied nominal ExceptionalHalt and raw halt/revert FrameError carriers (private complete-payload clients/guards; producers, gas/settlement and adapters remain open), complete six-field GasMeter and ten all-raw-meter charge/check laws, plus commit/two rollback boundaries and eight laws on their local proof domains, and refund/repay with seven all-raw-meter laws, plus four local transfer operations with eight laws (forfeit only on pending-spill-zero), plus signed refund addition/scalar maximum with four unconditional laws and transaction state-gas usage with one equation on its local baseline-to-grant proof, are owned by EthVmCore §3/§7; partial G1 only. The bounded Stack carrier/seven operations/ten laws (Q82) are additionally supplied under EthVmCore §3/§7; actual handler/frame ownership and composed allocation costs remain open. The pure supplied-address `emitTransferLog` and its two ordinary whole-Frame laws are supplied under EthVmCore §3/§5/§7. Standalone SELFDESTRUCT uses the helper (EthVmInstructions §7), and so does the supplied message-entry preparation (EthVmRunner §7). `processCall` emission and composed context transport remain open. Q83 `SatisfiesM` and `satisfiesM_id_iff` are supplied under EthVmCore §3/§5/§7; generic table and producer adapter construction and composed Runner bridges remain open. EthVmRunner §7 supplies the local Q138 precompile adapter (R-LOOP-3). The shared PrecompileResult/PrecompileFn/MeterOk/PrecompileTable carriers are supplied under EthVmCore §3/§5/§7; installed-table construction, entry proofs and effect and halt-settlement bridges for actual callers remain open. The two scalar immediate decoders and eight ordinary laws are supplied under EthVmCore §3/§7. The standalone bufferRead and its three ordinary bridge/List/size laws are supplied under EthVmCore §3/§7. Q62’s private aligned Memory, exact six-operation API and ten ordinary laws are supplied (EthVmCore §5/§7); actual caller windows/alignment and compiled ownership remain open. The complete raw Log, public empty/leaf/concat rope constructors, two operations and six ordinary laws with private all-tree workstack refinement are supplied under EthVmCore §3/§5/§7; finite C3 traversal/cleanup evidence retains sharing and metric limits, while remaining log producers, runner integration with frame incorporation, receipt integration and general resource bounds remain open. The abstract immutable JumpdestMap, existing two operations and three ordinary all-code/all-Nat lookup equations are supplied under EthVmCore §3/§5/§7; code/map/cache provenance and composed resource costs remain open. EthVmInstructions owns the local JUMP and JUMPI ordering. EthVmCore §§3/5/7 supplies the raw GasCosts record, including the Q135 group, and its two ordinary ext/eta laws. Broader B8 classification, fork initialization and supported consumers remain open. The raw-four StateGasCosts, raw-three VmLimits and complete three-field VmConfig data with six ordinary ext/eta laws are supplied under EthVmCore §3/§5/§7. The same owner supplies the three Q132 state-gas observers and their product laws. EthFork supplies the stored Amsterdam values; effective source binding and configuration/frame consistency remain open. The raw BlockGasCounters carrier and two ordinary ext/eta laws are supplied under EthVmCore §3/§7; full EthBlock.BlockOutput and capacity arithmetic/failures remain separate. EthVmInstructions §7 supplies local CALL and CREATE inheritance. EthVmRunner §§2.2 and 7 supply the standalone top-level FrameCtx construction and policy copying in `createEvm`. F8 Fork→Block→Runner transport, Block/Fork assembly, checked execution and composed child transport remain open (EthVmCore §7/§10). Implement/prove every remaining meter operation, error fields, checked and composed FrameCtx/Evm creation, caller premises and refund sign; align memory allocation with charging and compiled container costs. The two Q95 nominal sites and complete private elimination and distinction controls are supplied. Actual caller bounds remain open under R-EXC-2. |
 | EthVmInstructions | RETURN and REVERT supply eight ordered local laws and bounded complete-frame controls (EthVmInstructions §§3/4/7, Q92). MLOAD, MSTORE and MSTORE8 supply seventeen local laws. Standalone TSTORE supplies private ordered action equations and a complete paid-write continuation through the State R23 action (§3/§4/§7). Dispatch, rollback and composed ownership remain open. The 153-member Ops enum, total UInt8 conversions and exactly two ordinary round-trip laws with complete literal byte controls are supplied under EthVmInstructions §3/§5/§7. STOP and its complete run law, plus ADD/SUB/MUL/DIV/SDIV/MOD/SMOD/SIGNEXTEND/ADDMOD/MULMOD/EXP and their sixty-eight local case/accounting/progress laws, are supplied under the same owner. LT/GT/SLT/SGT/EQ and their thirty local laws, and ISZERO and its five local laws, are supplied as described below. AND/OR/XOR/NOT/BYTE/SHL/SHR/SAR/CLZ and their 52 local laws are supplied under the same owner. EthVmInstructions §3/§4/§5/§7 supplies standalone TLOAD, its private local laws and complete bounded controls. POP supplies five local run and accounting laws. JUMPDEST supplies four local laws. JUMP and JUMPI supply twelve local laws. PUSH0–PUSH32 has five local run and accounting laws. Fixed DUP and DUPN supply thirteen local laws. The bounded context-word handlers supply 45 local laws. SWAPN and EXCHANGE supply twelve local laws. BALANCE, EXTCODEHASH, SELFBALANCE and SLOAD supply standalone State-read equations and bounded controls. BLOBHASH and BLOCKHASH supply local lookup equations, with the latter using State R27. CALLDATALOAD supplies exact frame, word and gas equations and bounded source controls. SWAP1–SWAP16 supply five local laws. Standalone GASPRICE and BASEFEE supply their Q93 conversion, action and Id accounting laws. CALLDATASIZE, CODESIZE and RETURNDATASIZE supply the Q94 size words and their run and Id accounting laws. MSIZE uses the same modular conversion and supplies private run and accounting equations, a symbolic word-boundary proof and complete bounded controls under Q130. PC and GAS supply their Q95 action and Id accounting laws. Q134 supplies standalone BLOBBASEFEE, its five ordered stage equations and two Id accounting laws. The opcode table and one-step fetch are supplied (§4). Runner integration and general per-opcode source refinement remain open. The exact raw seven-field CreateRequest and fourteen-field CallRequest and private complete facade clients are supplied under EthVmInstructions §3/§5/§7, with unrestricted independent grants/values/addresses/bytes/flags/output windows and no added admission or public helper laws. The exact six-constructor indexed StepResult and class-free Handler alias, private complete payload/distinction/index/type/boundary clients and exactly the two local strict child proofs are supplied under the same owner. The exact four-field ChildOutcome with its supplied Core ChildSettled frame error.isSome proof and private complete/dependent/boundary/negative elaboration clients is supplied there. The runner must produce the proof at the internal non-top return (F11). The same owner supplies the mutable child frame and immutable CREATE context constructors. CREATE and CREATE2 supply local request production and resume (EthVmInstructions §§3–5 and §7). Q108 supplies the immutable CALL child context and the complete equation with local F8 inheritance. The standalone CALL-family handlers supply their indexed requests and local exits (EthVmInstructions §§3–5 and §7). The pure CALL resume and private local proofs are supplied (EthVmInstructions §§3–5 and 7). Dispatch, F10 proof handoff, child execution, F11 settlement proof production and runner integration remain open. Standalone SELFDESTRUCT supplies the ordered local action, terminal Id funding laws and bounded source controls. Dispatch, composed F8 transport and log discard remain open (EthVmInstructions §§7 and 10). Expand grouped handler claims into guard/effect/error equations and prove per-opcode source refinement; fuel/resource/guest gates remain open. Standalone MCOPY supplies its two-window snapshot, ordered failures, exact Id potential and complete controls. Dispatch, source relation and composed resource bounds remain open. Standalone LOG0 through LOG4 supply ordered action laws, exact Id potential and full frame controls. Dispatch, source relation, rollback and receipt integration remain open. Standalone KECCAK has one ordered query after paid expansion and read, complete digest-word and local Id accounting laws and bounded facade controls. Standalone EXTCODECOPY gives ordered paid State reads, a padded memory write and local Id accounting with bounded facade controls. R-DEL-1 supplies pure EIP-7702 recognition and address extraction, exact byte laws and bounded facade controls. R-DEL-3 supplies the resolver, one generic action law and five local Id laws. Checked runner integration and R-DEL-2 quotation remain open. |
 | EthPrecompiles | The address identifiers, the raw KZG versioned hash and standalone SHA256, RIPEMD160, IDENTITY, BLAKE2F, P256VERIFY and ECRECOVER entries are supplied (EthPrecompiles §3). P256VERIFY supplies private payment, exact-width decode, admission, output and lawful-monad meter laws. SHA256, RIPEMD160 and IDENTITY have private payment, denial and complete Id result laws using the Core charge. SHA256 retains its Q46 source domain. RIPEMD160 returns the entire left-padded digest, with the reference host assumption in Q19 and DISC-005. BLAKE2F has four private case equations in size, charge and flag order, with the exact paid meter and the complete 64-byte model result. ECRECOVER supplies private payment, rejection and single-query action equations, exact padded input and output laws, and a Q83 certificate under LawfulMonad. BN254 ECADD and ECMUL use Core payment, padded inputs, the private G1 codec and the Q89 encoder. Their private laws and facade controls cover local halt routing, the exact returned meter and all output bytes (EthPrecompiles §§3–7). BLS12-381 G1ADD and G2ADD supply private length, charge and ordered point-decoder equations, complete outputs and meter controls, and a 188-leaf pinned archive comparison (EthPrecompiles §§3–7). Concrete group transport remains open. The remaining entries, generic certificates, normal forms and table integration are open. Prove the remaining adapter and returned-meter laws, thread pricing config consistently, and verify multi-error priority and all accepted infinity/subgroup cases. The standalone MODEXP entry and private Q135 quote, their local laws and the fixed pricing helpers are supplied (EthPrecompiles §§2.3 and 7). The normal form, installed table and Runner composition remain open. The standalone BLS MSM entries and both complete action equations are supplied in EthPrecompiles §§3–7. Q83 certification and installation remain open. |
-| EthVmRunner | The raw FrameResult/TransactionOutput records, proof-taking `FrameResult.toChildOutcome` and private facade clients and controls are supplied (EthVmRunner §3/§4/§5/§7). The supplied internal runPrecompile binds the supplied action once and settles its local halt meter (EthVmRunner §3/§4/§5/§7). The local Q138 precompile adapter supplies lawful erasure and its separate F11 and grant handoffs (EthVmRunner §7). The internal `settleNonTop` produces the adapter argument (F11) locally, and the internal `prepareMessageTransfer` supplies message-entry preparation (EthVmRunner §§3–5 and 7). The private message selector composes preparation with optional-code-address selection and preserves the entry snapshot for ordinary execution (EthVmRunner §§3 and 7). The ordinary loop, source conversions and wiring into the composed call/create runners remain open. The minimal source-free InternalError/CheckedResult/CheckedT control shapes and private complete facade/Id composition clients are supplied (EthVmRunner §3/§5/§7); the class-free RunM alias and Monad-only F14 runVmChecked adapter with its sole ordinary literal bind/pure law are supplied, with private complete facade routing/world/effect/base-failure and nonlawful-map clients; actual caller propagation, execution and guest projection remain open, with F11 producer and G2–G7 proofs still open. The three selectable mathematical budget declarations and their private clients/complete finite interpreted/native controls are supplied in EthVmRunner §3/§5/§7; no default, runner integration or adequacy claim. The nominal three-constructor ExecKind carrier and private exhaustive/disjointness facade clients are also supplied; no Exec relation or choice of its form follows. B11 remains an unproved candidate. The exact three-field Monad-only raw RunnerEnv carrier and private complete facade construction/projection/reconstruction/update and stored-table-certificate clients are supplied (EthVmRunner §3/§5/§7). The standalone `createEvm` supplies F12 commit, the F8 top-frame copy and complete local preparation controls (EthVmRunner §§3–5 and 7). The internal `prepareTopLevel` supplies R-TOP-1 and the local typed-halt rollback and paid-write result in R-TOP-2 (Q137). The internal `projectTopLevelOutput` supplies the R-TOP-3 refund check and complete projection for a supplied returned frame with a bounded baseline. The private selected message completion transports the opening baseline bound to that projection (EthVmRunner §7). Successful Id checked preparation and reached dispatch bound the opening baseline by the transaction reservoir (EthVmRunner §7). The composed checked caller and its reached preparation assertions remain open. Other dispatch routes, refund reachability after a successful return, actual config/table assembly, composed child transport and `processCall` context-address emission remain open. No new global Step/Exec or gas/fuel premise is introduced. Define Exec/measure and TerminationReady; prove complete call/create progress and all four fuel guarantees; verify every InternalError path; prove the F11 internal settled return and integrate it at continuation. |
+| EthVmRunner | The raw FrameResult/TransactionOutput records, proof-taking `FrameResult.toChildOutcome` and private facade clients and controls are supplied (EthVmRunner §3/§4/§5/§7). The supplied internal runPrecompile binds the supplied action once and settles its local halt meter (EthVmRunner §3/§4/§5/§7). The local Q138 precompile adapter supplies lawful erasure and its separate F11 and grant handoffs (EthVmRunner §7). The internal `settleNonTop` produces the adapter argument (F11) locally, and the internal `prepareMessageTransfer` supplies message-entry preparation (EthVmRunner §§3–5 and 7). The private message selector composes preparation with optional-code-address selection and preserves the entry snapshot for ordinary execution (EthVmRunner §§3 and 7). The ordinary loop, source conversions and wiring into the composed call/create runners remain open. The minimal source-free InternalError/CheckedResult/CheckedT control shapes and private complete facade/Id composition clients are supplied (EthVmRunner §3/§5/§7); the class-free RunM alias and Monad-only F14 runVmChecked adapter with its sole ordinary literal bind/pure law are supplied, with private complete facade routing/world/effect/base-failure and nonlawful-map clients; actual caller propagation, execution and guest projection remain open, with F11 producer and G2–G7 proofs still open. The three selectable mathematical budget declarations and their private clients/complete finite interpreted/native controls are supplied in EthVmRunner §3/§5/§7; no default, runner integration or adequacy claim. The nominal three-constructor ExecKind carrier and private exhaustive/disjointness facade clients are also supplied; no Exec relation or choice of its form follows. B11 selects `phiBudget` for configured Amsterdam. Production installation and the tracked proofs remain open. The exact three-field Monad-only raw RunnerEnv carrier and private complete facade construction/projection/reconstruction/update and stored-table-certificate clients are supplied (EthVmRunner §3/§5/§7). The standalone `createEvm` supplies F12 commit, the F8 top-frame copy and complete local preparation controls (EthVmRunner §§3–5 and 7). The internal `prepareTopLevel` supplies R-TOP-1 and the local typed-halt rollback and paid-write result in R-TOP-2 (Q137). The internal `projectTopLevelOutput` supplies the R-TOP-3 refund check and complete projection for a supplied returned frame with a bounded baseline. The private selected message completion transports the opening baseline bound to that projection (EthVmRunner §7). Successful Id checked preparation and reached dispatch bound the opening baseline by the transaction reservoir (EthVmRunner §7). The composed checked caller and its reached preparation assertions remain open. Other dispatch routes, refund reachability after a successful return, actual config/table assembly, composed child transport and `processCall` context-address emission remain open. No new global Step/Exec or gas/fuel premise is introduced. Define Exec/measure and TerminationReady; prove complete call/create progress and all four fuel guarantees; verify every InternalError path; prove the F11 internal settled return and integrate it at continuation. |
 | EthBlock | The raw transaction access entry, five Q104 records, two sums and private facade clients are supplied in EthBlock §§3–5 and 7. The complete finite source comparisons cover the five records. R-TX-ENC, R-TX-DEC and R-HASH supply the standalone transaction envelope codecs, seven hash operations and controls (EthBlock §§3–5 and 7). The four-field raw R-BLK carrier and private facade clients are supplied there. The raw block chain and recent hash action are supplied through the Block facade (EthBlock §§3–7). Full-state history maintenance remains open. The raw three-field chain context and its private facade clients are supplied (EthBlock §§3–5 and 7). The R-EB and authenticated-history caller handoffs remain open. Transaction codec caller wiring, block codecs, state-dependent admission and execution remain open. The raw R-RCPT receipt and envelope carriers are supplied under EthBlock §§3–5. Their private facade proofs and interpreted guards cover all fields and both variants. Q99 supplies the forward receipt RLP model, its private whole-model and wire-model clients and bounded complete wire comparisons (EthBlock §§3–5 and 7). EthBlock supplies the standalone receipt envelope encoder and its five complete result cases (§§3–5 and 7). Standalone receipt production is supplied with complete envelope and ordered bloom controls (EthBlock §§3–5 and 7). The standalone produced-receipt inverse and raw rejection controls are supplied (EthBlock §§3–5 and 7). EthBlock §§5 and 7 supply the configured Q144 receipt consumer. The private request stage binds the configured Q144 parser before four checked system calls. The body suffix composes final-index installation, withdrawals, requests and reached BAL validation with supplied producer evidence and runner. The complete caller and remaining receipt consumers are open. The six raw R-BAL records and outer array alias are supplied with private facade clients and complete interpreted controls (EthBlock §§3–5). The six nominal forward RLP models and ordered List encoding controls are supplied there under Q98. The typed hash and its private facade clients and interpreted source controls are supplied in the same sections. EthBlock §§3–5 and 7 supply the Q101 validator, private count and result equations, and complete raw controls at selected positive prices. BAL materialization is supplied (EthBlock §§3–7). Q118 supplies the standalone updater and first-use memos (EthBlock §§2.11 and 3–8). Typed decoding, Block caller composition with the State incorporation stage, access-index accounting, caller proof transport and BAL execution gates remain open. The named Q97 withdrawal byte dictionary and its two ordinary laws are supplied in EthBlock §§3–5. The dense preparation and root consumers remain open. The raw R-BLK Withdrawal carrier and actual certified Q81 SSZ dictionary with private complete facade proofs, support/layout/count clients and interpreted controls are supplied under EthBlock §3/§4/§5/§7; the forward RLP reference instance and private complete model/domain/wire controls are supplied there. The selected EthStateless R2 decoder reads the withdrawal SSZ members. Standalone decoding, withdrawal trie-root laws, processing and Q53 withdrawal root-input composition remain open. EthBlock §§3–5 supplies the nominal twelve-tag HeaderError carrier and local checks. EthBlock §§3–5 and 7 supply the five nominal block error carriers, explicit State and VM adapters, the class-free F14 BlockM alias and private payload and channel checks. Propagation of header and block errors through the public caller and the outcome gates remain open. The raw R-HDR carriers and nine common parent projections, private complete facade clients and finite native/interpreted/source observations are supplied under EthBlock §3/§4/§5/§7; the three forward RLP models with private whole-model/wire/size/domain clients and complete mathematical controls are additionally supplied there. The history observer supplies the latest-history-header hash. EthBlock supplies the typed header readers (Q141), and EthStateless R4 supplies the ordered fallback. The private R-VH `validateHeader` supplies header validation and parent-hash authentication inside private `prepareBlockEntry`. The public block and guest callers remain open. The execution and resource gates also remain open. The raw unrestricted three-Nat BlockParams and TxParams and eight-Address/two-Nat SystemAddrs providers are supplied with private complete facade controls (EthBlock §3); F8 runnerEnv address projection at both actual runner entries, actual consumers and selected Fork configuration remain open. EthBlock §§3–5 and 7 supplies the raw nine-field BlockConfig and exact runner projection with private field, framing and certificate clients. The standalone all-finite `countTokensInData`, `extractDepositData`, `computeRequestsHash` and `logsBloom` operations, whole result/action laws, extraction success-size law, lawful Bloom empty/sequential-append laws, private packed/reference equalities and bounded complete controls are supplied under EthBlock §3/§5/§7. Bloom preserves address-then-topic query order, every duplicate/current answer, the complete 256-byte result and supplied underlying failures/effects; its operation remains plain-Monad, and its laws use lawful sequencing without oracle purity/stability. EthBlock §4 owns the precise independent single-log known-answer provenance repair; no published EIP vector is claimed. Actual receipt/block composition, generic oracle coupling and compiled ownership/C1–C4 remain open. Deposit extraction retains all eleven ordered error identities and complete bytes; fixture literal provenance supplies no fixture/EVM/guest execution claim. The request commitment retains ordered complete inner digests, every empty/duplicate request and exact outer digest bytes; Q46 inner/outer bounds, source host/API/native agreement, streaming/resource and cryptographic binding remain separate. EthBlock supplies the raw `IntrinsicGasCost` carrier, the complete Q111 pricing helper and its Q113 static admission caller (§§3–5 and 7). The Q106 effective gas-price and Q114 base-fee helpers are supplied in the same sections. Inclusion and composed source and resource correspondence remain open. Q125 supplies the named transaction and receipt trie-value dictionaries and their local laws. Prove producer-bound transport, dense Q53 transaction, receipt and withdrawal root-input composition with lawful byte keys and the context empty root, and the remaining source bridges. Implement and prove F20 acquisition/threading and context coherence; expand every record/codec and admission arithmetic failure; prove BAL/index/receipt ordering, unchecked-system fault propagation and backend simulation. |
 | EthFork | The five selected schema constants and private complete type/value/formula/size facade controls are supplied under EthFork §3; EthStateless §§3 and 7 supplies the nominal transport and aliases and the selected R2 decoder consumes the selected ID. Guest gates remain open. The five Amsterdam input wire-limit values and private complete facade controls are supplied under EthFork §3; the actual witness and payload schemas consume them, and the input schemas and their Q81 certifications are supplied in EthStateless and EthBlock. Integration with the generic Q88 decoder and the remaining consumer wiring stay open. Complete Amsterdam block parameters (including the two actual private subtraction operands and all five quantity controls) and transaction parameters are supplied with private complete facade controls (EthFork §3); block size/base-fee consumers, division safety and full coherence remain open. Complete stored Amsterdam VM GasCosts/StateGasCosts/VmLimits/VmConfig values and the definitional F8 depth law are supplied with full literal/native/parser controls (EthFork §3). Complete Amsterdam R-F2 systemAddrs data and private full-byte/budget controls are supplied (EthFork §3). Compare remaining parameter tables with source; construct coherent BlockConfig/precompile table, F8 context assembly and actual consumers; specialise behavioural termination proof; verify previous-header compatibility. |
 | EthStateless | The exact three-field raw StatelessInput, private arbitrary whole-field clients and complete nested finite controls are supplied under EthStateless §3–§7; the actual input dictionary and three Q81 certificates, private count/support/layout clients and complete 48-input/385957-byte mathematical controls are supplied there; the co-located private generic size foundation and 30-case/183-byte controls, actual raw request-size formulas, operation-local encoded-size laws, fixed classifications and inherited child/member support are supplied in EthStateless §3/§4/§7, with raw count/leaf bounds, operation-local encoded forms, actual input-to-request support and the strict later witness-start bound; the selected R2 input decoder supplies the prefix diagnostics and exact canonicality in both directions (EthStateless §§3, 4 and 7). EthStateless §§3–4 and 7 supplies the private R3–R5 byte entry. The raw-value R3 interface and O2, integration of the generic Codec decoder, and whole-guest, security and resource obligations remain open (§10). Four complete SSZ controls compare the R2 decoder and R7 guard with the pinned source, including every transaction wire and requested hash in order (EthStateless §4). The exact nineteen-field ExecutionPayload and four-field NewPayloadRequest raw carriers, actual Payload/NewPayloadRequest Q81 dictionaries with three certificates each, and private complete count/support/layout clients and whole mathematical wire controls are supplied under EthStateless §3/§4/§5/§7. The five nominal raw request-item carriers and private complete facade clients/controls are supplied under EthStateless §3/§4/§5/§7; the five actual Q81 dictionaries and fifteen certificates, with private actual Serializable/CountRecoverable/full-wire clients and complete finite controls, are supplied there. The raw five-array ExecutionRequests aggregate and its private complete clients/controls are also supplied there; its actual Q81 dictionary/three certificates and private CountRecoverable/Serializable/full-wire clients with complete 80-input/150780-byte mathematical controls are supplied there. Standalone decoding, the raw-value R3 interface, source-host agreement and whole-guest composition remain open (§10). The complete historical ProtocolFork carrier and forward UInt8 tag observer, with private complete facade proofs/guards, are supplied under EthStateless §3/§4/§7; the five selected declarations are supplied via the private bounded F8 transport and four owner aliases, with private all-supported coherence and complete facade controls. Standalone decoding, the raw-value R3 interface and guest/resource gates remain open (§10). The raw ExecutionWitness carrier and private complete facade clients/controls are supplied under EthStateless §3/§4/§7; the five transparent wire-limit aliases are supplied under F8 (EthStateless §3/§5), while the actual witness dictionary and its three Q81 certificates are supplied under EthStateless §3/§5/§7 with complete private controls in §4. General source support correspondence, backing and host premises, generic decoder integration and guest readiness remain open. The concrete output slice is supplied under EthStateless §3/§4/§7; EthConformance §7 supplies the host decoder inverse. Whole-guest encoding composition remains open. Prove F20 threading from the prepared witness through the backend and later guest stages, and establish context coherence. Complete whole-guest phase-to-outcome projection and the remaining input-to-context well-formedness proofs. Typecheck the remaining subtype, header and request adapters, compose the supplied exact output encoding with actual guest outcomes and prove O2 unreachable on decoded values. |
@@ -167,7 +167,7 @@ numeric operations and pre-target mathematical expectations. A supplied child-ph
 bound implies its execution bound locally. The arbitrary-Frame ChildSettled
 countermodel shows that settlement alone provides neither bound. Actual child and
 handler effects, returned-phi preservation, successful-child credit bookkeeping,
-settlement proof production (F11), source/default/host agreement, B11/D5/S2/G2–G7,
+settlement proof production (F11), source/default/host agreement, B11 production integration, D5, S2, G2–G7,
 resources, security and guest integration remain open, with no readiness increase.
 
 Q65's local allocation slice is supplied by
@@ -198,7 +198,7 @@ The supplied Runner entry-kind carrier is project vocabulary, with no original
 EELS enum or source call. [EthVmRunner §3/§5/§7](modules/EthVmRunner.md#3-eels-source-map)
 owns its exact inventory and private exhaustive/dependent elimination, three branch
 equations and six ordered disjointness clients. This closes only the nominal tag
-slice; `Exec`, its relation form, D13/B11, the F11 producer proof and G2–G7 remain open.
+slice. The `Exec` relation, the D13 and F11 proofs, and the G2–G7 gates remain open.
 
 EthVmCore §3/§5/§7 owns the supplied raw immutable FrameCtx and assembled Evm
 view of EELS `src/ethereum/forks/amsterdam/vm/__init__.py:147–185`: exactly fifteen
@@ -735,7 +735,7 @@ readiness result follows.
 |---|---|---|
 | Root the admitted new-payload request | EELS `stateless.py:210–216` at the pin. The R3 byte path in `STFSpec/Stateless/Guest.lean` uses `decodeAdmittedInput` and the actual request schema. | `InputSszWireControls.lean` checks four complete roots against pinned EELS, including the progressive block access list, all five progressive request arrays and a changed witness and chain ID. In `InputDecode.lean`, `accepted_request_progressiveBounds` proves that the admitted wire bounds each request count, transaction byte length and BAL byte length below `2 ^ 32`. EthStateless §§4 and 7. |
 | Prepare witness databases after header validation | EELS `stateless.py:274–286` and `witness_state.py:28–35` at the pin. The private R5 stage in `STFSpec/Stateless/Guest.lean` acquires F20 constants and prepares the selected parent and both databases. | Same-module guards check the exact trace and complete raw preimages, including repeats and truncated RLP, and zero queries on empty checked history. A linked BPO5 pair, a broken link and a later malformed wire exercise the actual R4 to R5 action. EthStateless §4. |
-| Project the prepared guest reply to bytes | EELS `stateless_guest.py:26–38,53–64` and `stateless.py:261–302` at the pin. The private byte action in `STFSpec/Stateless/Guest.lean` applies a supplied payload action after witness preparation. | Same-module guards compare the complete output bytes and ordered queries for the linked history, payload rejection, malformed header and short prefix. A separate control retains the typed F14 fault and its reached query trace. For a state-backed caller, the private `runGuestCheckedThrough_valid_iff` inverts a serialized result with a true validation flag to the successful preparation and payload result at their reached states, and `prepareGuestInput_reachedRejected` gives every reached preparation rejection a false flag. EthStateless §4. The private decoded-field laws give the complete sentinel on a raw decode failure. For a state-backed caller, they preserve the request root, input chain and Amsterdam schema in any completed admitted reply. The state-backed sentinel law identifies a raw decoder failure in both directions. For the supplied callback in `Id`, private laws prove that every `.ok` reply has size 43 and that the complete sentinel reply occurs exactly on raw decode failure. |
+| Project the prepared guest reply to bytes | EELS `stateless_guest.py:26–38,53–64` and `stateless.py:261–302` at the pin. The private byte action in `STFSpec/Stateless/Guest.lean` applies a supplied payload action after witness preparation. | Same-module guards compare the complete output bytes and ordered queries for the linked history, payload rejection, malformed header and short prefix. A separate control retains the typed F14 fault and its reached query trace. The private `prepareGuestInputWith` controls check the exact decoder rejection and the successful preparation hook inputs and query order (EthStateless §§4–5). For a state-backed caller, the private `runGuestCheckedThrough_valid_iff` inverts a serialized result with a true validation flag to the successful preparation and payload result at their reached states, and `prepareGuestInput_reachedRejected` gives every reached preparation rejection a false flag. EthStateless §4. The private decoded-field laws give the complete sentinel on a raw decode failure. For a state-backed caller, they preserve the request root, input chain and Amsterdam schema in any completed admitted reply. The state-backed sentinel law identifies a raw decoder failure in both directions. For the supplied callback in `Id`, private laws prove that every `.ok` reply has size 43 and that the complete sentinel reply occurs exactly on raw decode failure. |
 | Prepare and hand off a payload | EELS `execution_engine/new_payload.py:104–127` and `execution_engine/validation_helpers.py:100–122` at the pin. Private `executePreparedPayloadGasWidth` in `STFSpec/Stateless/PayloadHeader.lean`. | Same-module guards check bad hash before an unsupported envelope, versioned-hash mismatch after a valid hash, and the complete max-U64 header and supplied arguments at one block callback. EthStateless §4. |
 
 | Supplied payload diagnostic | Source and Lean declaration | Focused evidence |
@@ -965,7 +965,8 @@ whole W1/S2 gates remain open.
 | Direct singleton witness storage replay | EELS `src/ethereum/forks/amsterdam/witness_state.py:151–190,199–202` at `59c1473d`. The caller tests in `STFSpec/Conformance/StateWitness/StorageArchiveGuards.lean` invoke the shipped secured decoder, `mptSet`, `mptRoot` and the account encoder. | EthStateWitness §4 owns seven derived writes, complete successful roots and account leaves, and exact first-failure checks before the account rewrite. The actual replay caller, memo and generic effect correspondence, F7 and S2 remain open. |
 | Concrete witness replay preparation | EELS `src/ethereum/forks/amsterdam/witness_state.py:151–178` and `src/ethereum/forks/amsterdam/incremental_mpt.py:445–463` at `59c1473d`. The private `replayBlockDiffPrefix` in `STFSpec/StateWitness/WitnessBackend.lean` uses the shipped read provider, secured decoder and incremental setters. | EthStateWitness §§4 and 7 own the positive archive controls and the private order, first-failure and cache laws. Production scheduling, provider binding and generic effects remain open. |
 | Complete supplied witness replay observation | EELS `src/ethereum/forks/amsterdam/witness_state.py:87–94,102–110,151–202` at `59c1473d`. Private `tracedReplayPreparation` and `tracedSuppliedRoot` in `STFSpec/StateWitness/WitnessBackend.lean`. | Erasure gives the complete typed result and both reached tables. Same-module guards check a cleared patch, a cold and a recorded uncleared patch, and a missing original parent. On complete success, the private `tracedSuppliedRoot_success_keys` gives the reached preparation keys followed by exactly the supplied implicit address keys. The supplied schedule, exact EELS error correspondence and production order retain their W8 premises. |
-| Concrete implicit witness replay on a supplied order | EELS `src/ethereum/forks/amsterdam/witness_state.py:179–190` at `59c1473d`. The private `replaySuppliedImplicit` and `replaySuppliedRoot` in `STFSpec/StateWitness/WitnessBackend.lean` use the W3 reader and incremental setter and compose preparation and finalization. | EthStateWitness §§4 and 7 own the positive root and cache controls and the private first-failure and continuation equations. The caller supplies the eligible addresses. Production F7 order, the provider binding, setter error projection and generic effects remain open. |
+| Concrete implicit witness replay on a supplied order | EELS `src/ethereum/forks/amsterdam/witness_state.py:179–190` at `59c1473d`. The private `replaySuppliedImplicit` and `replaySuppliedRoot` in `STFSpec/StateWitness/WitnessBackend.lean` use the W3 reader and incremental setter and compose preparation and finalization. | EthStateWitness §§4 and 7 own the positive root and cache controls and the private first-failure and continuation equations. The caller supplies the eligible addresses. Production F7 order, the provider binding, the guest composition of the setter projection and generic effects remain open. |
+| Typed root result of supplied witness replay | W9, EELS `src/ethereum/forks/amsterdam/witness_state.py:151–202` and `src/ethereum/forks/amsterdam/incremental_mpt.py:405–442` at `59c1473d`. Private `projectWitnessReplayError` and `replayRootWithError` in `STFSpec/StateWitness/WitnessBackend.lean`. | `replayRootWithError_run` keeps the successful root and the complete reached cache and projects only the first failure. Setter diagnostics keep the exact missing or unresolved hash, and a malformed setter reports the root of its stage's acquisition. Out-of-tree controls cover missing and malformed fresh storage roots, unresolved collapse and a complete sibling witness. The repository does not commit these controls. Production F7 order, the provider binding and the guest O4 composition remain open. |
 | Recorded roots through implicit replay | W7, EELS `src/ethereum/forks/amsterdam/witness_state.py:102–110,180–200` at `59c1473d`. Private `implicitKeepsUnlistedRecord` and `orderedExplicitRootAfterImplicit` in `STFSpec/StateWitness/WitnessBackend.lean`. | The first law preserves the recorded root at each address outside the supplied implicit order, for any initial cache and whether replay succeeds or fails. The second gives the same explicit storage-root selection before and after implicit replay when no address in the order has an explicit account change, which the EELS guard at line 182 ensures by construction. Production F7 order and the actual block read-before-write proof remain open. |
 | Ordered W3 address observation through implicit replay | W8, EELS `src/ethereum/forks/amsterdam/witness_state.py:102–104,180–184` at `59c1473d`. Private `reachedReadKey` and `tracedSuppliedImplicit` in `STFSpec/StateWitness/WitnessBackend.lean`. | The observer records each address key after successful original-parent read-trie acquisition and stops at the first failure. Erasing the keys gives the complete `replaySuppliedImplicit` result and reached tables. The first-failure and append laws keep the reached keys, and a sound memo with a successful fresh acquisition gives the exact key. On success, `tracedSuppliedImplicit_success_keys` gives exactly one key per supplied address in order, with repeats. EthStateWitness §4 owns the two-account and missing-parent control. F7 order and the Q55 query trace remain open. |
 | Archived mixed witness replay | EELS `src/ethereum/forks/amsterdam/witness_state.py:139–202` at `59c1473d` and the pinned Amsterdam `test_max_stack` SSTORE case. The private control in `STFSpec/StateWitness/WitnessBackend.lean` passes archived witness nodes and the reached diff to `replaySuppliedRoot`. | EthStateWitness §4 owns the complete post-state root and empty read memo checks for two supplied orders. The control covers that archive projection. Production scheduling and provider binding remain open. |
@@ -1456,8 +1457,8 @@ whole frames include negative/beyond-U256 returns and unchanged full meters. Aut
 original comparison passed twenty direct unchanged helper calls with exact builtin `int`
 results and three source-only assertion-597 cases, all with unchanged complete meters
 and source/runtime identities; no invalid Lean proof or other original helper replay. Caller
-reachability, remaining operations and transaction conservation remain open. These local laws
-close no whole G1/G2–G7, VmFault ledger, F11 producer proof, B11, resource or guest/EEST gate.
+reachability, remaining operations and transaction conservation remain open. G1, G2–G7,
+the VmFault ledger, F11 producer proof, resource checks and guest/EEST gates remain open.
 
 The bounded Stack slice's seven source/model rows and ten ordinary public laws (Q82) are
 owned by [EthVmCore §3/§7](modules/EthVmCore.md#3-eels-source-map). Its private Array
@@ -2061,7 +2062,7 @@ Each obligation below has a stable identifier. The report records its status as 
 | G3 | Structural termination | Lexicographic remaining depth/stage/frame-fuel measure; handlers cannot change context depth. Prove the depth bound and check before recursive descent; do not rely on saturating subtraction. Bound each helper separately. Account for frame-end and zero-cost terminal instructions |
 | G4 | Checked-run soundness | Every completed checked run satisfies the semantic execution relation, including exception precedence |
 | G5 | Completeness and fuel stability | Define the fuel-indexed frame loop or budget policy precisely; every semantic run appears at all sufficiently large fuel, and increasing fuel preserves a completed result with semantic gas held fixed |
-| G6 | Computable sufficiency | An executable frame-budget policy eliminates fuel exhaustion for success, revert and EVM out-of-gas. Φ + 1 is a candidate, not an accepted bound |
+| G6 | Computable sufficiency | An executable frame-budget policy eliminates fuel exhaustion for success, revert and EVM out-of-gas. B11 selects Φ + 1 for configured Amsterdam. Installation and proof for the production entry remain open |
 | G7 | Internal-error freedom | `∀ input, ∃ out, runStatelessGuestChecked input = .ok out` at the guest integration stage. Slice proofs identify the remaining obligations; never infer this theorem merely from fuel sufficiency if other internal errors exist |
 | S1 | State lifetimes | Current/original storage laws, write/clear precedence, snapshots, persistent observations, created-account handling, transient storage and child resume laws |
 | S2 | Backend agreement and progress | `ModelsLookups consts ps σ` at the caller's BlockState record (Q57), with concrete full-model projection requiring F20 coherence. EthStateCommit §7.3 supplies unary `ModelsCode` at the concrete Id interpretation. EthStateCommit supplies binary `Models` and `ModelsRoot`, and EthStateFull proves `FullState.models` and `FullState.progress`. Witness code and root agreement, full well-formedness and data availability have separate obligations. The `ModelsLookups` always-error control and the `ModelsCode` reserved-only success control distinguish agreement from progress. |
@@ -2083,6 +2084,23 @@ Use exact serialized regression inputs, not only random seeds. External oracles 
 
 Capture baseline caller proof files before each exercise. Rebuild the same proof scripts after changing the component; retain the diff showing where definitions, contracts and proof scripts changed.
 
+The out-of-tree R2 lookup exercise at STFspec revision
+`5197c3668bcc80cbacd53754efae3ebaf86b607d` routed trie lookup through its
+copying reference, the committed private `reference` with `lookup_reference` in
+`STFSpec/Commit/Lookup.lean`. An ordinary equality identifies the complete reply
+and reached memo with the packed-offset lookup. Under a sound initial memo, the
+replacement preserves the fresh-provider lookup result and reached memo
+soundness. The unchanged arithmetic, SLOAD, SSTORE, lookup-model and eager
+decoder guard modules replayed with the copying lookup.
+
+The linked native guest rebuilt 194 affected modules, kernel-replayed each of
+them and reused 515 unchanged objects. It matched all 67,685 complete 43-byte
+pinned fixture replies in each supplied ascending and descending witness replay
+order. These observations cover the copying-lookup replacement. The general
+state agreement and progress obligations remain in REVIEW §7. The repository
+does not commit the copying-lookup route, its equality and soundness proofs, the
+rebuilt guest or the reply comparison.
+
 | Exercise | Permitted changes | Evidence |
 |---|---|---|
 | R1: memory | Memory implementation and proofs of its public laws | Memory-opcode caller proof scripts unchanged; composed execution agrees; expansion/copy benchmarks |
@@ -2090,7 +2108,88 @@ Capture baseline caller proof files before each exercise. Rebuild the same proof
 | R3: gas-rule patch | Gas policy, affected instruction semantics/contracts and their proofs | Unrelated component/caller files unchanged; generic progress hypotheses either still discharged or explicitly revised. The patched schedule is an experiment, not a change to the pinned fork |
 | R4: U256 representation | Word implementation and proofs of observer/operation laws | Opcode caller proof scripts unchanged; no stored-field or BitVec-instance dependency; opcode-loop benchmarks include conversions and allocation |
 
+The out-of-tree R3 experiment at STFspec revision
+`f3578a90bef0e94ffb11ac60eb397e2d034b4a71` raised the configured Amsterdam ADD
+price from three to four. This was the only source difference between the two
+682-module source graphs used for the proof comparison. Both graphs include five
+out-of-tree proof and guard adaptations. These use the selected tariff in the
+positivity proof and exact-charge controls and remove two unused equations for
+synthetic fixed-price contexts. The 184 modules rebuilt in both proof closures
+produced identical OLean bytes. The arithmetic, configuration and gas-cost
+caller proofs replayed from unchanged source under each price.
+
+The wire comparison used the archived stock executable and the repriced
+executable. The stock executable used the original pinned sources. The repriced
+executable included the tariff change and the five adaptations, rebuilt and
+kernel-replayed 248 modules, and linked 434 unchanged objects. Each executable
+matched all 24 complete 43-byte fixture replies across ascending and descending
+witness replay orders. Ten cases accepted at the pinned price returned rejection
+bytes at the experimental price. The repriced EELS trace placed the first
+rejection at the gas-used check in three cases and at the state-root check in
+seven. The complete ADD and SUB frame comparisons matched EELS on all 12 frames
+per price, including every gas-meter field. The repository does not commit the
+repriced source, the five adaptations, either executable, the reply comparison
+or the EELS frame traces.
+
 Each exercise uses small complete alternative implementations and ordinary equivalence proofs. `@[csimp]` is banned (D21); a faster implementation is adopted as a representation replacement proved against the same contract.
+
+An out-of-tree aligned-list Memory replacement preserved the ten public Memory
+laws and the zero-expansion identity used by `LocalCopy`. The configured
+Amsterdam exercise rebuilt and kernel-replayed 409 affected Lean modules. The 61
+other tracked sources in that closure remained unchanged and match STFspec
+revision `5197c3668bcc80cbacd53754efae3ebaf86b607d` byte for byte. The list and
+packed builds matched all 67,685 complete 43-byte pinned fixture replies in both
+supplied witness replay orders. Each order covered 56,136 accepted replies,
+11,529 invalid replies and 20 sentinels.
+
+Two out-of-tree proof scripts made the packed `ByteArray` extensionality step
+conditional. A third replaced a stale payer proof reference with the existing
+theorem. The payer dependency remains available through an existing transitive
+import. All three adjusted files replayed with identical source bytes under
+both representations. The stock generated C matched the original after
+normalizing package-qualified names in the first two files and removing a
+redundant direct import and initializer in the third. The rebuilt stock object
+hashes differ from the original build.
+
+The paired out-of-tree native benchmark expanded fresh memory, wrote 32 bytes,
+read them back and copied them at offset 16 with overlap. Five processes per
+size and representation each timed 128 workloads. All ran on one CPU sampled
+idle before the run. The timed loop replaced the prior retained result. Each
+process checked the full byte list of its final result after the clock.
+
+| Expanded bytes | Packed median (µs/workload) | List median (µs/workload) |
+|---:|---:|---:|
+| 64 | 0.590 | 3.381 |
+| 4,096 | 16.080 | 70.779 |
+| 65,536 | 247.763 | 1,142.579 |
+
+The timings cover the combined expansion and overlapping-copy workload. Exact
+allocated bytes, peak live space, general host resource bounds, whole-guest
+costs and production representation selection remain open. The repository does
+not commit the list implementation, the three adjusted scripts, the reply
+comparison or the benchmark.
+
+An out-of-tree four-limb U256 replacement of the configured Amsterdam guest at
+STFspec revision `f3578a90bef0e94ffb11ac60eb397e2d034b4a71` matched the BitVec
+build and the pinned fixture replies on all 67,685 records under each of the two
+supplied witness replay schedules. The comparison checked each complete 43-byte
+reply. The alternate rebuilt and replayed 597 affected modules. It retained the
+tracked opcode caller sources. Two out-of-tree proof scripts needed updates, one
+to supply existing arguments explicitly and one to raise the local elaboration
+allowance. Each adjusted proof then replayed with identical source bytes under
+both representations. The full alternate build used the adjusted files. In the
+stock binding, the adjusted files regenerated the exact native objects linked by
+the full stock build with the original versions.
+
+The native ADD loop at that revision measured 4,096 and 65,536 reached
+instructions, including a word conversion and stack push for each iteration.
+Both builds matched the checked frame and world observations. At 65,536
+instructions, the median of three uninstrumented runs was 159.37 ms for BitVec
+and 203.33 ms for four limbs. Separate allocation probes requested 41,419,121
+bytes and 42,468,121 bytes, respectively. These are single-workload
+measurements. The experiment leaves the production representation decision open.
+The repository does not commit the four-limb implementation, the adjusted proof
+scripts, the reply comparison or the ADD-loop and allocation probes.
 
 ### 7.5 Composed cost checks
 
@@ -2115,12 +2214,163 @@ commit. The probe counted requests and releases through the wrapped Lean and
 mimalloc symbols between the workload's clock calls. The remaining C1 workloads
 and aggregate costs still need measurement.
 
-C3's supplied local LogRope component evidence is scoped by EthVmCore §4: 102
-retained native process receipts, all 22 complete controls and measured full input-recipe equality,
-explicit final-owner cleanup, actual generated-C loops and metric distributions.
-Expanded occurrence counts include repeated shared empty/A-B subtrees; physical
-cleanup follows actual ownership. This supplies bounded component evidence, not
-universal host-stack/heap bounds or actual frame-incorporation cost coverage.
+C1's out-of-tree native State snapshot benchmark at STFspec revision
+`f3578a90bef0e94ffb11ac60eb397e2d034b4a71` used two accounts with 16 or 128
+initial slots each. It measured nested snapshots and repeated siblings from one
+parent at 1, 32, 256 and 1,024 iterations. Each workload repeated slot writes.
+Both families included storage clears in the cases with at least 32 iterations.
+The sibling workload restored the parent after every child and retained the
+child snapshot on the designated success iterations. All 80 runs matched an
+independent list model for each retained version and the persistent read
+observations. The checks ran outside the timed phases.
+
+At 1,024 iterations and 128 initial slots, median construction took
+8.032 ms for nested snapshots and 21.992 ms for siblings. Median restore
+and release took 1.755 ms and 0.798 ms. Separate physical-node probes
+counted 16,125 distinct slot-tree nodes among 657,657 retained slot
+occurrences for nested snapshots, and 9,688 nodes among 153,941
+occurrences for siblings. The retained slot-tree constructors occupied
+774,000 and 465,024 bytes. These counts cover the retained slot trees.
+
+Separate allocation probes for the same two largest cases recorded nested
+construction requests of 3,626,816 small-object bytes and 159,776 general-object
+bytes, and sibling construction requests of 3,812,272 and 192,544 bytes. The two
+allocator entry points report requested bytes. The repository does not commit
+this benchmark or its probes.
+
+An out-of-tree phased allocation probe reran each of the 16 shapes twice. All 32
+runs matched the independent list model and the archived allocation counters. At
+1,024 iterations and 128 initial slots per account, the construction peak of
+tracked live requested bytes was 2,713,920 bytes above its start for nested
+snapshots and 1,339,336 bytes above its start for siblings. The later restore
+and release phase freed objects allocated during construction that accounted for
+2,704,488 requested bytes in nested snapshots and 1,329,864 in siblings. The
+probe tracked requests and matching releases across the wrapped Lean and
+mimalloc entry points. Process-wide peak heap use, including unobserved
+allocations and allocator metadata, and whole-guest costs remain open. The
+repository does not commit this probe.
+
+C2's out-of-tree native node-table measurements paired the word-fold
+implementation from STFspec revision `c9d58678aebe01f5db115c30645d8c829cf7010c`
+with the previous byte-at-a-time implementation. That revision has the same code
+as the merged revision `55fff42168a121e06533101aa43fe971673474d4`. Both builds
+matched 896 authenticated fixture tables containing 15,812 node preimages and
+five duplicate controls. Each version ran 16 timed pairs with an ordered-map
+control in each workload. The prehashed timed samples covered 32 corpus passes
+each. Their median hash-table times were 5.007 s and 0.904 s, and small
+allocation counts fell from 21,565,121 to 2,627,905. The ordered-map control
+used 527,681 small allocations in both builds. The timed samples that included
+node hashing covered one corpus pass each. Their median times were 5.753 s and
+5.238 s, and the timing ranges overlapped. The allocation counts measure events
+for the sampled tables. The repository does not commit these measurements.
+
+C3's local LogRope measurements cover 102 native process receipts with all 22
+complete controls, full input-recipe equality, generated-C traversal loops and
+explicit final-owner cleanup (EthVmCore §4). Expanded occurrence counts include
+repeated shared subtrees. Physical cleanup follows actual ownership.
+
+Out-of-tree C3 measurements used native Lean 4.35.0 on the published
+`5197c3668bcc80cbacd53754efae3ebaf86b607d` snapshot. The prepared-frame controls
+followed 324 reached CALLs across three synthetic workloads. They mixed children
+that succeed or revert, both with logs and with empty log ropes. The pinned EELS
+observations and stock Lean controls check the complete ordered log values,
+including every address, topic and data byte, and the complete parent frame
+fields, output and termination.
+
+The stock runner passed 120 timed parent checks and 15 warmup checks. The table
+gives medians over five one-CPU processes per workload, each with a batch of
+eight frames. The frame clock covers prepared-frame execution and result storage,
+including child incorporation and disposal. Separate clocks cover the first
+flatten and the clear of the last retained rope owner after releasing the
+temporary flattened output. Exact field and log comparisons are outside the
+clocks.
+
+| Reached CALLs per frame | Retained logs | Expanded nodes | Frame action (ms/batch) | First flatten (µs/batch) | Last rope owner clear (µs/batch) |
+|---:|---:|---:|---:|---:|---:|
+| 4 | 19 | 43 | 1.339 | 8.209 | 6.476 |
+| 64 | 274 | 613 | 23.007 | 269.410 | 89.286 |
+| 256 | 1,090 | 2,437 | 91.838 | 1,267.508 | 854.574 |
+
+Median first-flatten counts were 338, 4,658 and 18,482 small allocations per
+batch. The counter measures allocation events. The largest workload's frame
+time ranged from 82.799 to 132.934 ms per batch.
+
+A separate out-of-tree native diagnostic bracketed the actual failed-child rope
+decrement in the same three workloads. All 120 timed parents and 15 warmups
+passed the stock result checks. The diagnostic took 6,480 decrement samples,
+split equally between exclusive 16-log roots and scalar empty roots. It recorded
+zero shared roots. Exclusive-root medians were 798, 748 and 722 ns per
+decrement. Empty-root medians were 30, 29 and 29 ns. The empty clock-pair median
+was 28 ns at each size. These are raw intervals, including synchronous release
+work.
+
+An out-of-tree stock prepared-frame workload on the same snapshot called a
+factory with 1, 4 or 16 sibling CREATEs. The init code alternated successful
+one-byte deposits and reverts, emitting logs in both cases. The factory then
+returned or reverted. Lean and both pinned EELS modes agreed in all six controls
+on the complete parent frame, ordered logs including duplicates, and reached
+state observations. The returning factory left 7, 10 and 28 logs in ropes with
+19, 27 and 75 expanded nodes. The reverting factory left 2 logs and 5 nodes at
+each size. It restored the factory's entry account and discarded the account and
+code writes of its creations. The created-account observations survived.
+
+Each of 36 one-CPU processes checked one warmup and a batch of eight timed
+frames, giving 288 complete timed checks. At 16 siblings, the frame action
+medians for factory return and revert were 49.969 and 51.171 ms per batch. First
+flatten took 35.779 and 9.370 µs, and complete result release took 96.243 and
+33.313 µs, respectively. The frame clock includes child execution, settlement,
+disposal and result storage. The flatten clock traverses the held rope once. The
+release clock clears the complete result, including reached world data, after
+exact comparisons and disposal of the temporary flattened list. Data shared with
+the prepared input can remain live. Pre-trial samples recorded 708 idle ticks
+out of 717 on a CPU with no SMT sibling. Three post-process samples found
+runnable tasks. Whole-process accounting recorded 208 involuntary and 673
+voluntary context switches. The distributions include all 36 measured batches.
+The repository does not commit this workload.
+
+Two out-of-tree admitted receipt workloads used the same exact signed
+transaction against prepared states with 4 or 256 sibling CALLs. The controls
+matched pinned EELS on the complete receipt bytes and ordered logs, and checked
+the exact transaction wire, bloom, gas counters, payer nonce and settled
+balances. The native harness checked 40 timed full results, 40 independently
+timed conversions followed by complete settlement checks, and 10 warmups. The
+full clock includes wire decode, admission, sender recovery, debit, checked
+execution, indexed settlement and result storage. It includes the harness's
+executable receipt-domain check, which traverses the rope and builds a temporary
+array before the stock receipt conversion. The independent conversion clock
+covers the first rope traversal, list-to-array conversion and array storage on a
+separately executed result. The result-owner clear follows exact comparison in
+its own interval. Exact comparisons and reporting are outside the clocks.
+
+| Reached CALLs per transaction | Retained logs | Receipt bytes | Full path (ms/batch) | Independent conversion (µs/batch) | Complete result owner clear (µs/batch) |
+|---:|---:|---:|---:|---:|---:|
+| 4 | 19 | 1,387 | 65.420 | 8.680 | 12.712 |
+| 256 | 1,090 | 64,514 | 1,932.822 | 554.364 | 442.494 |
+
+Receipt times are medians over five one-CPU processes per workload, each with a
+batch of four. The independent conversion counter recorded medians of 170 and
+9,242 small allocations per batch. The component and composed measurements leave
+shared-root reclamation, exact allocated bytes and peak live space, general host
+resource bounds and whole-guest costs open. The repository does not commit these
+harnesses.
+
+C4's out-of-tree native synthetic block-state workloads used Lean 4.35.0 at
+STFspec revision `8cf7c9b55a4538c57c4c426deb3bbb433a680dcf`. Each group used two
+edited accounts and two read-only accounts over two transactions. The 84 timed
+trials covered 16, 128 and 1,024 groups, two account traversal configurations
+and both clear settings. The first transaction ran before the clocks. Separate
+clocks measured the second transaction's staging, update and incorporation, BAL
+materialization for both transactions, and cleanup. The trials checked every
+retained storage write, the clear set, the emptied transaction storage writes,
+clears and order tables, and the complete ordered BAL wire against a list model.
+
+At 1,024 groups, the BAL had 4,096 addresses and encoded to 164,868 bytes
+without clears or 159,748 bytes with clears in each configuration. Across those
+four largest cases, median second-transaction incorporation took 29.74–36.09 ms
+and BAL materialization took 23.69–30.21 ms. The recorded process peak of
+109,592 KiB includes setup and correctness checks. Full-block costs and
+asymmetric bulk-merge scaling still need measurements. The repository does not
+commit these workloads.
 
 The component records distinguish source checks, analytical bounds and runtime measurements. A saved-root selection is O(1), while reclamation may traverse released objects. Benchmark methodology: no checksum inside the timed loop; include allocation, conversions and composition, and retain cleanup inside the measured workload. Report timings in the unit the workload was divided by (per frame versus per write), so that end-to-end workload averages are not mistaken for isolated operation costs.
 
