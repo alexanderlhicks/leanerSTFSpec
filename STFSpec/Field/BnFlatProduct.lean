@@ -925,7 +925,8 @@ def bn254FlatMul (left right : Vector Nat 12) : Vector Nat 12 :=
 theorem bn254FlatMul_coefficient (left right : Vector Nat 12) (degree : Fin 12) :
     let c (n : Nat) : Int :=
       ((List.range 12).foldl (fun sum i ↦
-        if i ≤ n then sum + left.toArray[i]?.getD 0 * right.toArray[n - i]?.getD 0 else sum) 0 : Nat)
+        if i ≤ n then sum + left.toArray[i]?.getD 0 * right.toArray[n - i]?.getD 0
+        else sum) 0 : Nat)
     let k := degree.val
     (bn254FlatMul left right)[k] =
       ((if k < 6 then c k - 82 * c (k + 12) - 1476 * c (k + 18)
