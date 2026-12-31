@@ -7296,17 +7296,20 @@ mutual
       decide (element.fixedSize? ≠ some 0) && countWidths element
     | .container fields | .progressiveContainer _ fields => countFields fields
     | _ => true
+  /-- All list element widths in each field schema are variable or positive. -/
   private def countFields : List SszType → Bool
     | [] => true
     | field :: fields => countWidths field && countFields fields
 end
 
+/-- The field check holds exactly when the width check holds for every field. -/
 private theorem countFields_all (fields : List SszType) :
     countFields fields = true ↔ ∀ field ∈ fields, countWidths field = true := by
   induction fields with
   | nil => simp [countFields]
   | cons field fields ih => simp [countFields, ih, Bool.and_eq_true]
 
+/-- A well-typed value of a schema that passes the width check has recoverable list counts. -/
 private theorem counts_of_widths (type : SszType) (value : SszValue)
     (widths : countWidths type = true) (typed : SszValue.WellTyped type value) :
     Ssz.CountRecoverable type value := by
