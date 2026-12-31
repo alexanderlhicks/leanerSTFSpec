@@ -2119,6 +2119,13 @@ an outcome as input, makes no queries and selects no validation phase.
   `stateless.py:32–49`). It establishes the count premise for the later
   defensive R4 check. The RLP, adjacency and nonempty-parent checks belong
   to R4 and R5.
+- [C] **Selected input scope bounds.** The private decoder proofs bound the
+  payload's transaction slice and the witness state-node and code slices below
+  `2^32` bytes. The final header slice is at most `256 × (4 + 1024) = 263168`
+  bytes. The full admitted wire occupies fewer than `2^33 + 263170` bytes,
+  including its two-byte tag. These bounds use the reached slices and the
+  source schema's count and row limits. The pinned provider's allocation and
+  evaluation limits remain separate under O12.
 - [C] **L-output-codec**: `serializeStatelessOutput` is injective, and the host-side decoder (`EthConformance`) is its left inverse.
 - [C] **L-headers.** Private equations give the complete `validateHeaders`
   action for each count and decode branch under `Monad` and `KeccakQuery`.
