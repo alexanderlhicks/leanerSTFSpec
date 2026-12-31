@@ -2089,28 +2089,28 @@ Capture baseline caller proof files before each exercise. Rebuild the same proof
 | R3: gas-rule patch | Gas policy, affected instruction semantics/contracts and their proofs | Unrelated component/caller files unchanged; generic progress hypotheses either still discharged or explicitly revised. The patched schedule is an experiment, not a change to the pinned fork |
 | R4: U256 representation | Word implementation and proofs of observer/operation laws | Opcode caller proof scripts unchanged; no stored-field or BitVec-instance dependency; opcode-loop benchmarks include conversions and allocation |
 
-The R3 experiment at STFspec revision
-`f3578a90bef0e94ffb11ac60eb397e2d034b4a71` raised the configured Amsterdam
-ADD price from three to four. This was the only source difference between
-the two 682-module source graphs used for the proof comparison. Both
-graphs include five out-of-tree proof and guard adaptations. These use
-the selected tariff in the positivity proof and exact-charge controls
-and remove two unused equations for synthetic fixed-price contexts.
-The 184 modules rebuilt in both proof closures produced identical
-OLean bytes. The arithmetic, configuration and gas-cost caller proofs
-replayed from unchanged source under each price.
+The out-of-tree R3 experiment at STFspec revision
+`f3578a90bef0e94ffb11ac60eb397e2d034b4a71` raised the configured Amsterdam ADD
+price from three to four. This was the only source difference between the two
+682-module source graphs used for the proof comparison. Both graphs include five
+out-of-tree proof and guard adaptations. These use the selected tariff in the
+positivity proof and exact-charge controls and remove two unused equations for
+synthetic fixed-price contexts. The 184 modules rebuilt in both proof closures
+produced identical OLean bytes. The arithmetic, configuration and gas-cost
+caller proofs replayed from unchanged source under each price.
 
 The wire comparison used the archived stock executable and the repriced
-executable. The stock executable used the original pinned sources. The
-repriced executable included the tariff change and the five adaptations,
-rebuilt and kernel-replayed 248 modules, and linked 434 unchanged objects.
-Each executable matched all 24 complete 43-byte fixture replies across
-ascending and descending witness replay orders. Ten cases accepted at the
-pinned price returned rejection bytes at the experimental price. The
-repriced EELS trace placed the first rejection at the gas-used check in
-three cases and at the state-root check in seven. The complete ADD and SUB
-frame comparisons matched EELS on all 12 frames per price, including every
-gas-meter field.
+executable. The stock executable used the original pinned sources. The repriced
+executable included the tariff change and the five adaptations, rebuilt and
+kernel-replayed 248 modules, and linked 434 unchanged objects. Each executable
+matched all 24 complete 43-byte fixture replies across ascending and descending
+witness replay orders. Ten cases accepted at the pinned price returned rejection
+bytes at the experimental price. The repriced EELS trace placed the first
+rejection at the gas-used check in three cases and at the state-root check in
+seven. The complete ADD and SUB frame comparisons matched EELS on all 12 frames
+per price, including every gas-meter field. The repository does not commit the
+repriced source, the five adaptations, either executable, the reply comparison
+or the EELS frame traces.
 
 Each exercise uses small complete alternative implementations and ordinary equivalence proofs. `@[csimp]` is banned (D21); a faster implementation is adopted as a representation replacement proved against the same contract.
 
