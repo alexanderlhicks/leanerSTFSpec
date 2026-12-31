@@ -1452,13 +1452,9 @@ Private public-law clients derive E/q/baseline insensitivity, independent spill 
 grant growth and reservoir decrease. No caller reachability or transaction-conservation
 claim follows.
 
-For computable sufficiency use Φ = gasLeft + stateGasSpilled + stateGasCommittedSpill. Local meter algebra establishes neutral redistribution and decreases for execution charges. Strengthen runner induction with child-final Φ ≤ child-entry Φ. The whole parent iteration, including forwarding, EIP-150, stipend, failed preflight, child settlement and returned gas, must decrease Φ whenever execution continues. Then entry Φ continuing iterations plus one terminal iteration suffice. B11
-selects that `phiBudget` policy for configured Amsterdam. The production progress
-proof still needs the whole-round-trip inequality.
+For computable sufficiency use Φ = gasLeft + stateGasSpilled + stateGasCommittedSpill. Local meter algebra establishes neutral redistribution and decreases for execution charges. Strengthen runner induction with child-final Φ ≤ child-entry Φ. The whole parent iteration, including forwarding, EIP-150, stipend, failed preflight, child settlement and returned gas, must decrease Φ whenever execution continues. Then entry Φ continuing iterations plus one terminal iteration suffice. B11 selects that `phiBudget` policy for configured Amsterdam. The production progress proof still needs the whole-round-trip inequality.
 
-Structural totality separately uses remaining depth, helper stage and fuel. The checked result of every child/top-level call retains InternalError. At guest integration, G7 separately requires a proof that the checked guest
-returns `.ok out` for every input. Apply the fuel guarantees and context
-invariants alongside the caller handoffs to rule out internal errors. Host recursion depth, memory allocation and zkVM cycles require measurement of the compiled implementation; mathematical fuel sufficiency does not discharge those operational obligations.
+Structural totality separately uses remaining depth, helper stage and fuel. The checked result of every child/top-level call retains InternalError. At guest integration, G7 separately requires a proof that the checked guest returns `.ok out` for every input. Apply the fuel guarantees and context invariants alongside the caller handoffs to rule out internal errors. Host recursion depth, memory allocation and zkVM cycles require measurement of the compiled implementation; mathematical fuel sufficiency does not discharge those operational obligations.
 
 ## 5. Backend-parametric block simulation
 

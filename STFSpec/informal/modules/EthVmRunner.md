@@ -1670,7 +1670,7 @@ resumption and the per-frame policy.
 1. *Soundness* [T/R]: `processCall env b ctx f w = .ok (.ok r, w') → Exec env .call ctx f w r w'` for **every** policy `b`.
 2. *Completeness* [T]: `Exec env .call ctx f w r w' → ∃ N, ∀ n ≥ N, processCall env (constBudget n) ctx f w = .ok (.ok r, w')`.
 3. *Fuel monotonicity at fixed semantic gas* [T]: `processCall env (constBudget n) ctx f w = .ok (.ok r, w') → processCall env (constBudget (n + k)) ctx f w = .ok (.ok r, w')`; similarly for pointwise-larger policies.
-4. *Fuel sufficiency* [T]. Under `env.vm = STFSpec.Fork.Amsterdam.vmConfig`, using `phiBudget` at each reached frame entry rules out fuel exhaustion, including runs that end in revert, exceptional halt or EVM out-of-gas. Carry this bound through `processTopLevelChecked`. G7 separately asks for internal-error freedom of the complete checked byte entry, `∀ input, ∃ out, runStatelessGuestChecked input = .ok out`.
+4. *Fuel sufficiency* [T]: `env.vm = STFSpec.Fork.Amsterdam.vmConfig → processCall env phiBudget ctx f w ≠ .ok (.error (.fuelExhausted _), w')` for all `w'`, including executions ending in revert, exceptional halt or EVM out-of-gas. Carry this bound through `processTopLevelChecked`. G7 separately asks for internal-error freedom of the complete checked byte entry, `∀ input, ∃ out, runStatelessGuestChecked input = .ok out`.
 
 B11's configured stability target takes two policies, each satisfying `∀ meter, meter.phi < budget meter`. Fix the Amsterdam environment, block, transaction, paid set, opening world and memo. Both policies give the same complete checked result and reached memo. The result retains the returned VM fault or the successful value with its reached world. The raw entry still accepts supplied policies.
 
