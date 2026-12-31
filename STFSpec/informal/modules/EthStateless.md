@@ -2206,7 +2206,13 @@ an outcome as input, makes no queries and selects no validation phase.
   branches for lawful monads. `runGuestCheckedThrough_eq` maps the successful
   checked outcome through the existing serializer. The internal-error equation
   keeps that diagnostic in the checked byte result. For a state-backed caller,
-  `runGuestCheckedThrough_valid_iff` characterizes a serialized result whose
+  `runGuestCheckedThrough_internal_iff` identifies the successful preparation,
+  reached intermediate state and payload callback that returned the exact
+  internal error at the final state. `runGuestCheckedThrough_returnsBytes`
+  gives a serialized reply at the reached state if the callback returns a
+  typed result at every successful preparation reached from the supplied wire
+  and starting state. Supplying this premise for the configured payload remains
+  part of G7. `runGuestCheckedThrough_valid_iff` characterizes a serialized result whose
   validation flag is true. It identifies the actual successful preparation,
   reached intermediate state and successful payload result at the final state.
   It recovers the prepared root and chain ID from the complete serialized
