@@ -360,6 +360,7 @@ Parameter constants of `fork.py`, `transactions.py` and `requests.py`, together 
 | `forks/amsterdam/fork.py::state_transition` | 228 | `stateTransition` | full-state path only (blockchain_tests) |
 | `forks/amsterdam/fork.py::execute_block` | 267–358 | Private `executeBlockThrough` and `executeBlockThroughReceiptEntry` in `STFSpec/Block/ExecuteBlock.lean` | Supplies admission and fresh state, the prepared body input, a supplied body action at :319–323 and the existing result checker at :324–358. Preserves both checked result layers. The production body and public entries remain open. See §§4 and 7. |
 | R-EB/R-AB body entry | `fork.py:301–323,813–819`, `vm/__init__.py:43–61,98–114` and `block_access_lists.py:305–333` | Private `blockEnvironmentAtEntry`, `initialBodyAccumulator`, `prepareBlockBody` and `prepareReceiptBody` in `STFSpec/Block/ExecuteBlock.lean` | Pure body entry supplies all eleven environment fields, the admitted state, the empty output and index-zero builder, and the admitted final BAL index proof. The receipt-certified body entry also carries its initial receipt and gas proofs (§§4 and 7). |
+| R-EB final commitments | `fork.py:324–358` | Private `checkBlockExecutionResultWithRoot` and `checkBlockExecutionResult` in `STFSpec/Block/ExecuteBlock.lean` | Extracts the exact reached diff, runs the installed root action through the wrapper, then computes and checks the remaining commitments. The state-backed equation returns the state reached by the action (§7). |
 | R-AB system calls, transaction loop and suffix | `fork.py:815–850` | Private `applyReceiptBodyThrough` in `STFSpec/Block/ApplyBody.lean` | Uses the unchecked system action and the existing lazy scan. Carries the certificate from the supplied transaction action to the withdrawal, request and BAL suffix (§7). |
 | R-AB final index, withdrawals and BAL | `fork.py:830–850` | Private `finishBodyThrough` in `STFSpec/Block/ApplyBody.lean` | Accepts the supplied final-index bound and positive BAL price. Stores the complete withdrawal encodings, proceeds through R-RQ and validates the BAL from the reached accumulator. |
 | R-RQ ordered execution requests | `fork.py:855–920` and `requests.py:274–304` | Private `processRequestsWith` and `processGeneralPurposeRequestsThrough` in `STFSpec/Block/ApplyBody.lean` | Scans the certified receipt array before the four checked system actions with empty calldata. Appends the configured tag and exact bytes for each nonempty group. |
@@ -2981,15 +2982,19 @@ maintained block caller remains open.
 EELS `fork.py:815–850,1034–1049` and `transactions.py:860–875`.
 
 **Block commitments after body execution (R-EB steps 6–9).** The private
-`checkBlockExecutionResult` extracts the reached accumulator's block diff
-and calls its own pre-state root action with that exact diff. A reached
-root error returns the existing witness diagnostic. On success it computes
-the other six commitments in R-EB order, then makes all nine comparisons
-in the specified order. It returns the extracted diff on success. Each
-positional array fold agrees with the List model of the same encoded
-values at their RLP ordinal keys. The state-root and gas-mismatch laws
-expose the preceding actions. The successful pure comparison requires
-equality at every checked field. EELS `fork.py:324–358`.
+`checkBlockExecutionResult` supplies the reached accumulator's installed
+pre-state root action to `checkBlockExecutionResultWithRoot`. The private
+worker extracts the exact block diff and passes it to that action. A
+reached root error returns the existing witness diagnostic. On success it
+computes the other six commitments in R-EB order, then makes all nine
+comparisons in the specified order. It returns the extracted diff on
+success. The worker's state-backed equation retains the state reached by a
+failed root action and starts commitment collection from the state reached
+by a successful root action. Each positional array fold agrees with the
+List model of the same encoded values at their RLP ordinal keys. The
+state-root and gas-mismatch laws expose the preceding actions. The
+successful pure comparison requires equality at every checked field. EELS
+`fork.py:324–358`.
 
 **Checked block composition (R-EB).** `executeBlockThrough` runs the
 existing admission action with its local arithmetic and size premises.
