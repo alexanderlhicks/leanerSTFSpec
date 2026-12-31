@@ -510,6 +510,10 @@ The historical storage baseline repeats work that the source shares by root
   read is needed. The storage fold uses the invariant at each reached
   patch, and neither a fresh acquisition nor a trie write changes the
   reached cache (EELS `src/ethereum/forks/amsterdam/witness_state.py:149–178`).
+  `replayBlockDiffPrefix_keepsUnpatchedRecord` preserves the recorded root
+  of a key absent from `diff.storageChanges` on success and on the first
+  failure. No storage patch names that key, and root selection for another
+  address leaves its record in place.
 - [C] **Concrete replay on a supplied order (W6 step 3 and composition).**
   `replaySuppliedImplicit` takes the trie from preparation and the caller's
   eligible order. Each address runs W3 against the original parent.
