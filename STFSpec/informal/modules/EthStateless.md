@@ -1609,17 +1609,18 @@ read its fields.
 Use `ParentHeader` from `EthBlock` for the Amsterdam/BPO5 sum; `AnyHeader` above is an alias for that type. `ChainContext`, `Block`, `BlockTx`, `BlockError`, transaction-decode diagnostics and `executeBlock` come from `EthBlock`/`EthFork`; `PreState`/`BlockDiff` from `EthState`; `WitnessBackend.build` and `CodeDB.build` from `EthStateWitness`, `NodeDB.build` from `EthCommit` (both monadic, F4); `HashConsts` from `EthBase` and `HashConsts.query`/`KeccakQuery` from `EthHash`. The executable seam uses `CheckedResult` (from `CheckedT`, `EthVmRunner`, F14): validation errors are the inner `Except`, and internal failures, including fuel exhaustion, the outer `InternalError`. There is no separate `FuelM`. `classifyWith` is the planned leaf-parametric composition. It calls
 `L.decodeInput` on the original wire. A typed error becomes
 `GuestOutcome.decodeFailed` before either the root hook or header validation.
-On success it passes `admitted.val.newPayloadRequest` and
-`admitted.property` to `L.requestRoot`, then starts R4 by passing
-the witness header wires of the decoded input to `L.validateHeaders`.
-The supplied `GuestLeaves` carrier has exactly the four fields above and requires
-no typeclass instances. The private `prepareGuestInputWith` takes the three
-preparation hooks. The concrete private `prepareGuestInput` supplies
-`decodeAdmittedInput`, the certified R3 root and `validateHeaders`. Both
-prepare the witness through `prepareAfterHeaders` and return
-`Except GuestOutcome PreparedGuestInput` inside the query monad. The success record retains the root, decoded request,
-chain context and prepared witness for the next stage. The planned leaf-parametric
-composition and its test leaves follow the same admission domain.
+On success it passes `admitted.val.newPayloadRequest` and `admitted.property`
+to `L.requestRoot`, then starts R4 by passing the witness header wires of the
+decoded input to `L.validateHeaders`. The supplied `GuestLeaves` carrier has
+exactly the four fields above and requires no typeclass instances. The private
+`prepareGuestInputWith` takes the three preparation hooks. The concrete
+private `prepareGuestInput` supplies `decodeAdmittedInput`, the certified R3
+root and `validateHeaders`. Both prepare the witness through
+`prepareAfterHeaders` and return `Except GuestOutcome PreparedGuestInput`
+inside the query monad. The success record retains the root, decoded request,
+chain context and prepared witness for the next stage. The planned
+leaf-parametric composition and its test leaves follow the same admission
+domain.
 
 The concrete `Id` instantiation `classifyWith (m := Id) amsterdamLeaves` is
 the reference for the complete public checked outcome. The planned concrete

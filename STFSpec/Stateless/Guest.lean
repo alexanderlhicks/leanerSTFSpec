@@ -44,11 +44,13 @@ structure GuestLeaves (m : Type → Type) where
   executePayload : HashConsts → NewPayloadRequest → PreState m → ChainContext →
     m (CheckedResult StatelessError (BlockDiff × Block))
 
+/-- Each `GuestLeaves` field projects unchanged from the constructor. -/
 private theorem guestLeaves_projections {m : Type → Type} (leaves : GuestLeaves m) :
     let copy := GuestLeaves.mk leaves.decodeInput leaves.requestRoot leaves.validateHeaders
       leaves.executePayload
     copy.decodeInput = leaves.decodeInput ∧ copy.requestRoot = leaves.requestRoot ∧
-      copy.validateHeaders = leaves.validateHeaders ∧ copy.executePayload = leaves.executePayload :=
+      copy.validateHeaders = leaves.validateHeaders ∧
+        copy.executePayload = leaves.executePayload :=
   ⟨rfl, rfl, rfl, rfl⟩
 
 /-- The prepared witness for the selected parent: the node database, the parent state root,
@@ -129,8 +131,8 @@ private theorem prepareAfterHeaders_parent {m : Type → Type} [Monad m] [Keccak
       pure (.ok (⟨chainId, hashes, parent⟩, prepared))) := by
   simp only [prepareAfterHeaders, selected]
 
-/-- Validate the witness headers, then prepare the context and databases for the
-selected parent. EELS `src/ethereum/forks/amsterdam/stateless.py:273–286`
+/-- Validate the witness headers with the supplied check, then prepare the context and
+databases for the selected parent. EELS `src/ethereum/forks/amsterdam/stateless.py:273–286`
 at the pin. -/
 private def prepareWitnessContextWith {m : Type → Type} [Monad m] [KeccakQuery m]
     (checkHeaders : Array ByteArray → m (Except HeaderError (Array ParentHeader × Array Hash32)))
@@ -139,6 +141,9 @@ private def prepareWitnessContextWith {m : Type → Type} [Monad m] [KeccakQuery
   let checked ← checkHeaders witness.headers
   prepareAfterHeaders checked chainId witness
 
+/-- Validate the witness headers with `validateHeaders`, then prepare the context and
+databases for the selected parent. EELS `src/ethereum/forks/amsterdam/stateless.py:273–286`
+at the pin. -/
 private def prepareWitnessContext {m : Type → Type} [Monad m] [KeccakQuery m]
     (chainId : U64) (witness : ExecutionWitness) :
     m (Except StatelessError (ChainContext × PreparedWitness)) :=
@@ -194,6 +199,8 @@ private structure PreparedGuestInput where
   context : ChainContext
   witness : PreparedWitness
 
+/-- Admit the input with the supplied decoder, root its request with the supplied hook and
+prepare the witness context with the supplied header check. -/
 private def prepareGuestInputWith {m : Type → Type} [Monad m] [KeccakQuery m]
     (decodeInput : ByteArray → Except DecodeError
       { input : StatelessInput //
@@ -895,17 +902,21 @@ private def admittedRoot : Hash32 :=
   Hash32.ofBytes32
     (FixedBytes.ofNat 0x71097900d1b71c9d6e1511d0668add7a418e4338e5e7761e95b412046f044531)
 
+/-- Control helper: a state monad that records header wires and Keccak inputs, newest first. -/
 private abbrev GuestPreparationHookProbe := StateM (List (Array ByteArray))
 
+/-- Control helper: record each Keccak input before returning its digest. -/
 private local instance : KeccakQuery GuestPreparationHookProbe where
   keccak input := do
     modify (#[input] :: ·)
     pure (keccak256 input)
 
+/-- Control helper: record the header wires and return two fixed parents and hashes. -/
 private def recordHeaders (wires : Array ByteArray) :
     GuestPreparationHookProbe (Except HeaderError (Array ParentHeader × Array Hash32)) := do
   modify (wires :: ·)
-  pure (.ok (#[preparationParent 41, preparationParent 42], #[preparationHash 8, preparationHash 9]))
+  pure (.ok (#[preparationParent 41, preparationParent 42],
+    #[preparationHash 8, preparationHash 9]))
 
 #guard
   let wire := ByteArray.mk #[0xA7]
@@ -929,11 +940,13 @@ private def recordHeaders (wires : Array ByteArray) :
   | (.ok prepared, observed) =>
     let queryInputs := preparationConstants ++ preparationWitness.state.toList ++
       preparationWitness.codes.toList
-    let expected := #[firstPreparationWire, secondPreparationWire] :: queryInputs.map (fun query ↦ #[query])
+    let expected := #[firstPreparationWire, secondPreparationWire] ::
+      queryInputs.map (fun query ↦ #[query])
     observed.reverse == expected && prepared.root == preparationHash 83 &&
       prepared.context.chainId == U64.ofNat 0x0102030405060708 &&
       prepared.context.blockHashes == #[preparationHash 8, preparationHash 9] &&
-      prepared.context.parentHeader.number == 42 && prepared.witness.stateRoot == preparationHash 42
+      prepared.context.parentHeader.number == 42 &&
+      prepared.witness.stateRoot == preparationHash 42
   | _ => false
 
 /-- Control helper: the expected 43 output bytes. They hold `admittedRoot`, the validation byte
