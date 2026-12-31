@@ -3619,6 +3619,9 @@ interpretation of host limits. EELS
   three counter bounds and the selected maximum. Its rejection equation
   returns the exact indexed capacity error. Its success equation reaches
   the first account read and retains the returned account and tracker.
+  Successful capacity bounds the prior blob gas plus the checked request
+  by the selected U64 maximum. The successful state-threaded read
+  returns that request, giving the cumulative blob width used by settlement.
   EELS `src/ethereum/forks/amsterdam/fork.py:542–546`. [R][T]
 - **Admission through the first sender read.** Private
   `beginAdmissionThroughCapacity` composes the supplied recovery, static
@@ -3953,10 +3956,13 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   are supplied (§§3–5 and 7). The indexed caller mapping and inclusion-order
   proof remain open (§§2.5 and 2.12).
 
-- **Block gas capacity (Q110).** Prove the three actual counter bounds
-  and transport the selected U64 blob maximum (B8). Implement the
-  ordered R-CT call and indexed rejection after blob-gas calculation and
-  before the sender read (§§2.5 and 2.12). EthVmCore supplies the helper.
+- **Block gas capacity (Q110).** The private R-CT action takes the
+  selected U64 blob maximum (B8) and checks capacity after calculating
+  the blob request and before the sender read. It maps rejection at the
+  transaction index (§§2.5 and 2.12). The successful state-threaded read
+  supplies the cumulative blob width (§7). Derive the three counter
+  bounds at each reached registered entry and carry the admitted blob
+  amount through funding to indexed settlement.
 - **Static transaction admission (Q113).** The ordered R-VT operation,
   complete result law, conditional local success law and pinned controls
   are supplied (§§2.4, 3, 4 and 7). Transport of the bounds to R-CT
