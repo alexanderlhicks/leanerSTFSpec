@@ -2114,16 +2114,15 @@ commit. The probe counted requests and releases through the wrapped Lean and
 mimalloc symbols between the workload's clock calls. The remaining C1 workloads
 and aggregate costs still need measurement.
 
-C1's native State snapshot benchmark at STFspec revision
-`f3578a90bef0e94ffb11ac60eb397e2d034b4a71` used two accounts with 16 or
-128 initial slots each. It measured nested snapshots and repeated
-siblings from one parent at 1, 32, 256 and 1,024 iterations. Each
-workload repeated slot writes. Both families included storage clears
-in the cases with at least 32 iterations. The sibling
-workload restored the parent after every child and retained the child
-snapshot on the designated success iterations. All 80 runs matched an
-independent list model for each retained version and the persistent
-read observations. The checks ran outside the timed phases.
+C1's out-of-tree native State snapshot benchmark at STFspec revision
+`f3578a90bef0e94ffb11ac60eb397e2d034b4a71` used two accounts with 16 or 128
+initial slots each. It measured nested snapshots and repeated siblings from one
+parent at 1, 32, 256 and 1,024 iterations. Each workload repeated slot writes.
+Both families included storage clears in the cases with at least 32 iterations.
+The sibling workload restored the parent after every child and retained the
+child snapshot on the designated success iterations. All 80 runs matched an
+independent list model for each retained version and the persistent read
+observations. The checks ran outside the timed phases.
 
 At 1,024 iterations and 128 initial slots, median construction took
 8.032 ms for nested snapshots and 21.992 ms for siblings. Median restore
@@ -2133,11 +2132,11 @@ occurrences for nested snapshots, and 9,688 nodes among 153,941
 occurrences for siblings. The retained slot-tree constructors occupied
 774,000 and 465,024 bytes. These counts cover the retained slot trees.
 
-Separate allocation probes for the same two largest cases recorded
-nested construction requests of 3,626,816 small-object bytes and
-159,776 general-object bytes, and sibling construction requests of
-3,812,272 and 192,544 bytes. The two allocator entry points report
-requested bytes.
+Separate allocation probes for the same two largest cases recorded nested
+construction requests of 3,626,816 small-object bytes and 159,776 general-object
+bytes, and sibling construction requests of 3,812,272 and 192,544 bytes. The two
+allocator entry points report requested bytes. The repository does not commit
+this benchmark or its probes.
 
 An out-of-tree phased allocation probe reran each of the 16 shapes twice. All 32
 runs matched the independent list model and the archived allocation counters. At
@@ -2151,18 +2150,19 @@ mimalloc entry points. Process-wide peak heap use, including unobserved
 allocations and allocator metadata, and whole-guest costs remain open. The
 repository does not commit this probe.
 
-C2's native node-table measurements paired the word-fold implementation
-from STFspec revision `c9d58678aebe01f5db115c30645d8c829cf7010c` with the
-previous byte-at-a-time implementation.
-Both builds matched 896 authenticated fixture tables containing 15,812 node
-preimages and five duplicate controls. Each version ran 16 timed pairs with
-an ordered-map control in each workload. The prehashed timed samples
-covered 32 corpus passes each. Their median hash-table times were 5.007 s
-and 0.904 s, and small allocation counts fell from 21,565,121 to 2,627,905.
-The ordered-map control used 527,681 small allocations in both builds.
-The timed samples that included node hashing covered one corpus pass
-each. Their median times were 5.753 s and 5.238 s, and the timing ranges
-overlapped. The allocation counts measure events for the sampled tables.
+C2's out-of-tree native node-table measurements paired the word-fold
+implementation from STFspec revision `c9d58678aebe01f5db115c30645d8c829cf7010c`
+with the previous byte-at-a-time implementation. That revision has the same code
+as the merged revision `55fff42168a121e06533101aa43fe971673474d4`. Both builds
+matched 896 authenticated fixture tables containing 15,812 node preimages and
+five duplicate controls. Each version ran 16 timed pairs with an ordered-map
+control in each workload. The prehashed timed samples covered 32 corpus passes
+each. Their median hash-table times were 5.007 s and 0.904 s, and small
+allocation counts fell from 21,565,121 to 2,627,905. The ordered-map control
+used 527,681 small allocations in both builds. The timed samples that included
+node hashing covered one corpus pass each. Their median times were 5.753 s and
+5.238 s, and the timing ranges overlapped. The allocation counts measure events
+for the sampled tables. The repository does not commit these measurements.
 
 C3's local LogRope measurements cover 102 native process receipts with all 22
 complete controls, full input-recipe equality, generated-C traversal loops and
@@ -2195,27 +2195,28 @@ Median first-flatten counts were 338, 4,658 and 18,482 small allocations per
 batch. The counter measures allocation events. The largest workload's frame
 time ranged from 82.799 to 132.934 ms per batch.
 
-A separate native diagnostic bracketed the actual failed-child rope decrement
-in the same three workloads. All 120 timed parents and 15 warmups passed the
-stock result checks. The diagnostic took 6,480 decrement samples, split equally
-between exclusive 16-log roots and scalar empty roots. It recorded zero shared
-roots. Exclusive-root medians were 798, 748 and 722 ns per decrement. Empty-root
-medians were 30, 29 and 29 ns. The empty clock-pair median was 28 ns at each
-size. These are raw intervals, including synchronous release work.
+A separate out-of-tree native diagnostic bracketed the actual failed-child rope
+decrement in the same three workloads. All 120 timed parents and 15 warmups
+passed the stock result checks. The diagnostic took 6,480 decrement samples,
+split equally between exclusive 16-log roots and scalar empty roots. It recorded
+zero shared roots. Exclusive-root medians were 798, 748 and 722 ns per
+decrement. Empty-root medians were 30, 29 and 29 ns. The empty clock-pair median
+was 28 ns at each size. These are raw intervals, including synchronous release
+work.
 
-Two admitted receipt workloads used the same exact signed transaction against
-prepared fixture states with 4 or 256 sibling CALLs. The controls matched pinned
-EELS on the complete receipt bytes and ordered logs, and checked the exact
-transaction wire, bloom, gas counters, payer nonce and settled balances.
-The native harness checked 40 timed full results, 40 independently timed
-conversions followed by complete settlement checks, and 10 warmups.
-The full clock includes wire decode, admission, sender recovery, debit, checked
+Two out-of-tree admitted receipt workloads used the same exact signed
+transaction against prepared states with 4 or 256 sibling CALLs. The controls
+matched pinned EELS on the complete receipt bytes and ordered logs, and checked
+the exact transaction wire, bloom, gas counters, payer nonce and settled
+balances. The native harness checked 40 timed full results, 40 independently
+timed conversions followed by complete settlement checks, and 10 warmups. The
+full clock includes wire decode, admission, sender recovery, debit, checked
 execution, indexed settlement and result storage. It includes the harness's
 executable receipt-domain check, which traverses the rope and builds a temporary
 array before the stock receipt conversion. The independent conversion clock
-covers the first rope traversal, list-to-array conversion and array storage on
-a separately executed result. The result-owner clear follows exact comparison
-in its own interval. Exact comparisons and reporting are outside the clocks.
+covers the first rope traversal, list-to-array conversion and array storage on a
+separately executed result. The result-owner clear follows exact comparison in
+its own interval. Exact comparisons and reporting are outside the clocks.
 
 | Reached CALLs per transaction | Retained logs | Receipt bytes | Full path (ms/batch) | Independent conversion (µs/batch) | Complete result owner clear (µs/batch) |
 |---:|---:|---:|---:|---:|---:|
@@ -2226,26 +2227,26 @@ Receipt times are medians over five one-CPU processes per workload, each with a
 batch of four. The independent conversion counter recorded medians of 170 and
 9,242 small allocations per batch. The component and composed measurements leave
 shared-root reclamation, exact allocated bytes and peak live space, general host
-resource bounds and whole-guest costs open.
+resource bounds and whole-guest costs open. The repository does not commit these
+harnesses.
 
-C4's native synthetic block-state workloads used Lean 4.35.0 at STFspec
-revision `8cf7c9b55a4538c57c4c426deb3bbb433a680dcf`. Each group used two
-edited accounts and two read-only accounts over two transactions. The 84
-timed trials covered 16, 128 and 1,024 groups, two account traversal
-configurations and both clear settings. The first transaction ran before
-the clocks. Separate clocks measured the second transaction's staging,
-update and incorporation, BAL materialization for both transactions, and
-cleanup. The trials checked every retained storage write, the clear set,
-the emptied transaction storage writes, clears and order tables, and the
-complete ordered BAL wire against a list model.
+C4's out-of-tree native synthetic block-state workloads used Lean 4.35.0 at
+STFspec revision `8cf7c9b55a4538c57c4c426deb3bbb433a680dcf`. Each group used two
+edited accounts and two read-only accounts over two transactions. The 84 timed
+trials covered 16, 128 and 1,024 groups, two account traversal configurations
+and both clear settings. The first transaction ran before the clocks. Separate
+clocks measured the second transaction's staging, update and incorporation, BAL
+materialization for both transactions, and cleanup. The trials checked every
+retained storage write, the clear set, the emptied transaction storage writes,
+clears and order tables, and the complete ordered BAL wire against a list model.
 
 At 1,024 groups, the BAL had 4,096 addresses and encoded to 164,868 bytes
-without clears or 159,748 bytes with clears in each configuration.
-Across those four largest cases, median second-transaction incorporation
-took 29.74–36.09 ms and BAL materialization took 23.69–30.21 ms. The
-recorded process peak of 109,592 KiB includes setup and correctness
-checks. Full-block costs and asymmetric bulk-merge scaling still need
-measurements.
+without clears or 159,748 bytes with clears in each configuration. Across those
+four largest cases, median second-transaction incorporation took 29.74–36.09 ms
+and BAL materialization took 23.69–30.21 ms. The recorded process peak of
+109,592 KiB includes setup and correctness checks. Full-block costs and
+asymmetric bulk-merge scaling still need measurements. The repository does not
+commit these workloads.
 
 The component records distinguish source checks, analytical bounds and runtime measurements. A saved-root selection is O(1), while reclamation may traverse released objects. Benchmark methodology: no checksum inside the timed loop; include allocation, conversions and composition, and retain cleanup inside the measured workload. Report timings in the unit the workload was divided by (per frame versus per write), so that end-to-end workload averages are not mistaken for isolated operation costs.
 
