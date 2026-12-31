@@ -93,7 +93,7 @@ with the same content have no additional runtime tag in this model.
 | `utils/numeric.py::le_bytes_to_uint32_sequence` | 96 | `STFSpec.Base.leBytesToU32s` (internal) | only `ethash.py` uses it: unreachable; exclusion candidate |
 | `utils/numeric.py::le_uint32_sequence_to_bytes` | 122 | `STFSpec.Base.leU32sToBytes` (internal) | as above |
 | `utils/numeric.py::le_uint32_sequence_to_uint` | 155 | `STFSpec.Base.leU32sToNat` (internal) | as above |
-| `utils/numeric.py::taylor_exponential` | 177 | `STFSpec.Base.taylorExponential : Nat → Nat → (d : Nat) → 0 < d → Nat` | local totality and two zero-value laws supplied below; DISC-002 feasibility remains open |
+| `utils/numeric.py::taylor_exponential` | 177 | `STFSpec.Base.taylorExponential : Nat → Nat → (d : Nat) → 0 < d → Nat` | local totality and two zero-value laws supplied below; `taylorExponentialCapped` gives the exact capped observation of this reference in §7 |
 | `utils/byte.py::left_pad_zero_bytes` | 18 | `Bytes.leftPadZero` | no truncation |
 | `utils/byte.py::right_pad_zero_bytes` | 40 | `Bytes.rightPadZero` | memory reads |
 | `utils/hexadecimal.py::*` | 20–206 | `STFSpec.Base.Hex.*` (internal, test/constant only) | `has_hex_prefix`, `remove_hex_prefix`, `hex_to_bytes{,8,32,256}`, `hex_to_hash`, `hex_to_uint`, `hex_to_u8/u64/u256` |
@@ -350,12 +350,18 @@ and the remaining byte/conversion API open (§10).
 operation in namespace `STFSpec.Base`. It is one legible source-order reference
 loop with ordinary private totality/equation proofs; every helper remains private.
 Inputs and intermediates are unbounded naturals, matching the locked `Uint`
-domain. There is no fuel, threshold argument, price/configuration, hidden default,
-new error, factory, instance or dependency.
+domain. The reference takes the three arithmetic inputs and a local positive
+denominator proof.
 
 | Source at the pin | Lean declaration and public type | Domain / observation / effects / failures | Ordinary public laws | Regression evidence |
 |---|---|---|---|---|
 | `utils/numeric.py:177–216` | `taylorExponential (factor numerator denominator : Nat) (h : 0 < denominator) : Nat` | Every natural factor/numerator and positive denominator; initial `(i,a,out)=(1,factor*denominator,0)`, add positive `a`, then `a := a*numerator/(denominator*i)`, increment `i`, stop at zero and return `out/denominator`. Retain every floor; pure immutable inputs, no failure in this typed domain. Source denominator-zero exceptions are outside it | `taylorExponential_zero_factor`, `taylorExponential_zero_numerator`; totality is discharged by the private lexicographic descent in §7 | `TaylorExponentialGuards.lean`: 28 complete literal results; `TaylorExponentialCallerProofs.lean`: 11 ordinary public-only clients; interpreted/native/source full-frame comparison below |
+
+`STFSpec.Base.taylorExponentialCapped` adds a caller-supplied natural cap with the
+same arithmetic input domain. `taylorExponentialCapped_eq` gives precisely the
+minimum of that cap and the exact reference result. Its focused facade client
+checks the general equation, threshold equality, zero cases and a large numerator
+that reaches the cap.
 
 The zero-factor law returns 0 for arbitrary numerator and positive denominator.
 The zero-numerator law returns the complete arbitrary factor, independent of the
@@ -933,6 +939,12 @@ theorem taylorExponential_zero_factor (numerator denominator : Nat) (h : 0 < den
   taylorExponential 0 numerator denominator h = 0
 theorem taylorExponential_zero_numerator (factor denominator : Nat) (h : 0 < denominator) :
   taylorExponential factor 0 denominator h = factor
+def taylorExponentialCapped (factor numerator denominator cap : Nat)
+    (positive : 0 < denominator) : Nat
+theorem taylorExponentialCapped_eq (factor numerator denominator cap : Nat)
+    (positive : 0 < denominator) :
+    taylorExponentialCapped factor numerator denominator cap positive =
+      min cap (taylorExponential factor numerator denominator positive)
 def isPrime : Nat → Bool                            -- internal, unreachable
 def leBytesToU32s : ByteArray → Array U32           -- internal, unreachable
 def leU32sToBytes : Array U32 → ByteArray           -- internal, unreachable
@@ -1097,6 +1109,14 @@ prefix loop or fuel. The original iterated-floor recurrence is preserved; an
 unfloored factorial expression is not interchangeable. The measure is logical,
 not an executable budget or practical resource bound; DISC-002 remains open.
 
+**Capped Taylor law.** Once the partial sum reaches `cap * denominator`, its
+quotient and all later quotients are at least `cap`. The capped loop returns
+`cap` there. Below the threshold it takes the reference recurrence step or
+returns the final quotient if the term is zero. Induction on the same
+lexicographic measure gives `taylorExponentialCapped_eq` for all natural factors,
+numerators and caps at every positive denominator. The cap and operands are
+exact naturals throughout.
+
 **Fast path** [F]: if D1(b) moves to limbs, only this component's definitions and law proofs change. Replacement exercise 4 checks that downstream opcode proofs are unchanged.
 
 ### Informal correctness argument
@@ -1141,7 +1161,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](../REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
 - **Implicit-exception sites not all closed.** A static pass over the pinned EELS (X1) enumerates the EELS sites where a checked `U256`/`U64`/`Uint` operation or constructor can raise. Reachable, unrowed ones are O13 (CONTRACT §4): witnessed, the legacy-`v` `U64` chain-id overflow (`transactions.py:873`); argued reachable, balance overflow (`state_tracker.py:644,668`), and the parent-header `U64` blob-field overflows (`forks/amsterdam/vm/gas.py:916, 930`). EthVmInstructions §§3 and 7 supply the standalone BLOBBASEFEE conversion check. Its guest reachability remains separate. For the final addition at `forks/amsterdam/vm/gas.py:929`, see [EthBlock §2.12](EthBlock.md#212-failure-mapping). The EthBase-owned helper sites (`utils/numeric.py:204,208`, `forks/amsterdam/utils/address.py:39,60,63,93`, `utils/byte.py:37,59`) are still unresolved (neither shown reachable nor proved unreachable). Until a consumer's sites are closed, it can accidentally use wrapping or `Nat.sub` and diverge on untested inputs. The `ceil32` divisor/subtraction sites at `utils/numeric.py:61,65` are locally discharged for all `Uint`/`Nat` inputs by the source-reference equality in §3; the remaining sites stay open. This is the largest semantic risk in this module.
-- **`taylor_exponential` feasibility (DISC-002).** Ordinary positive-denominator totality, the two zero-value laws and bounded source/interpreted/native controls are supplied in §3/§7. The private logical lexicographic measure is not a runtime budget. The EELS loop has no bound on iterations beyond arithmetic decay, and DISC-002 measured about 2.7·(excess/11684671) iterations, extrapolating to about 4×10¹² for an adversarial parent with `excess ≈ 2^64`. Practical large-input cost/stack/cycle feasibility and actual consumer exception/reachability obligations remain open; mathematical totality and 28 finite results do not discharge them.
+- **`taylor_exponential` feasibility (DISC-002).** Ordinary positive-denominator totality, the two zero-value laws and bounded source/interpreted/native controls are supplied in §3/§7. The capped helper has the exact minimum law in §7. Consumer use of the cap and practical cost remain open. The private logical lexicographic measure is not a runtime budget. The EELS loop has no bound on iterations beyond arithmetic decay, and DISC-002 measured about 2.7·(excess/11684671) iterations, extrapolating to about 4×10¹² for an adversarial parent with `excess ≈ 2^64`. Practical large-input cost/stack/cycle feasibility and actual consumer exception/reachability obligations remain open; mathematical totality and 28 finite results do not discharge them.
 - **`exp` performance.** The implementation is mapped in §3; opcode-loop allocation, throughput and target-zkVM/native comparisons remain unmeasured (R4). Completing maximum-exponent guards does not establish the performance target.
 - **Observation-key support costs (Q84).** The §3 functional provider and private
   public-Std/facade clients supply no actual State carrier/tracker/lifecycle code;
