@@ -2091,12 +2091,12 @@ Capture baseline caller proof files before each exercise. Rebuild the same proof
 
 Each exercise uses small complete alternative implementations and ordinary equivalence proofs. `@[csimp]` is banned (D21); a faster implementation is adopted as a representation replacement proved against the same contract.
 
-An aligned-list Memory replacement preserved the ten public Memory laws and the
-zero-expansion identity used by `LocalCopy`. The configured Amsterdam exercise
-rebuilt and kernel-replayed 409 affected Lean modules. The 61 other tracked
-sources in that closure remained unchanged and match STFspec revision
-`5197c3668bcc80cbacd53754efae3ebaf86b607d` byte for byte. The list and packed
-builds matched all 67,685 complete 43-byte pinned fixture replies in both
+An out-of-tree aligned-list Memory replacement preserved the ten public Memory
+laws and the zero-expansion identity used by `LocalCopy`. The configured
+Amsterdam exercise rebuilt and kernel-replayed 409 affected Lean modules. The 61
+other tracked sources in that closure remained unchanged and match STFspec
+revision `5197c3668bcc80cbacd53754efae3ebaf86b607d` byte for byte. The list and
+packed builds matched all 67,685 complete 43-byte pinned fixture replies in both
 supplied witness replay orders. Each order covered 56,136 accepted replies,
 11,529 invalid replies and 20 sentinels.
 
@@ -2109,10 +2109,10 @@ normalizing package-qualified names in the first two files and removing a
 redundant direct import and initializer in the third. The rebuilt stock object
 hashes differ from the original build.
 
-The paired native benchmark expanded fresh memory, wrote 32 bytes, read them
-back and copied them at offset 16 with overlap. Five processes per size and
-representation each timed 128 workloads. All ran on one CPU sampled idle
-before the run. The timed loop replaced the prior retained result. Each
+The paired out-of-tree native benchmark expanded fresh memory, wrote 32 bytes,
+read them back and copied them at offset 16 with overlap. Five processes per
+size and representation each timed 128 workloads. All ran on one CPU sampled
+idle before the run. The timed loop replaced the prior retained result. Each
 process checked the full byte list of its final result after the clock.
 
 | Expanded bytes | Packed median (µs/workload) | List median (µs/workload) |
@@ -2122,8 +2122,10 @@ process checked the full byte list of its final result after the clock.
 | 65,536 | 247.763 | 1,142.579 |
 
 The timings cover the combined expansion and overlapping-copy workload. Exact
-allocated bytes, peak live space, general host resource bounds, whole-guest costs
-and production representation selection remain open.
+allocated bytes, peak live space, general host resource bounds, whole-guest
+costs and production representation selection remain open. The repository does
+not commit the list implementation, the three adjusted scripts, the reply
+comparison or the benchmark.
 
 A four-limb U256 replacement of the configured Amsterdam guest at STFspec
 revision `f3578a90bef0e94ffb11ac60eb397e2d034b4a71` matched the BitVec
