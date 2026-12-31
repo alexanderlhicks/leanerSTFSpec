@@ -2162,7 +2162,8 @@ private def projectWitnessReplayError (parent : Hash32) : SuppliedRootReplayFail
   | .implicitAccount (.accountWrite _ error) => trieReadError parent error
   | .explicitAccount reached => trieReadError parent reached.error
 
-/-- Replay the supplied implicit order and keep the reached read cache when projecting the result. -/
+/-- Replay the whole supplied-order root computation and project its first failure, keeping the
+reached read cache. -/
 private def replayRootWithError (ctx : ReadContext) (parent : Hash32) (diff : BlockDiff)
     (schedule : List Address) :
     StateM ProviderReadCache (Except WitnessError Hash32) := fun cache ↦
