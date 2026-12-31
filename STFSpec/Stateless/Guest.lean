@@ -315,14 +315,20 @@ private theorem guestStateRunBind {σ α β : Type} (head : StateM σ α) (next 
       let (reply, reached) := head.run start
       (next reply).run reached := rfl
 
+/-- Lift a concrete `Id` action into `StateM` without touching the state. -/
 private abbrev guestLiftId {σ α : Type} (action : Id α) : StateM σ α := pure (Id.run action)
 
+/-- The `Id` lift commutes with bind. -/
 private theorem guestLiftId_bind {σ α β : Type} (head : Id α) (next : α → Id β) :
-    guestLiftId (σ := σ) (head >>= next) = guestLiftId head >>= fun value ↦ guestLiftId (next value) := rfl
+    guestLiftId (σ := σ) (head >>= next) =
+      guestLiftId head >>= fun value ↦ guestLiftId (next value) := rfl
 
+/-- The lifted `Id` Keccak query is the `StateM` Keccak query. -/
 private theorem guestLiftId_keccak {σ : Type} (wire : ByteArray) :
-    guestLiftId (KeccakQuery.keccak (m := Id) wire) = KeccakQuery.keccak (m := StateM σ) wire := rfl
+    guestLiftId (KeccakQuery.keccak (m := Id) wire) =
+      KeccakQuery.keccak (m := StateM σ) wire := rfl
 
+/-- The lifted `Id` reference node build is the `StateM` reference node build. -/
 private theorem guestLiftId_nodeReference {σ : Type} (rows : List ByteArray) (db : NodeDB) :
     guestLiftId (NodeDB.buildReference (m := Id) rows db) =
       NodeDB.buildReference (m := StateM σ) rows db := by
@@ -331,13 +337,17 @@ private theorem guestLiftId_nodeReference {σ : Type} (rows : List ByteArray) (d
   | cons row rest ih =>
     simp only [NodeDB.buildReference_cons, guestLiftId_bind, guestLiftId_keccak, ih]
 
+/-- The lifted `Id` node build is the `StateM` node build. -/
 private theorem guestLiftId_nodeBuild {σ : Type} (rows : Array ByteArray) :
     guestLiftId (NodeDB.build (m := Id) rows) = NodeDB.build (m := StateM σ) rows := by
   simp only [NodeDB.build_eq_reference, guestLiftId_nodeReference]
 
-private theorem prepareWitness_nodes {σ : Type} (consts : HashConsts) (witness : ExecutionWitness)
-    (parent : ParentHeader) (start reached : σ) (prepared : PreparedWitness)
-    (seen : (prepareWitness (m := StateM σ) consts witness parent).run start = (prepared, reached)) :
+/-- Witness preparation in `StateM` retains the node table built at `Id`. -/
+private theorem prepareWitness_nodes {σ : Type} (consts : HashConsts)
+    (witness : ExecutionWitness) (parent : ParentHeader) (start reached : σ)
+    (prepared : PreparedWitness)
+    (seen : (prepareWitness (m := StateM σ) consts witness parent).run start =
+      (prepared, reached)) :
     prepared.nodes = NodeDB.build (m := Id) witness.state := by
   rw [prepareWitness_eq, ← guestLiftId_nodeBuild] at seen
   simp only [guestLiftId, pure_bind, guestStateRunBind] at seen
@@ -345,9 +355,12 @@ private theorem prepareWitness_nodes {σ : Type} (consts : HashConsts) (witness 
   rw [read] at seen
   exact (congrArg PreparedWitness.nodes (Prod.mk.inj seen).1).symm
 
-private theorem prepareWitnessContext_nodes {σ : Type} (chainId : U64) (witness : ExecutionWitness)
-    (start reached : σ) (ctx : ChainContext) (prepared : PreparedWitness)
-    (seen : (prepareWitnessContext (m := StateM σ) chainId witness).run start = (.ok (ctx, prepared), reached)) :
+/-- A successful witness context in `StateM` retains the node table built at `Id`. -/
+private theorem prepareWitnessContext_nodes {σ : Type} (chainId : U64)
+    (witness : ExecutionWitness) (start reached : σ) (ctx : ChainContext)
+    (prepared : PreparedWitness)
+    (seen : (prepareWitnessContext (m := StateM σ) chainId witness).run start =
+      (.ok (ctx, prepared), reached)) :
     prepared.nodes = NodeDB.build (m := Id) witness.state := by
   rw [prepareWitnessContext_eq, guestStateRunBind] at seen
   rcases checked : (validateHeaders (m := StateM σ) witness.headers).run start with
@@ -359,15 +372,18 @@ private theorem prepareWitnessContext_nodes {σ : Type} (chainId : U64) (witness
     cases (Prod.mk.inj seen).1
   · rcases pair with ⟨headers, hashes⟩
     rw [checked] at seen
-    change (prepareAfterHeaders (m := StateM σ) (.ok (headers, hashes)) chainId witness).run middle =
-      (.ok (ctx, prepared), reached) at seen
+    change
+      (prepareAfterHeaders (m := StateM σ) (.ok (headers, hashes)) chainId witness).run middle =
+        (.ok (ctx, prepared), reached) at seen
     cases selected : headers.back? with
     | none =>
       rw [prepareAfterHeaders_noParent headers hashes selected chainId witness] at seen
       cases (Prod.mk.inj seen).1
     | some parent =>
-      rw [prepareAfterHeaders_parent headers hashes parent selected chainId witness, guestStateRunBind] at seen
-      rcases constants : (HashConsts.query (m := StateM σ)).run middle with ⟨consts, afterConstants⟩
+      rw [prepareAfterHeaders_parent headers hashes parent selected chainId witness,
+        guestStateRunBind] at seen
+      rcases constants : (HashConsts.query (m := StateM σ)).run middle with
+        ⟨consts, afterConstants⟩
       rw [constants] at seen
       change ((prepareWitness consts witness parent >>= _) :
         StateM σ (Except StatelessError (ChainContext × PreparedWitness))).run afterConstants =
@@ -381,8 +397,9 @@ private theorem prepareWitnessContext_nodes {σ : Type} (chainId : U64) (witness
       exact prepareWitness_nodes consts witness parent afterConstants finish found successful
 
 /-- Successful preparation retains the concrete node table built from the admitted witness. -/
-private theorem prepareGuestInput_nodes {σ : Type} (wire : ByteArray) (ready : PreparedGuestInput)
-    (start reached : σ) (seen : (prepareGuestInput (m := StateM σ) wire).run start = (.ok ready, reached)) :
+private theorem prepareGuestInput_nodes {σ : Type} (wire : ByteArray)
+    (ready : PreparedGuestInput) (start reached : σ)
+    (seen : (prepareGuestInput (m := StateM σ) wire).run start = (.ok ready, reached)) :
     ∃ admitted : { input : StatelessInput // Ssz.Rootable NewPayloadRequest.instSszSchema.type
         (NewPayloadRequest.instSszSchema.toValue input.newPayloadRequest) },
       decodeAdmittedInput wire = .ok admitted ∧
@@ -395,7 +412,8 @@ private theorem prepareGuestInput_nodes {σ : Type} (wire : ByteArray) (ready : 
   | ok admitted =>
     rcases admitted with ⟨input, domain⟩
     rw [decoded, guestStateRunBind] at seen
-    rcases observed : (prepareWitnessContext (m := StateM σ) input.chainId input.witness).run start with
+    rcases observed :
+        (prepareWitnessContext (m := StateM σ) input.chainId input.witness).run start with
       ⟨problem | pair, finish⟩
     · rw [observed] at seen
       cases (Prod.mk.inj seen).1
@@ -404,11 +422,13 @@ private theorem prepareGuestInput_nodes {σ : Type} (wire : ByteArray) (ready : 
       have sameReady := Except.ok.inj (Prod.mk.inj seen).1
       rw [← sameReady]
       refine ⟨⟨input, domain⟩, rfl, ?_⟩
-      exact prepareWitnessContext_nodes input.chainId input.witness start finish ctx prepared observed
+      exact prepareWitnessContext_nodes input.chainId input.witness start finish ctx prepared
+        observed
 
 /-- The retained table has the authenticity property of the concrete node builder. -/
-private theorem prepareGuestInput_nodes_authentic {σ : Type} (wire : ByteArray) (ready : PreparedGuestInput)
-    (start reached : σ) (seen : (prepareGuestInput (m := StateM σ) wire).run start = (.ok ready, reached)) :
+private theorem prepareGuestInput_nodes_authentic {σ : Type} (wire : ByteArray)
+    (ready : PreparedGuestInput) (start reached : σ)
+    (seen : (prepareGuestInput (m := StateM σ) wire).run start = (.ok ready, reached)) :
     NodeDB.Authentic keccak256 ready.witness.nodes := by
   obtain ⟨admitted, _, exactTable⟩ := prepareGuestInput_nodes wire ready start reached seen
   rw [exactTable]

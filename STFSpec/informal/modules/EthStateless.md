@@ -2197,10 +2197,12 @@ an outcome as input, makes no queries and selects no validation phase.
   chain ID and exact `StatelessError`. Success retains the root, request, chain
   context and prepared witness.
 
-  With the concrete `Id` Keccak action lifted into `StateM`, a successful
-  preparation identifies the admitted input and the retained `witness.nodes`
-  table. The table equals `NodeDB.build` at `Id` on the admitted witness's
-  state array and satisfies EthCommit's `NodeDB.Authentic keccak256` law.
+  With the concrete `Id` Keccak action lifted into `StateM`,
+  `prepareGuestInput_nodes` identifies the admitted input and the retained
+  `witness.nodes` table of a successful preparation. The table equals
+  `NodeDB.build` at `Id` on the admitted witness's state array, and
+  `prepareGuestInput_nodes_authentic` gives EthCommit's
+  `NodeDB.Authentic keccak256` law for it.
 - [C] **L-checked-guest-through** (R1, R5, F14, supplied): the private
   `classifyGuestThrough_eq` gives the complete action. It binds
   `prepareGuestInput` once. A rejection returns the same classification without
