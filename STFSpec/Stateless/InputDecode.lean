@@ -7289,6 +7289,68 @@ decreasing_by
       try simp only [SszValue.list.sizeOf_spec]
       omega
 
+mutual
+  /-- All list element widths in the schema are variable or positive. -/
+  private def countWidths : SszType → Bool
+    | .list element _ | .progressiveList element =>
+      decide (element.fixedSize? ≠ some 0) && countWidths element
+    | .container fields | .progressiveContainer _ fields => countFields fields
+    | _ => true
+  private def countFields : List SszType → Bool
+    | [] => true
+    | field :: fields => countWidths field && countFields fields
+end
+
+private theorem countFields_all (fields : List SszType) :
+    countFields fields = true ↔ ∀ field ∈ fields, countWidths field = true := by
+  induction fields with
+  | nil => simp [countFields]
+  | cons field fields ih => simp [countFields, ih, Bool.and_eq_true]
+
+private theorem counts_of_widths (type : SszType) (value : SszValue)
+    (widths : countWidths type = true) (typed : SszValue.WellTyped type value) :
+    Ssz.CountRecoverable type value := by
+  cases type <;> cases value_eq : value <;>
+    (try rw [value_eq] at typed) <;>
+    rw [SszValue.wellTyped_iff] at typed <;> rw [Ssz.countRecoverable_iff] <;>
+    dsimp only at typed ⊢
+  all_goals try first | contradiction | exact True.intro
+  case list.list elem limit xs =>
+    simp only [countWidths, Bool.and_eq_true, decide_eq_true_eq] at widths
+    exact ⟨widths.1, fun x member ↦ counts_of_widths elem x widths.2 (typed.2 x member)⟩
+  case progressiveList.list elem xs =>
+    simp only [countWidths, Bool.and_eq_true, decide_eq_true_eq] at widths
+    exact ⟨widths.1, fun x member ↦ counts_of_widths elem x widths.2 (typed x member)⟩
+  case container.container fields xs =>
+    refine ⟨typed.1, ?_⟩
+    intro pair member
+    have width := (countFields_all fields).mp widths pair.1 (List.of_mem_zip member).1
+    exact counts_of_widths pair.1 pair.2 width (typed.2 pair member)
+  case progressiveContainer.container active fields xs =>
+    refine ⟨typed.1, ?_⟩
+    intro pair member
+    have width := (countFields_all fields).mp widths pair.1 (List.of_mem_zip member).1
+    exact counts_of_widths pair.1 pair.2 width (typed.2 pair member)
+termination_by sizeOf value
+decreasing_by
+  all_goals
+    simp_wf
+    rw [value_eq]
+    first
+    | have smaller := List.sizeOf_lt_of_mem (List.of_mem_zip member).2
+      try simp only [SszValue.container.sizeOf_spec]
+      omega
+    | have smaller := List.sizeOf_lt_of_mem member
+      try simp only [SszValue.list.sizeOf_spec]
+      omega
+
+/-- Every serializable value of the selected schema has recoverable list counts. -/
+private theorem statelessCounts (value : SszValue)
+    (supported : Ssz.Serializable schema.type value) :
+    Ssz.CountRecoverable schema.type value :=
+  counts_of_widths schema.type value (by decide)
+    (serializableWellTyped schema.type value supported)
+
 /-- A schema prefix, a generic decode of the body and a typed reconstruction of `input` give
 selected admission of `input`. -/
 private theorem selectedAdmitsOfGenericTypedAdapter (wire body : ByteArray) (raw : SszValue)
@@ -7301,6 +7363,18 @@ private theorem selectedAdmitsOfGenericTypedAdapter (wire body : ByteArray) (raw
   have exactValue := (StatelessInput.ssz_toValue_ofValue raw input ⟨typed, projected⟩).2
   rw [← exactValue] at decoded
   exact (selectedAdmitsIffGenericModel wire input).mpr ⟨body, tagged, decoded⟩
+
+/-- The selected decoder admits the typed reconstruction of an exactly encoded tagged body. -/
+private theorem canonicalRawProjectionAdmitted (wire body : ByteArray) (raw : SszValue)
+    (projected : StatelessInput)
+    (tagged : wire = schemaIdBytes ++ body)
+    (supported : Ssz.Serializable schema.type raw)
+    (encoding : Ssz.encode schema.type raw supported = body)
+    (selected : schema.ofValue? raw = some projected) :
+    deserializeStatelessInput wire = .ok projected := by
+  have decoded := (Ssz.decode_eq_ok_iff schema.type body raw).mpr
+    ⟨supported, statelessCounts raw supported, encoding⟩
+  exact selectedAdmitsOfGenericTypedAdapter wire body raw projected tagged decoded selected
 
 /-- The well-typed SSZ value of a stateless input satisfies the schema validity predicate. -/
 private theorem actualInputValid (input : StatelessInput)

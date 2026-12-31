@@ -2093,9 +2093,14 @@ an outcome as input, makes no queries and selects no validation phase.
   provides a `Serializable` proof for its value model of `x`, that model is
   `CountRecoverable`, and `b` equals `schemaIdBytes` followed by the exact
   `Ssz.encode` of that model. Both directions use the actual payload, request,
-  witness and input models. Count recovery holds for every value of this input
-  schema. The canonicality proof concerns the Lean model. Pinned source-class
-  and host correspondence remain separate under Q88.
+  witness and input models. `statelessCounts` supplies `CountRecoverable` for
+  every serializable value of this input schema. Each list in the schema has
+  variable-width or positive fixed-width elements. The private theorem
+  `canonicalRawProjectionAdmitted` gives the same selected decoder success
+  when the wire has the exact schema prefix and the exact encoding of a
+  serializable raw value, and the typed adapter reconstructs `x` from that
+  value. Pinned source-class and host correspondence remain separate under
+  Q88.
 - [C] **Witness row bounds.** If `deserializeStatelessInput b = .ok x`,
   `admitted_node_budget` gives a 1,024-byte bound for every member of
   `x.witness.state`. With `n = x.witness.state.size`, it gives
