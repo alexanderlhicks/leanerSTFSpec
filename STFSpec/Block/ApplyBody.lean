@@ -2084,6 +2084,23 @@ private def buildCertifiedTransactionEnvironment {m : Type → Type} [Monad m] [
     (fun context paid gasLimit price floor reservoir ↦
       ⟨(context, paid), ⟨gasLimit, price, floor, reservoir⟩⟩)
 
+/-- With concrete pure Keccak queries, environment construction leaves the outer state untouched. -/
+private theorem buildCertifiedTransactionEnvironment_pure {σ : Type}
+    [KeccakQuery (_root_.StateM σ)]
+    (concrete : ∀ input, KeccakQuery.keccak (m := _root_.StateM σ) input =
+      pure (Id.run (KeccakQuery.keccak (m := Id) input)))
+    (cfg : BlockConfig (_root_.StateM σ)) (tx : Transaction) (index effective : Nat)
+    (admitted : AcceptedIntrinsic cfg tx) (payer : Account) :
+    ∃ prepared, buildCertifiedTransactionEnvironment cfg tx index effective admitted payer =
+      pure prepared := by
+  simp only [buildCertifiedTransactionEnvironment, buildAdmittedTransactionEnvironmentWith]
+  split
+  · simp only [getTransactionHash, concrete, pure_bind]
+    exact ⟨_, rfl⟩
+  · rw [STFSpec.Codec.computeContractAddressQ_eq]
+    simp only [getTransactionHash, concrete, pure_bind]
+    exact ⟨_, rfl⟩
+
 /-- Erasure recovers the complete original construction, including the creation address
 query when creating and the transaction hash query. -/
 private theorem buildCertifiedTransactionEnvironment_erases {m : Type → Type}
@@ -2784,6 +2801,31 @@ private theorem fundAfterPayerChecks_erases {m : Type → Type} [Monad m] [Lawfu
   congr 1
   funext reply
   cases reply <;> simp only [map_pure, Except.map, packFundedTransaction]
+
+/-- Under concrete pure Keccak, a reached reread fixes the complete funding
+reply and final outer state obtained by resuming with that reread reply. -/
+private theorem fundAfterPayerChecks_of_reached_read {σ : Type}
+    [KeccakQuery (_root_.StateM σ)]
+    (concrete : ∀ input, KeccakQuery.keccak (m := _root_.StateM σ) input =
+      pure (Id.run (KeccakQuery.keccak (m := Id) input)))
+    (cfg : BlockConfig (_root_.StateM σ)) (env : BlockEnvironment) (index : Nat)
+    (tx : Transaction) (ready : BlobFeeReady cfg.gas tx)
+    (payer : PricedPayer cfg env index tx ready)
+    (read : _root_.StateM σ (Except StateError (DebitRead (_root_.StateM σ) payer.account.balance)))
+    (reply : Except StateError (DebitRead (_root_.StateM σ) payer.account.balance))
+    (start reached : σ) (observed : read.run start = (reply, reached)) :
+    (fundAfterPayerChecks cfg env index tx ready payer read).run start =
+      (fundAfterPayerChecks cfg env index tx ready payer (pure reply)).run reached := by
+  have runBind {α β : Type} (head : _root_.StateM σ α) (next : α → _root_.StateM σ β)
+      (state : σ) : (head >>= next).run state =
+        let (value, after) := head.run state
+        (next value).run after := rfl
+  obtain ⟨prepared, built⟩ := buildCertifiedTransactionEnvironment_pure concrete cfg tx index
+    payer.effective payer.admitted payer.account
+  have debit : (debitPricedPayer cfg env index tx ready payer read).run start =
+      (debitPricedPayer cfg env index tx ready payer (pure reply)).run reached := by
+    simp only [debitPricedPayer, runBind, observed] <;> rfl
+  simp only [fundAfterPayerChecks, built, pure_bind, runBind, debit]
 
 /-- Settlement premises supplied for the reached checked runner result. -/
 private structure ReachedRegisteredSettlement {m : Type → Type} (env : BlockEnvironment)
