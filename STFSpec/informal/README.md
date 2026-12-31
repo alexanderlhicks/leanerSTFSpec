@@ -86,7 +86,7 @@ sequenceDiagram
     loop system calls, then each transaction
         B->>S: check_transaction, sender recovery
         B->>R: process the message call with a TxState over the BlockState
-        loop frame loop (candidate fuel = Φ + 1, proof open)
+        loop frame loop (Amsterdam budget Φ + 1, B11)
             R->>I: step → next frame / halt / child request
             I->>S: reads/writes through overlay laws (reads recorded)
             R->>P: precompile address → table entry
@@ -117,7 +117,7 @@ Each step is owned by exactly one module; the arrows are the seams in §3.
 | S8 | `Log` / `BlockOutput` | `EthVmCore` → `EthBlock` | Log/LogRope in Core, BlockOutput in Block | **resolved by D27** (accepted 2026-09-28) |
 | S9 | Hash abstraction | `EthHash.KeccakQuery` → `EthCommit`, `EthStateWitness`, header chain | every hashing interface is parametric in `{m} [Monad m] [KeccakQuery m]` (`PreState m`, `StateM m`, `VmM m`, `BlockM m`, `PrecompileFn m`); public entry points at `Id`, whose instance is concrete keccak; constants via `HashConsts` | **adopted** (D5/B10; DECISIONS §3): every keccak, including ECRECOVER, the transfer topic and the constants; oracle coupling for `Models` at generic `m` still to be shown by the agreement prototype; constant acquisition and threading follow F20 |
 | S10 | Error → outcome | every module's error constructors → `EthStateless.classify` → CONTRACT O-rows | explicit constructors; no catch-all | **incomplete**: X1. The failure ledger (maintained outside this repository) exists; enumerated deterministic faults map to O13 with named constructors; on the guest path, transaction-decode failures are O6. Unresolved failure sites remain |
-| S11 | Fuel and termination | `EthVmRunner` → `EthStateless` checked runner | per-frame fuel Φ + 1 is a candidate; four guarantees are required to prove O11 unreachable | structural runner interface compiled in an interface prototype, conditional on leaves; fuel guarantees **unproved** (X6) |
+| S11 | Fuel and termination | `EthVmRunner` → `EthStateless` checked runner | B11 selects Φ + 1 per frame for configured Amsterdam. The checked runner retains a selectable policy | the structural runner interface compiled in the prototype. Production installation and the fuel guarantees remain open (X6) |
 | S12 | Envelope | `EthBase` → consumers' theorems | implementation-limit hypotheses for named theorems only (DECISIONS B6) | **owned by EthBase**; no field is justified yet, so no field or guest acceptance limit is fixed |
 
 ## 4. Cross-module correctness

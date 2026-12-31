@@ -1082,7 +1082,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   cap consistency, system-call separation, returned/state/floor derivation,
   validated unsigned refund/range reconstruction at the unchanged Runner Nat
   boundary, checked-failure precedence, fees/providers/conservation, compiled
-  resources, G1/G2–G7, the F11 producer proof, B11 and VM/guest/EEST/readiness
+  resources, G1/G2–G7, the F11 producer proof, B11 production integration and VM/guest/EEST/readiness
   remain open. No finite source observation supplies a universal theorem or
   these actual caller premises.
 
@@ -1133,7 +1133,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   standalone handler. Source ZERO coherence, the effect-order refinement,
   numeric-law composition, saved grants/config identity and reachability, child
   returned-potential bound, runner incorporation/settlement/step/loop, the F11
-  producer proof, B11/D5/S2, G2–G7, source/default/host agreement, resources,
+  producer proof, B11 production integration, D5, S2, G2–G7, source/default/host agreement, resources,
   security and guest/readiness remain open.
 
 - **Jump-destination analysis is supplied locally:** §3/§5/§7 own the abstract immutable packed map, existing two operations and three discharged ordinary lookup equations, with all-code/all-Nat private reference refinement. Public-only clients, the unchanged 32 handwritten controls and the dated external 940-case comparisons scoped in §3/§4 are local evidence. Code/map provenance, a future cache's authenticity/coherence, actual JUMP/JUMPI operands/gas/error ordering, typed source/host generalization, compiled allocation/sharing/ownership, random campaigns and measured asymptotic/resource costs remain open. This closes no C1–C4, G1–G7, whole VM/guest/EEST or readiness gate.
@@ -1562,7 +1562,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   output projection. Bind the concrete fetch and discharge its grant and
   held-frame premises, source agreement, oracle and resource obligations.
 
-- **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Actual propagation through callers, execution, budgets and guest projection remain unimplemented. End-to-end F11 and G2–G7 proofs remain open, including exhaustion unreachability.
+- **Checked carriers are supplied:** §3/§5/§7 own the minimal source-free error/result/transformer shapes and private complete facade clients. RunM/runVmChecked and their sole ordinary routing equation are supplied in §3/§5/§7. Caller propagation, checked execution wiring, B11 policy installation and guest projection remain open. End-to-end F11 and G2–G7 proofs remain open, including exhaustion unreachability.
 
 - **Q138 precompile adapter.** The local R-LOOP-3 action, lawful erasure
   and local F11 and returned-potential facts are supplied (§7). The private
@@ -1598,7 +1598,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   supplied-fetch scheduler uses the staged measure. Prove that a complete
   concrete parent iteration, including child execution and resume, decreases
   Φ. G2–G7 remain open for the composed runner and guest.
-- **Φ + 1 per frame is only a candidate.** It relies on "every continuing opcode costs ≥ 1 execution gas" and "a child returns ≤ the potential it was granted", neither proved; the stipend accounting (2300 returned through `restore_child_gas` on preflight failure, or inside `sub_call` to the child) is covered only by the inequality `transfer cost − stipend = 9000`.
+- **Configured frame progress.** For the B11 policy, the runner proof needs a
+  strict Φ decrease on each reached continuing iteration and the grant, return
+  and resume bounds for CALL and CREATE. G6 tracks their installation in the
+  configured Amsterdam entry.
 - **Top-level refund range.** The R-TOP-3 helper supplies the local
   check and existing conversion fault. The private selected projection
   transports the opening baseline bound. The ordinary continuation carries
