@@ -1560,8 +1560,9 @@ private theorem replayOrderedStorage_first_failure (ctx : ReadContext) (parent :
   simp only [StateT.run] at failed
   simp only [replayOrderedStorage, StateT.run, failed]
 
-private theorem readCachedAccount_keepsBinding (ctx : ReadContext) (parent : Hash32) (address key : Address)
-    (before : ProviderReadCache) (different : key ≠ address) :
+/-- A cached account read keeps the recorded storage root of every other address. -/
+private theorem readCachedAccount_keepsBinding (ctx : ReadContext) (parent : Hash32)
+    (address key : Address) (before : ProviderReadCache) (different : key ≠ address) :
     recordedStorageRoot ((readCachedAccount ctx parent address).run before).2 key =
       recordedStorageRoot before key := by
   change ((readAccount ctx parent address (ProviderReadCache.addresses before)).run
@@ -1573,8 +1574,11 @@ private theorem readCachedAccount_keepsBinding (ctx : ReadContext) (parent : Has
   exact finishAccount_keepsBinding (ReadContext.consts ctx)
     parent address key (ProviderReadCache.addresses before) path different
 
-private theorem chooseStorageReplayRoot_keepsBinding (ctx : ReadContext) (parent : Hash32) (address key : Address)
-    (cleared : Bool) (before : ProviderReadCache) (different : key ≠ address) :
+/-- Storage-root selection for one address keeps the recorded storage root of every other
+address. -/
+private theorem chooseStorageReplayRoot_keepsBinding (ctx : ReadContext) (parent : Hash32)
+    (address key : Address) (cleared : Bool) (before : ProviderReadCache)
+    (different : key ≠ address) :
     recordedStorageRoot ((chooseStorageReplayRoot ctx parent address cleared).run before).2 key =
       recordedStorageRoot before key := by
   cases cleared with
@@ -1589,11 +1593,15 @@ private theorem chooseStorageReplayRoot_keepsBinding (ctx : ReadContext) (parent
         rw [chooseStorageReplayRoot_cold ctx parent address before reached reply stored read]
         simpa only [read] using kept
 
-private theorem replayStoragePatch_keepsBinding (ctx : ReadContext) (parent : Hash32) (patch : OrderedStoragePatch)
-    (before : ProviderReadCache) (key : Address) (different : key ≠ OrderedStoragePatch.address patch) :
-    recordedStorageRoot ((replayStoragePatch ctx parent patch).run before).2 key = recordedStorageRoot before key := by
-  have kept := chooseStorageReplayRoot_keepsBinding ctx parent (OrderedStoragePatch.address patch) key
-    (OrderedStoragePatch.cleared patch) before different
+/-- Replaying one storage patch keeps the recorded storage root of every address other than
+the patched one. -/
+private theorem replayStoragePatch_keepsBinding (ctx : ReadContext) (parent : Hash32)
+    (patch : OrderedStoragePatch) (before : ProviderReadCache) (key : Address)
+    (different : key ≠ OrderedStoragePatch.address patch) :
+    recordedStorageRoot ((replayStoragePatch ctx parent patch).run before).2 key =
+      recordedStorageRoot before key := by
+  have kept := chooseStorageReplayRoot_keepsBinding ctx parent
+    (OrderedStoragePatch.address patch) key (OrderedStoragePatch.cleared patch) before different
   simp only [StateT.run, replayStoragePatch.eq_def]
   simp only [StateT.run] at kept
   generalize chooseStorageReplayRoot ctx parent (OrderedStoragePatch.address patch)
@@ -1605,15 +1613,19 @@ private theorem replayStoragePatch_keepsBinding (ctx : ReadContext) (parent : Ha
     dsimp only
     split <;> exact kept
 
-private theorem replayOrderedStorage_keepsUnlistedRecord (ctx : ReadContext) (parent : Hash32) (patches : List OrderedStoragePatch)
-    (roots : ComputedStorageRoots) (before : ProviderReadCache) (key : Address)
+/-- Replaying ordered storage patches keeps the recorded storage root of every address that
+no patch names. -/
+private theorem replayOrderedStorage_keepsUnlistedRecord (ctx : ReadContext) (parent : Hash32)
+    (patches : List OrderedStoragePatch) (roots : ComputedStorageRoots)
+    (before : ProviderReadCache) (key : Address)
     (unlisted : ∀ patch ∈ patches, key ≠ OrderedStoragePatch.address patch) :
     recordedStorageRoot ((replayOrderedStorage ctx parent patches roots).run before).2 key =
       recordedStorageRoot before key := by
   induction patches generalizing roots before with
   | nil => rfl
   | cons patch later ih =>
-    have kept := replayStoragePatch_keepsBinding ctx parent patch before key (unlisted patch List.mem_cons_self)
+    have kept := replayStoragePatch_keepsBinding ctx parent patch before key
+      (unlisted patch List.mem_cons_self)
     rw [replayOrderedStorage.eq_def]
     simp only [StateT.run]
     simp only [StateT.run] at kept
@@ -1625,6 +1637,7 @@ private theorem replayOrderedStorage_keepsUnlistedRecord (ctx : ReadContext) (pa
       exact (ih (roots.insert (OrderedStoragePatch.address patch) root) reached
         (fun next member ↦ unlisted next (List.mem_cons_of_mem _ member))).trans kept
 
+/-- An address without storage changes in the diff has no materialized storage patch. -/
 private theorem materializeStoragePatches_noPatchAt (diff : BlockDiff) (key : Address)
     (absent : diff.storageChanges[key]? = none) :
     ∀ patch ∈ materializeStoragePatches diff diff.storageAddressOrder, key ≠ patch.address := by
@@ -1644,8 +1657,9 @@ private theorem materializeStoragePatches_noPatchAt (diff : BlockDiff) (key : Ad
 /-- Root preparation preserves the recorded root for a key without a storage patch.
 The invariant holds for each reached failure as well as a successful prefix.
 EELS `src/ethereum/forks/amsterdam/witness_state.py:149–178`. -/
-private theorem replayBlockDiffPrefix_keepsUnpatchedRecord (ctx : ReadContext) (parent : Hash32) (diff : BlockDiff)
-    (before : ProviderReadCache) (key : Address) (absent : diff.storageChanges[key]? = none) :
+private theorem replayBlockDiffPrefix_keepsUnpatchedRecord (ctx : ReadContext) (parent : Hash32)
+    (diff : BlockDiff) (before : ProviderReadCache) (key : Address)
+    (absent : diff.storageChanges[key]? = none) :
     recordedStorageRoot ((replayBlockDiffPrefix ctx parent diff).run before).2 key =
       recordedStorageRoot before key := by
   have kept := replayOrderedStorage_keepsUnlistedRecord ctx parent
