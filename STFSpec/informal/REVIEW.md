@@ -2114,6 +2114,20 @@ commit. The probe counted requests and releases through the wrapped Lean and
 mimalloc symbols between the workload's clock calls. The remaining C1 workloads
 and aggregate costs still need measurement.
 
+C2's out-of-tree native node-table measurements paired the word-fold
+implementation from STFspec revision `c9d58678aebe01f5db115c30645d8c829cf7010c`
+with the previous byte-at-a-time implementation. That revision has the same code
+as the merged revision `55fff42168a121e06533101aa43fe971673474d4`. Both builds
+matched 896 authenticated fixture tables containing 15,812 node preimages and
+five duplicate controls. Each version ran 16 timed pairs with an ordered-map
+control in each workload. The prehashed timed samples covered 32 corpus passes
+each. Their median hash-table times were 5.007 s and 0.904 s, and small
+allocation counts fell from 21,565,121 to 2,627,905. The ordered-map control
+used 527,681 small allocations in both builds. The timed samples that included
+node hashing covered one corpus pass each. Their median times were 5.753 s and
+5.238 s, and the timing ranges overlapped. The allocation counts measure events
+for the sampled tables. The repository does not commit these measurements.
+
 C3's local LogRope measurements cover 102 native process receipts with all 22
 complete controls, full input-recipe equality, generated-C traversal loops and
 explicit final-owner cleanup (EthVmCore §4). Expanded occurrence counts include
@@ -2179,6 +2193,24 @@ batch of four. The independent conversion counter recorded medians of 170 and
 shared-root reclamation, exact allocated bytes and peak live space, general host
 resource bounds and whole-guest costs open. The repository does not commit these
 harnesses.
+
+C4's out-of-tree native synthetic block-state workloads used Lean 4.35.0 at
+STFspec revision `8cf7c9b55a4538c57c4c426deb3bbb433a680dcf`. Each group used two
+edited accounts and two read-only accounts over two transactions. The 84 timed
+trials covered 16, 128 and 1,024 groups, two account traversal configurations
+and both clear settings. The first transaction ran before the clocks. Separate
+clocks measured the second transaction's staging, update and incorporation, BAL
+materialization for both transactions, and cleanup. The trials checked every
+retained storage write, the clear set, the emptied transaction storage writes,
+clears and order tables, and the complete ordered BAL wire against a list model.
+
+At 1,024 groups, the BAL had 4,096 addresses and encoded to 164,868 bytes
+without clears or 159,748 bytes with clears in each configuration. Across those
+four largest cases, median second-transaction incorporation took 29.74–36.09 ms
+and BAL materialization took 23.69–30.21 ms. The recorded process peak of
+109,592 KiB includes setup and correctness checks. Full-block costs and
+asymmetric bulk-merge scaling still need measurements. The repository does not
+commit these workloads.
 
 The component records distinguish source checks, analytical bounds and runtime measurements. A saved-root selection is O(1), while reclamation may traverse released objects. Benchmark methodology: no checksum inside the timed loop; include allocation, conversions and composition, and retain cleanup inside the measured workload. Report timings in the unit the workload was divided by (per frame versus per write), so that end-to-end workload averages are not mistaken for isolated operation costs.
 
