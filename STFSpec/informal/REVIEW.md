@@ -2108,6 +2108,42 @@ rebuilt guest or the reply comparison.
 
 Each exercise uses small complete alternative implementations and ordinary equivalence proofs. `@[csimp]` is banned (D21); a faster implementation is adopted as a representation replacement proved against the same contract.
 
+An out-of-tree aligned-list Memory replacement preserved the ten public Memory
+laws and the zero-expansion identity used by `LocalCopy`. The configured
+Amsterdam exercise rebuilt and kernel-replayed 409 affected Lean modules. The 61
+other tracked sources in that closure remained unchanged and match STFspec
+revision `5197c3668bcc80cbacd53754efae3ebaf86b607d` byte for byte. The list and
+packed builds matched all 67,685 complete 43-byte pinned fixture replies in both
+supplied witness replay orders. Each order covered 56,136 accepted replies,
+11,529 invalid replies and 20 sentinels.
+
+Two out-of-tree proof scripts made the packed `ByteArray` extensionality step
+conditional. A third replaced a stale payer proof reference with the existing
+theorem. The payer dependency remains available through an existing transitive
+import. All three adjusted files replayed with identical source bytes under
+both representations. The stock generated C matched the original after
+normalizing package-qualified names in the first two files and removing a
+redundant direct import and initializer in the third. The rebuilt stock object
+hashes differ from the original build.
+
+The paired out-of-tree native benchmark expanded fresh memory, wrote 32 bytes,
+read them back and copied them at offset 16 with overlap. Five processes per
+size and representation each timed 128 workloads. All ran on one CPU sampled
+idle before the run. The timed loop replaced the prior retained result. Each
+process checked the full byte list of its final result after the clock.
+
+| Expanded bytes | Packed median (µs/workload) | List median (µs/workload) |
+|---:|---:|---:|
+| 64 | 0.590 | 3.381 |
+| 4,096 | 16.080 | 70.779 |
+| 65,536 | 247.763 | 1,142.579 |
+
+The timings cover the combined expansion and overlapping-copy workload. Exact
+allocated bytes, peak live space, general host resource bounds, whole-guest
+costs and production representation selection remain open. The repository does
+not commit the list implementation, the three adjusted scripts, the reply
+comparison or the benchmark.
+
 An out-of-tree four-limb U256 replacement of the configured Amsterdam guest at
 STFspec revision `f3578a90bef0e94ffb11ac60eb397e2d034b4a71` matched the BitVec
 build and the pinned fixture replies on all 67,685 records under each of the two
