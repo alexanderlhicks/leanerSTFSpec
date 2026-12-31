@@ -2379,8 +2379,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   parent and builds the context and witness databases with the acquired F20
   constants (§§3–4 and 7). The private byte entry calls this action after R3
   and returns the successful preparation with the admitted root and request.
-  The four-field `GuestLeaves` carrier, preparation hooks and private classifier
-  with a supplied provider constructor are implemented (§§4–5 and 7).
+  The four-field `GuestLeaves` carrier, preparation hooks and private
+  classifier that takes a provider constructor are supplied (§§4–5 and 7).
   Production witness provider installation, W3/W4 diagnostics through the
   guest and the configured payload action remain open.
 

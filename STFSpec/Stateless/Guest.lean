@@ -1153,8 +1153,10 @@ private def recordHeaders (wires : Array ByteArray) :
       prepared.witness.stateRoot == preparationHash 42
   | _ => false
 
-/-- Control provider: its code action records the call and identifies the reached parent root. -/
-private def hookProbeProvider (prepared : PreparedWitness) : PreState GuestPreparationHookProbe where
+/-- Control helper: a provider whose code action records the call and identifies the
+reached parent root. -/
+private def hookProbeProvider (prepared : PreparedWitness) :
+    PreState GuestPreparationHookProbe where
   getAccount? _ := pure (.ok none)
   getStorage _ _ := pure (.ok (U256.ofNat 0))
   getCode queried := do
@@ -1162,11 +1164,13 @@ private def hookProbeProvider (prepared : PreparedWitness) : PreState GuestPrepa
     pure (.ok (prepared.stateRoot.toBytes.toByteArray ++ queried.toBytes.toByteArray))
   stateRoot _ := pure (.ok prepared.stateRoot)
 
-/-- Control leaves: the payload verifies the supplied input and uses the reached provider. -/
+/-- Control helper: leaves whose payload verifies the supplied input and uses the reached
+provider. -/
 private def classifierHookLeaves (reply : CheckedResult StatelessError (BlockDiff × Block)) :
     GuestLeaves GuestPreparationHookProbe where
   decodeInput wire :=
-    if wire == ByteArray.mk #[0xA7] then decodeAdmittedInput (admittedInputWire secondPreparationWire)
+    if wire == ByteArray.mk #[0xA7] then
+      decodeAdmittedInput (admittedInputWire secondPreparationWire)
     else .error .missingSchemaId
   requestRoot _ _ := preparationHash 83
   validateHeaders := recordHeaders
@@ -1183,7 +1187,8 @@ private def classifierHookLeaves (reply : CheckedResult StatelessError (BlockDif
     modify (#[ByteArray.mk #[if correct then 0xA9 else 0xAA]] :: ·)
     pure reply
 
-/-- Control trace: header hook, F20 queries and database queries, then provider and payload. -/
+/-- Control helper: the expected trace of the header hook, F20 queries and database queries,
+then the provider and payload. -/
 private def classifierHookTrace : List (Array ByteArray) :=
   [#[firstPreparationWire, secondPreparationWire]] ++
   (preparationConstants ++ preparationWitness.state.toList ++ preparationWitness.codes.toList).map
