@@ -2135,9 +2135,20 @@ occurrences for siblings. The retained slot-tree constructors occupied
 Separate allocation probes for the same two largest cases recorded nested
 construction requests of 3,626,816 small-object bytes and 159,776 general-object
 bytes, and sibling construction requests of 3,812,272 and 192,544 bytes. The two
-allocator entry points report requested bytes. The current benchmark still owes
-peak live space including keys, payloads and runtime metadata, and whole-guest
-costs. The repository does not commit this benchmark or its probes.
+allocator entry points report requested bytes. The repository does not commit
+this benchmark or its probes.
+
+An out-of-tree phased allocation probe reran each of the 16 shapes twice. All 32
+runs matched the independent list model and the archived allocation counters. At
+1,024 iterations and 128 initial slots per account, the construction peak of
+tracked live requested bytes was 2,713,920 bytes above its start for nested
+snapshots and 1,339,336 bytes above its start for siblings. The later restore
+and release phase freed objects allocated during construction that accounted for
+2,704,488 requested bytes in nested snapshots and 1,329,864 in siblings. The
+probe tracked requests and matching releases across the wrapped Lean and
+mimalloc entry points. Process-wide peak heap use, including unobserved
+allocations and allocator metadata, and whole-guest costs remain open. The
+repository does not commit this probe.
 
 C2's out-of-tree native node-table measurements paired the word-fold
 implementation from STFspec revision `c9d58678aebe01f5db115c30645d8c829cf7010c`
