@@ -562,6 +562,11 @@ The historical storage baseline repeats work that the source shares by root
   later writes or committing a root. After all setters succeed, commit
   the resulting trie with the supplied empty root. The concrete `Id`
   action returns both read tables unchanged on success and failure.
+- [C] **Supplied replay memo soundness (F6, W6).** `replaySuppliedRoot_sound`
+  keeps both read tables sound at the original parent on success and failure.
+  Preparation and each reached implicit rewrite preserve soundness.
+  Finalization leaves the reached tables unchanged. The law takes the
+  supplied schedule and an initially sound memo.
 - [C] **Private W3 and W4 read laws.** `readAccount_run` finishes the result
   of `readTriePath` with the complete reached trie memo. The address table
   gains an entry only on account success or authenticated absence.
