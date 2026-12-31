@@ -2084,7 +2084,8 @@ private def buildCertifiedTransactionEnvironment {m : Type → Type} [Monad m] [
     (fun context paid gasLimit price floor reservoir ↦
       ⟨(context, paid), ⟨gasLimit, price, floor, reservoir⟩⟩)
 
-/-- With concrete pure Keccak queries, environment construction leaves the outer state untouched. -/
+/-- With concrete pure Keccak queries, environment construction leaves the outer state
+untouched. -/
 private theorem buildCertifiedTransactionEnvironment_pure {σ : Type}
     [KeccakQuery (_root_.StateM σ)]
     (concrete : ∀ input, KeccakQuery.keccak (m := _root_.StateM σ) input =
@@ -2811,7 +2812,8 @@ private theorem fundAfterPayerChecks_of_reached_read {σ : Type}
     (cfg : BlockConfig (_root_.StateM σ)) (env : BlockEnvironment) (index : Nat)
     (tx : Transaction) (ready : BlobFeeReady cfg.gas tx)
     (payer : PricedPayer cfg env index tx ready)
-    (read : _root_.StateM σ (Except StateError (DebitRead (_root_.StateM σ) payer.account.balance)))
+    (read :
+      _root_.StateM σ (Except StateError (DebitRead (_root_.StateM σ) payer.account.balance)))
     (reply : Except StateError (DebitRead (_root_.StateM σ) payer.account.balance))
     (start reached : σ) (observed : read.run start = (reply, reached)) :
     (fundAfterPayerChecks cfg env index tx ready payer read).run start =

@@ -3666,8 +3666,9 @@ interpretation of host limits. EELS
   proves that environment construction leaves the outer state untouched.
   Given the actual certified reread result and reached state,
   `fundAfterPayerChecks_of_reached_read` equates the complete funding reply
-  and final state with funding from that state using the same reread reply.
-  EELS `src/ethereum/forks/amsterdam/fork.py:577–624,947–962` at `59c1473d`. [R][T]
+  and final state with funding from that state using the same reread
+  reply. EELS `src/ethereum/forks/amsterdam/fork.py:577–624,947–962` at
+  `59c1473d`. [R][T]
 - **Checked execution and settlement handoff.** The private indexed adapter
   gives the supplied preparation worker the registered transaction and its
   chain-ID admission equation. Preparation failure stops before execution.
