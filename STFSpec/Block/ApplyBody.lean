@@ -2196,6 +2196,40 @@ private def checkAdmittedTransaction {m : Type → Type} [Monad m] [KeccakQuery 
       buildAdmittedTransactionEnvironment cfg tx index effective admitted payer
     pure (.ok (environment, paid, reached))
 
+/-- At fixed admission inputs, equality of all three capacity counters preserves
+the complete action, including the reached error or environment and tracker. -/
+private theorem checkAdmittedTransaction_eq_of_capacity {m : Type → Type} [Monad m] [KeccakQuery m]
+    (cfg : BlockConfig m) (blobMaximum : U64) (env : BlockEnvironment) (left right : BlockOutput)
+    (tx : Transaction) (index : Nat) (block : BlockState m)
+    (chain : admitTransactionChainId env.chainId index tx = .ok ())
+    (recover : (candidate : Transaction) →
+      admitTransactionChainId env.chainId index candidate = .ok () → m (Except BlockError Address))
+    (width : BlobRequestFits cfg tx)
+    (leftExecution : left.blockGasUsed ≤ env.blockGasLimit)
+    (leftState : left.blockStateGasUsed ≤ env.blockGasLimit)
+    (leftBlob : left.blobGasUsed.toNat ≤ blobMaximum.toNat)
+    (rightExecution : right.blockGasUsed ≤ env.blockGasLimit)
+    (rightState : right.blockStateGasUsed ≤ env.blockGasLimit)
+    (rightBlob : right.blobGasUsed.toNat ≤ blobMaximum.toNat)
+    (ready : BlobFeeReady cfg.gas tx)
+    (same : currentBlockGas left = currentBlockGas right) :
+    checkAdmittedTransaction cfg blobMaximum env left tx index block chain recover
+      width leftExecution leftState leftBlob ready =
+    checkAdmittedTransaction cfg blobMaximum env right tx index block chain recover
+      width rightExecution rightState rightBlob ready := by
+  have execution := congrArg BlockGasCounters.blockGasUsed same
+  have state := congrArg BlockGasCounters.blockStateGasUsed same
+  have blob := congrArg BlockGasCounters.blobGasUsed same
+  cases left with
+  | mk leftGas leftStateGas _ _ _ _ _ leftBlobGas _ _ =>
+    cases right with
+    | mk rightGas rightStateGas _ _ _ _ _ rightBlobGas _ _ =>
+      change leftGas = rightGas at execution
+      change leftStateGas = rightStateGas at state
+      change leftBlobGas = rightBlobGas at blob
+      subst rightGas rightStateGas rightBlobGas
+      rfl
+
 /-- Recover the admitted sender for the receipt-indexed continuation.
 EELS `src/ethereum/forks/amsterdam/fork.py:538–546` at the pin. -/
 private def checkRegisteredTransaction {m : Type → Type} [Monad m] [KeccakQuery m]

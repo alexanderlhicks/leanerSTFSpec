@@ -3659,6 +3659,11 @@ interpretation of host limits. EELS
   `checkRegisteredTransaction` selects `recoverAdmittedSender` with the
   registered ordinal and preserves the tracker from the admitted reads. EELS
   `src/ethereum/forks/amsterdam/fork.py:571–624` at `59c1473d`. [R][T]
+  For fixed remaining inputs and valid local bounds,
+  `checkAdmittedTransaction_eq_of_capacity` gives equality of the complete
+  action when the execution, state and blob gas counters are equal.
+  The law covers the reached rejection or the exact environment, paid
+  set and tracker returned before the debit.
 - **Upfront payer debit.** `prepareRegisteredDebitId` selects the exact
   registered counters and the admitted payer. The Id reread preserves the
   reached account and tracker. The pricing certificate and equality of the
