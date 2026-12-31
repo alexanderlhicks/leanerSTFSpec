@@ -2267,7 +2267,10 @@ an outcome as input, makes no queries and selects no validation phase.
   coupling remains D5/X7.
 - [R] **L-backend-generic**: `executeNewPayloadRequest` uses `pre` only through the `PreState m` operations (it forwards the same `consts` to `executeBlock` after ordered payload checks). This is what `EthSecurity` needs to move from the witness backend to the full-state backend.
 - **L-hint-equivalence:** retired for this input under CONTRACT §2/O5 and P1. Backend-generic agreement and sender-recovery correctness remain separate obligations.
-- [S] consumed by `EthSecurity`: the three §7 CONTRACT obligations. Nothing here is stated under a collision assumption.
+- [S] consumed by `EthSecurity`: the three §7 CONTRACT obligations. Nothing here is stated under a collision assumption. For the concrete Keccak interpretation,
+  `guestLiftId_prepareGuestInput` preserves the entire reply and leaves the
+  outer state untouched. `runGuestCheckedThrough_id_prepare` lifts that
+  reply into the same classifier before the supplied payload action.
 
 ### Private R7 assembly
 
