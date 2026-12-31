@@ -193,6 +193,7 @@ private def trieReadError (requestedRoot : Hash32) : TrieError → WitnessError
 /-- The result of one account read: a witness error or the optional account. -/
 private abbrev AccountRead := Except WitnessError (Option Account)
 
+/-- An account read result paired with the decoded storage root of a present account. -/
 private abbrev AccountReadWithRoot := Except WitnessError (Option (Account × Hash32))
 
 /-- Finish the reached account path and return a present account with its decoded storage root.
@@ -207,7 +208,8 @@ private def finishAccountReadWithRoot (consts : HashConsts) (parent : Hash32)
   | .ok (.ok (some leaf)) =>
     match decodeAccountLeaf consts leaf with
     | .error problem => (.error problem, roots)
-    | .ok (account, storageRoot) => (.ok (some (account, storageRoot)), roots.insert address storageRoot)
+    | .ok (account, storageRoot) =>
+      (.ok (some (account, storageRoot)), roots.insert address storageRoot)
 
 /-- Finish the account read for the existing account provider field. -/
 private def finishAccountRead (consts : HashConsts) (parent : Hash32) (address : Address)
@@ -215,14 +217,18 @@ private def finishAccountRead (consts : HashConsts) (parent : Hash32) (address :
   let (observed, reached) := finishAccountReadWithRoot consts parent address roots path
   (observed.map (Option.map Prod.fst), reached)
 
-private def accountReadStorageRoot (consts : HashConsts) (observed : Option (Account × Hash32)) : Hash32 :=
+/-- The storage root of a returned account, or the empty trie root on absence. -/
+private def accountReadStorageRoot (consts : HashConsts) (observed : Option (Account × Hash32)) :
+    Hash32 :=
   (observed.map Prod.snd).getD consts.emptyTrieRoot
 
+/-- The returned storage root agrees with the root recorded in the reached table. -/
 private theorem finishAccount_readStorageRoot (consts : HashConsts) (parent : Hash32)
     (address : Address) (roots : AddressRoots) (path : ReadPathResult) :
     let (observed, reached) := finishAccountReadWithRoot consts parent address roots path
     observed.map (accountReadStorageRoot consts) =
-      (observed.map (Option.map Prod.fst)).map (fun _ ↦ reached[address]?.getD consts.emptyTrieRoot) := by
+      (observed.map (Option.map Prod.fst)).map
+        (fun _ ↦ reached[address]?.getD consts.emptyTrieRoot) := by
   rcases path with fault | (fault | (_ | leaf))
   · rfl
   · rfl
@@ -341,10 +347,12 @@ private def readCachedAccountWithRoot (ctx : ReadContext) (parent : Hash32) (add
   let (observed, roots) := finishAccountReadWithRoot ctx.consts parent address cache.addresses path
   (observed, ⟨roots, tries⟩)
 
+/-- Dropping the root gives the existing account read and both reached tables. -/
 private theorem readCachedAccountWithRoot_projects (ctx : ReadContext) (parent : Hash32)
     (address : Address) (cache : ProviderReadCache) :
     let enriched := (readCachedAccountWithRoot ctx parent address).run cache
-    (enriched.1.map (Option.map Prod.fst), enriched.2) = (readCachedAccount ctx parent address).run cache := by
+    (enriched.1.map (Option.map Prod.fst), enriched.2) =
+      (readCachedAccount ctx parent address).run cache := by
   dsimp only
   unfold readCachedAccountWithRoot readCachedAccount
   simp only [StateT.run]
@@ -356,6 +364,7 @@ private theorem readCachedAccountWithRoot_projects (ctx : ReadContext) (parent :
   cases finished : finishAccountReadWithRoot ctx.consts parent address cache.addresses path with
   | mk observed roots => simp only [finishAccountRead, finished]
 
+/-- The returned root equals the root that the existing read records, with the same tables. -/
 private theorem readCachedAccountWithRoot_selectedRoot (ctx : ReadContext) (parent : Hash32)
     (address : Address) (cache : ProviderReadCache) :
     let enriched := (readCachedAccountWithRoot ctx parent address).run cache
