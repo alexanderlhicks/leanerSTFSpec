@@ -2082,6 +2082,23 @@ Use exact serialized regression inputs, not only random seeds. External oracles 
 
 Capture baseline caller proof files before each exercise. Rebuild the same proof scripts after changing the component; retain the diff showing where definitions, contracts and proof scripts changed.
 
+The out-of-tree R2 lookup exercise at STFspec revision
+`5197c3668bcc80cbacd53754efae3ebaf86b607d` routed trie lookup through its
+copying reference, the committed private `reference` with `lookup_reference` in
+`STFSpec/Commit/Lookup.lean`. An ordinary equality identifies the complete reply
+and reached memo with the packed-offset lookup. Under a sound initial memo, the
+replacement preserves the fresh-provider lookup result and reached memo
+soundness. The unchanged arithmetic, SLOAD, SSTORE, lookup-model and eager
+decoder guard modules replayed with the copying lookup.
+
+The linked native guest rebuilt 194 affected modules, kernel-replayed each of
+them and reused 515 unchanged objects. It matched all 67,685 complete 43-byte
+pinned fixture replies in each supplied ascending and descending witness replay
+order. These observations cover the copying-lookup replacement. The general
+state agreement and progress obligations remain in REVIEW §7. The repository
+does not commit the copying-lookup route, its equality and soundness proofs, the
+rebuilt guest or the reply comparison.
+
 | Exercise | Permitted changes | Evidence |
 |---|---|---|
 | R1: memory | Memory implementation and proofs of its public laws | Memory-opcode caller proof scripts unchanged; composed execution agrees; expansion/copy benchmarks |
@@ -2089,7 +2106,88 @@ Capture baseline caller proof files before each exercise. Rebuild the same proof
 | R3: gas-rule patch | Gas policy, affected instruction semantics/contracts and their proofs | Unrelated component/caller files unchanged; generic progress hypotheses either still discharged or explicitly revised. The patched schedule is an experiment, not a change to the pinned fork |
 | R4: U256 representation | Word implementation and proofs of observer/operation laws | Opcode caller proof scripts unchanged; no stored-field or BitVec-instance dependency; opcode-loop benchmarks include conversions and allocation |
 
+The out-of-tree R3 experiment at STFspec revision
+`f3578a90bef0e94ffb11ac60eb397e2d034b4a71` raised the configured Amsterdam ADD
+price from three to four. This was the only source difference between the two
+682-module source graphs used for the proof comparison. Both graphs include five
+out-of-tree proof and guard adaptations. These use the selected tariff in the
+positivity proof and exact-charge controls and remove two unused equations for
+synthetic fixed-price contexts. The 184 modules rebuilt in both proof closures
+produced identical OLean bytes. The arithmetic, configuration and gas-cost
+caller proofs replayed from unchanged source under each price.
+
+The wire comparison used the archived stock executable and the repriced
+executable. The stock executable used the original pinned sources. The repriced
+executable included the tariff change and the five adaptations, rebuilt and
+kernel-replayed 248 modules, and linked 434 unchanged objects. Each executable
+matched all 24 complete 43-byte fixture replies across ascending and descending
+witness replay orders. Ten cases accepted at the pinned price returned rejection
+bytes at the experimental price. The repriced EELS trace placed the first
+rejection at the gas-used check in three cases and at the state-root check in
+seven. The complete ADD and SUB frame comparisons matched EELS on all 12 frames
+per price, including every gas-meter field. The repository does not commit the
+repriced source, the five adaptations, either executable, the reply comparison
+or the EELS frame traces.
+
 Each exercise uses small complete alternative implementations and ordinary equivalence proofs. `@[csimp]` is banned (D21); a faster implementation is adopted as a representation replacement proved against the same contract.
+
+An out-of-tree aligned-list Memory replacement preserved the ten public Memory
+laws and the zero-expansion identity used by `LocalCopy`. The configured
+Amsterdam exercise rebuilt and kernel-replayed 409 affected Lean modules. The 61
+other tracked sources in that closure remained unchanged and match STFspec
+revision `5197c3668bcc80cbacd53754efae3ebaf86b607d` byte for byte. The list and
+packed builds matched all 67,685 complete 43-byte pinned fixture replies in both
+supplied witness replay orders. Each order covered 56,136 accepted replies,
+11,529 invalid replies and 20 sentinels.
+
+Two out-of-tree proof scripts made the packed `ByteArray` extensionality step
+conditional. A third replaced a stale payer proof reference with the existing
+theorem. The payer dependency remains available through an existing transitive
+import. All three adjusted files replayed with identical source bytes under
+both representations. The stock generated C matched the original after
+normalizing package-qualified names in the first two files and removing a
+redundant direct import and initializer in the third. The rebuilt stock object
+hashes differ from the original build.
+
+The paired out-of-tree native benchmark expanded fresh memory, wrote 32 bytes,
+read them back and copied them at offset 16 with overlap. Five processes per
+size and representation each timed 128 workloads. All ran on one CPU sampled
+idle before the run. The timed loop replaced the prior retained result. Each
+process checked the full byte list of its final result after the clock.
+
+| Expanded bytes | Packed median (µs/workload) | List median (µs/workload) |
+|---:|---:|---:|
+| 64 | 0.590 | 3.381 |
+| 4,096 | 16.080 | 70.779 |
+| 65,536 | 247.763 | 1,142.579 |
+
+The timings cover the combined expansion and overlapping-copy workload. Exact
+allocated bytes, peak live space, general host resource bounds, whole-guest
+costs and production representation selection remain open. The repository does
+not commit the list implementation, the three adjusted scripts, the reply
+comparison or the benchmark.
+
+An out-of-tree four-limb U256 replacement of the configured Amsterdam guest at
+STFspec revision `f3578a90bef0e94ffb11ac60eb397e2d034b4a71` matched the BitVec
+build and the pinned fixture replies on all 67,685 records under each of the two
+supplied witness replay schedules. The comparison checked each complete 43-byte
+reply. The alternate rebuilt and replayed 597 affected modules. It retained the
+tracked opcode caller sources. Two out-of-tree proof scripts needed updates, one
+to supply existing arguments explicitly and one to raise the local elaboration
+allowance. Each adjusted proof then replayed with identical source bytes under
+both representations. The full alternate build used the adjusted files. In the
+stock binding, the adjusted files regenerated the exact native objects linked by
+the full stock build with the original versions.
+
+The native ADD loop at that revision measured 4,096 and 65,536 reached
+instructions, including a word conversion and stack push for each iteration.
+Both builds matched the checked frame and world observations. At 65,536
+instructions, the median of three uninstrumented runs was 159.37 ms for BitVec
+and 203.33 ms for four limbs. Separate allocation probes requested 41,419,121
+bytes and 42,468,121 bytes, respectively. These are single-workload
+measurements. The experiment leaves the production representation decision open.
+The repository does not commit the four-limb implementation, the adjusted proof
+scripts, the reply comparison or the ADD-loop and allocation probes.
 
 ### 7.5 Composed cost checks
 
@@ -2114,12 +2212,163 @@ commit. The probe counted requests and releases through the wrapped Lean and
 mimalloc symbols between the workload's clock calls. The remaining C1 workloads
 and aggregate costs still need measurement.
 
-C3's supplied local LogRope component evidence is scoped by EthVmCore §4: 102
-retained native process receipts, all 22 complete controls and measured full input-recipe equality,
-explicit final-owner cleanup, actual generated-C loops and metric distributions.
-Expanded occurrence counts include repeated shared empty/A-B subtrees; physical
-cleanup follows actual ownership. This supplies bounded component evidence, not
-universal host-stack/heap bounds or actual frame-incorporation cost coverage.
+C1's out-of-tree native State snapshot benchmark at STFspec revision
+`f3578a90bef0e94ffb11ac60eb397e2d034b4a71` used two accounts with 16 or 128
+initial slots each. It measured nested snapshots and repeated siblings from one
+parent at 1, 32, 256 and 1,024 iterations. Each workload repeated slot writes.
+Both families included storage clears in the cases with at least 32 iterations.
+The sibling workload restored the parent after every child and retained the
+child snapshot on the designated success iterations. All 80 runs matched an
+independent list model for each retained version and the persistent read
+observations. The checks ran outside the timed phases.
+
+At 1,024 iterations and 128 initial slots, median construction took
+8.032 ms for nested snapshots and 21.992 ms for siblings. Median restore
+and release took 1.755 ms and 0.798 ms. Separate physical-node probes
+counted 16,125 distinct slot-tree nodes among 657,657 retained slot
+occurrences for nested snapshots, and 9,688 nodes among 153,941
+occurrences for siblings. The retained slot-tree constructors occupied
+774,000 and 465,024 bytes. These counts cover the retained slot trees.
+
+Separate allocation probes for the same two largest cases recorded nested
+construction requests of 3,626,816 small-object bytes and 159,776 general-object
+bytes, and sibling construction requests of 3,812,272 and 192,544 bytes. The two
+allocator entry points report requested bytes. The repository does not commit
+this benchmark or its probes.
+
+An out-of-tree phased allocation probe reran each of the 16 shapes twice. All 32
+runs matched the independent list model and the archived allocation counters. At
+1,024 iterations and 128 initial slots per account, the construction peak of
+tracked live requested bytes was 2,713,920 bytes above its start for nested
+snapshots and 1,339,336 bytes above its start for siblings. The later restore
+and release phase freed objects allocated during construction that accounted for
+2,704,488 requested bytes in nested snapshots and 1,329,864 in siblings. The
+probe tracked requests and matching releases across the wrapped Lean and
+mimalloc entry points. Process-wide peak heap use, including unobserved
+allocations and allocator metadata, and whole-guest costs remain open. The
+repository does not commit this probe.
+
+C2's out-of-tree native node-table measurements paired the word-fold
+implementation from STFspec revision `c9d58678aebe01f5db115c30645d8c829cf7010c`
+with the previous byte-at-a-time implementation. That revision has the same code
+as the merged revision `55fff42168a121e06533101aa43fe971673474d4`. Both builds
+matched 896 authenticated fixture tables containing 15,812 node preimages and
+five duplicate controls. Each version ran 16 timed pairs with an ordered-map
+control in each workload. The prehashed timed samples covered 32 corpus passes
+each. Their median hash-table times were 5.007 s and 0.904 s, and small
+allocation counts fell from 21,565,121 to 2,627,905. The ordered-map control
+used 527,681 small allocations in both builds. The timed samples that included
+node hashing covered one corpus pass each. Their median times were 5.753 s and
+5.238 s, and the timing ranges overlapped. The allocation counts measure events
+for the sampled tables. The repository does not commit these measurements.
+
+C3's local LogRope measurements cover 102 native process receipts with all 22
+complete controls, full input-recipe equality, generated-C traversal loops and
+explicit final-owner cleanup (EthVmCore §4). Expanded occurrence counts include
+repeated shared subtrees. Physical cleanup follows actual ownership.
+
+Out-of-tree C3 measurements used native Lean 4.35.0 on the published
+`5197c3668bcc80cbacd53754efae3ebaf86b607d` snapshot. The prepared-frame controls
+followed 324 reached CALLs across three synthetic workloads. They mixed children
+that succeed or revert, both with logs and with empty log ropes. The pinned EELS
+observations and stock Lean controls check the complete ordered log values,
+including every address, topic and data byte, and the complete parent frame
+fields, output and termination.
+
+The stock runner passed 120 timed parent checks and 15 warmup checks. The table
+gives medians over five one-CPU processes per workload, each with a batch of
+eight frames. The frame clock covers prepared-frame execution and result storage,
+including child incorporation and disposal. Separate clocks cover the first
+flatten and the clear of the last retained rope owner after releasing the
+temporary flattened output. Exact field and log comparisons are outside the
+clocks.
+
+| Reached CALLs per frame | Retained logs | Expanded nodes | Frame action (ms/batch) | First flatten (µs/batch) | Last rope owner clear (µs/batch) |
+|---:|---:|---:|---:|---:|---:|
+| 4 | 19 | 43 | 1.339 | 8.209 | 6.476 |
+| 64 | 274 | 613 | 23.007 | 269.410 | 89.286 |
+| 256 | 1,090 | 2,437 | 91.838 | 1,267.508 | 854.574 |
+
+Median first-flatten counts were 338, 4,658 and 18,482 small allocations per
+batch. The counter measures allocation events. The largest workload's frame
+time ranged from 82.799 to 132.934 ms per batch.
+
+A separate out-of-tree native diagnostic bracketed the actual failed-child rope
+decrement in the same three workloads. All 120 timed parents and 15 warmups
+passed the stock result checks. The diagnostic took 6,480 decrement samples,
+split equally between exclusive 16-log roots and scalar empty roots. It recorded
+zero shared roots. Exclusive-root medians were 798, 748 and 722 ns per
+decrement. Empty-root medians were 30, 29 and 29 ns. The empty clock-pair median
+was 28 ns at each size. These are raw intervals, including synchronous release
+work.
+
+An out-of-tree stock prepared-frame workload on the same snapshot called a
+factory with 1, 4 or 16 sibling CREATEs. The init code alternated successful
+one-byte deposits and reverts, emitting logs in both cases. The factory then
+returned or reverted. Lean and both pinned EELS modes agreed in all six controls
+on the complete parent frame, ordered logs including duplicates, and reached
+state observations. The returning factory left 7, 10 and 28 logs in ropes with
+19, 27 and 75 expanded nodes. The reverting factory left 2 logs and 5 nodes at
+each size. It restored the factory's entry account and discarded the account and
+code writes of its creations. The created-account observations survived.
+
+Each of 36 one-CPU processes checked one warmup and a batch of eight timed
+frames, giving 288 complete timed checks. At 16 siblings, the frame action
+medians for factory return and revert were 49.969 and 51.171 ms per batch. First
+flatten took 35.779 and 9.370 µs, and complete result release took 96.243 and
+33.313 µs, respectively. The frame clock includes child execution, settlement,
+disposal and result storage. The flatten clock traverses the held rope once. The
+release clock clears the complete result, including reached world data, after
+exact comparisons and disposal of the temporary flattened list. Data shared with
+the prepared input can remain live. Pre-trial samples recorded 708 idle ticks
+out of 717 on a CPU with no SMT sibling. Three post-process samples found
+runnable tasks. Whole-process accounting recorded 208 involuntary and 673
+voluntary context switches. The distributions include all 36 measured batches.
+The repository does not commit this workload.
+
+Two out-of-tree admitted receipt workloads used the same exact signed
+transaction against prepared states with 4 or 256 sibling CALLs. The controls
+matched pinned EELS on the complete receipt bytes and ordered logs, and checked
+the exact transaction wire, bloom, gas counters, payer nonce and settled
+balances. The native harness checked 40 timed full results, 40 independently
+timed conversions followed by complete settlement checks, and 10 warmups. The
+full clock includes wire decode, admission, sender recovery, debit, checked
+execution, indexed settlement and result storage. It includes the harness's
+executable receipt-domain check, which traverses the rope and builds a temporary
+array before the stock receipt conversion. The independent conversion clock
+covers the first rope traversal, list-to-array conversion and array storage on a
+separately executed result. The result-owner clear follows exact comparison in
+its own interval. Exact comparisons and reporting are outside the clocks.
+
+| Reached CALLs per transaction | Retained logs | Receipt bytes | Full path (ms/batch) | Independent conversion (µs/batch) | Complete result owner clear (µs/batch) |
+|---:|---:|---:|---:|---:|---:|
+| 4 | 19 | 1,387 | 65.420 | 8.680 | 12.712 |
+| 256 | 1,090 | 64,514 | 1,932.822 | 554.364 | 442.494 |
+
+Receipt times are medians over five one-CPU processes per workload, each with a
+batch of four. The independent conversion counter recorded medians of 170 and
+9,242 small allocations per batch. The component and composed measurements leave
+shared-root reclamation, exact allocated bytes and peak live space, general host
+resource bounds and whole-guest costs open. The repository does not commit these
+harnesses.
+
+C4's out-of-tree native synthetic block-state workloads used Lean 4.35.0 at
+STFspec revision `8cf7c9b55a4538c57c4c426deb3bbb433a680dcf`. Each group used two
+edited accounts and two read-only accounts over two transactions. The 84 timed
+trials covered 16, 128 and 1,024 groups, two account traversal configurations
+and both clear settings. The first transaction ran before the clocks. Separate
+clocks measured the second transaction's staging, update and incorporation, BAL
+materialization for both transactions, and cleanup. The trials checked every
+retained storage write, the clear set, the emptied transaction storage writes,
+clears and order tables, and the complete ordered BAL wire against a list model.
+
+At 1,024 groups, the BAL had 4,096 addresses and encoded to 164,868 bytes
+without clears or 159,748 bytes with clears in each configuration. Across those
+four largest cases, median second-transaction incorporation took 29.74–36.09 ms
+and BAL materialization took 23.69–30.21 ms. The recorded process peak of
+109,592 KiB includes setup and correctness checks. Full-block costs and
+asymmetric bulk-merge scaling still need measurements. The repository does not
+commit these workloads.
 
 The component records distinguish source checks, analytical bounds and runtime measurements. A saved-root selection is O(1), while reclamation may traverse released objects. Benchmark methodology: no checksum inside the timed loop; include allocation, conversions and composition, and retain cleanup inside the measured workload. Report timings in the unit the workload was divided by (per frame versus per write), so that end-to-end workload averages are not mistaken for isolated operation costs.
 
