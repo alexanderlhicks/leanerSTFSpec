@@ -496,8 +496,11 @@ The historical storage baseline repeats work that the source shares by root
   The Q105 domain gives complete, duplicate-free orders. Within each
   storage patch, a stable partition puts nonzero writes before zero
   deletions. A clear selects the supplied empty root before any read.
-  An uncleared miss runs W3 and retains its reached tables. The patch
-  then acquires its storage trie freshly, even when its slot list is
+  An uncleared miss runs W3 and retains its reached tables. The law
+  `replayBlockDiffPrefix_keepsUnpatchedRecord` preserves the recorded root
+  of a key absent from `diff.storageChanges` on success and on the first
+  failure (EELS `src/ethereum/forks/amsterdam/witness_state.py:149–178`).
+  The patch then acquires its storage trie freshly, even when its slot list is
   empty. The reached setter failure retains the address, storage root,
   slot and raw `TrieError`. The storage fold stops on its first error.
   After all storage patches succeed, the action acquires the parent

@@ -1560,6 +1560,104 @@ private theorem replayOrderedStorage_first_failure (ctx : ReadContext) (parent :
   simp only [StateT.run] at failed
   simp only [replayOrderedStorage, StateT.run, failed]
 
+private theorem readCachedAccount_keepsBinding (ctx : ReadContext) (parent : Hash32) (address key : Address)
+    (before : ProviderReadCache) (different : key ≠ address) :
+    recordedStorageRoot ((readCachedAccount ctx parent address).run before).2 key =
+      recordedStorageRoot before key := by
+  change ((readAccount ctx parent address (ProviderReadCache.addresses before)).run
+    (ProviderReadCache.tries before)).1.2[key]? = (ProviderReadCache.addresses before)[key]?
+  rw [readAccount_run]
+  generalize (readTriePath ctx parent address.toBytes.toByteArray).run
+    (ProviderReadCache.tries before) = observed
+  obtain ⟨path, _⟩ := observed
+  exact finishAccount_keepsBinding (ReadContext.consts ctx)
+    parent address key (ProviderReadCache.addresses before) path different
+
+private theorem chooseStorageReplayRoot_keepsBinding (ctx : ReadContext) (parent : Hash32) (address key : Address)
+    (cleared : Bool) (before : ProviderReadCache) (different : key ≠ address) :
+    recordedStorageRoot ((chooseStorageReplayRoot ctx parent address cleared).run before).2 key =
+      recordedStorageRoot before key := by
+  cases cleared with
+  | true => rw [chooseStorageReplayRoot_clear]
+  | false =>
+    cases stored : (ProviderReadCache.addresses before)[address]? with
+    | some root => rw [chooseStorageReplayRoot_hit ctx parent address before root stored]
+    | none =>
+      have kept := readCachedAccount_keepsBinding ctx parent address key before different
+      cases read : (readCachedAccount ctx parent address).run before with
+      | mk reply reached =>
+        rw [chooseStorageReplayRoot_cold ctx parent address before reached reply stored read]
+        simpa only [read] using kept
+
+private theorem replayStoragePatch_keepsBinding (ctx : ReadContext) (parent : Hash32) (patch : OrderedStoragePatch)
+    (before : ProviderReadCache) (key : Address) (different : key ≠ OrderedStoragePatch.address patch) :
+    recordedStorageRoot ((replayStoragePatch ctx parent patch).run before).2 key = recordedStorageRoot before key := by
+  have kept := chooseStorageReplayRoot_keepsBinding ctx parent (OrderedStoragePatch.address patch) key
+    (OrderedStoragePatch.cleared patch) before different
+  simp only [StateT.run, replayStoragePatch.eq_def]
+  simp only [StateT.run] at kept
+  generalize chooseStorageReplayRoot ctx parent (OrderedStoragePatch.address patch)
+    (OrderedStoragePatch.cleared patch) before = choice at kept ⊢
+  obtain ⟨answer, reached⟩ := choice
+  cases answer with
+  | error problem => exact kept
+  | ok root =>
+    dsimp only
+    split <;> exact kept
+
+private theorem replayOrderedStorage_keepsUnlistedRecord (ctx : ReadContext) (parent : Hash32) (patches : List OrderedStoragePatch)
+    (roots : ComputedStorageRoots) (before : ProviderReadCache) (key : Address)
+    (unlisted : ∀ patch ∈ patches, key ≠ OrderedStoragePatch.address patch) :
+    recordedStorageRoot ((replayOrderedStorage ctx parent patches roots).run before).2 key =
+      recordedStorageRoot before key := by
+  induction patches generalizing roots before with
+  | nil => rfl
+  | cons patch later ih =>
+    have kept := replayStoragePatch_keepsBinding ctx parent patch before key (unlisted patch List.mem_cons_self)
+    rw [replayOrderedStorage.eq_def]
+    simp only [StateT.run]
+    simp only [StateT.run] at kept
+    generalize replayStoragePatch ctx parent patch before = observed at kept ⊢
+    obtain ⟨answer, reached⟩ := observed
+    cases answer with
+    | error problem => exact kept
+    | ok root =>
+      exact (ih (roots.insert (OrderedStoragePatch.address patch) root) reached
+        (fun next member ↦ unlisted next (List.mem_cons_of_mem _ member))).trans kept
+
+private theorem materializeStoragePatches_noPatchAt (diff : BlockDiff) (key : Address)
+    (absent : diff.storageChanges[key]? = none) :
+    ∀ patch ∈ materializeStoragePatches diff diff.storageAddressOrder, key ≠ patch.address := by
+  intro patch listed
+  simp only [materializeStoragePatches.eq_def, List.mem_filterMap] at listed
+  obtain ⟨address, _, entry⟩ := listed
+  cases found : diff.storageChanges[address]? with
+  | none => simp [found] at entry
+  | some slots =>
+    simp only [found, Option.map_some, Option.some.injEq] at entry
+    intro same
+    have sameKey : key = address := same.trans (congrArg OrderedStoragePatch.address entry).symm
+    subst address
+    rw [absent] at found
+    cases found
+
+/-- Root preparation preserves the recorded root for a key without a storage patch.
+The invariant holds for each reached failure as well as a successful prefix.
+EELS `src/ethereum/forks/amsterdam/witness_state.py:149–178`. -/
+private theorem replayBlockDiffPrefix_keepsUnpatchedRecord (ctx : ReadContext) (parent : Hash32) (diff : BlockDiff)
+    (before : ProviderReadCache) (key : Address) (absent : diff.storageChanges[key]? = none) :
+    recordedStorageRoot ((replayBlockDiffPrefix ctx parent diff).run before).2 key =
+      recordedStorageRoot before key := by
+  have kept := replayOrderedStorage_keepsUnlistedRecord ctx parent
+    (materializeStoragePatches diff diff.storageAddressOrder) ∅ before key
+    (materializeStoragePatches_noPatchAt diff key absent)
+  simp only [StateT.run, replayBlockDiffPrefix.eq_def]
+  simp only [StateT.run] at kept
+  generalize replayOrderedStorage ctx parent
+    (materializeStoragePatches diff diff.storageAddressOrder) ∅ before = observed at kept ⊢
+  obtain ⟨answer, reached⟩ := observed
+  cases answer <;> exact kept
+
 /-- If the storage fold fails with cache `reached`, the prefix returns that failure and
 `reached` without acquiring the parent trie. -/
 private theorem replayBlockDiffPrefix_first_failure (ctx : ReadContext) (parent : Hash32)
@@ -2097,17 +2195,7 @@ private theorem implicitKeepsUnlistedRecord (ctx : ReadContext) (parent : Hash32
       (different : key ≠ address) :
       recordedStorageRoot ((rewriteImplicitAccount ctx parent computed address trie).run before).2
           key = recordedStorageRoot before key := by
-    have readKeeps :
-        recordedStorageRoot ((readCachedAccount ctx parent address).run before).2 key =
-          recordedStorageRoot before key := by
-      change (let ((_, roots), _) :=
-        (readAccount ctx parent address before.addresses).run before.tries
-        roots[key]?) = before.addresses[key]?
-      rw [readAccount_run]
-      generalize (readTriePath ctx parent address.toBytes.toByteArray).run before.tries = observed
-      obtain ⟨path, _⟩ := observed
-      exact finishAccount_keepsBinding ctx.consts parent address key before.addresses path
-        different
+    have readKeeps := readCachedAccount_keepsBinding ctx parent address key before different
     generalize read : (readCachedAccount ctx parent address).run before = observed at readKeeps
     obtain ⟨answer, reached⟩ := observed
     rcases answer with problem | (_ | account)
