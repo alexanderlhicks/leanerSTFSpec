@@ -2257,8 +2257,12 @@ an outcome as input, makes no queries and selects no validation phase.
   being `.ok` of the complete sentinel with a raw decode error. For admitted
   wires, a returned validation outcome has the Amsterdam schema, which
   distinguishes its bytes from the sentinel. Both laws quantify over the
-  supplied payload callback. The traced empty-wire control checks the complete
-  43-byte sentinel and observes no hash query or payload call.
+  supplied payload callback. For the concrete Keccak interpretation,
+  `guestLiftId_prepareGuestInput` preserves the entire reply and leaves the
+  outer state untouched. `runGuestCheckedThrough_liftPrepare` lifts that
+  reply into the same classifier before the supplied payload action. The
+  traced empty-wire control checks the complete 43-byte sentinel and
+  observes no hash query or payload call.
 - [R] **L-constants** (F20): the local R5 action supplies acquisition and
   preservation through witness preparation. Prove that the actual guest
   preserves one record through the witness backend, both payload-header
@@ -2267,10 +2271,7 @@ an outcome as input, makes no queries and selects no validation phase.
   coupling remains D5/X7.
 - [R] **L-backend-generic**: `executeNewPayloadRequest` uses `pre` only through the `PreState m` operations (it forwards the same `consts` to `executeBlock` after ordered payload checks). This is what `EthSecurity` needs to move from the witness backend to the full-state backend.
 - **L-hint-equivalence:** retired for this input under CONTRACT §2/O5 and P1. Backend-generic agreement and sender-recovery correctness remain separate obligations.
-- [S] consumed by `EthSecurity`: the three §7 CONTRACT obligations. Nothing here is stated under a collision assumption. For the concrete Keccak interpretation,
-  `guestLiftId_prepareGuestInput` preserves the entire reply and leaves the
-  outer state untouched. `runGuestCheckedThrough_id_prepare` lifts that
-  reply into the same classifier before the supplied payload action.
+- [S] consumed by `EthSecurity`: the three §7 CONTRACT obligations. Nothing here is stated under a collision assumption.
 
 ### Private R7 assembly
 
