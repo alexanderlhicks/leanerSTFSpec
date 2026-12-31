@@ -1816,6 +1816,15 @@ The current EELS action returns the hash. Host witness construction has a separa
 preimage collection contract. Backend representation, the first-failure adapter,
 read-memo realization and replay-order agreement have their own obligations.
 
+**Witness setter diagnostic options (Q139, W9).** DECISIONS Q139 owns the
+selection. EthStateWitness W9 defines the stage-specific root and preserves
+the exact missing and unresolved hashes under both options.
+
+| Option | Reached malformed setter error | Effect on consumers |
+|---|---|---|
+| A. Existing node item | `.malformed (.node requestedRoot)` | Keep the existing `WitnessItem` cases. The root identifies the original acquisition for that mutation replay. |
+| B. Mutation-root item | `.malformed (.mutationRoot requestedRoot)` | Give the same root a separate constructor and add a case to exhaustive matches. |
+
 **Selected Branch lookup observation options (Q140).** DECISIONS Q140 owns
 the selection. EthCommit §7.0.11 owns the exact statement.
 

@@ -2358,6 +2358,32 @@ private def replaySuppliedRoot (ctx : ReadContext) (parent : Hash32) (diff : Blo
       let (final, retained) := (finalizeBlockDiff ctx.consts diff roots changed).run after
       (final.mapError .explicitAccount, retained)
 
+/-- Project the first reached replay failure. Setter diagnostics retain the root of their
+original trie acquisition and earlier typed failures pass through. -/
+private def projectWitnessReplayError (parent : Hash32) : SuppliedRootReplayFailure → WitnessError
+  | .preparation (.prerequisite _ error) => error
+  | .preparation (.storageAcquisition _ _ error) => error
+  | .preparation (.storageWrite _ requested _ error) => trieReadError requested error
+  | .preparation (.parentAcquisition _ error) => error
+  | .implicitAccount (.originalAccount _ error) => error
+  | .implicitAccount (.accountWrite _ error) => trieReadError parent error
+  | .explicitAccount reached => trieReadError parent reached.error
+
+/-- Replay the whole supplied-order root computation and project its first failure, keeping the
+reached read cache. -/
+private def replayRootWithError (ctx : ReadContext) (parent : Hash32) (diff : BlockDiff)
+    (schedule : List Address) :
+    StateM ProviderReadCache (Except WitnessError Hash32) := fun cache ↦
+  let (result, reached) := (replaySuppliedRoot ctx parent diff schedule).run cache
+  (result.mapError (projectWitnessReplayError parent), reached)
+
+/-- Projecting the result keeps the complete cache returned by the replay. -/
+private theorem replayRootWithError_run (ctx : ReadContext) (parent : Hash32)
+    (diff : BlockDiff) (schedule : List Address) (cache : ProviderReadCache) :
+    (replayRootWithError ctx parent diff schedule).run cache =
+      let (result, reached) := (replaySuppliedRoot ctx parent diff schedule).run cache
+      (result.mapError (projectWitnessReplayError parent), reached) := rfl
+
 /-- A failed preparation returns `.preparation` with its failure and the reached cache. -/
 private theorem replaySuppliedRoot_preparation_failure (ctx : ReadContext) (parent : Hash32)
     (diff : BlockDiff) (schedule : List Address) (cache reached : ProviderReadCache)

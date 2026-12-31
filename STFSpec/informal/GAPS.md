@@ -902,7 +902,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   availability and guest error classification remain open.
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
-- **Witness step-3 order (F7, W8).** Prove the reached cross-schedule result for the ascending candidate and the matching-schedule typed result and observation comparison. Prove the setter error projection to O4 (W9). Production order, step-1 independence and generic oracle coupling remain open. A minimal example establishes step-4 order dependence [executed at `e1a316a0`]. No fixture in `tests-zkevm@v21.0.0` tests it on the account trie.
+- **Witness step-3 order (F7, W8).** Prove the reached cross-schedule result for the ascending candidate and the matching-schedule typed result and observation comparison. Compose the supplied W9 diagnostic with the guest O4 outcome. Production order, step-1 independence and generic oracle coupling remain open. A minimal example establishes step-4 order dependence [executed at `e1a316a0`]. No fixture in `tests-zkevm@v21.0.0` tests it on the account trie.
 - **Generic action lifetime (Q55).** Prove sequencing at reached W2 decoder calls, successful-result ownership and lifetime, first-failure behavior and
   the adapter. Stable Id results do not prove generic stateful or failing-query
   equivalence.
@@ -926,9 +926,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Witness root replay (W6, Q139).** The private concrete composition
   takes an eligible order as input. Implement the root-only helper and
   bind the existing provider field directly to its partial application
-  (§§5 and 7). Establish the backend argument and factory receiver. The
-  setter error adapter, F6 integration, F7 order and Q55 observations
-  remain open.
+  (§§5 and 7). The private W9 adapter supplies the root-only result for a
+  concrete supplied order. The backend argument, factory receiver, F6
+  integration, F7 order and Q55 observations remain open.
 - **Guest projection of fresh replay acquisition errors (Q146).** The
   concrete preparation supplies the §7 projection and first-failure order.
   The guest adapter still owes the W9 projection to O4(b) for a reached
