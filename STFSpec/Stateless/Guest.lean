@@ -440,6 +440,62 @@ private theorem guestStateRunMap {σ β γ : Type} (action : StateM σ β) (f : 
       let (value, reached) := action.run start
       (f value, reached) := rfl
 
+/-- An internal result records a reached prepared payload and its exact internal error
+and final state. A preparation rejection remains in the serialized outcome channel. -/
+private theorem runGuestCheckedThrough_internal_iff {σ α : Type} [KeccakQuery (StateM σ)]
+    (execute : ExecutePreparedGuest (StateM σ) α) (wire : ByteArray)
+    (start finish : σ) (problem : InternalError) :
+    (runGuestCheckedThrough execute wire).run start = (.error problem, finish) ↔
+      ∃ (ready : PreparedGuestInput) (middle : σ),
+        ((prepareGuestInput wire : StateM σ (Except GuestOutcome PreparedGuestInput)).run
+          start) = (.ok ready, middle) ∧
+        (execute ready).run middle = (.error problem, finish) := by
+  rw [runGuestCheckedThrough_eq, guestStateRunMap,
+    classifyGuestThrough_eq, guestStateRunBind]
+  constructor
+  · intro completed
+    rcases prepared : (prepareGuestInput wire :
+        StateM σ (Except GuestOutcome PreparedGuestInput)).run start with
+      ⟨rejected | ready, middle⟩
+    · rw [prepared] at completed
+      cases completed
+    · rw [prepared] at completed
+      dsimp only at completed
+      rw [guestStateRunBind] at completed
+      rcases executed : (execute ready).run middle with ⟨actual | (rejected | accepted), reached⟩
+      · rw [executed] at completed
+        change (Except.error actual, reached) = _ at completed
+        cases completed
+        exact ⟨ready, middle, rfl, executed⟩
+      · rw [executed] at completed
+        cases completed
+      · rw [executed] at completed
+        cases completed
+  · rintro ⟨ready, middle, prepared, executed⟩
+    rw [prepared]
+    dsimp only
+    rw [guestStateRunBind, executed]
+    rfl
+
+/-- If every prepared payload reached from this wire returns a typed result, the
+checked entry returns serialized bytes at the state reached by its execution. -/
+private theorem runGuestCheckedThrough_returnsBytes {σ α : Type} [KeccakQuery (StateM σ)]
+    (execute : ExecutePreparedGuest (StateM σ) α) (wire : ByteArray) (start : σ)
+    (available : ∀ (ready : PreparedGuestInput) (middle : σ),
+      (prepareGuestInput wire : StateM σ (Except GuestOutcome PreparedGuestInput)).run
+        start = (.ok ready, middle) →
+      ∃ (reply : Except StatelessError α) (finish : σ),
+        (execute ready).run middle = (.ok reply, finish)) :
+    ∃ (bytes : ByteArray) (finish : σ),
+      (runGuestCheckedThrough execute wire).run start = (.ok bytes, finish) := by
+  rcases completed : (runGuestCheckedThrough execute wire).run start with ⟨problem | bytes, finish⟩
+  · obtain ⟨ready, middle, prepared, executed⟩ :=
+      (runGuestCheckedThrough_internal_iff execute wire start finish problem).mp completed
+    obtain ⟨result, reached, available⟩ := available ready middle prepared
+    have impossible := executed.symm.trans available
+    cases impossible
+  · exact ⟨bytes, finish, rfl⟩
+
 /-- A reached preparation rejection has a false validation flag. -/
 private theorem prepareGuestInput_reachedRejected {σ : Type} [KeccakQuery (StateM σ)]
     (wire : ByteArray) (start : σ) (rejected : GuestOutcome)

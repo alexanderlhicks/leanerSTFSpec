@@ -2207,12 +2207,18 @@ an outcome as input, makes no queries and selects no validation phase.
   `classifyGuestThrough_eq` gives the complete action. It binds
   `prepareGuestInput` once. A rejection returns the same classification without
   reaching the callback. Successful preparation binds the supplied payload
-  action once. The reached typed error becomes `.invalid` with the prepared
-  root and chain ID. Success becomes `.valid` with those fields. The internal
-  error is returned in full. The private rejection equations specialize these
-  branches for lawful monads. `runGuestCheckedThrough_eq` maps the successful
-  checked outcome through the existing serializer. The internal-error equation
-  keeps that diagnostic in the checked byte result. For a state-backed caller,
+  action once. The reached typed error becomes `.invalid` with the prepared root
+  and chain ID. Success becomes `.valid` with those fields. The internal error
+  is returned in full. The private rejection equations specialize these branches
+  for lawful monads. `runGuestCheckedThrough_eq` maps the successful checked
+  outcome through the existing serializer. The internal-error equation keeps
+  that diagnostic in the checked byte result. For a state-backed caller,
+  `runGuestCheckedThrough_internal_iff` identifies the successful preparation,
+  reached intermediate state and payload callback that returned the exact
+  internal error at the final state. `runGuestCheckedThrough_returnsBytes` gives
+  a serialized reply at the reached state if the callback returns a typed result
+  at every successful preparation reached from the supplied wire and starting
+  state. Supplying this premise for the configured payload remains part of G7.
   `runGuestCheckedThrough_valid_iff` characterizes a serialized result whose
   validation flag is true. It identifies the actual successful preparation,
   reached intermediate state and successful payload result at the final state.
@@ -2220,17 +2226,17 @@ an outcome as input, makes no queries and selects no validation phase.
   output. `runGuestCheckedThrough_decodeFailed` returns the complete sentinel
   before any payload call whenever the raw decoder returns an error. For a
   state-backed caller, `runGuestCheckedThrough_admittedFields` proves that every
-  completed byte reply after admission contains the original request root,
-  input chain ID and Amsterdam schema ID. The validation flag records success
-  or typed rejection. `runGuestCheckedThrough_sentinel_iff` characterizes the
-  sentinel exactly by raw decoder failure for a state-backed caller. In `Id`,
+  completed byte reply after admission contains the original request root, input
+  chain ID and Amsterdam schema ID. The validation flag records success or typed
+  rejection. `runGuestCheckedThrough_sentinel_iff` characterizes the sentinel
+  exactly by raw decoder failure for a state-backed caller. In `Id`,
   `runGuestCheckedThrough_id_size` proves that every `.ok` byte reply is 43
-  bytes. `runGuestCheckedThrough_id_sentinel_iff` equates the checked byte
-  reply being `.ok` of the complete sentinel with a raw decode error. For
-  admitted wires, a returned validation outcome has the Amsterdam schema,
-  which distinguishes its bytes from the sentinel. Both laws quantify over the
-  supplied payload callback. The traced empty-wire control checks the
-  complete 43-byte sentinel and observes no hash query or payload call.
+  bytes. `runGuestCheckedThrough_id_sentinel_iff` equates the checked byte reply
+  being `.ok` of the complete sentinel with a raw decode error. For admitted
+  wires, a returned validation outcome has the Amsterdam schema, which
+  distinguishes its bytes from the sentinel. Both laws quantify over the
+  supplied payload callback. The traced empty-wire control checks the complete
+  43-byte sentinel and observes no hash query or payload call.
 - [R] **L-constants** (F20): the local R5 action supplies acquisition and
   preservation through witness preparation. Prove that the actual guest
   preserves one record through the witness backend, both payload-header
