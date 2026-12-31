@@ -2262,8 +2262,12 @@ an outcome as input, makes no queries and selects no validation phase.
   being `.ok` of the complete sentinel with a raw decode error. For admitted
   wires, a returned validation outcome has the Amsterdam schema, which
   distinguishes its bytes from the sentinel. Both laws quantify over the
-  supplied payload callback. The traced empty-wire control checks the complete
-  43-byte sentinel and observes no hash query or payload call.
+  supplied payload callback. For the concrete Keccak interpretation,
+  `guestLiftId_prepareGuestInput` preserves the entire reply and leaves the
+  outer state untouched. `runGuestCheckedThrough_liftPrepare` lifts that
+  reply into the same classifier before the supplied payload action. The
+  traced empty-wire control checks the complete 43-byte sentinel and
+  observes no hash query or payload call.
 - [R] **L-constants** (F20): the local R5 action supplies acquisition and
   preservation through witness preparation. Prove that the actual guest
   preserves one record through the witness backend, both payload-header

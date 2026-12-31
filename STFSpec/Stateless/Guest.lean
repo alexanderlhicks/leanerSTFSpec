@@ -422,6 +422,105 @@ private theorem guestLiftId_nodeBuild {σ : Type} (rows : Array ByteArray) :
     guestLiftId (NodeDB.build (m := Id) rows) = NodeDB.build (m := StateM σ) rows := by
   simp only [NodeDB.build_eq_reference, guestLiftId_nodeReference]
 
+/-- The lifted `Id` pure value is the `StateM` pure value. -/
+private theorem guestLiftId_pure {σ α : Type} (value : α) :
+    guestLiftId (σ := σ) (pure value) = pure value := rfl
+
+/-- The `Id` lift commutes with map. -/
+private theorem guestLiftId_map {σ α β : Type} (f : α → β) (action : Id α) :
+    guestLiftId (σ := σ) (f <$> action) = f <$> guestLiftId action := rfl
+
+/-- The lifted `Id` list traversal is the `StateM` traversal of the lifted steps. -/
+private theorem guestLiftId_mapList {σ α β : Type} (f : α → Id β) (values : List α) :
+    guestLiftId (σ := σ) (values.mapM f) = values.mapM (fun x ↦ guestLiftId (f x)) := by
+  induction values with
+  | nil => rfl
+  | cons x rest ih => simp only [List.mapM_cons, guestLiftId_bind, ih, guestLiftId_pure]
+
+/-- The lifted `Id` header hash pass is the `StateM` header hash pass. -/
+private theorem guestLiftId_hashWires {σ : Type} (wires : Array ByteArray) :
+    guestLiftId (σ := σ) (wires.mapM (KeccakQuery.keccak (m := Id))) =
+      wires.mapM (KeccakQuery.keccak (m := StateM σ)) := by
+  simp only [Array.mapM_eq_mapM_toList, guestLiftId_map, guestLiftId_mapList, guestLiftId_keccak]
+
+/-- The lifted `Id` list fold is the `StateM` fold of the lifted steps. -/
+private theorem guestLiftId_foldList {σ α β : Type} (f : α → β → Id α) (values : List β)
+    (seed : α) :
+    guestLiftId (σ := σ) (values.foldlM f seed) =
+      values.foldlM (fun acc item ↦ guestLiftId (f acc item)) seed := by
+  induction values generalizing seed with
+  | nil => rfl
+  | cons item rest ih => simp only [List.foldlM_cons, guestLiftId_bind, ih]
+
+/-- The lifted `Id` code build is the `StateM` code build. -/
+private theorem guestLiftId_codeBuild {σ : Type} (codes : Array ByteArray) :
+    guestLiftId (σ := σ) (CodeDB.build (m := Id) codes) = CodeDB.build (m := StateM σ) codes := by
+  simp only [CodeDB.build, ← Array.foldlM_toList, guestLiftId_foldList]
+  rfl
+
+/-- The concrete header check has the same result and leaves the outer state untouched. -/
+private theorem guestLiftId_validateHeaders {σ : Type} (wires : Array ByteArray) :
+    guestLiftId (σ := σ) (validateHeaders (m := Id) wires) =
+      validateHeaders (m := StateM σ) wires := by
+  by_cases tooMany : maxWitnessHeaders < wires.size
+  · simp only [validateHeaders, ite_eq_left tooMany, guestLiftId_pure]
+  · simp only [validateHeaders, ite_eq_right tooMany]
+    split <;> simp only [*, guestLiftId_bind, guestLiftId_hashWires, guestLiftId_pure]
+
+/-- The lifted `Id` witness preparation is the `StateM` witness preparation. -/
+private theorem guestLiftId_witness {σ : Type} (consts : HashConsts)
+    (witness : ExecutionWitness) (parent : ParentHeader) :
+    guestLiftId (σ := σ) (prepareWitness consts witness parent) =
+      prepareWitness (m := StateM σ) consts witness parent := by
+  simp only [prepareWitness_eq, guestLiftId_bind, guestLiftId_pure, guestLiftId_codeBuild,
+    guestLiftId_nodeBuild]
+
+/-- The lifted `Id` preparation after the header check is the `StateM` preparation. -/
+private theorem guestLiftId_afterHeaders {σ : Type}
+    (checked : Except HeaderError (Array ParentHeader × Array Hash32))
+    (chain : U64) (witness : ExecutionWitness) :
+    guestLiftId (σ := σ) (prepareAfterHeaders checked chain witness) =
+      prepareAfterHeaders (m := StateM σ) checked chain witness := by
+  rcases checked with problem | ⟨headers, hashes⟩
+  · simp only [prepareAfterHeaders_error, guestLiftId_pure]
+  · cases selected : headers.back? with
+    | none => simp only [prepareAfterHeaders_noParent headers hashes selected, guestLiftId_pure]
+    | some parent =>
+      simp only [prepareAfterHeaders_parent headers hashes parent selected, guestLiftId_bind,
+        guestLiftId_pure, guestLiftId_witness]
+      rfl
+
+/-- The lifted `Id` witness context preparation is the `StateM` preparation. -/
+private theorem guestLiftId_witnessContext {σ : Type} (chain : U64) (witness : ExecutionWitness) :
+    guestLiftId (σ := σ) (prepareWitnessContext chain witness) =
+      prepareWitnessContext (m := StateM σ) chain witness := by
+  simp only [prepareWitnessContext_eq, guestLiftId_bind, guestLiftId_validateHeaders,
+    guestLiftId_afterHeaders]
+
+/-- The lifted `Id` guest preparation is the `StateM` guest preparation, so the state is
+unchanged. -/
+private theorem guestLiftId_prepareGuestInput {σ : Type} (wire : ByteArray) :
+    guestLiftId (σ := σ) (prepareGuestInput wire) =
+      prepareGuestInput (m := StateM σ) wire := by
+  simp only [prepareGuestInput_eq]
+  rcases decodeAdmittedInput wire with problem | ⟨input, valid⟩
+  · simp only [guestLiftId_pure]
+  · simp only [guestLiftId_bind, guestLiftId_witnessContext]
+    congr 1
+    funext reached
+    rcases reached with problem | ⟨context, witness⟩ <;> rfl
+
+/-- Run the checked byte action with the complete preparation result lifted from `Id`.
+The supplied payload action still runs in the caller's state carrier. -/
+private theorem runGuestCheckedThrough_liftPrepare {σ α : Type}
+    (execute : ExecutePreparedGuest (StateM σ) α) (wire : ByteArray) :
+    runGuestCheckedThrough execute wire =
+      Except.map (fun outcome ↦ serializeStatelessOutput outcome.toResult) <$>
+        classifyGuestFrom (pure (Id.run (prepareGuestInput (m := Id) wire))) execute := by
+  rw [runGuestCheckedThrough_eq]
+  unfold classifyGuestThrough
+  rw [← guestLiftId_prepareGuestInput]
+
 /-- Witness preparation in `StateM` retains the node table built at `Id`. -/
 private theorem prepareWitness_nodes {σ : Type} (consts : HashConsts)
     (witness : ExecutionWitness) (parent : ParentHeader) (start reached : σ)
