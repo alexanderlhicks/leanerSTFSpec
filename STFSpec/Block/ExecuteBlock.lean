@@ -898,6 +898,42 @@ private def executeBlockThroughWith {m : Type → Type} [Monad m] [KeccakQuery m
       let checked ← checkBlockExecutionResult block.header reached
       pure (.ok checked)
 
+/-- Give the complete checked reply and reached state after admission, the body and
+the final check. Admission and body failures return their reached states directly. -/
+private theorem executeBlockThroughWith_at {σ : Type} [KeccakQuery (_root_.StateM σ)]
+    (cfg : BlockConfig (_root_.StateM σ)) (consts : HashConsts) (block : Block)
+    (preState : PreState (_root_.StateM σ)) (ctx : ChainContext)
+    (blob : ExcessBlobGasDivisors cfg.gas ctx.parentHeader)
+    (fees : HeaderBaseFeeDivisors cfg.gas cfg.block ctx.parentHeader block.header)
+    (size : cfg.block.maxRlpBlockSize + 1 < 2 ^ 32)
+    (body : PreparedBlockEntry (_root_.StateM σ) block →
+      BlockM (_root_.StateM σ) (BlockAcc (_root_.StateM σ))) (start : σ) :
+    (executeBlockThroughWith cfg consts block preState ctx blob fees size body).run start =
+      match (prepareBlockEntry consts preState cfg.gas cfg.block ctx.parentHeader block blob fees
+          size).run start with
+      | (.error problem, afterEntry) => (.ok (.error problem), afterEntry)
+      | (.ok entry, afterEntry) =>
+        match ((body entry).run.run).run afterEntry with
+        | (.error problem, afterBody) => (.error problem, afterBody)
+        | (.ok (.error problem), afterBody) => (.ok (.error problem), afterBody)
+        | (.ok (.ok acc), afterBody) =>
+          let (reply, finish) := (checkBlockExecutionResult block.header acc).run afterBody
+          (.ok reply, finish) := by
+  rw [executeBlockThroughWith.eq_def, runBlockStateBind]
+  generalize (prepareBlockEntry consts preState cfg.gas cfg.block ctx.parentHeader block blob fees
+    size).run start = admission
+  rcases admission with ⟨error | entry, afterEntry⟩
+  · rfl
+  · dsimp only
+    rw [runBlockStateBind]
+    generalize ((body entry).run.run).run afterEntry = executed
+    rcases executed with ⟨error | (rejected | acc), afterBody⟩
+    · rfl
+    · rfl
+    · dsimp only
+      rw [runBlockStateBind]
+      rfl
+
 /-- Execute a block through `executeBlockThroughWith`, passing the body the prepared body
 of the admitted entry (`fork.py:292–358`). -/
 private def executeBlockThrough {m : Type → Type} [Monad m] [KeccakQuery m]
