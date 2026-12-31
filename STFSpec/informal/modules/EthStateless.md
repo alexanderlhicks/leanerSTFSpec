@@ -1,6 +1,6 @@
 # `EthStateless`: the stateless guest (bytes → bytes), payload validation and header chain
 
-*Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer, zero sentinel, selected input decoder with its canonicality proof, proof-bearing byte admission, execution request group encoder, R4 header-chain validator, private R3–R5 byte entry and witness context, R7 direct block-hash check, ordered versioned-hash guard and checked adapter with its member law, private R7 payload preparation and checked handoff, nominal payload error carrier and guest outcome projection supplied. Guest execution remains open. Date: 2026-12-22. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft; protocol fork metadata, selected schema identifiers, input wire-limit aliases, raw execution witness, five request-item carriers, request aggregate, raw payload/request carriers, raw StatelessInput and actual input/witness/payload/request-item/aggregate/new-payload SSZ dictionaries with Q81 certificates, output record, serializer, zero sentinel, selected input decoder with its canonicality proof, proof-bearing byte admission, execution request group encoder, R4 header-chain validator, GuestLeaves carrier, private R3–R5 byte entry and witness context, R7 direct block-hash check, ordered versioned-hash guard and checked adapter with its member law, private R7 payload preparation and checked handoff, nominal payload error carrier and guest outcome projection supplied. Guest execution remains open. Date: 2026-12-30. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F2, F4, F6, F8, F13, F14, F18, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D3, D5, D8, D13, D14, D18, D19 · questions: B12 (Q4), Q5, Q6/Q20, Q47, Q80, Q81, Q87, Q88, Q141, Q142, Q143, O2, O13.*
 
 Source references are to `src/ethereum/forks/amsterdam/` unless another path is given. **[V]** marks a claim checked by reading the pinned source or by running the pinned EELS or the pinned fixtures (environment and reproduction: [REVIEW §2](../REVIEW.md)); **[I]** marks an inference. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -160,7 +160,7 @@ The payload's BAL bytes are only hashed at this level; `execute_block` compares 
 | `forks/amsterdam/stateless.py::compute_new_payload_request_root` | 210–216, 261–263 | Private `prepareGuestInput` in `STFSpec/Stateless/Guest.lean` | R3 uses the actual request model and the proof from `decodeAdmittedInput` with `Ssz.hashTreeRoot` and `Hash32.ofBytes32` before R4. The raw-value R3 interface remains open. See §§4 and 7. |
 | `forks/amsterdam/stateless.py::_decode_header` | 219–227 | Private `decodeHeader` in `STFSpec/Stateless/HeaderChain.lean` | Select the two named EthBlock dictionaries in R4 order (Q141). A reached fallback follows the Amsterdam RLP error. Preserve both errors if the fallback also fails. |
 | `forks/amsterdam/stateless.py::validate_headers` | 230–252 | `validateHeaders` in `STFSpec/Stateless/HeaderChain.lean` | Checks the count, completes indexed decoding, hashes the original wires in order, and reports the first broken link. Sections 4 and 7 give the controls and action equations. |
-| `forks/amsterdam/stateless.py::verify_stateless_new_payload` | 255, 273–302 | Private `prepareGuestInput`, `prepareWitnessContext`, `prepareAfterHeaders`, `prepareWitness` and `classifyGuestThrough` in `STFSpec/Stateless/Guest.lean` | The byte entry calls witness preparation after R3 and retains the reached root, input chain ID and exact R4 or R5 rejection. The classifier calls the supplied payload action once on successful preparation. It preserves the root and chain ID when classifying a typed rejection or success. F14 keeps internal failures in the checked channel. See §§4 and 7. |
+| `forks/amsterdam/stateless.py::verify_stateless_new_payload` | 255, 273–302 | Private `prepareGuestInputWith`, `prepareGuestInput`, `prepareWitnessContext`, `prepareAfterHeaders`, `prepareWitness` and `classifyGuestThrough` in `STFSpec/Stateless/Guest.lean` | The byte entry calls witness preparation after R3 and retains the reached root, input chain ID and exact R4 or R5 rejection. The classifier calls the supplied payload action once on successful preparation. It preserves the root and chain ID when classifying a typed rejection or success. F14 keeps internal failures in the checked channel. See §§4 and 7. |
 | `forks/amsterdam/stateless_guest.py::serialize_stateless_output` | 19–23 | `serializeStatelessOutput` (`STFSpec/Stateless/Output.lean`) | supplied on every raw carrier value; §7 complete layout/size/injectivity laws; §4 whole-byte controls |
 | `forks/amsterdam/stateless_guest.py::_default_failed_stateless_output` | 41–50 | `zeroSentinel` (`STFSpec/Stateless/Output.lean`) | supplied; §7 complete field and byte equations; §4 controls |
 | `forks/amsterdam/stateless_guest.py::deserialize_stateless_input` | 26–38 | `deserializeStatelessInput` and `decodeAdmittedInput` in `STFSpec/Stateless/InputDecode.lean` | R2 raw decode and the admitted-input adapter are supplied. The admitted result carries the actual request-root proof and projects to the raw decode for every wire. See §§4, 5 and 7. |
@@ -1255,6 +1255,14 @@ reach no query and no payload action. The F14 control returns the internal
 fuel error after the same preparation and payload trace. The payload action
 is supplied for these controls.
 
+**GuestLeaves preparation controls (R3–R5).** Private projections check all
+four constructor fields for an arbitrary type constructor. The preparation
+guards check that the supplied decoder receives the original input and that
+its selected error reaches O1 with no header action or query. A successful
+admission passes the actual request and its root proof to the supplied root
+function. The guard checks the returned root, the complete header input and
+its place before the F20, node and code queries.
+
 **`core` `#guard` cases.**
 - Typical: a minimal valid input (one parent header, empty block, empty witness DB except the root node) → `(root, true, 1, 0x1501)`; the expected root computed independently.
 - Edge: header list of length 0 (O3a), 1, 256; a BPO5-shape parent header; payload with zero requests (all lists empty → `encodeExecutionRequests = #[]`); `extra_data` of 32 bytes.
@@ -1287,7 +1295,7 @@ is supplied for these controls.
   - Fail the empty-transaction, payload-hash and versioned-hash guards separately; prior queries remain in the trace and the first guard determines the error.
   - Raise a provider or fuel error; prior queries remain in the trace and the error stays in its inner or outer checked channel, respectively.
   - Run twice; each run acquires independently.
-  - Use the planned `GuestLeaves.decodeInput`, `requestRoot` and
+  - Use the supplied `GuestLeaves.decodeInput`, `requestRoot` and
     `validateHeaders` hooks. Check that the selected typed decode error takes
     O1 before a root or header action and acquires no record. In each
     successful decode, supply the existing proof for the actual decoded
@@ -1418,7 +1426,7 @@ def checkVersionedHashes (req : NewPayloadRequest) : Except PayloadError Unit   
 def executeNewPayloadRequest (consts : HashConsts) (req : NewPayloadRequest) (pre : PreState m)
     (ctx : ChainContext) :
     m (CheckedResult StatelessError (BlockDiff × Block))                               -- public (both backends)
-structure GuestLeaves (m) where                                                         -- planned testing seam
+structure GuestLeaves (m : Type → Type) where                                           -- supplied testing carrier
   decodeInput : ByteArray → Except DecodeError
     { input : StatelessInput //
       Ssz.Rootable NewPayloadRequest.instSszSchema.type
@@ -1601,14 +1609,18 @@ read its fields.
 Use `ParentHeader` from `EthBlock` for the Amsterdam/BPO5 sum; `AnyHeader` above is an alias for that type. `ChainContext`, `Block`, `BlockTx`, `BlockError`, transaction-decode diagnostics and `executeBlock` come from `EthBlock`/`EthFork`; `PreState`/`BlockDiff` from `EthState`; `WitnessBackend.build` and `CodeDB.build` from `EthStateWitness`, `NodeDB.build` from `EthCommit` (both monadic, F4); `HashConsts` from `EthBase` and `HashConsts.query`/`KeccakQuery` from `EthHash`. The executable seam uses `CheckedResult` (from `CheckedT`, `EthVmRunner`, F14): validation errors are the inner `Except`, and internal failures, including fuel exhaustion, the outer `InternalError`. There is no separate `FuelM`. `classifyWith` is the planned leaf-parametric composition. It calls
 `L.decodeInput` on the original wire. A typed error becomes
 `GuestOutcome.decodeFailed` before either the root hook or header validation.
-On success it passes `admitted.val.newPayloadRequest` and
-`admitted.property` to `L.requestRoot`, then starts R4 by passing
-the witness header wires of the decoded input to `L.validateHeaders`.
-The concrete private `prepareGuestInput` uses `decodeAdmittedInput`, the certified
-R3 root and `prepareWitnessContext`. It returns `Except GuestOutcome PreparedGuestInput`
+On success it passes `admitted.val.newPayloadRequest` and `admitted.property`
+to `L.requestRoot`, then starts R4 by passing the witness header wires of the
+decoded input to `L.validateHeaders`. The supplied `GuestLeaves` carrier has
+exactly the four fields above and requires no typeclass instances. The private
+`prepareGuestInputWith` takes the three preparation hooks. The concrete
+private `prepareGuestInput` supplies `decodeAdmittedInput`, the certified R3
+root and `validateHeaders`. Both prepare the witness through
+`prepareAfterHeaders` and return `Except GuestOutcome PreparedGuestInput`
 inside the query monad. The success record retains the root, decoded request,
-chain context and prepared witness for the next stage. The planned leaf-parametric
-composition and its test leaves follow the same admission domain.
+chain context and prepared witness for the next stage. The planned
+leaf-parametric composition and its test leaves follow the same admission
+domain.
 
 The concrete `Id` instantiation `classifyWith (m := Id) amsterdamLeaves` is
 the reference for the complete public checked outcome. The planned concrete
@@ -2193,9 +2205,10 @@ an outcome as input, makes no queries and selects no validation phase.
   complete private byte action under `Monad` and `KeccakQuery`. A decode error
   gives `GuestOutcome.decodeFailed`. Successful admission computes the actual
   request root using its `Ssz.Rootable` proof, then binds `prepareWitnessContext`
-  once. A rejection gives `GuestOutcome.invalid` with that root, the original
-  chain ID and exact `StatelessError`. Success retains the root, request, chain
-  context and prepared witness.
+  once. The concrete hooks specialize `prepareGuestInputWith` and the same
+  equation holds by `rfl`. A rejection gives `GuestOutcome.invalid` with that
+  root, the original chain ID and exact `StatelessError`. Success retains the
+  root, request, chain context and prepared witness.
 
   With the concrete `Id` Keccak action lifted into `StateM`,
   `prepareGuestInput_nodes` identifies the admitted input and the retained
@@ -2357,8 +2370,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   parent and builds the context and witness databases with the acquired F20
   constants (§§3–4 and 7). The private byte entry calls this action after R3
   and returns the successful preparation with the admitted root and request.
-  The witness backend, W3/W4 diagnostics through the guest and handoff to
-  payload execution remain open.
+  The four-field `GuestLeaves` carrier and private preparation hooks are supplied
+  (§§4–5 and 7). The witness backend, W3/W4 diagnostics through the guest and
+  handoff to payload execution remain open.
 
 - **R7 payload errors and versioned hashes.** The nominal `PayloadError` carrier
   and the Boolean with its private whole-sequence law are supplied (§§3–5 and 7).
