@@ -2,6 +2,7 @@
 Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 -/
 
+import STFSpec.Pairing.Internal.Bn254Predicate
 import STFSpec.Pairing.KzgError
 import STFSpec.Pairing.Internal.KzgScalarReference
 import STFSpec.Pairing.KzgG1Constants

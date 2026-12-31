@@ -1,6 +1,6 @@
 # `EthPairing`: BN254 and BLS12-381 pairings, pairing checks and KZG verification
 
-*Status: informal specification, draft. KZG G1 wire constants, setup bytes and the private setup reference certificate are supplied. Date: 2026-12-16. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. The private BN254 reference predicate, KZG G1 wire constants, setup bytes and the private setup reference certificate are supplied. Date: 2026-12-30. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D21 · questions: B13/Q40/Q42, Q39, Q44, Q45, Q147.*
 
 Tags: **[V]** verified against pinned source or by running the pinned dependency; **[I]**
@@ -26,9 +26,9 @@ A replacement must establish the same Boolean contract on the admitted inputs.
 **R1. BN254 pairing** (`optimized_bn128/optimized_pairing.py:228–243`) [V]:
 `pairing(Q, P)` with `Q ∈ E'(Fq2)`, `P ∈ E(Fq)`, argument order (G2, G1). It raises `ValueError`
 if either point is off its curve (callers have already checked, `alt_bn128.py:80`, `:134`), returns
-`FQ12.one()` if either is infinity, and otherwise runs the optimal-ate Miller loop on the untwisted
-`Q` (loop count `29793968203157093288 = 6u + 2`, signed-digit encoding with `±1`, two Frobenius
-correction lines `Q₁`, `−Q₂`) followed by `f^((q¹² − 1)/r)` as a plain exponentiation.
+`FQ12.one()` if either is infinity, and otherwise twists `Q` into `FQ12` before the optimal-ate
+Miller loop. The loop count `29793968203157093288 = 6u + 2` uses signed digits and two Frobenius
+correction lines `Q₁` and `−Q₂`. The final step is the plain power `f^((q¹² − 1)/r)`.
 
 **R2. BLS12-381 pairing** (`optimized_bls12_381/optimized_pairing.py:183–246`) [V]: same
 interface; Miller loop over `|x| = 0xd201000000010000` (binary, no `−1` digits, no Frobenius
@@ -147,6 +147,21 @@ EthPrecompiles owns `VERSIONED_HASH_VERSION_KZG` (`:54`) in `STFSpec.Precompiles
 - `py_ecc.bls.G2ProofOfPossession.KeyValidate`, `g2_primitives.{pubkey_to_G1, signature_to_G2}`
   (via `EthCurve` R9).
 
+### Supplied private BN254 reference predicate
+
+[`Pairing/Internal/Bn254Predicate.lean`](../../Pairing/Internal/Bn254Predicate.lean)
+computes the product-to-one check on supplied projective pairs. The
+Pairing facade imports the module. All definitions and laws stay private.
+The evaluator uses the existing Curve point operations and the Field flat
+product from Q147. Its inputs are already decoded points. The wire reader
+and curve and subgroup admission belong to EthPrecompiles.
+
+| Source | Lean declaration | Complete local behavior |
+|---|---|---|
+| py-ecc 8.0.0 `optimized_bn128/optimized_curve.py:163–172` and `optimized_pairing.py:151–155` | `twistG2`, `injectG1` | For each quadratic coordinate `(a, b)`, embed `a − 9b` and `b` six degrees apart. Shift the G2 x and y coordinates by two and three degrees, respectively. Inject each G1 coordinate at degree zero. |
+| py-ecc 8.0.0 `optimized_bn128/optimized_pairing.py:119–148,184–224,228–239` | `lineFraction`, `finiteFraction`, `millerFraction` | Keep separate line numerators and denominators for secants, tangents and vertical lines. Start at the twisted G2 point and consume the remaining signed digits in descending order. Append the two lines at the q-power image and the negated second image. Either infinity contributes `(1, 1)`. |
+| EELS `vm/precompiled_contracts/alt_bn128.py:220–237` at `59c1473d` and py-ecc 8.0.0 `optimized_bn128/optimized_pairing.py:228–243` | `accumulate`, `checkFraction`, `pairingCheck` | Fold the unreduced fractions in list order and compare the complete numerator and denominator vectors raised to `(q¹² − 1)/r`. Internally, a zero denominator gives `none` before the zero-numerator check, and `equalsOne` is true exactly when the result is `some true`. The empty fold starts at `(1, 1)`. The admitted-domain comparison with the source’s per-pair final power remains open. |
+
 ### Supplied private KZG input reference
 
 `Pairing/Internal/KzgScalarReference.lean` implements the R5 scalar step on
@@ -177,6 +192,10 @@ supplied Curve decoder once.
   (`tests/cancun/eip4844_blobs/point_evaluation_vectors/go_kzg_4844_verify_kzg_proof.json`) [V].
 - **EELS unit tests:** none for pairings or KZG at e1a316a0 [V].
 - **`core` `#guard` cases** (F16: a `#guard` or `decide` cannot evaluate a term that reaches a `sorry` leaf, so each guard runs only once the pairing and curve operations it reaches are implemented):
+  - private BN254 predicate (R1, R3, R4). The owner checks the empty list and a pair
+    of infinities. Two authenticated Amsterdam EEST controls check the exact Boolean
+    for the finite `one_pair` input in `ecpairing/fail.json` and the all-finite
+    `two_pairs_negated_g1` product in `ecpairing/valid.json`.
   - typical: `pairingCheck [(G1, G2), (−G1, G2)] = true`; `pairingCheck [(G1, G2)] = false`
     (non-degeneracy sample); local model checks of `e(aP, bQ) = e(P, Q)^{ab}` for small `a, b`;
     the go-kzg vectors and the EIP-2537 `pairing_check_bls.json`/`fail-pairing_check_bls.json` vectors;
@@ -290,8 +309,18 @@ as the legible reference. `@[csimp]` is banned.
      reference bridge and subgroup premises hold.
 3. **Performance** is to be confirmed by measurement, including allocation and tower conversions, with no checksum inside the timed loop ([REVIEW §7](../REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks) C1–C4), not by the algorithm's name alone.
 
+The supplied private BN254 reference uses a twelve-coefficient `Vector Nat 12`
+for each flat element. The loop operations return canonical residues. The
+Frobenius images use the plain q-power, and the final check applies the plain
+final power to both accumulators. It compares all coefficients without division.
+
 ## 7. Contract and laws
 
+- [C] **Private BN254 reference (R1, R3, R4).** The local power bound proves
+  `scalar < 2 ^ (scalar.log2 + 1)`. The fraction laws fix the zero-denominator
+  result and the zero-numerator result at a nonzero denominator. The admitted-domain
+  proof must establish nonzero reached denominators, the Miller correspondence
+  and the final-power comparison with the source product.
 - [C] **Fixed setup reference certificate (R7, Q42).** The private certificate checks both
   canonical x limbs, the nonzero second word, all three flags and exact recompression. It
   proves `z = (1, 0)`, the ordinate equation and the opposite ordinate's different sign.
@@ -380,11 +409,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Concrete pairing laws:** EthPairingMathlib §7 supplies the conditional
   convention comparison and honest-opening equation. Concrete Miller-loop
   bilinearity, generator-pair nondegeneracy and the model bridges remain open.
-- **No BN254 curve or extension-tower reference** (cryptography-specs is BLS12-381 only; CompPoly has only
-  the BN254 scalar field) [V]. EthField supplies the BN254 moduli, the
-  prime-field Nat reference, and the callable flat reference product with
-  its coefficient law (Q147). The typed tower, Miller loop, twist and
-  Frobenius remain separate work.
+- **BN254 tower and source correspondence.** EthField supplies the BN254 moduli,
+  the prime-field Nat reference and the callable flat product with its coefficient
+  law (Q147). The private predicate supplies the twist, Miller loop, Frobenius
+  by q-power and complete final-power comparison. The typed tower, admitted-domain
+  proof and concrete replacement remain open.
 - **`py_ecc` BLS12-381 sign convention** (R2) is inferred, not checked; it matters only for
   exact-value differential tests.
 - **Speed is unmeasured.** The "seconds per pairing" guess for a pure-Lean `Nat` pairing

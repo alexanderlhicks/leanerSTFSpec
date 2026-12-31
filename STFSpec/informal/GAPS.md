@@ -337,11 +337,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Concrete pairing laws:** EthPairingMathlib §7 supplies the conditional
   convention comparison and honest-opening equation. Concrete Miller-loop
   bilinearity, generator-pair nondegeneracy and the model bridges remain open.
-- **No BN254 curve or extension-tower reference** (cryptography-specs is BLS12-381 only; CompPoly has only
-  the BN254 scalar field) [V]. EthField supplies the BN254 moduli, the
-  prime-field Nat reference, and the callable flat reference product with
-  its coefficient law (Q147). The typed tower, Miller loop, twist and
-  Frobenius remain separate work.
+- **BN254 tower and source correspondence.** EthField supplies the BN254 moduli,
+  the prime-field Nat reference and the callable flat product with its coefficient
+  law (Q147). The private predicate supplies the twist, Miller loop, Frobenius
+  by q-power and complete final-power comparison. The typed tower, admitted-domain
+  proof and concrete replacement remain open.
 - **`py_ecc` BLS12-381 sign convention** (R2) is inferred, not checked; it matters only for
   exact-value differential tests.
 - **Speed is unmeasured.** The "seconds per pairing" guess for a pure-Lean `Nat` pairing
