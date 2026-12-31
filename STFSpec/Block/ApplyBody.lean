@@ -2960,17 +2960,21 @@ private def executeReachedRegistered {σ : Type}
       (settleReachedRegistered env position registered transaction funded output world
         (ordered output) facts).run.run.run reached
 
+/-- The settlement action returns a typed result, never an outer error, from `start`. -/
 private def settlementReturnsTyped {σ α : Type} (action : BlockM (_root_.StateM σ) α)
     (start : σ) : Prop :=
   ∃ (outcome : Except BlockError α) (reached : σ),
     action.run.run.run start = (.ok outcome, reached)
 
+/-- Bind in `StateM` runs the head and then the continuation from the reached state. -/
 private theorem settlementRunBind {σ α β : Type} (head : _root_.StateM σ α)
     (next : α → _root_.StateM σ β) (start : σ) :
     (head >>= next).run start =
       let (value, reached) := head.run start
       (next value).run reached := rfl
 
+/-- A typed head followed by a continuation that is typed at every successful reached state
+is typed. -/
 private theorem settlementReturnsTyped_bind {σ α β : Type}
     (action : BlockM (_root_.StateM σ) α) (next : α → BlockM (_root_.StateM σ) β)
     (start : σ) (head : settlementReturnsTyped action start)
@@ -2988,13 +2992,15 @@ private theorem settlementReturnsTyped_bind {σ α β : Type}
 
 /-- Certified settlement stays in the typed channel through the reached fee,
 receipt, clearing and BAL actions. The final state is the state of that run. -/
-private theorem settleReachedRegistered_returnsTyped {σ : Type} [KeccakQuery (_root_.StateM σ)]
-    (env : BlockEnvironment) (position : Nat) (registered : IndexedReceipt (_root_.StateM σ) position)
+private theorem settleReachedRegistered_returnsTyped {σ : Type}
+    [KeccakQuery (_root_.StateM σ)] (env : BlockEnvironment) (position : Nat)
+    (registered : IndexedReceipt (_root_.StateM σ) position)
     (transaction : Transaction) (funded : FundedTransaction (_root_.StateM σ) env)
     (output : TransactionOutput) (world : VmWorld (_root_.StateM σ)) (ordered : List Address)
     (facts : ReachedRegisteredSettlement env position registered funded output) (start : σ) :
     settlementReturnsTyped
-      (settleReachedRegistered env position registered transaction funded output world ordered facts)
+      (settleReachedRegistered env position registered transaction funded output world ordered
+        facts)
       start := by
   rw [settleReachedRegistered.eq_def, settleIndexed.eq_def]
   unfold settleTransactionTailCertifiedWith
