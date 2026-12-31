@@ -1588,6 +1588,59 @@ private theorem replayBlockDiffPrefix_parent_acquisition (ctx : ReadContext) (pa
   simp only [replayBlockDiffPrefix, StateT.run, completed, acquireReplayTrie, freshReadTrie]
   cases decodeWitnessToMpt (m := Id) ctx.consts.emptyTrieRoot ctx.nodes parent true <;> rfl
 
+private theorem chooseStorageReplayRoot_sound (ctx : ReadContext) (parent : Hash32)
+    (address : Address) (cleared : Bool) (cache : ProviderReadCache)
+    (sound : ProviderReadCache.Sound ctx parent cache) :
+    ProviderReadCache.Sound ctx parent ((chooseStorageReplayRoot ctx parent address cleared).run cache).2 := by
+  simp only [chooseStorageReplayRoot, StateT.run]
+  split
+  · exact sound
+  · split
+    · exact sound
+    · exact readAccount_sound ctx parent address cache.addresses cache.tries sound.1 sound.2
+
+private theorem replayStoragePatch_sound (ctx : ReadContext) (parent : Hash32)
+    (patch : OrderedStoragePatch) (cache : ProviderReadCache)
+    (sound : ProviderReadCache.Sound ctx parent cache) :
+    ProviderReadCache.Sound ctx parent ((replayStoragePatch ctx parent patch).run cache).2 := by
+  have kept := chooseStorageReplayRoot_sound ctx parent patch.address patch.cleared cache sound
+  simp only [replayStoragePatch, StateT.run]
+  simp only [StateT.run] at kept
+  generalize chooseStorageReplayRoot ctx parent patch.address patch.cleared cache = selection at kept ⊢
+  obtain ⟨error | requested, reached⟩ := selection
+  · exact kept
+  · dsimp only
+    split <;> exact kept
+
+private theorem replayOrderedStorage_sound (ctx : ReadContext) (parent : Hash32)
+    (patches : List OrderedStoragePatch) (roots : ComputedStorageRoots) (cache : ProviderReadCache)
+    (sound : ProviderReadCache.Sound ctx parent cache) :
+    ProviderReadCache.Sound ctx parent ((replayOrderedStorage ctx parent patches roots).run cache).2 := by
+  induction patches generalizing roots cache with
+  | nil => exact sound
+  | cons patch remaining ih =>
+    have kept := replayStoragePatch_sound ctx parent patch cache sound
+    rw [replayOrderedStorage]
+    simp only [StateT.run] at kept ⊢
+    generalize replayStoragePatch ctx parent patch cache = result at kept ⊢
+    obtain ⟨error | root, reached⟩ := result
+    · exact kept
+    · exact ih _ reached kept
+
+/-- Every reply from W6 steps 1 and 2 keeps the cache sound at the original parent.
+Storage-root selection can read an account. Fresh trie acquisition and trie writes
+leave the reached tables in place. EELS `src/ethereum/forks/amsterdam/witness_state.py:149–178`. -/
+private theorem replayBlockDiffPrefix_sound (ctx : ReadContext) (parent : Hash32) (diff : BlockDiff)
+    (cache : ProviderReadCache) (sound : ProviderReadCache.Sound ctx parent cache) :
+    ProviderReadCache.Sound ctx parent ((replayBlockDiffPrefix ctx parent diff).run cache).2 := by
+  have kept := replayOrderedStorage_sound ctx parent
+    (materializeStoragePatches diff diff.storageAddressOrder) ∅ cache sound
+  simp only [replayBlockDiffPrefix, StateT.run]
+  simp only [StateT.run] at kept
+  generalize replayOrderedStorage ctx parent
+    (materializeStoragePatches diff diff.storageAddressOrder) ∅ cache = storage at kept ⊢
+  obtain ⟨error | roots, reached⟩ := storage <;> exact kept
+
 /-! W6 steps 4 and 5 use the trie and read tables reached after step 3. -/
 
 /-- The first failed account setter of W6 step 4. -/
