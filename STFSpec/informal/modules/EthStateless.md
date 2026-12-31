@@ -2047,6 +2047,11 @@ an outcome as input, makes no queries and selects no validation phase.
   The decoder returns that proof before the reached caller performs its
   root action. The existing input canonicality and request bounds supply
   the private certificate. The decoder makes no hash query.
+- [C] **Generic SSZ admission reference (Q88).** The private
+  `genericAdmittedInput_eq` compares the admitted input with the selected
+  schema prefix followed by `Ssz.decode` and typed reconstruction. The
+  optional replies agree for every wire. Success retains the complete
+  `StatelessInput` after projecting away its request-root proof.
 - [T] **L-root**: prove that the reached request-root computation covers
   admitted decoded values and discharges both source failure sites at
   `stateless.py:216`. The local `Rootable` proof supplies the Lean SSZ
@@ -2343,8 +2348,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   `PayloadHeader`. See §§5 and 7.
 - **Q88**. The selected `deserializeStatelessInput` supplies the exact canonical
   success domain (§7). CONTRACT O1 governs guest routing of each rejection.
-  EthCodec §§3 and 7 supply the raw `Ssz.decode` and its two laws. Integration
-  with the selected input decoder remains open.
+  EthCodec §§3 and 7 supply the raw `Ssz.decode` and its two laws. The
+  private generic reference agrees on the complete optional input (§7).
+  Runtime selection and typed decoder diagnostics remain separate.
 - **D13** (runner shape): fuel is internal to the runner; fuel exhaustion reaches this module only as `InternalError` in `CheckedT` (O11).
 - **D8**, **D19** (witness errors, eager decoding): consumed through `BlockError.witness`.
 - **D3** (Amsterdam only): the previous-fork header is the one place a second fork's type appears; it is decoded only, never executed.
