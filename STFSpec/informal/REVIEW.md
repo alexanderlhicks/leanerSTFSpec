@@ -2082,6 +2082,22 @@ Use exact serialized regression inputs, not only random seeds. External oracles 
 
 Capture baseline caller proof files before each exercise. Rebuild the same proof scripts after changing the component; retain the diff showing where definitions, contracts and proof scripts changed.
 
+The R2 lookup exercise at STFspec revision
+`5197c3668bcc80cbacd53754efae3ebaf86b607d` routed trie lookup through its copying
+reference. An ordinary equality identifies the complete reply and reached
+memo with the packed-offset lookup. Under a sound initial memo, the
+replacement preserves the fresh-provider lookup result and reached memo
+soundness. The unchanged arithmetic, SLOAD, SSTORE, lookup-model and eager
+decoder guard modules replayed with the copying lookup.
+
+The linked native guest rebuilt 194 affected modules, kernel-replayed
+each of them and reused 515 unchanged objects. It matched all 67,685
+complete 43-byte pinned fixture replies in each supplied ascending and
+descending witness replay order. The independent re-read matched each
+shard to the corresponding stock replies. These observations cover the
+copying-lookup replacement. The general state agreement and progress
+obligations remain in REVIEW §7.
+
 | Exercise | Permitted changes | Evidence |
 |---|---|---|
 | R1: memory | Memory implementation and proofs of its public laws | Memory-opcode caller proof scripts unchanged; composed execution agrees; expansion/copy benchmarks |
