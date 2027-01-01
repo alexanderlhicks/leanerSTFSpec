@@ -1349,10 +1349,11 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   missing-header case and records its pinned witness fixture.
   Runner integration, guest fault propagation, composed source refinement and
   constructor freezing (DECISIONS B14) remain open.
-- **Supplied standalone BLOBBASEFEE (Q134).** Runner integration, guest fault
-  propagation and the selected-denominator caller proof in EthVmCore R-EXC-2
-  remain open. The raw threshold control witnesses the local conversion fault,
-  not its reachability on an admitted guest path. DISC-002 owns the cost gap.
+- **BLOBBASEFEE (Q134).** The private checked fetch and erasure in EthVmRunner
+  use the capped quote and agree with the standalone action. The raw and
+  certified controls cover the maximum-excess conversion fault. Configured
+  guest installation, guest fault propagation and the selected-denominator
+  caller proof in EthVmCore R-EXC-2 remain open. DISC-002 owns the host cost gap.
 - **GASPRICE and BASEFEE standalone handlers supplied (Q93).** §§3/4/7 own
   the ordered action equations and complete controls. Actual source entry
   refinement and trace, runner integration, fault propagation and composed progress

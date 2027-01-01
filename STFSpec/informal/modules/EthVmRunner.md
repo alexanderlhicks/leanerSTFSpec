@@ -488,7 +488,7 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 | `src/ethereum/forks/amsterdam/vm/instructions/environment.py:476–510,513–536` at `59c1473d` | Private `accountWordsOverrides`, `certifySelfBalance` and `certifyExtHash` in the same module | SELFBALANCE pays before reading the current target. EXTCODEHASH pops and masks the address, adds cold warmth before charging and reads the defaulted account after payment. Account read faults propagate at the reached read. |
 | `src/ethereum/forks/amsterdam/vm/instructions/environment.py:330–361` and `src/ethereum/forks/amsterdam/state_tracker.py:174–259` at `59c1473d` | Private `externalCodeOverrides` and `certifyExternalSize` in the same module | EXTCODESIZE pops and masks the address, adds cold warmth before charging and includes the extra warm code-read price. After payment it reads the defaulted account and its raw code in that order. Either State fault propagates at its read. The successful push uses the full raw code length, including a returned designator's length. |
 | `src/ethereum/forks/amsterdam/vm/instructions/storage.py:37–65` at `59c1473d` | Private `sloadOverrides` and `sloadCertifiedLoad` in `STFSpec/Vm/Runner/MessageDispatch.lean` | SLOAD pops the slot word, records cold slot warmth and charges before reading current storage. A denied charge retains the completed pop and reached warmth. The paid read observes the current target and exact slot, and a successful push advances the PC by one. |
-| `src/ethereum/forks/amsterdam/vm/instructions/environment.py:307–327,539–559,589–610` and `src/ethereum/forks/amsterdam/vm/instructions/block.py:139–169,205–235` at `59c1473d` | Private `checkedWordOverrides` and `certifyCheckedWord` in `STFSpec/Vm/Runner/MessageDispatch.lean` | GASPRICE, NUMBER, GASLIMIT, BASEFEE and BLOBBASEFEE pay before evaluating and converting the selected value. BLOBBASEFEE checks the divisor in the paid branch. Paid conversion faults precede the stack capacity check. |
+| `src/ethereum/forks/amsterdam/vm/instructions/environment.py:307–327,539–559,589–610` and `src/ethereum/forks/amsterdam/vm/instructions/block.py:139–169,205–235` at `59c1473d` | Private `checkedWordOverrides` and `certifyCheckedWord` in `STFSpec/Vm/Runner/MessageDispatch.lean` | GASPRICE, NUMBER, GASLIMIT, BASEFEE and BLOBBASEFEE pay before evaluating and converting the selected value. BLOBBASEFEE checks the divisor in the paid branch and caps its quote at the first unrepresentable price. Paid conversion faults precede the stack capacity check. |
 | `src/ethereum/forks/amsterdam/vm/instructions/control_flow.py:101–122,125–146` at `59c1473d` | The same private checked word producers | PC converts the opening PC after payment. GAS converts the paid execution balance. A failed conversion uses the opcode's own site. Success pushes the full word before advancing PC. |
 | `src/ethereum/forks/amsterdam/vm/instructions/memory.py:142–175` at `59c1473d` | Private `mcopyOverrides` and `certifyMcopy` in the same module | MCOPY pops destination, source and length, quotes both windows and pays before expansion. The paid copy takes its source from the expanded memory snapshot. |
 | `src/ethereum/forks/amsterdam/vm/instructions/keccak.py:26–62` at `59c1473d` | Private `keccakOverrides` and `certifyKeccak` in the same module | KECCAK pops offset and length, pays, expands and reads the exact memory window. The single query supplies the digest word. The action pushes that word before advancing PC. |
@@ -651,9 +651,11 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   `FeeWordControls.lean`, `PcGasWordControls.lean`, `MemoryCopyControls.lean`
   and `KeccakControls.lean` in `STFSpec/Conformance/Vm/Instructions/` run the
   raw handlers. They cover paid conversion faults, the paid BLOBBASEFEE zero
-  divisor, overlapping memory windows and the exact KECCAK query. No
-  same-file control runs these certified producers or their fetch. The
-  same-file guards count 134, 135 and 136 selected opcode bytes, and the
+  divisor, overlapping memory windows and the exact KECCAK query. The
+  same-file BLOBBASEFEE control drives the certified action at maximum
+  U64 excess with a full stack and checks the conversion fault and
+  unchanged observations. The same-file guards count 134, 135 and 136
+  selected opcode bytes, and the
   MCOPY and KECCAK guards check that each adds only its own byte.
 
 - **LOG producer.** The same-file guards add exactly the five LOG bytes
