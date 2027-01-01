@@ -1780,6 +1780,122 @@ private theorem replayBlockDiffPrefix_parent_acquisition (ctx : ReadContext) (pa
   simp only [replayBlockDiffPrefix, StateT.run, completed, acquireReplayTrie, freshReadTrie]
   cases decodeWitnessToMpt (m := Id) ctx.consts.emptyTrieRoot ctx.nodes parent true <;> rfl
 
+/-- A successful storage fold records a root for each address that was already in the root
+table or belongs to one of the replayed patches. -/
+private theorem replayOrderedStorage_computedRootPresent (ctx : ReadContext) (parent : Hash32)
+    (key : Address) (patches : List OrderedStoragePatch) (initial computed : ComputedStorageRoots)
+    (cache reached : ProviderReadCache)
+    (completed : (replayOrderedStorage ctx parent patches initial).run cache =
+      (.ok computed, reached)) :
+    (computed[key]?).isSome =
+      ((initial[key]?).isSome || patches.any fun patch ↦ patch.address == key) := by
+  induction patches generalizing initial cache with
+  | nil =>
+    rw [replayOrderedStorage.eq_def] at completed
+    have same : initial = computed := Except.ok.inj (congrArg Prod.fst completed)
+    subst computed
+    simp
+  | cons patch remaining ih =>
+    rw [replayOrderedStorage.eq_def] at completed
+    simp only [StateT.run] at completed
+    rcases read : replayStoragePatch ctx parent patch cache with ⟨error | root, afterPatch⟩ <;>
+      simp only [read] at completed
+    · cases congrArg Prod.fst completed
+    · rw [ih (initial.insert patch.address root) afterPatch completed, List.any_cons]
+      by_cases same : patch.address = key
+      · simp [same]
+      · have unequal : (patch.address == key) = false :=
+          Bool.eq_false_iff.mpr fun equal ↦ same (LawfulBEq.eq_of_beq equal)
+        simp [same, unequal, Std.ExtTreeMap.getElem?_insert]
+
+/-- After successful W6 preparation, the computed root table has a key exactly when the
+stored address order materialized a storage patch for it, including a patch with no slots.
+EELS `src/ethereum/forks/amsterdam/witness_state.py:149–178`. -/
+private theorem replayBlockDiffPrefix_computedRootPresent (ctx : ReadContext) (parent : Hash32)
+    (diff : BlockDiff) (cache reached : ProviderReadCache) (computed : ComputedStorageRoots)
+    (accounts : IncrementalMPT) (key : Address)
+    (completed : (replayBlockDiffPrefix ctx parent diff).run cache =
+      (.ok (computed, accounts), reached)) :
+    (computed[key]?).isSome =
+      (materializeStoragePatches diff diff.storageAddressOrder).any
+        (fun patch ↦ patch.address == key) := by
+  rcases storage : (replayOrderedStorage ctx parent
+      (materializeStoragePatches diff diff.storageAddressOrder) ∅).run cache with
+    ⟨error | roots, afterStorage⟩
+  · rw [replayBlockDiffPrefix_first_failure ctx parent diff cache afterStorage error storage]
+      at completed
+    cases congrArg Prod.fst completed
+  · rw [replayBlockDiffPrefix_parent_acquisition ctx parent diff cache afterStorage roots storage]
+      at completed
+    split at completed
+    · cases congrArg Prod.fst completed
+    · have value := Except.ok.inj (congrArg Prod.fst completed)
+      have same : roots = computed := congrArg Prod.fst value
+      rw [← same]
+      simpa using replayOrderedStorage_computedRootPresent ctx parent key
+        (materializeStoragePatches diff diff.storageAddressOrder) ∅ roots cache afterStorage
+        storage
+
+/-- W6 step 3 selects the supplied empty root at an address for which preparation
+materialized no patch. EELS `src/ethereum/forks/amsterdam/witness_state.py:184–190`. -/
+private theorem replayBlockDiffPrefix_unmaterializedRoot (ctx : ReadContext) (parent : Hash32)
+    (diff : BlockDiff) (cache reached : ProviderReadCache) (computed : ComputedStorageRoots)
+    (accounts : IncrementalMPT) (key : Address)
+    (completed : (replayBlockDiffPrefix ctx parent diff).run cache =
+      (.ok (computed, accounts), reached))
+    (unmaterialized : (materializeStoragePatches diff diff.storageAddressOrder).any
+      (fun patch ↦ patch.address == key) = false) :
+    (computed[key]?).getD ctx.consts.emptyTrieRoot = ctx.consts.emptyTrieRoot := by
+  have present := replayBlockDiffPrefix_computedRootPresent ctx parent diff cache reached
+    computed accounts key completed
+  rw [unmaterialized] at present
+  cases entry : computed[key]? with
+  | none => rfl
+  | some root => simp [entry] at present
+
+/-- In particular, W6 step 3 selects the supplied empty root if the address has no entry in
+the storage changes. -/
+private theorem replayBlockDiffPrefix_absentRoot (ctx : ReadContext) (parent : Hash32)
+    (diff : BlockDiff) (cache reached : ProviderReadCache) (computed : ComputedStorageRoots)
+    (accounts : IncrementalMPT) (key : Address)
+    (completed : (replayBlockDiffPrefix ctx parent diff).run cache =
+      (.ok (computed, accounts), reached))
+    (absent : diff.storageChanges[key]? = none) :
+    (computed[key]?).getD ctx.consts.emptyTrieRoot = ctx.consts.emptyTrieRoot :=
+  replayBlockDiffPrefix_unmaterializedRoot ctx parent diff cache reached computed accounts key
+    completed (List.any_eq_false.mpr fun patch member equal ↦
+      materializeStoragePatches_noPatchAt diff key absent patch member
+        (LawfulBEq.eq_of_beq equal).symm)
+
+/-- Two step-3 root selections agree if they agree whenever at least one address has a
+materialized patch. If neither has a patch, each selects the same supplied empty root. -/
+private theorem replayBlockDiffPrefix_selectedRootsAgree (ctx : ReadContext) (parent : Hash32)
+    (diff : BlockDiff) (cache reached : ProviderReadCache) (computed : ComputedStorageRoots)
+    (accounts : IncrementalMPT) (left right : Address)
+    (completed : (replayBlockDiffPrefix ctx parent diff).run cache =
+      (.ok (computed, accounts), reached))
+    (agreeWhenPatched :
+      (materializeStoragePatches diff diff.storageAddressOrder).any
+        (fun patch ↦ patch.address == left) = true ∨
+      (materializeStoragePatches diff diff.storageAddressOrder).any
+        (fun patch ↦ patch.address == right) = true →
+      (computed[left]?).getD ctx.consts.emptyTrieRoot =
+        (computed[right]?).getD ctx.consts.emptyTrieRoot) :
+    (computed[left]?).getD ctx.consts.emptyTrieRoot =
+      (computed[right]?).getD ctx.consts.emptyTrieRoot := by
+  cases leftPatched : (materializeStoragePatches diff diff.storageAddressOrder).any
+      (fun patch ↦ patch.address == left) with
+  | true => exact agreeWhenPatched (.inl leftPatched)
+  | false =>
+    cases rightPatched : (materializeStoragePatches diff diff.storageAddressOrder).any
+        (fun patch ↦ patch.address == right) with
+    | true => exact agreeWhenPatched (.inr rightPatched)
+    | false =>
+      rw [replayBlockDiffPrefix_unmaterializedRoot ctx parent diff cache reached computed accounts
+          left completed leftPatched,
+        replayBlockDiffPrefix_unmaterializedRoot ctx parent diff cache reached computed accounts
+          right completed rightPatched]
+
 /-- Storage-root selection keeps the cache sound at the original parent. A cleared or
 cached address leaves the cache unchanged. Otherwise the account read keeps it sound. -/
 private theorem chooseStorageReplayRoot_sound (ctx : ReadContext) (parent : Hash32)
@@ -2962,6 +3078,31 @@ private def clearsOneAddress (address : Address) : BlockDiff :=
 /-- Control helper: the same storage patch without the clear. -/
 private def patchesOneAddress (address : Address) : BlockDiff :=
   { clearsOneAddress address with storageClears := ∅ }
+
+#guard
+  let consts := HashConsts.query (m := Id)
+  let ctx : ReadContext := ⟨consts, ⟨∅⟩⟩
+  let emptyPatch := Address.ofNat 23
+  let nonemptyPatch := Address.ofNat 41
+  let absent := Address.ofNat 42
+  let unlisted := Address.ofNat 43
+  let slot : Bytes32 := FixedBytes.ofNat 1
+  let slots := (∅ : Std.ExtTreeMap Bytes32 U256).insert slot (U256.ofNat 5)
+  let first := clearsOneAddress emptyPatch
+  let diff := { first with
+    storageChanges := (first.storageChanges.insert nonemptyPatch slots).insert unlisted ∅
+    storageAddressOrder := [emptyPatch, nonemptyPatch]
+    storageSlotOrder := first.storageSlotOrder.insert nonemptyPatch [slot]
+    storageClears := (first.storageClears.insert nonemptyPatch).insert absent }
+  let cache := ProviderReadCache.empty
+  let expected := Hash32.ofBytes32
+    (FixedBytes.ofNat 0x507dc864c12c35fa19f6a8c824601ce2f1bedd1fdf454c2df2f2a7ce411a6d6f)
+  match (replayBlockDiffPrefix ctx consts.emptyTrieRoot diff).run cache with
+  | (.error _, _) => false
+  | (.ok (roots, _), _) =>
+    roots[emptyPatch]? == some consts.emptyTrieRoot && roots[nonemptyPatch]? == some expected &&
+      roots[absent]?.isNone && roots[unlisted]?.isNone &&
+      roots[absent]?.getD consts.emptyTrieRoot == roots[unlisted]?.getD consts.emptyTrieRoot
 
 #guard
   let consts := HashConsts.query (m := Id)

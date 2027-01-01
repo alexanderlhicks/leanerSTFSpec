@@ -135,6 +135,12 @@
 
 ## 3. EELS source map
 
+In `WitnessState.compute_state_root`, `witness_state.py:149–178` builds
+`new_storage_roots` during preparation. The read at `witness_state.py:189`
+selects the computed root or the empty root for a step-3 account rewrite.
+The private computed-root and selection laws for `replayBlockDiffPrefix`
+are in §7.
+
 | EELS item | Line | Spec declaration | Notes |
 |---|---|---|---|
 | `forks/amsterdam/witness_state.py::build_code_db` | 33–35 at `59c1473d` | `STFSpec.StateWitness.CodeDB`, `CodeDB.map`, `CodeDB.Authentic`, `CodeDB.build` | Implemented. The array fold queries each complete byte string in input order and inserts it under the returned key. A later equal answer replaces the earlier value. Empty input produces an empty table. The private transport and authenticity laws are in §7. |
@@ -177,6 +183,12 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
   empty root. On a cache that already records that root it contributes no
   key. A missing parent stops during fresh acquisition and retains empty
   observations and read tables.
+- **W6 computed roots.** The prefix guard checks the complete roots of a
+  present empty patch and a patch that writes one slot. Pinned EELS in normal
+  and optimized Python gives the same complete roots and no computed entry
+  for the clear without a patch. The Lean guard also checks a raw patch left
+  out of the stored address order. That address and the clear without a patch
+  select the same complete empty root.
 - **W8 address observation.** A control reads two absent accounts in their supplied order, compares both complete address keys and checks both recorded empty roots. A missing original parent stops at the first address before any key and keeps both initially empty tables.
 - **Differential:** against `EthStateFull` on complete witnesses (identical roots); against EELS `WitnessState` on random pruned witnesses (bug-finding).
 
@@ -534,6 +546,18 @@ The historical storage baseline repeats work that the source shares by root
   of a key absent from `diff.storageChanges` on success and on the first
   failure. No storage patch names that key, and root selection for another
   address leaves its record in place.
+- [C] **Computed root support (W6 steps 1–3).** After a successful
+  `replayBlockDiffPrefix`, `replayBlockDiffPrefix_computedRootPresent` gives
+  a computed root entry exactly at each materialized patch address. The
+  stored address order determines materialization. A present empty patch
+  can therefore have a computed root entry. The private
+  `replayBlockDiffPrefix_unmaterializedRoot` and
+  `replayBlockDiffPrefix_absentRoot` laws give the caller's empty root when
+  there is no materialized patch or the address has no storage-change entry.
+  `replayBlockDiffPrefix_selectedRootsAgree` reduces equality of two selected
+  roots to equality whenever at least one of the addresses has a materialized
+  patch. Establishing that premise for reached writes to the same trie
+  path remains part of the F7 comparison.
 - [C] **Concrete replay on a supplied order (W6 step 3 and composition).**
   `replaySuppliedImplicit` takes the trie from preparation and the caller's
   eligible order. Each address runs W3 against the original parent.
