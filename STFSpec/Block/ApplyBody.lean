@@ -2497,14 +2497,28 @@ private theorem beginAdmissionWithPricedPayer_eq {m : Type → Type} [Monad m] [
 private abbrev DebitRead (m : Type → Type) (admittedBalance : U256) :=
   { observed : Account × TxState m // observed.1.balance = admittedBalance }
 
+/-- Certify the balance of a successful payer observation and pass through a read error. -/
+private def certifyDebitObservation {m : Type → Type} (balance : U256)
+    (read : Except StateError (Account × TxState m))
+    (agrees : ∀ observed reached, read = .ok (observed, reached) → observed.balance = balance) :
+    Except StateError (DebitRead m balance) :=
+  match read with
+  | .error problem => .error problem
+  | .ok (observed, reached) => .ok ⟨(observed, reached), agrees observed reached rfl⟩
+
+/-- Erasing the balance proof recovers the complete payer observation. -/
+private theorem certifyDebitObservation_project {m : Type → Type} (balance : U256)
+    (read : Except StateError (Account × TxState m))
+    (agrees : ∀ observed reached, read = .ok (observed, reached) → observed.balance = balance) :
+    (certifyDebitObservation balance read agrees).map Subtype.val = read := by
+  rcases read with problem | ⟨observed, reached⟩ <;> rfl
+
 /-- A concrete read may carry the local balance equality for each reached successful reply. -/
 private def certifyDebitReadId (started : TxState Id) (sender : Address) (balance : U256)
     (agrees : ∀ observed reached, ((getAccount sender).run started).run = .ok (observed, reached) →
       observed.balance = balance) :
     Except StateError (DebitRead Id balance) :=
-  match result : ((getAccount sender).run started).run with
-  | .error problem => .error problem
-  | .ok (observed, reached) => .ok ⟨(observed, reached), agrees observed reached result⟩
+  certifyDebitObservation balance ((getAccount sender).run started).run agrees
 
 /-- Attaching the local equality leaves the full concrete payer observation unchanged. -/
 private theorem certifyDebitReadId_project (started : TxState Id) (sender : Address)
@@ -2512,9 +2526,8 @@ private theorem certifyDebitReadId_project (started : TxState Id) (sender : Addr
     (agrees : ∀ observed reached, ((getAccount sender).run started).run = .ok (observed, reached) →
       observed.balance = balance) :
     (certifyDebitReadId started sender balance agrees).map Subtype.val =
-      ((getAccount sender).run started).run := by
-  unfold certifyDebitReadId
-  split <;> first | rfl | rename_i result; exact result.symm
+      ((getAccount sender).run started).run :=
+  certifyDebitObservation_project balance ((getAccount sender).run started).run agrees
 
 /-- Debit after the reached payer reread. Its local equality carries the admission
 bounds to that observed balance. The nonce update precedes the balance write.
