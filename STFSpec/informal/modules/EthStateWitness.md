@@ -292,6 +292,12 @@ fresh parent acquisition. The reached-prefix law gives the root selected at
   without a materialized patch selects the empty root. The guard checks
   both computed roots, the missing entry and the reached account records.
 
+- **Storage-address permutation (W6 steps 1 and 2).**
+  `storageAddressPermutationControl` replays two distinct nonempty patches
+  in both address orders, once from cold and once with a reached account
+  record. It compares both complete computed roots against pinned EELS
+  and checks the freshly opened parent root in each run.
+
 - **Concrete replay on a supplied order (W6 step 3 and composition).**
   `StorageArchiveGuards.lean` checks the complete final root and both read
   tables for a present account with a computed storage root and for a
@@ -571,6 +577,17 @@ The historical storage baseline repeats work that the source shares by root
   patch. Equal selected inputs give equal complete roots. This projection
   drops error detail. The replay action returns the exact first
   typed failure and the reached memo.
+
+- [C] **Successful storage-address permutation (W6 steps 1 and 2).**
+  `lastMaterializedStoragePatch_eq_lookup` identifies the patch at a
+  listed address directly from its storage-change entry. Repeated address
+  occurrences give the same patch. A successful storage pass establishes
+  availability of every materialized patch. With the same block diff apart
+  from its storage-address order, a fixed read context and parent, and sound starting memos,
+  `replayBlockDiffPrefix_roots_parent_of_perm` takes one successful
+  preparation to success on a permutation of that order. Both runs return
+  the same complete computed root table and opened parent trie. The second
+  reached memo is sound.
 
 - [C] **Private complete W6 observation (W8).** `tracedReplayPreparation`
   records each cold original-account key after its read trie is acquired.
