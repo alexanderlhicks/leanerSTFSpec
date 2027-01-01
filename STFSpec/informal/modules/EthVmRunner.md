@@ -693,6 +693,16 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   or their fetch. The same-file selector guards check that each stage adds
   only its own opcode bytes.
 
+- **Checked memory-word fetch.** `CheckedMemoryWordControls.lean` runs
+  `processTopLevelChecked` with Amsterdam's `phiBudget` and a supplied ordinary
+  contract. One program stores across a word boundary, overwrites the last
+  byte with MSTORE8 and loads the overlapping word. The seven cases compare
+  the settled transaction output with pinned EELS in both Python modes. They
+  cover the complete returned word and gas balance, shortage at the first
+  memory expansion charge, and underflow at each reached pop, including the
+  second pop of each store. EELS `vm/instructions/memory.py:26–116` and
+  `vm/interpreter.py:261–321,395–469` at `59c1473d`.
+
 - **Private scheduler.** Same-file controls supply terminal, next and CALL
   actions and record the depth, PC and six meter fields for each fetch.
   They check that zero fuel runs no action and that a next action consumes
