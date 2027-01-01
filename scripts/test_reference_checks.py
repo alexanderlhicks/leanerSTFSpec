@@ -17,12 +17,14 @@ from unittest.mock import patch
 
 import check_reference
 import fixture_archive
+import verify_fixture_archive
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PIN = tomllib.loads((ROOT / "reference.toml").read_text())["release"]
 FIXTURES = PIN["fixtures"]
 PAIR = {"statelessInputBytes": "0x1501", "statelessOutputBytes": "0x" + "00" * 43}
-AUTHENTICATED = ("fixtures: authenticated archive; 1 JSON files, 1 paired records, "
+INFO_HASH = "0x" + "17" * 32
+AUTHENTICATED = ("fixtures: authenticated archive; 2 JSON files, 1 paired records, "
                  "1 distinct input fingerprints\n")
 
 
@@ -51,23 +53,29 @@ class ReferenceChecks(unittest.TestCase):
         if diagnostic:
             self.assertIn(diagnostic, result.stdout + result.stderr)
 
-    def archive(self, value, distinct=1):
-        data = json.dumps(value).encode()
+    def archive(self, entries=None, *, engine=False, records=1, distinct=1,
+                index_hash=INFO_HASH):
+        area = "blockchain_tests_engine" if engine else "blockchain_tests"
+        fixture_format = "blockchain_test_engine" if engine else "blockchain_test"
+        container = "engineNewPayloads" if engine else "blocks"
+        name = f"{area}/for_amsterdam/frontier/test/case.json"
+        fixture = {"case": {"_info": {"hash": INFO_HASH, "fixture-format": fixture_format},
+                            "network": "Amsterdam", container: [PAIR] if entries is None else entries}}
+        index = {"test_count": 1, "test_cases": [
+            {"id": "case", "json_path": name, "fixture_hash": index_hash,
+             "format": fixture_format, "fork": "Amsterdam"}]}
         path = self.root / "fixtures_zkevm.tar.gz"
         with tarfile.open(path, "w:gz") as archive:
-            member = tarfile.TarInfo("fixtures/blockchain_tests/for_amsterdam/frontier/test/case.json")
-            member.size = len(data)
-            archive.addfile(member, io.BytesIO(data))
-        pin = self.root / "reference.toml"
-        text = pin.read_text()
-        for old, new in ((f"size_bytes = {FIXTURES['size_bytes']}", f"size_bytes = {path.stat().st_size}"),
-                         (FIXTURES["sha256"], hashlib.sha256(path.read_bytes()).hexdigest()),
-                         (f"json_files = {FIXTURES['json_files']}", "json_files = 1"),
-                         (f"guest_records = {FIXTURES['guest_records']}", "guest_records = 1"),
-                         (f"distinct_guest_inputs = {FIXTURES['distinct_guest_inputs']}", f"distinct_guest_inputs = {distinct}")):
-            self.assertEqual(text.count(old), 1, old)
-            text = text.replace(old, new)
-        pin.write_text(text)
+            for label, value in ((name, fixture), (".meta/index.json", index)):
+                data = json.dumps(value).encode()
+                member = tarfile.TarInfo(f"fixtures/{label}")
+                member.size = len(data)
+                archive.addfile(member, io.BytesIO(data))
+        self.replace_fixture_pin(size_bytes=path.stat().st_size,
+                                 sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                                 json_files=2, guest_records=records,
+                                 distinct_guest_inputs=distinct)
+        return name
 
     def fetch_main(self, folder):
         argv = ["check_reference.py", "--root", str(self.root), "--fetch", str(folder)]
@@ -90,12 +98,12 @@ class ReferenceChecks(unittest.TestCase):
         path.write_text(text)
 
     def test_valid_cached_archive_reads_source_once(self):
-        self.archive(PAIR)
+        self.archive()
         path = self.root / FIXTURES["asset"]
         opens, snapshots, parsed = [], [], []
         original_open = pathlib.Path.open
         original_snapshot = tempfile.TemporaryFile
-        original_parse = check_reference.archive_json
+        original_parse = verify_fixture_archive.archive_json
 
         def capture_open(candidate, mode="r", *args, **kwargs):
             if candidate == path:
@@ -114,7 +122,7 @@ class ReferenceChecks(unittest.TestCase):
         with (
             patch.object(pathlib.Path, "open", capture_open),
             patch.object(tempfile, "TemporaryFile", side_effect=capture_snapshot),
-            patch.object(check_reference, "archive_json", side_effect=capture_parse),
+            patch.object(verify_fixture_archive, "archive_json", side_effect=capture_parse),
         ):
             status, stdout = self.fetch_main(self.root)
 
@@ -127,7 +135,7 @@ class ReferenceChecks(unittest.TestCase):
         self.assertEqual(opens, ["rb"], "the installed archive should be opened for reading once")
 
     def test_wrong_cached_size_keeps_diagnostic_order_without_snapshot(self):
-        self.archive(PAIR)
+        self.archive()
         path = self.root / FIXTURES["asset"]
         self.replace_fixture_pin(size_bytes=path.stat().st_size + 1)
         for wrong_digest in (False, True):
@@ -140,7 +148,7 @@ class ReferenceChecks(unittest.TestCase):
                     patch.object(tempfile, "TemporaryFile",
                                  side_effect=AssertionError("wrong size created a snapshot")),
                     patch.object(check_reference, "digest", wraps=check_reference.digest) as digest,
-                    patch.object(check_reference, "archive_json") as parse,
+                    patch.object(verify_fixture_archive, "archive_json") as parse,
                 ):
                     self.assertEqual(self.fetch_main(self.root),
                                      (1, diagnostics + self.reference_summary(1 + wrong_digest)))
@@ -148,12 +156,12 @@ class ReferenceChecks(unittest.TestCase):
                 parse.assert_not_called()
 
     def test_correct_cached_size_wrong_digest_is_rejected_by_snapshot(self):
-        self.archive(PAIR)
+        self.archive()
         self.replace_fixture_pin(sha256="0" * 64)
         with (
             patch.object(tempfile, "TemporaryFile", wraps=tempfile.TemporaryFile) as snapshot,
             patch.object(check_reference, "digest") as digest,
-            patch.object(check_reference, "archive_json") as parse,
+            patch.object(verify_fixture_archive, "archive_json") as parse,
         ):
             expected = "reference: archive sha256 differs from reference.toml\n" + self.reference_summary(1)
             self.assertEqual(self.fetch_main(self.root), (1, expected))
@@ -162,7 +170,7 @@ class ReferenceChecks(unittest.TestCase):
         parse.assert_not_called()
 
     def test_archive_changed_after_stat_reports_snapshot_size_and_digest(self):
-        self.archive(PAIR)
+        self.archive()
         path = self.root / FIXTURES["asset"]
         original_authenticate = check_reference.authenticated_source
 
@@ -175,7 +183,7 @@ class ReferenceChecks(unittest.TestCase):
         with (
             patch.object(check_reference, "authenticated_source", side_effect=grow_then_authenticate) as snapshot,
             patch.object(check_reference, "digest") as digest,
-            patch.object(check_reference, "archive_json") as parse,
+            patch.object(verify_fixture_archive, "archive_json") as parse,
         ):
             expected = ("reference: archive size differs from reference.toml\n"
                         "reference: archive sha256 differs from reference.toml\n"
@@ -186,7 +194,7 @@ class ReferenceChecks(unittest.TestCase):
         parse.assert_not_called()
 
     def test_snapshot_authentication_error_keeps_shared_message_and_observations(self):
-        self.archive(PAIR)
+        self.archive()
         path = self.root / FIXTURES["asset"]
         mismatch = {"size_bytes": path.stat().st_size + 1, "sha256": "0" * 64}
         with self.assertRaises(fixture_archive.FixtureError) as caught:
@@ -201,16 +209,16 @@ class ReferenceChecks(unittest.TestCase):
         self.assertEqual(error.sha256, hashlib.sha256(path.read_bytes()).hexdigest())
 
     def test_authenticated_cache_preserves_all_count_diagnostics(self):
-        self.archive(PAIR)
-        self.replace_fixture_pin(json_files=2, guest_records=2, distinct_guest_inputs=2)
-        expected = (AUTHENTICATED + "reference: JSON files: 1 != 2\n"
+        self.archive()
+        self.replace_fixture_pin(json_files=3, guest_records=2, distinct_guest_inputs=2)
+        expected = (AUTHENTICATED + "reference: JSON files: 2 != 3\n"
                     "reference: guest records: 1 != 2\n"
                     "reference: distinct inputs (SHA-256 fingerprints): 1 != 2\n"
                     + self.reference_summary(3))
         self.assertEqual(self.fetch_main(self.root), (1, expected))
 
     def test_cold_fetch_authenticates_before_promotion(self):
-        self.archive(PAIR)
+        self.archive()
         data = (self.root / FIXTURES["asset"]).read_bytes()
         original_digest = check_reference.digest
         original_replace = pathlib.Path.replace
@@ -256,7 +264,7 @@ class ReferenceChecks(unittest.TestCase):
                 self.assertEqual(result, (int(bad_count), expected + self.reference_summary(int(bad_count))))
 
     def test_cold_fetch_does_not_promote_a_pin_mismatch(self):
-        self.archive(PAIR)
+        self.archive()
         data = (self.root / FIXTURES["asset"]).read_bytes()
         for wrong_size in (True, False):
             with self.subTest(wrong_size=wrong_size):
@@ -275,7 +283,7 @@ class ReferenceChecks(unittest.TestCase):
                     patch.object(check_reference.urllib.request, "urlretrieve", side_effect=retrieve),
                     patch.object(check_reference, "digest", wraps=check_reference.digest) as digest,
                     patch.object(pathlib.Path, "replace") as promote,
-                    patch.object(check_reference, "archive_json") as parse,
+                    patch.object(verify_fixture_archive, "archive_json") as parse,
                 ):
                     expected = (f"downloading {FIXTURES['url']}\n"
                                 "reference: downloaded archive fails size/sha256 authentication\n")
@@ -363,26 +371,43 @@ class ReferenceChecks(unittest.TestCase):
                              + self.reference_summary(1), ""))
 
     def test_archive_pair(self):
-        self.archive({"case": {"statelessInputBytes": "0x1501", "statelessOutputBytes": "0x" + "00" * 43}})
-        self.check(fetch=True)
+        for engine in (False, True):
+            with self.subTest(engine=engine):
+                self.archive(engine=engine)
+                self.assertEqual(self.fetch_main(self.root),
+                                 (0, AUTHENTICATED + self.reference_summary(0)))
+
+    def test_nested_guest_fields_are_ignored(self):
+        nested_pair = {**PAIR, "statelessInputBytes": "0x1502"}
+        nested_partial = {"statelessInputBytes": "0x1502"}
+        for engine in (False, True):
+            for nested in (nested_pair, nested_partial):
+                with self.subTest(engine=engine, nested=nested):
+                    self.archive([{**PAIR, "executionWitness": nested}], engine=engine)
+                    self.assertEqual(self.fetch_main(self.root),
+                                     (0, AUTHENTICATED + self.reference_summary(0)))
+
+    def test_index_hash_must_match(self):
+        for engine in (False, True):
+            with self.subTest(engine=engine):
+                name = self.archive(engine=engine, index_hash="0x" + "18" * 32)
+                diagnostic = f"reference: metadata hash/format/fork mismatch: {(name, 'case')}\n"
+                self.assertEqual(self.fetch_main(self.root), (1, diagnostic))
 
     def test_separate_fields_are_not_a_pair(self):
-        self.archive({"a": {"statelessInputBytes": "0x1501"}, "b": {"statelessOutputBytes": "0x" + "00" * 43}})
+        name = self.archive([{"statelessInputBytes": PAIR["statelessInputBytes"]},
+                             {"statelessOutputBytes": PAIR["statelessOutputBytes"]}])
         result = self.run_checker(fetch=True)
-        name = "blockchain_tests/for_amsterdam/frontier/test/case.json"
         # A fixture error after authentication is reported once, without a traceback.
         self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (1, f"reference: {name}: unpaired guest fields\n", ""))
+                         (1, f"reference: {name}:case:blocks[0]: unpaired guest fields\n", ""))
 
     def test_output_width(self):
-        self.archive({"statelessInputBytes": "0x1501", "statelessOutputBytes": "0x00"})
+        self.archive([{**PAIR, "statelessOutputBytes": "0x00"}])
         self.check("43 bytes", fetch=True)
 
     def test_distinct_inputs(self):
-        pair = {"statelessInputBytes": "0x1501", "statelessOutputBytes": "0x" + "00" * 43}
-        self.archive({"first": pair, "duplicate": pair}, distinct=2)
-        path = self.root / "reference.toml"
-        path.write_text(path.read_text().replace("guest_records = 1", "guest_records = 2"))
+        self.archive([PAIR, PAIR], records=2, distinct=2)
         self.check("distinct", fetch=True)
 
     def diagram(self):
@@ -401,7 +426,7 @@ class ReferenceChecks(unittest.TestCase):
         self.assertIn("PairingM --> CurveM", text)
 
     def test_fixture_index_archive_prefix(self):
-        self.archive({"statelessInputBytes": "0x1501", "statelessOutputBytes": "0x" + "00" * 43})
+        self.archive()
         result = subprocess.run([sys.executable, str(ROOT / "scripts/gen_fixture_index.py"),
                                  str(self.root / "fixtures_zkevm.tar.gz"), "--root", str(self.root)],
                                 capture_output=True, text=True)
@@ -411,7 +436,7 @@ class ReferenceChecks(unittest.TestCase):
         self.assertNotIn("fixtures/blockchain_tests", text)
 
     def test_corrupt_archive_is_not_parsed(self):
-        self.archive({"statelessInputBytes": "0x1501", "statelessOutputBytes": "0x" + "00" * 43})
+        self.archive()
         (self.root / "fixtures_zkevm.tar.gz").write_bytes(b"not a tar archive")
         self.check("archive", fetch=True)
 
