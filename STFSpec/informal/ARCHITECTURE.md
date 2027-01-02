@@ -1941,10 +1941,16 @@ Both options keep the B1 write orders and the Q139 root-only entry.
 | A. Retain the previous scope | Establish complete root, failure and observation agreement before adopting an enumeration. | Compare the first reached failure and reached observations. |
 | B. Scope cross-schedule agreement | On a named reached concrete `Id` domain, prove equality of the complete successful root or complete guest O4 outcome. Retain the exact eligible-address collision alternative on its proved premises. | Compare the exact first reached typed result at the corresponding stage and the ordered address-key projection after successful original W3 read-trie acquisition on matched preparation. Retain the full traces and Q55 fidelity within each Lean action. |
 
-Ascending eligible address order is the candidate under B. Review the
-concrete proof, reached setter error projection and implementation before
-selecting a production order. Q145 and Q146 govern their existing
-acquisition stages.
+**Production enumeration (F7).** The comparison above applies to either
+of these enumerations. DECISIONS F7 owns the selected option.
+
+| Option | Step-3 enumeration |
+|---|---|
+| A. Ascending addresses | Enumerate the eligible set in the lawful address order. |
+| B. Recorded order with ascending completion | Emit each eligible address at its first recorded storage occurrence, then emit the remaining eligible addresses in ascending order. |
+
+Q145 and Q146 govern their existing acquisition stages. EthStateWitness
+§10 tracks the reached comparison and setter error projection.
 
 **Flat BN254 reference multiplication options (Q147).** DECISIONS Q147
 owns the selection. EthField R4 and §7 own the reference operation and law.
@@ -1959,7 +1965,6 @@ Q40 still fixes the public result of the pairing checks.
 ## 12. Not yet decided
 
 - **O12** host-resource interpretation (DISC-001, DISC-006).
-- Production order for W6 step 3 remains open (F7, DECISIONS §3). EthStateWitness §10 tracks its proof and the realization and refinement of the F6 read memo.
 - **O2** (request-root unreachability) remains open in DECISIONS §3.
 - Configured Amsterdam's fuel budget is fixed by B11. [REVIEW §7](REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks) G2–G7 tracks its installation and the production proofs.
 - **Compilation (future work).** A compiler from the spec to a verified assembly shape comes only after the guest assembly (evm-asm, or Pancake with autoresearch-style optimisation) has been fine-tuned and verified; veir or Lean's IR become relevant then. Nothing in the current phase depends on it. Keep abstract types behind interfaces so that implementations can refine representations locally.

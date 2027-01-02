@@ -2046,6 +2046,61 @@ private theorem finalizeBlockDiff_preserves_cache (consts : HashConsts) (diff : 
 
 /-! W6 step 3 and composition on a supplied eligible address order. -/
 
+/-- W6 step 3 visits the addresses touched by storage patches or clears, excluding every
+explicit account change. EELS `src/ethereum/forks/amsterdam/witness_state.py:180–182`. -/
+private def implicitAccountAddresses (diff : BlockDiff) : Std.ExtTreeSet Address :=
+  (diff.storageClears.insertMany diff.storageChanges.keys).filter fun address ↦
+    diff.accountChanges[address]?.isNone
+
+/-- Membership depends on the outer write maps and clear set. An empty patch contributes its
+address, and an explicit account tombstone excludes its address. -/
+private theorem mem_implicitAccountAddresses (diff : BlockDiff) (address : Address) :
+    address ∈ implicitAccountAddresses diff ↔
+      (diff.storageChanges[address]?.isSome = true ∨ address ∈ diff.storageClears) ∧
+        diff.accountChanges[address]? = none := by
+  rw [implicitAccountAddresses, Std.ExtTreeSet.mem_filter]
+  simp only [Std.ExtTreeSet.get_eq, exists_prop, Std.ExtTreeSet.mem_insertMany_list,
+    List.contains_iff_mem, Std.ExtTreeMap.mem_keys, Std.ExtTreeMap.mem_iff_isSome_getElem?,
+    or_comm]
+  cases diff.accountChanges[address]? <;> simp
+
+/-- The production implicit schedule lists each eligible address in ascending order. -/
+private def implicitAccountOrder (diff : BlockDiff) : List Address :=
+  (implicitAccountAddresses diff).toList
+
+/-- The production list enumerates the eligible set. -/
+private theorem implicitAccountOrder_mem (diff : BlockDiff) (address : Address) :
+    address ∈ implicitAccountOrder diff ↔
+      (diff.storageChanges[address]?.isSome = true ∨ address ∈ diff.storageClears) ∧
+        diff.accountChanges[address]? = none :=
+  Std.ExtTreeSet.mem_toList.trans (mem_implicitAccountAddresses diff address)
+
+/-- Every earlier address is strictly less than each later address. -/
+private theorem implicitAccountOrder_ascending (diff : BlockDiff) :
+    (implicitAccountOrder diff).Pairwise (fun left right ↦ compare left right = .lt) :=
+  (implicitAccountAddresses diff).ordered_toList
+
+/-- Control helper: the ascending order lists clear-only, clear-and-patch and empty-patch
+addresses once each, excludes a tombstone and an order-only address, and ignores the stored
+order. -/
+private def implicitAccountOrderControl : Bool :=
+  let clearOnly := Address.ofNat 1
+  let clearAndPatch := Address.ofNat 2
+  let emptyPatch := Address.ofNat 3
+  let tombstone := Address.ofNat 4
+  let orderOnly := Address.ofNat 5
+  let patches : Std.ExtTreeMap Address (Std.ExtTreeMap Bytes32 U256) :=
+    (∅ : Std.ExtTreeMap Address (Std.ExtTreeMap Bytes32 U256)).insert emptyPatch ∅
+      |>.insert clearAndPatch ∅
+  let diff : BlockDiff := ⟨(∅ : Std.ExtTreeMap Address (Option Account)).insert tombstone none,
+    [tombstone], patches, [emptyPatch, emptyPatch, orderOnly, clearAndPatch, tombstone], ∅, ∅,
+    (∅ : Std.ExtTreeSet Address).insert clearAndPatch |>.insert clearOnly |>.insert tombstone⟩
+  implicitAccountOrder diff == [clearOnly, clearAndPatch, emptyPatch] &&
+    implicitAccountOrder { diff with storageAddressOrder := [] } ==
+      [clearOnly, clearAndPatch, emptyPatch]
+
+#guard implicitAccountOrderControl
+
 /-- The first failed implicit account rewrite of W6 step 3. -/
 private inductive ImplicitReplayFailure where
   /-- The original account read of `address` failed. -/
@@ -2424,19 +2479,36 @@ private inductive SuppliedRootReplayFailure where
   /-- W6 step 4 failed. -/
   | explicitAccount (problem : ExplicitReplayFailure)
 
-/-- Replay the block diff with the caller's eligible order for the implicit rewrites.
+/-- Prepare the block diff before selecting and running the implicit rewrites.
 EELS `src/ethereum/forks/amsterdam/witness_state.py:139–202` at the pin. -/
-private def replaySuppliedRoot (ctx : ReadContext) (parent : Hash32) (diff : BlockDiff)
-    (schedule : List Address) :
+private def replayRootInOrder (ctx : ReadContext) (parent : Hash32) (diff : BlockDiff)
+    (order : BlockDiff → List Address) :
     StateM ProviderReadCache (Except SuppliedRootReplayFailure Hash32) := fun cache ↦
   match (replayBlockDiffPrefix ctx parent diff).run cache with
   | (.error problem, reached) => (.error (.preparation problem), reached)
   | (.ok (roots, accounts), reached) =>
-    match (replaySuppliedImplicit ctx parent roots schedule accounts).run reached with
+    match (replaySuppliedImplicit ctx parent roots (order diff) accounts).run reached with
     | (.error problem, after) => (.error (.implicitAccount problem), after)
     | (.ok changed, after) =>
       let (final, retained) := (finalizeBlockDiff ctx.consts diff roots changed).run after
       (final.mapError .explicitAccount, retained)
+
+/-- Replay the block diff with a supplied eligible order for the implicit rewrites. -/
+private def replaySuppliedRoot (ctx : ReadContext) (parent : Hash32) (diff : BlockDiff)
+    (schedule : List Address) :
+    StateM ProviderReadCache (Except SuppliedRootReplayFailure Hash32) :=
+  replayRootInOrder ctx parent diff fun _ ↦ schedule
+
+/-- Replay the block diff with the production order for its implicit rewrites. -/
+private def replayAscendingRoot (ctx : ReadContext) (parent : Hash32) (diff : BlockDiff) :
+    StateM ProviderReadCache (Except SuppliedRootReplayFailure Hash32) :=
+  replayRootInOrder ctx parent diff implicitAccountOrder
+
+/-- The ascending replay returns the complete supplied-order result at the selected schedule. -/
+private theorem replayAscendingRoot_eq (ctx : ReadContext) (parent : Hash32) (diff : BlockDiff) :
+    replayAscendingRoot ctx parent diff =
+      replaySuppliedRoot ctx parent diff (implicitAccountOrder diff) :=
+  rfl
 
 /-- Project the first reached replay failure. Setter diagnostics retain the root of their
 original trie acquisition and earlier typed failures pass through. -/
@@ -2472,7 +2544,7 @@ private theorem replaySuppliedRoot_preparation_failure (ctx : ReadContext) (pare
     (replaySuppliedRoot ctx parent diff schedule).run cache =
       (.error (.preparation problem), reached) := by
   simp only [StateT.run] at failed
-  simp only [replaySuppliedRoot, StateT.run, failed]
+  simp only [replaySuppliedRoot, replayRootInOrder, StateT.run, failed]
 
 /-- If preparation succeeds and the implicit rewrites fail with cache `after`, the replay
 returns `.implicitAccount` with that failure and `after`. -/
@@ -2486,7 +2558,7 @@ private theorem replaySuppliedRoot_implicit_failure (ctx : ReadContext) (parent 
     (replaySuppliedRoot ctx parent diff schedule).run cache =
       (.error (.implicitAccount problem), after) := by
   simp only [StateT.run] at prefixDone failed
-  simp only [replaySuppliedRoot, StateT.run, prefixDone, failed]
+  simp only [replaySuppliedRoot, replayRootInOrder, StateT.run, prefixDone, failed]
 
 /-- If preparation and the implicit rewrites succeed with cache `after`, the replay returns
 the finalization result with its failure tagged `.explicitAccount`, and `after`. -/
@@ -2502,7 +2574,7 @@ private theorem replaySuppliedRoot_complete_suffix (ctx : ReadContext) (parent :
         after) := by
   have kept := finalizeBlockDiff_preserves_cache ctx.consts diff roots changed after
   simp only [StateT.run] at prefixDone implicitDone kept
-  simp only [replaySuppliedRoot, StateT.run, prefixDone, implicitDone]
+  simp only [replaySuppliedRoot, replayRootInOrder, StateT.run, prefixDone, implicitDone]
   cases observed : finalizeBlockDiff ctx.consts diff roots changed after with
   | mk result retained =>
     rw [observed] at kept
@@ -2769,10 +2841,9 @@ private def maxStackSstoreReachedAddresses : List (Address × Hash32) :=
      Hash32.ofBytes32 (FixedBytes.ofNat
        0x2a2ec95a7e5360e7e4bee7c204bbdfdb16ad550f1e3e53d2ee2fafa31dfb4013))]
 
-/-- Control: replay `maxStackSstoreDiff` on the archived nodes from the parent state root, once
-for each supplied order and each time from the empty cache. Every replay returns the expected
-post-state root and records exactly the roots of `maxStackSstoreReachedAddresses`. Each
-replay also leaves one trie in the memo, keyed by the parent state root. -/
+/-- Replay `maxStackSstoreDiff` on the archived nodes with the ascending and supplied orders.
+Each replay starts with an empty memo, returns the expected post-state root and records the
+roots of `maxStackSstoreReachedAddresses`. The memo retains one trie at the parent root. -/
 private def maxStackSstoreReplayControl : Bool :=
   let parent := Hash32.ofBytes32
     (FixedBytes.ofNat 0x0e4843a875f4593ee4bbeb4e75d14295a2d89a017b4040695f8fe5058dc65f63)
@@ -2780,9 +2851,11 @@ private def maxStackSstoreReplayControl : Bool :=
     (FixedBytes.ofNat 0x22b2bb78bafbcbe6854d84420f0acb645b6629a97b4be283c556fd5c06ed87fe)
   let consts := (HashConsts.query : Id HashConsts)
   let nodes := (NodeDB.build maxStackSstoreNodes : Id NodeDB)
-  maxStackSstoreSchedules.all fun schedule ↦
-    match (replaySuppliedRoot ⟨consts, nodes⟩ parent maxStackSstoreDiff schedule).run
-          ProviderReadCache.empty with
+  let ctx : ReadContext := ⟨consts, nodes⟩
+  let actions := replayAscendingRoot ctx parent maxStackSstoreDiff ::
+    maxStackSstoreSchedules.map (replaySuppliedRoot ctx parent maxStackSstoreDiff)
+  actions.all fun action ↦
+    match action.run ProviderReadCache.empty with
     | (.error _, _) => false
     | (.ok root, reached) =>
       root == expected && reached.addresses.size == maxStackSstoreReachedAddresses.length &&
@@ -2906,7 +2979,7 @@ private theorem tracedSuppliedRoot_erases (ctx : ReadContext) (parent : Hash32) 
     (tracedSuppliedRoot ctx parent diff schedule cache).2 =
       (replaySuppliedRoot ctx parent diff schedule).run cache := by
   unfold tracedSuppliedRoot
-  simp only [replaySuppliedRoot, StateT.run]
+  simp only [replaySuppliedRoot, replayRootInOrder, StateT.run]
   have preparation := tracedReplayPreparation_erases ctx parent diff cache
   simp only [StateT.run] at preparation
   rw [← preparation]

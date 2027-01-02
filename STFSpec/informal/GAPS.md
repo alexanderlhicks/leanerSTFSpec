@@ -93,7 +93,7 @@ All 24 module documents and COMPOSITION contain conditional arguments. Implement
 ### X15. Open interface obligations from the interface prototype
 Implementation and proof obligations remain from the interface prototype (DECISIONS §3).
 - **F6:** the concrete read-memo policy is adopted. Its implementation and refinement remain open (EthStateWitness §10).
-- **F7:** production order for W6 step 3 remains open. EthStateWitness W8 gives the approved standards for reached cross-schedule results and matching-schedule diagnostics and observations.
+- **F7:** EthStateWitness W8 and §10 give the remaining proof and integration obligations for the selected production order.
 - **O2:** the proof that request-root computation cannot fail on decoded values (EthStateless).
 
 **Owners:** as listed.
@@ -653,7 +653,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Account-change order** (R6) is preserved by ARCHITECTURE §5.3 and B1; its refinement proof and a committed account-trie regression input remain outstanding. The order-dependence claim is from reading `incremental_mpt.py:746–790` and `witness_state.py:199–200`; no fixture exercises an account-trie collapse whose success depends on order (`eip8025_optional_proofs/test_witness_state_replay_order.py` covers the storage trie's insert-before-delete order only). A regression input must be built.
 - **State errors under O13** (R29): `balanceOverflow` is argued reachable in the ledger from the pinned `U256` semantics [verified by execution] but has no fixture; honest-chain unreachability is an argument, not a proof. `balanceUnderflow` and `storageOnMissingAccount` are unresolved failure-ledger entries. `StateError` cannot be frozen (B14) until they close.
-- **Witness step-3 order** (F7, §7.5). Prove the reached comparison in EthStateWitness W8 before selecting a production order.
+- **Witness step-3 comparison** (F7, §7.5). Prove the reached comparison for the selected ascending production order in EthStateWitness W8.
 - **Generic-`m` contract:** `ModelsLookups` and the §7 laws are stated at `PreState Id`; their coupling for a generic oracle monad is open (D5).
 - **Supplied-record lookup support (Q57):** the R8/§5 definition and ordinary private
   positive/negative guards are supplied (§3/§4). The contextual account law at the
@@ -905,7 +905,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   availability and guest error classification remain open.
 - **Review gate:** discharge the open obligations in §7’s informal correctness argument and the module’s rows in [REVIEW](REVIEW.md) before claiming the corresponding refinement. Expand grouped source claims into exact per-operation signatures, ordered failures and effect equations; coverage ownership alone does not supply these.
 
-- **Witness step-3 order (F7, W8).** Prove the reached cross-schedule result for the ascending candidate and the matching-schedule typed result and observation comparison. Compose the supplied W9 diagnostic with the guest O4 outcome. Production order, step-1 independence and generic oracle coupling remain open. A minimal example establishes step-4 order dependence [executed at `e1a316a0`]. No fixture in `tests-zkevm@v21.0.0` tests it on the account trie.
+- **Witness step-3 comparison (F7, W8).** Prove reached cross-schedule agreement for production ascending order and the matching-schedule typed result and observation comparison. Compose the supplied W9 diagnostic with the guest O4 outcome. Step-1 independence and generic oracle coupling remain open. A minimal example establishes step-4 order dependence [executed at `e1a316a0`]. No fixture in `tests-zkevm@v21.0.0` tests it on the account trie.
 - **Generic action lifetime (Q55).** Prove sequencing at reached W2 decoder calls, successful-result ownership and lifetime, first-failure behavior and
   the adapter. Stable Id results do not prove generic stateful or failing-query
   equivalence.
@@ -927,13 +927,13 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   X1 tracks the individual O4 failure sites in the guest.
 - **Exponential decode on DAG witnesses** (`EthCommit` C17) remains a host-resource question (DISC-004, DISC-001, O12 unresolved). The single-node RLP-nesting probes exceed guest SSZ admission and establish no admitted-guest divergence (DISC-001). Deep chains of trie nodes no longer give the recorded recursion-output divergence once every decode here is secured (Q90, below; EthCommit C17); executable memory costs remain separate. Q55's total mathematical baseline and any unselected B15 memo remain unreconciled with the remaining host-resource behavior.
 - **Witness root replay (W6, Q139).** The private concrete composition
-  takes an eligible order as input. Implement the root-only helper and
+  supplies the selected ascending replay. Implement the root-only helper and
   bind the existing provider field directly to its partial application
   (§§5 and 7). The private concrete receiver supplies the Q139 account
   and root together on a cold storage lookup. The private W9 adapter
   supplies the root-only result for a concrete supplied order. The generic
-  backend argument, factory receiver, F6 integration, F7 order and Q55
-  observations remain open.
+  backend argument, factory receiver, F6 integration, the F7 comparison
+  and Q55 observations remain open.
 - **Guest projection of fresh replay acquisition errors (Q146).** The
   concrete preparation supplies the §7 projection and first-failure order.
   The guest adapter still owes the W9 projection to O4(b) for a reached

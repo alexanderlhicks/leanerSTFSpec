@@ -87,7 +87,7 @@ All 24 module documents and COMPOSITION contain conditional arguments. Implement
 ### X15. Open interface obligations from the interface prototype
 Implementation and proof obligations remain from the interface prototype (DECISIONS §3).
 - **F6:** the concrete read-memo policy is adopted. Its implementation and refinement remain open (EthStateWitness §10).
-- **F7:** production order for W6 step 3 remains open. EthStateWitness W8 gives the approved standards for reached cross-schedule results and matching-schedule diagnostics and observations.
+- **F7:** EthStateWitness W8 and §10 give the remaining proof and integration obligations for the selected production order.
 - **O2:** the proof that request-root computation cannot fail on decoded values (EthStateless).
 
 **Owners:** as listed.
