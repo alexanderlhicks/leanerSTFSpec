@@ -150,9 +150,10 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
 **External semantics.** `ethereum_rlp.rlp` decodes leaves (`EthStateCommit`). Python dicts preserve insertion order in W6 steps 1 and 4. Step 3 follows the process's Python set order. W8 specifies how F7 compares that traversal with a candidate schedule.
 
 The storage-input model in `WitnessBackend.lean` describes the results of
-`witness_state.py:151–169`. It selects the original or empty root, applies the
-ordered slot edits, and projects the optional storage-root table before the
-fresh parent acquisition. The reached-prefix law gives the root selected at
+EELS `src/ethereum/forks/amsterdam/witness_state.py:151–169` at `59c1473d`.
+It selects the original or empty root, applies the ordered slot edits, and
+projects the optional storage-root table before the fresh parent
+acquisition. The reached-prefix law gives the root selected at
 `witness_state.py:189` (§7).
 
 For a fixed supplied schedule, the private result equality follows the
