@@ -48,6 +48,19 @@ private theorem identity_denied {m : Type → Type} [Monad m] [KeccakQuery m]
     identity (m := m) cfg data meter = pure (.halt .outOfGas) := by
   rw [identity, (chargeGas_eq_error_iff _ _ _).2 ⟨h, rfl⟩]
 
+/-- The actual IDENTITY action carries `MeterOk` under lawful erasure. -/
+private theorem identity_satisfies_meter {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m] (cfg : VmConfig) (data : Bytes) (meter : GasMeter) :
+    SatisfiesM (MeterOk meter) (identity (m := m) cfg data meter) := by
+  by_cases affordable : identityGasCost cfg data.size ≤ meter.gasLeft
+  · rw [identity_paid cfg data meter affordable]
+    let charged := { meter with gasLeft := meter.gasLeft - identityGasCost cfg data.size }
+    have good : MeterOk meter (.ok charged data) :=
+      ⟨Nat.sub_le _ _, by cases meter <;> rfl⟩
+    exact ⟨pure ⟨.ok charged data, good⟩, map_pure _ _⟩
+  · rw [identity_denied cfg data meter (Nat.lt_of_not_ge affordable)]
+    exact ⟨pure ⟨.halt .outOfGas, trivial⟩, map_pure _ _⟩
+
 private theorem identity_success_at_id (cfg : VmConfig) (data output : Bytes)
     (meter charged : GasMeter)
     (h : identity (m := Id) cfg data meter = .ok charged output) :
