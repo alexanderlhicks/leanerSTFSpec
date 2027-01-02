@@ -4,11 +4,22 @@ Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 
 import STFSpec.StateWitness
 
+/-!
+# Fixed-scope witness callback clients
+
+Library `EthConformance`. Facade clients check that a `withWitness` callback cannot return its
+provider or run an action of another monad, and check the four replies on an empty witness.
+Spec guidance: `STFSpec/informal/modules/EthStateWitness.md` §§5 and 7.
+-/
+
 set_option autoImplicit false
 set_option warningAsError true
 
+namespace STFSpec.Conformance.StateWitness.FixedWitnessCallerProofs
+
 open STFSpec.Base STFSpec.Commit STFSpec.Hash STFSpec.State STFSpec.StateWitness
 
+/-- Control helper: the block diff with no writes. -/
 private def emptyDiff : BlockDiff := ⟨∅, [], ∅, [], ∅, ∅, ∅⟩
 
 /-- error: Type mismatch -/
@@ -26,6 +37,8 @@ private def emptyDiff : BlockDiff := ⟨∅, [], ∅, [], ∅, ∅, ∅⟩
     let _ ← (show m (Except WitnessError (Option Account)) from other.getAccount? address)
     current.getAccount? address : Except WitnessError (Option Account))
 
+/-- Control helper: read one account, its first slot, the code of `key` and the empty-diff
+root through `withWitness`. -/
 private def readReply (consts : HashConsts) (parent : Hash32) (key : Hash32) :
     Except WitnessError (Option Account) × Except WitnessError U256 ×
       Except WitnessError ByteArray × Except WitnessError Hash32 :=
@@ -51,3 +64,5 @@ private def readReply (consts : HashConsts) (parent : Hash32) (key : Hash32) :
       accountParent == missingParent && storageParent == missingParent &&
       replayParent == missingParent && digest == absentCode
   | _, _ => false
+
+end STFSpec.Conformance.StateWitness.FixedWitnessCallerProofs

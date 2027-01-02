@@ -380,8 +380,10 @@ execution monad. The owner initializes a fresh sound memo and keeps it private.
 EthStateless calls this operation at the reached R5 stage.
 
 ```lean
-def withWitness {α : Type} (consts : HashConsts) (nodes : NodeDB) (codes : CodeDB) (parent : Hash32)
-    (execute : ∀ {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m], PreState m → m α) : α
+def withWitness {α : Type} (consts : HashConsts) (nodes : NodeDB) (codes : CodeDB)
+    (parent : Hash32)
+    (execute : ∀ {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m],
+      PreState m → m α) : α
 ```
 
 This scope uses the concrete memo carrier with the selected W9 result projection
