@@ -12481,7 +12481,8 @@ private def checkedBlobBaseFeeOverflow : Bool :=
     config.costs.blobBaseFeeUpdateFraction := 1
     blockEnv.excessBlobGas := U64.ofNat (2 ^ 64 - 1) }
   let opening := jumpTestFrame 2 pushTestFullStack
-  let (reply, observations) := (((certifyCheckedWord (m := Probe) .blobBaseFee ctx opening).run (testInitial 20)).run).run []
+  let (reply, observations) :=
+    (((certifyCheckedWord (m := Probe) .blobBaseFee ctx opening).run (testInitial 20)).run).run []
   match reply with
   | .error (.u256Overflow .blobBaseFee) => opening.stack.size == 1024 && observations.isEmpty
   | _ => false

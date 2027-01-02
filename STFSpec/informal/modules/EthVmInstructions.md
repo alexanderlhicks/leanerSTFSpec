@@ -213,10 +213,10 @@ exact `ctx.blockEnv.excessBlobGas.toNat` and selected denominator.
 EthBase `taylorExponential` gives the exact reference quote. The raw
 handler and checked runner use `taylorExponentialCapped` at `2 ^ 256`.
 `U256.ofNat?` gives the same result for either quote, as proved in §7.
-Conversion precedes the push. Failure gives `VmFault.u256Overflow .blobBaseFee`.
-A successful push
-advances the PC. These stages follow EELS `I/environment.py:589–610`,
-`gas.py:957–976` and `src/ethereum/utils/numeric.py:177–208` at `59c1473d`.
+Conversion precedes the push. Failure gives
+`VmFault.u256Overflow .blobBaseFee`. A successful push advances the PC.
+These stages follow EELS `I/environment.py:589–610`, `gas.py:957–976` and
+`src/ethereum/utils/numeric.py:177–208` at `59c1473d`.
 
 ### 2.3 Dispatch
 

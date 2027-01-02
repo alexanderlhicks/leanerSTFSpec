@@ -97,7 +97,8 @@ private def blobBaseFeeCappedQuote (ctx : FrameCtx)
 /-- A quote capped at the first unrepresentable price gives the same checked conversion. -/
 private theorem blobBaseFeeCappedQuote_conversion (ctx : FrameCtx)
     (positive : 0 < ctx.config.costs.blobBaseFeeUpdateFraction) :
-    U256.ofNat? (blobBaseFeeCappedQuote ctx positive) = U256.ofNat? (blobBaseFeeQuote ctx positive) := by
+    U256.ofNat? (blobBaseFeeCappedQuote ctx positive) =
+      U256.ofNat? (blobBaseFeeQuote ctx positive) := by
   unfold blobBaseFeeCappedQuote
   rw [taylorExponentialCapped_eq]
   change U256.ofNat? (min (2 ^ 256) (blobBaseFeeQuote ctx positive)) =
@@ -115,7 +116,8 @@ def blobBaseFee {m : Type → Type} [Monad m] : Handler m := fun ctx frame ↦
   | .error error => pure (.halt frame error)
   | .ok paid =>
     if positive : 0 < ctx.config.costs.blobBaseFeeUpdateFraction then
-      runPaidContextWord .blobBaseFee (blobBaseFeeCappedQuote ctx positive) ctx { frame with gasMeter := paid }
+      runPaidContextWord .blobBaseFee (blobBaseFeeCappedQuote ctx positive) ctx
+        { frame with gasMeter := paid }
     else
       fun _ ↦ ExceptT.mk (pure (.error .blobBaseFeeDenominatorZero))
 

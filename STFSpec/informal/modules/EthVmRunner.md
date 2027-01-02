@@ -655,8 +655,8 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   same-file BLOBBASEFEE control drives the certified action at maximum
   U64 excess with a full stack and checks the conversion fault and
   unchanged observations. The same-file guards count 134, 135 and 136
-  selected opcode bytes, and the
-  MCOPY and KECCAK guards check that each adds only its own byte.
+  selected opcode bytes, and the MCOPY and KECCAK guards check that each
+  adds only its own byte.
 
 - **LOG producer.** The same-file guards add exactly the five LOG bytes
   to the preceding selection. `LogOpcodeControls.lean` exercises complete
