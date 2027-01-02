@@ -149,6 +149,16 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
 
 **External semantics.** `ethereum_rlp.rlp` decodes leaves (`EthStateCommit`). Python dicts preserve insertion order in W6 steps 1 and 4. Step 3 follows the process's Python set order. W8 specifies how F7 compares that traversal with a candidate schedule.
 
+In `WitnessState.compute_state_root`, EELS
+`src/ethereum/forks/amsterdam/witness_state.py:149–169` at `59c1473d` builds
+`new_storage_roots` during preparation, and lines 171–178 acquire the parent
+state trie. The storage-input model in `WitnessBackend.lean` describes the
+results of lines 149–169, and the computed-root support law gives the keys
+of that table. The model selects the original or empty root, applies the
+ordered slot edits, and projects the optional storage-root table before the
+fresh parent acquisition. The reached-prefix law gives the root selected at
+`witness_state.py:189` (§7).
+
 ## 4. Tests
 
 - **EEST fixture area:** `amsterdam/eip8025_optional_proofs` (96 files): `test_witness_validation_state.py` (missing storage proof node, missing absent-slot proof leaf, missing delete auxiliary node, missing sender, absent-account and failed-call-target account nodes, extra unused node, unsorted but complete), `test_witness_validation_codes.py` (missing codes incl. 7702 markers and system contracts; extra and unsorted codes), `test_witness_state_{reads,writes,deletes,replay_order}.py`, `test_witness_headers.py`. Every other `blockchain_tests` area runs through this backend when executed as zkevm stateless fixtures.
@@ -177,6 +187,12 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
   empty root. On a cache that already records that root it contributes no
   key. A missing parent stops during fresh acquisition and retains empty
   observations and read tables.
+- **W6 computed roots.** The prefix guard checks the complete roots of a
+  present empty patch and a patch that writes one slot. Pinned EELS in normal
+  and optimized Python gives the same complete roots and no computed entry
+  for the clear without a patch. The Lean guard also checks a raw patch left
+  out of the stored address order. That address and the clear without a patch
+  select the same complete empty root.
 - **W8 address observation.** A control reads two absent accounts in their supplied order, compares both complete address keys and checks both recorded empty roots. A missing original parent stops at the first address before any key and keeps both initially empty tables.
 - **Differential:** against `EthStateFull` on complete witnesses (identical roots); against EELS `WitnessState` on random pruned witnesses (bug-finding).
 
@@ -278,6 +294,13 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
   and a cleared empty patch with cold or warm tables. A finite slot-order
   guard checks that the two groups retain their relative order. The
   private laws in §7 cover the first reached failure symbolically.
+
+- **Storage input model (W6).** `storagePatchInputModelControl` compares the
+  actual prefix table and model table with complete roots from pinned EELS.
+  With an empty parent witness, two addresses write the same nonzero slot.
+  Only the uncleared address records the original empty root. A clear
+  without a materialized patch selects the empty root. The guard checks
+  both computed roots, the missing entry and the reached account records.
 
 - **Concrete replay on a supplied order (W6 step 3 and composition).**
   `StorageArchiveGuards.lean` checks the complete final root and both read
@@ -534,6 +557,19 @@ The historical storage baseline repeats work that the source shares by root
   of a key absent from `diff.storageChanges` on success and on the first
   failure. No storage patch names that key, and root selection for another
   address leaves its record in place.
+- [C] **Computed root support (W6 steps 1–3).** After a successful
+  `replayBlockDiffPrefix`, `replayBlockDiffPrefix_computedRootPresent` gives
+  a computed root entry exactly at each materialized patch address. The
+  stored address order determines materialization. A present empty patch
+  can therefore have a computed root entry. The private
+  `replayBlockDiffPrefix_unmaterializedRoot` and
+  `replayBlockDiffPrefix_absentRoot` laws specialize the empty-root
+  fallback of the storage input model item below to an address with no
+  materialized patch or no storage-change entry.
+  `replayBlockDiffPrefix_selectedRootsAgree` reduces equality of two selected
+  roots to equality whenever at least one of the addresses has a materialized
+  patch. Establishing that premise for reached writes to the same trie
+  path remains part of the F7 comparison.
 - [C] **Concrete replay on a supplied order (W6 step 3 and composition).**
   `replaySuppliedImplicit` takes the trie from preparation and the caller's
   eligible order. Each address runs W3 against the original parent.
@@ -546,6 +582,18 @@ The historical storage baseline repeats work that the source shares by root
   `replaySuppliedRoot` runs preparation, these implicit rewrites and
   finalization in that order. Each failed phase stops the composition
   with its reached tables. F7 governs selection of the production order.
+
+- [C] **Storage input model (W6 steps 1–3).**
+  `chooseStorageReplayRoot_toOption_eq_model` identifies the requested root
+  at a sound memo with the original-account root for an uncleared patch or
+  the empty root for a clear. `replayOrderedStorage_toOption_eq_model`
+  projects the complete optional storage-root table from those roots and
+  the materialized slot sequences. On a successful preparation,
+  `replayBlockDiffPrefix_root_eq_model` selects the computed root of the
+  last materialized patch for an address or the empty root if there is no
+  patch. Equal selected inputs give equal complete roots. This projection
+  drops error detail. The replay action returns the exact first
+  typed failure and the reached memo.
 
 - [C] **Private complete W6 observation (W8).** `tracedReplayPreparation`
   records each cold original-account key after its read trie is acquired.
