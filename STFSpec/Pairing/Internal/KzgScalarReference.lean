@@ -291,6 +291,4 @@ private def matchesKzgInputs
   | .error .infinityNotCanonical => true
   | _ => false
 
-#print axioms verifyKzgInputsWith_eq
-
 end STFSpec.Pairing.Kzg.Internal

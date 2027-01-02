@@ -167,7 +167,8 @@ and curve and subgroup admission belong to EthPrecompiles.
 `Pairing/Internal/KzgScalarReference.lean` implements the R5 scalar step on
 exact 32-byte words and the ordered preparation of the four KZG inputs with a
 supplied G1 decoder. The fixed-width composition passes the admitted tuple to
-a supplied Boolean check. All declarations in this module stay private. `EthField` owns the untyped decode
+a supplied Boolean check. All its declarations stay private, so the Pairing
+facade exposes no operation from it. `EthField` owns the untyped decode
 `PrimeFieldRef.ofBytesBE?` on a `ByteArray` (`EthField` §3). This module
 supplies the typed 32-byte adapter. It applies the same admission,
 `PrimeFieldRef.ofNat?`, to the value of the word and maps `none` to
