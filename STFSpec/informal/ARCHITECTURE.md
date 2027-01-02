@@ -398,7 +398,9 @@ Preflight failures and CREATE collisions do not spawn a child; their nonce, gas,
   outer pure `StateM` action with a fresh memo for the reached execution.
   Its returned cache stays outside the guest result, revertible transaction
   state, observations and warmth. EthStateWitness W10 and §7 own the scope
-  and comparison invariant. EthStateless R5 owns the run boundary.
+  and comparison invariant. EthStateWitness runs the callback through
+  `withWitness` and discards the reached memo. EthStateless R5 calls
+  `withWitness` and projects the result.
 - **Diagnostics** (tracing, EIP-3155-style step traces) go through an **event interface**: the runner emits events, and a consumer folds them. Diagnostics must never retain whole previous frames, since that would break the linear use of the memory buffer and silently make memory writes quadratic. The event type carries copies of small values only. A linearity check, to be added with the runner, must run with tracing both on and off and **on a compiled `lake build` executable**: `#eval` in the interpreter shows far more sharing, so linearity observed there is not representative.
 
 ---
@@ -686,8 +688,22 @@ selection. EthStateWitness W10 and §7 specify comparison to the retained
 The selected carrier uses concrete `keccak256` for reached `KeccakQuery`
 calls. Read sharing can reduce acquisitions. Its comparison covers results and
 read-local failures under the fixed context. Q55 owns generic effect agreement.
-W6's replay acquisitions stay fresh. The cache representation and integrated
-guest refinement remain open.
+W6's replay acquisitions stay fresh. The installed Block and guest refinement
+remain open.
+
+**Witness caller boundary options (F6).** DECISIONS F6 owns the selection.
+EthStateWitness §5 owns the callback signature.
+
+| Option | Caller boundary |
+|---|---|
+| A. Transparent carrier | Give the caller the concrete memo monad and its state operations. |
+| B. Scoped nominal carrier | Hide state operations in a carrier indexed by its prepared witness. |
+| C. Fixed-scope callback | Run a callback polymorphic in its execution monad and have it return a result type independent of the memo. |
+
+The callback uses the existing `PreState` fields and the concrete query interpretation
+of the selected internal carrier. F6 and §7 describe how `withWitness` runs the callback
+and how R5 consumes its result. The reached Block continuation
+and whole-guest refinement retain their own proof obligations.
 
 **Logical Patricia RLP-domain options (Q56).** Total noncomputable logical folds
 state exact widths and descendant/complete domains without executable extraction.

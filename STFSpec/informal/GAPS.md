@@ -92,7 +92,7 @@ All 24 module documents and COMPOSITION contain conditional arguments. Implement
 
 ### X15. Open interface obligations from the interface prototype
 Implementation and proof obligations remain from the interface prototype (DECISIONS §3).
-- **F6:** the concrete read-memo policy is adopted. Its implementation and refinement remain open (EthStateWitness §10).
+- **F6:** EthStateWitness §10 tracks the Block and guest integration of the fixed-scope callback and the remaining refinement.
 - **F7:** EthStateWitness W8 and §10 give the remaining proof and integration obligations for the selected production order.
 - **O2:** the proof that request-root computation cannot fail on decoded values (EthStateless).
 
@@ -913,9 +913,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   recorded roots. Relate the actual block's read history to that program
   and prove that every reached explicit account write has a recorded root
   wherever finalization needs the fallback.
-- **Read-memo integration and refinement (F6).** The private provider binds
-  W3–W5 and takes a supplied root action. Connect it to the reached runtime
-  execution with the selected W6 action. The local read laws give the fresh
+- **Read-memo integration and refinement (F6).** The fixed-scope callback binds
+  W3–W6 and runs with a fresh sound memo. Connect the actual Block continuation
+  and R5 guest entry through this callback. The local read laws give the fresh
   account and storage results and preserve the memo invariant. Finite
   response-dependent programs agree with the mathematical read view under
   the reached success and observation premises in §7. Prove those premises
@@ -2069,10 +2069,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 - **Order of `legacyDecode`.** `_payload_transaction_to_block_transaction` asserts the decoded type is legacy; after `is_valid_versioned_hashes` succeeds this is believed dead [I]; unproved.
 - **Input hint retirement.** CONTRACT §2/O5 and P1 retire this module's L-hint-equivalence obligation. This supplies no sender-recovery proof or backend/security theorem; the other owners' migration remains X16 work.
 - **Error-constructor fidelity is untestable by fixtures** (R8); only reading and `core` cases check it.
-- **F6 witness runtime.** Connect the actual R5 witness caller to one fresh
-  outer pure-state run and the existing result projection. Provider wiring,
-  cache representation and refinement, root replay and whole-guest agreement
-  remain open (EthStateWitness §10).
+- **F6 witness runtime.** Connect the actual R5 payload continuation to
+  `withWitness` and the existing result projection. The reached Block
+  certificates, witness coverage and whole-guest agreement remain open
+  (EthStateWitness §10).
 - **F20 implementation/refinement.** The private byte entry supplies
   acquisition and preservation through witness preparation. Pass that record
   to the witness backend and later consumers under L-constants. DECISIONS §6

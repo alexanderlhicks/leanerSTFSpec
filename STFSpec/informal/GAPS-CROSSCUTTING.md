@@ -86,7 +86,7 @@ All 24 module documents and COMPOSITION contain conditional arguments. Implement
 
 ### X15. Open interface obligations from the interface prototype
 Implementation and proof obligations remain from the interface prototype (DECISIONS §3).
-- **F6:** the concrete read-memo policy is adopted. Its implementation and refinement remain open (EthStateWitness §10).
+- **F6:** EthStateWitness §10 tracks the Block and guest integration of the fixed-scope callback and the remaining refinement.
 - **F7:** EthStateWitness W8 and §10 give the remaining proof and integration obligations for the selected production order.
 - **O2:** the proof that request-root computation cannot fail on decoded values (EthStateless).
 

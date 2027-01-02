@@ -73,15 +73,12 @@ An **empty** header list passes `validate_headers`, and EELS then fails on `deco
 - `ChainContext{chain_id := input.chain_id, block_hashes := all witness header hashes, oldest first, parent_header}` (`fork.py:138–150`). `block_hashes` has between 1 and 256 entries; `BLOCKHASH` indexes it from the end (`vm/instructions/block.py:56–63` [V]), and an ancestor missing from the witness is a Python `IndexError` (`vm/instructions/block.py:58`) consumed by the inner handler → failure (fixture `test_validation_headers_invalid_ancestor_chain[…-missing_oldest_blockhash_ancestor]` (`eip8025_optional_proofs/witness_validation_headers/validation_headers_invalid_ancestor_chain.json`; `validation_headers_missing_oldest_blockhash_ancestor` at v21.0.0); [V] at v21.0.0 under the old name). It is a **CONTRACT O13** fault, not a witness error: the constructor is `VmFault.ancestorHashUnavailable` (`EthVmCore`), reaching this module as `.block (.vmFault (.ancestorHashUnavailable _))`;
 - acquire `consts ← HashConsts.query` once after R4 succeeds and the nonempty parent is selected, before either witness DB is built (F20; Lean seam, no EELS step). Earlier failures make no acquisition; a run that fails after acquisition has still made the constant queries. Each run acquires independently, without caching the record;
 - the pre-state is `WitnessState(node_db = build_node_db(witness.state), state_root = parent_header.state_root, code_db = build_code_db(witness.codes))` (`witness_state.py:28–35`; `build_node_db` is specified by `EthCommit` as `NodeDB.build`, the rest by `EthStateWitness`). In the spec, `NodeDB.build` (`EthCommit`) and `CodeDB.build` (`EthStateWitness`) hash through the oracle and are monadic (D5, F4), and the already-acquired `consts` is stored in the backend. Identical duplicate preimages collapse. Distinct preimages with the same hash use last-wins dictionary insertion, so order independence requires excluding such collisions (EthCommit C12);
-- In the concrete witness runner, start one outer pure `StateM` run with a
-  fresh cache for the reached execution (F6). Within that run, call
-  `executeNewPayloadRequest consts req preState ctx` and run its reached
-  provider operations through the existing `PreState` fields in that monad.
-  The immutable backend context holds the prepared databases, selected
-  parent root and caller's F20 constants. Use concrete Keccak as in
-  EthStateWitness W10. After the run returns, project the original guest
-  result and discard the returned cache. The byte-facing checked and
-  unchecked signatures and their outcome rules stay as specified.
+- At reached execution, pass the caller's F20 constants, prepared databases
+  and parent root to `STFSpec.StateWitness.withWitness` (F6). It starts the fresh
+  memo and supplies the existing `PreState` fields and concrete query
+  interpretation to the guest's callback. The callback calls
+  `executeNewPayloadRequest consts req preState ctx`. Project the returned
+  checked reply using the guest outcome rules.
   The call follows `stateless.py:288–292` and
   `execution_engine/new_payload.py:70–74` at `59c1473d` [V: read]. Input hint
   retirement follows CONTRACT §2/P1 and CONTRACT O5. The caller and
@@ -2351,7 +2348,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **D14** (accepted): this module is where the O-table becomes constructors, including the enumerated O13 faults. Local choices: O2 is represented by a totality theorem, not a constructor (open: prove it, DECISIONS §3 O2); every payload-transaction decode failure is attributed to `invalidVersionedHashes` because that is where EELS first consumes it.
 - **D5** (provisional, broad): every keccak here goes through `KeccakQuery`: the header-chain hashes (R4), the block-hash check (`isValidBlockHash`), the transactions/withdrawals trie roots in `payloadHeader`, the BAL hash and the witness DB builds (F18). See `EthSecurity`.
-- **F6** selects the internal pure-state witness runtime used at R5.
+- **F6** selects the internal pure-state witness runtime and the fixed-scope `withWitness` callback for R5 (EthStateWitness §5).
   EthStateWitness W10 and §7 own comparison to the mathematical Id provider.
 - Q141 selects the named EthBlock readers used by R4. Q142 selects the raw
   block-hash guard and two action equations owned by R7 and §§5 and 7.
@@ -2529,10 +2526,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **Order of `legacyDecode`.** `_payload_transaction_to_block_transaction` asserts the decoded type is legacy; after `is_valid_versioned_hashes` succeeds this is believed dead [I]; unproved.
 - **Input hint retirement.** CONTRACT §2/O5 and P1 retire this module's L-hint-equivalence obligation. This supplies no sender-recovery proof or backend/security theorem; the other owners' migration remains X16 work.
 - **Error-constructor fidelity is untestable by fixtures** (R8); only reading and `core` cases check it.
-- **F6 witness runtime.** Connect the actual R5 witness caller to one fresh
-  outer pure-state run and the existing result projection. Provider wiring,
-  cache representation and refinement, root replay and whole-guest agreement
-  remain open (EthStateWitness §10).
+- **F6 witness runtime.** Connect the actual R5 payload continuation to
+  `withWitness` and the existing result projection. The reached Block
+  certificates, witness coverage and whole-guest agreement remain open
+  (EthStateWitness §10).
 - **F20 implementation/refinement.** The private byte entry supplies
   acquisition and preservation through witness preparation. Pass that record
   to the witness backend and later consumers under L-constants. DECISIONS §6

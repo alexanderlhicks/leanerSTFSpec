@@ -3078,4 +3078,74 @@ private def patchesOneAddress (address : Address) : BlockDiff :=
       afterWarm.addresses[address]? == some consts.emptyTrieRoot
   | _, _ => false
 
+/-- The private memo at a fixed parent, with its read invariant. -/
+private abbrev SoundReadCache (ctx : ReadContext) (parent : Hash32) :=
+  { cache : ProviderReadCache // ProviderReadCache.Sound ctx parent cache }
+
+/-- Run an existing read action and certify the memo it reaches. -/
+private def withSoundCache {α : Type} (ctx : ReadContext) (parent : Hash32)
+    (action : StateM ProviderReadCache α)
+    (keeps : ∀ cache, ProviderReadCache.Sound ctx parent cache →
+      ProviderReadCache.Sound ctx parent (action.run cache).2) :
+    StateM (SoundReadCache ctx parent) α :=
+  fun input ↦
+    let reply := action.run input.val
+    (reply.1, ⟨reply.2, keeps input.val input.property⟩)
+
+/-- Project the first replay failure after running W6 in its production order. -/
+private def ascendingRootProvider (ctx : ReadContext) (parent : Hash32) : RootProvider :=
+  fun diff cache ↦
+    let (result, reached) := (replayAscendingRoot ctx parent diff).run cache
+    (result.mapError (projectWitnessReplayError parent), reached)
+
+/-- The W9 result projection leaves the ascending replay's reached memo in place. -/
+private theorem ascendingRootProvider_sound (ctx : ReadContext) (parent : Hash32)
+    (diff : BlockDiff) (cache : ProviderReadCache)
+    (sound : ProviderReadCache.Sound ctx parent cache) :
+    ProviderReadCache.Sound ctx parent ((ascendingRootProvider ctx parent diff).run cache).2 := by
+  change ProviderReadCache.Sound ctx parent ((replayAscendingRoot ctx parent diff).run cache).2
+  rw [replayAscendingRoot_eq]
+  exact replaySuppliedRoot_sound ctx parent diff (implicitAccountOrder diff) cache sound
+
+/-- The four cached provider operations at a fixed parent, each lifted to the sound memo with
+its preservation law. -/
+private def scopedWitnessProvider (ctx : ReadContext) (parent : Hash32) (codes : CodeDB) :
+    PreState (StateM (SoundReadCache ctx parent)) :=
+  let root := ascendingRootProvider ctx parent
+  let provider := cachedProvider ctx parent codes root
+  { getAccount? := fun address ↦ withSoundCache ctx parent (provider.getAccount? address)
+      (providerAccount_sound ctx parent codes root address)
+    getStorage := fun address slot ↦ withSoundCache ctx parent (provider.getStorage address slot)
+      (providerStorage_sound ctx parent codes root address slot)
+    getCode := fun digest ↦ withSoundCache ctx parent (provider.getCode digest)
+      (providerCode_sound ctx parent codes root digest)
+    stateRoot := fun diff ↦ withSoundCache ctx parent (provider.stateRoot diff)
+      (ascendingRootProvider_sound ctx parent diff) }
+
+/-- A witness callback, polymorphic in its lawful execution monad. -/
+private abbrev WitnessProgram (α : Type) :=
+  ∀ {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m], PreState m → m α
+
+/-- Run one callback from a fresh sound memo and retain the complete reached result. -/
+private def runWitnessObserved {α : Type} (ctx : ReadContext) (parent : Hash32) (codes : CodeDB)
+    (execute : WitnessProgram α) : α × SoundReadCache ctx parent :=
+  let action :=
+    @execute (StateM (SoundReadCache ctx parent)) inferInstance inferInstance inferInstance
+      (scopedWitnessProvider ctx parent codes)
+  action.run ⟨ProviderReadCache.empty, providerReadCache_empty_sound ctx parent⟩
+
 end STFSpec.StateWitness.WitnessBackend
+
+namespace STFSpec.StateWitness
+
+open STFSpec.Base STFSpec.Commit STFSpec.Hash STFSpec.State STFSpec.StateWitness.WitnessBackend
+
+/-- Run a computation with the four operations of one prepared witness. The computation chooses
+its result type independently of the read memo, which starts fresh for each run. -/
+def withWitness {α : Type} (consts : HashConsts) (nodes : NodeDB) (codes : CodeDB)
+    (parent : Hash32)
+    (execute : ∀ {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m],
+      PreState m → m α) : α :=
+  (runWitnessObserved ⟨consts, nodes⟩ parent codes execute).1
+
+end STFSpec.StateWitness
