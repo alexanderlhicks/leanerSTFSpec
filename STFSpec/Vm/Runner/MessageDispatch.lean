@@ -14714,7 +14714,7 @@ def runFrame {m : Type → Type} [Monad m] [KeccakQuery m] (env : RunnerEnv m)
     Internal.runExplicitBudgetFrame Internal.completeCertifiedFetch env budget ctx frame fuel
 
 /-- Prepare and run a checked top-level transaction with the complete certified opcode fetch.
-Apply the supplied budget policy to each reached ordinary frame’s opening meter.
+Apply the supplied budget policy to each reached ordinary frame's opening meter.
 EELS `src/ethereum/forks/amsterdam/vm/interpreter.py:261–321,339–392,414–469`. -/
 def processTopLevelChecked {m : Type → Type} [Monad m] [KeccakQuery m]
     (env : RunnerEnv m) (budget : BudgetPolicy) (block : BlockEnvironment)
