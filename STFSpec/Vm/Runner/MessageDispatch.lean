@@ -12277,9 +12277,9 @@ private def checkedWordQuote (ctx : FrameCtx) (entryPc : Nat) (paid : GasMeter) 
   | .blockGasLimit => .ok (.blockGasLimit, ctx.blockEnv.blockGasLimit)
   | .blobBaseFee =>
     if positive : 0 < ctx.config.costs.blobBaseFeeUpdateFraction then
-      .ok (.blobBaseFee, taylorExponential ctx.config.costs.blobMinGasPrice
+      .ok (.blobBaseFee, taylorExponentialCapped ctx.config.costs.blobMinGasPrice
         ctx.blockEnv.excessBlobGas.toNat ctx.config.costs.blobBaseFeeUpdateFraction
-        positive)
+        (2 ^ 256) positive)
     else .error .blobBaseFeeDenominatorZero
   | .pc => .ok (.pc, entryPc)
   | .gasLeft => .ok (.gasLeft, paid.gasLeft)
@@ -12471,6 +12471,23 @@ private theorem checkedWordFetchErases {m : Type → Type} [Monad m] [LawfulMona
     (overrideCertifiedInstruction_erases checkedWordOverrides fallback
       checkedWordOverrides_erases otherwise)
     ctx opening
+
+/-- The certified blob base fee reports conversion overflow before stack capacity. -/
+private def checkedBlobBaseFeeOverflow : Bool :=
+  let original := pushTestContext [0x4a]
+  let ctx := { original with
+    config.costs.opcodeBlobBaseFee := 2
+    config.costs.blobMinGasPrice := 1
+    config.costs.blobBaseFeeUpdateFraction := 1
+    blockEnv.excessBlobGas := U64.ofNat (2 ^ 64 - 1) }
+  let opening := jumpTestFrame 2 pushTestFullStack
+  let (reply, observations) :=
+    (((certifyCheckedWord (m := Probe) .blobBaseFee ctx opening).run (testInitial 20)).run).run []
+  match reply with
+  | .error (.u256Overflow .blobBaseFee) => opening.stack.size == 1024 && observations.isEmpty
+  | _ => false
+
+#guard checkedBlobBaseFeeOverflow
 
 end CertifiedCheckedWords
 

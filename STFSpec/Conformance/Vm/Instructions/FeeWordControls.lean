@@ -249,6 +249,7 @@ private def fittingPrice :=
 #guard runBlobCase 2 2 1 0 forkFraction fullWords .full
 #guard runBlobCase 2 2 1 fittingExcess forkFraction [19] (.success fittingPrice)
 #guard runBlobCase 2 2 1 overflowingExcess forkFraction fullWords .conversionFault
+#guard runBlobCase 2 2 1 (2 ^ 64 - 1) 1 fullWords .conversionFault
 #guard runBlobCase 0 0 5 0 forkFraction [19] (.success 5)
 #guard runBlobCase 17 42 13 0 149 (fullWords.take 1023) (.success 13)
 #guard runBlobCase 3 19 1 fittingExcess forkFraction fullWords .full

@@ -89,6 +89,26 @@ private def blobBaseFeeQuote (ctx : FrameCtx) (positive : 0 < ctx.config.costs.b
   taylorExponential ctx.config.costs.blobMinGasPrice ctx.blockEnv.excessBlobGas.toNat
     ctx.config.costs.blobBaseFeeUpdateFraction positive
 
+private def blobBaseFeeCappedQuote (ctx : FrameCtx)
+    (positive : 0 < ctx.config.costs.blobBaseFeeUpdateFraction) : Nat :=
+  taylorExponentialCapped ctx.config.costs.blobMinGasPrice ctx.blockEnv.excessBlobGas.toNat
+    ctx.config.costs.blobBaseFeeUpdateFraction (2 ^ 256) positive
+
+/-- A quote capped at the first unrepresentable price gives the same checked conversion. -/
+private theorem blobBaseFeeCappedQuote_conversion (ctx : FrameCtx)
+    (positive : 0 < ctx.config.costs.blobBaseFeeUpdateFraction) :
+    U256.ofNat? (blobBaseFeeCappedQuote ctx positive) =
+      U256.ofNat? (blobBaseFeeQuote ctx positive) := by
+  unfold blobBaseFeeCappedQuote
+  rw [taylorExponentialCapped_eq]
+  change U256.ofNat? (min (2 ^ 256) (blobBaseFeeQuote ctx positive)) =
+    U256.ofNat? (blobBaseFeeQuote ctx positive)
+  by_cases fits : blobBaseFeeQuote ctx positive < 2 ^ 256
+  · rw [Nat.min_eq_right (Nat.le_of_lt fits)]
+  · have oversized : 2 ^ 256 ≤ blobBaseFeeQuote ctx positive := Nat.le_of_not_gt fits
+    rw [Nat.min_eq_left oversized, (U256.ofNat?_eq_none_iff _).mpr oversized,
+      (U256.ofNat?_eq_none_iff _).mpr (Nat.le_refl _)]
+
 /-- Charge, check the selected denominator and push the checked blob base fee.
 EELS `src/ethereum/forks/amsterdam/vm/instructions/environment.py:589–610`. -/
 def blobBaseFee {m : Type → Type} [Monad m] : Handler m := fun ctx frame ↦
@@ -96,7 +116,8 @@ def blobBaseFee {m : Type → Type} [Monad m] : Handler m := fun ctx frame ↦
   | .error error => pure (.halt frame error)
   | .ok paid =>
     if positive : 0 < ctx.config.costs.blobBaseFeeUpdateFraction then
-      runPaidContextWord .blobBaseFee (blobBaseFeeQuote ctx positive) ctx { frame with gasMeter := paid }
+      runPaidContextWord .blobBaseFee (blobBaseFeeCappedQuote ctx positive) ctx
+        { frame with gasMeter := paid }
     else
       fun _ ↦ ExceptT.mk (pure (.error .blobBaseFeeDenominatorZero))
 
@@ -205,7 +226,7 @@ private theorem blobBaseFee_of_denominator_pos {m : Type → Type} [Monad m] (ct
   simp only [blobBaseFee, runContextWord]
   split
   · rfl
-  · simp only [dite_eq_left positive]
+  · simp only [dite_eq_left positive, runPaidContextWord, blobBaseFeeCappedQuote_conversion]
 
 private theorem blobBaseFee_conversion_fault {m : Type → Type} [Monad m] (ctx : FrameCtx)
     (frame : Frame) (world : VmWorld m) (enough : ctx.config.costs.opcodeBlobBaseFee ≤ frame.gasMeter.gasLeft)

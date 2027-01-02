@@ -208,12 +208,15 @@ specifies the four outcomes. EELS `I/block.py:139–169,205–235` at
 reading the quote inputs. Denial halts with the entry frame and world. After
 payment, a zero `ctx.config.costs.blobBaseFeeUpdateFraction` gives the outer
 `VmFault.blobBaseFeeDenominatorZero`, even if the factor is zero. On the
-positive branch, quote with EthBase `taylorExponential`, using the selected
-`blobMinGasPrice`, exact `ctx.blockEnv.excessBlobGas.toNat` and selected
-denominator. `U256.ofNat?` checks the complete quote before attempting the
-push. Failure gives `VmFault.u256Overflow .blobBaseFee`. A successful push
-advances the PC. These stages follow EELS `I/environment.py:589–610`,
-`gas.py:957–976` and `src/ethereum/utils/numeric.py:177–208` at `59c1473d`.
+positive branch, compute the quote with the selected `blobMinGasPrice`,
+exact `ctx.blockEnv.excessBlobGas.toNat` and selected denominator.
+EthBase `taylorExponential` gives the exact reference quote. The raw
+handler and checked runner use `taylorExponentialCapped` at `2 ^ 256`.
+`U256.ofNat?` gives the same result for either quote, as proved in §7.
+Conversion precedes the push. Failure gives
+`VmFault.u256Overflow .blobBaseFee`. A successful push advances the PC.
+These stages follow EELS `I/environment.py:589–610`, `gas.py:957–976` and
+`src/ethereum/utils/numeric.py:177–208` at `59c1473d`.
 
 ### 2.3 Dispatch
 
@@ -540,7 +543,7 @@ controls, signatures and private ordered equations.
 
 | EELS source at `59c1473d` | Lean declaration | Domain and effects | Laws and tests |
 |---|---|---|---|
-| `src/ethereum/forks/amsterdam/vm/instructions/environment.py:589–610`, `vm/gas.py:957–976` | `STFSpec.Vm.Instructions.blobBaseFee` in `FeeWords.lean`, exported by the Instructions facade | Every supplied context, frame and world. Follow the paid quotation and checked push order in §2. No State action, Keccak query or extra charge. | Five private stage equations and two Id accounting laws (§7). Complete returned-frame controls and paired pinned source comparisons (§4). |
+| `src/ethereum/forks/amsterdam/vm/instructions/environment.py:589–610`, `vm/gas.py:957–976` | `STFSpec.Vm.Instructions.blobBaseFee` in `FeeWords.lean`, exported by the Instructions facade | Every supplied context, frame and world. Follow the paid quotation and checked push order in §2. After a successful payment and a positive denominator, cap the quote at `2 ^ 256` before the checked word conversion. No State action, Keccak query or extra charge. | The private conversion equation, five stage equations and two Id accounting laws (§7). Complete returned-frame controls and paired pinned source comparisons (§4). |
 
 ### Supplied TLOAD handler
 
@@ -1216,8 +1219,10 @@ denial with a zero denominator and with an expensive positive-denominator
 quote, paid zero denominators with both zero and nonzero factors, and
 the two adjacent raw excess values at the pinned U256 threshold. It also checks
 paid fitting and overflowing results on full stacks, zero tariffs and raw
-repricing. Compare the whole returned frame, including all six meter fields,
-and sampled world values. The equations in §7 retain the complete world.
+repricing. A funded maximum-excess control at denominator one exercises the
+capped conversion fault on a full stack. Compare the whole returned frame,
+including all six meter fields, and sampled world values. The equations in §7
+retain the complete world.
 Paired pinned source modes check the raw order and complete stack, PC and
 meter observations where the Lean result carries a frame. The source retains
 its mutated frame on an outer fault. The Lean fault result carries no frame.
@@ -4663,6 +4668,10 @@ fitting premises for the guest caller are in EthVmCore R-EXC-2.
 **Supplied BLOBBASEFEE local laws (Q134).** The private ordinary equations
 in `FeeWords.lean` cover the following stages under `Monad m` alone.
 
+`blobBaseFeeCappedQuote_conversion` equates the checked word conversion
+of the capped quote with the conversion of the exact quote. The cap
+preserves every fitting word. Both conversions reject at or above `2 ^ 256`.
+
 - Denial returns the complete entry frame and world with `.outOfGas`,
   without reaching the denominator or quote.
 - After payment, a zero denominator gives `.error .blobBaseFeeDenominatorZero`.
@@ -4993,10 +5002,11 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   missing-header case and records its pinned witness fixture.
   Runner integration, guest fault propagation, composed source refinement and
   constructor freezing (DECISIONS B14) remain open.
-- **Supplied standalone BLOBBASEFEE (Q134).** Runner integration, guest fault
-  propagation and the selected-denominator caller proof in EthVmCore R-EXC-2
-  remain open. The raw threshold control witnesses the local conversion fault,
-  not its reachability on an admitted guest path. DISC-002 owns the cost gap.
+- **BLOBBASEFEE (Q134).** The private checked fetch and erasure in EthVmRunner
+  use the capped quote and agree with the standalone action. The raw and
+  certified controls cover the maximum-excess conversion fault. Configured
+  guest installation, guest fault propagation and the selected-denominator
+  caller proof in EthVmCore R-EXC-2 remain open. DISC-002 owns the host cost gap.
 - **GASPRICE and BASEFEE standalone handlers supplied (Q93).** §§3/4/7 own
   the ordered action equations and complete controls. Actual source entry
   refinement and trace, runner integration, fault propagation and composed progress
