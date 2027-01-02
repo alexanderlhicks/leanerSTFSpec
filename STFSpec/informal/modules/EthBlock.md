@@ -3658,7 +3658,7 @@ interpretation of host limits. EELS
   transaction with a nonempty hash list it checks the blob fee cap
   against the blob gas price and adds the capped fee request to the
   maximum. The private `maximumFeeWithBlob` law equates the complete
-  result with the exact Taylor comparison. The retained controls cover
+  result with the exact Taylor comparison. The out-of-tree controls cover
   equality, admission above the quote, indexed rejection, a maximum-width
   quote input, and the empty-list skip with a zero divisor. The debit
   still uses the exact price. The payer check then checks the nonce and

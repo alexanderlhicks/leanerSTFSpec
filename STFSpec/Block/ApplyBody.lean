@@ -1785,7 +1785,8 @@ private def admissionBlobQuote (costs : GasCosts) (excess : U64) (blob : BlobTra
   taylorExponentialCapped costs.blobMinGasPrice excess.toNat costs.blobBaseFeeUpdateFraction
     (blob.maxFeePerBlobGas.toNat + 1) positive
 
-/-- The capped admission quote exceeds the transaction maximum exactly when the exact price does. -/
+/-- The capped admission quote exceeds the transaction maximum exactly when the exact price
+does. -/
 private theorem admissionBlobQuote_above (costs : GasCosts) (excess : U64)
     (blob : BlobTransaction) (positive : 0 < costs.blobBaseFeeUpdateFraction) :
     blob.maxFeePerBlobGas.toNat < admissionBlobQuote costs excess blob positive ↔

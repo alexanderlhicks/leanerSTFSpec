@@ -366,7 +366,8 @@ private def calculateExcessBlobGasWith (costs : GasCosts) (parent : ParentHeader
 private def calculateExcessBlobGas (costs : GasCosts) (parent : ParentHeader)
     (divisors : ExcessBlobGasDivisors costs parent) : Except BlockError U64 :=
   calculateExcessBlobGasWith costs parent divisors
-    (decideBlobTargetPriceBelow costs parent.excessBlobGas (costs.blobBaseCost * parent.baseFeePerGas))
+    (decideBlobTargetPriceBelow costs parent.excessBlobGas
+      (costs.blobBaseCost * parent.baseFeePerGas))
 
 /-- The capped decision preserves the complete result of the exact-price calculation. -/
 private theorem calculateExcessBlobGas_eq_exact (costs : GasCosts) (parent : ParentHeader)
