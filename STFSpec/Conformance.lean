@@ -7,6 +7,7 @@ import STFSpec.Conformance.Vm.Core.FrameErrorGuards
 import STFSpec.Conformance.Vm.Runner.BudgetCallerProofs
 import STFSpec.Conformance.Vm.Runner.BudgetGuards
 import STFSpec.Conformance.Vm.Runner.CheckedCallerProofs
+import STFSpec.Conformance.Vm.Runner.CheckedMemoryWordControls
 import STFSpec.Conformance.Vm.Runner.RunCheckedCallerProofs
 import STFSpec.Conformance.Vm.Runner.OutputCallerProofs
 import STFSpec.Conformance.Vm.Runner.OutputControls
