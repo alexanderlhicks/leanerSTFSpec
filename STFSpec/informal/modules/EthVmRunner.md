@@ -228,7 +228,7 @@ Preserve it through execution and use the internal settled result at resume
 | `forks/amsterdam/vm/interpreter.py::charge_value_transfer_to_non_alive_account` | 119 | `chargeValueTransferToNonAliveAccount` | Standalone charge using the Q132 new-account price, with complete private result checks (§§4–5 and 7). |
 | `forks/amsterdam/vm/interpreter.py::create_evm` | 133–232 | `createEvm` in `STFSpec/Vm/Runner/CreateEvm.lean` | Supplied preparation with typed halts inside `VmM`. Copies the supplied VM config and system address into immutable context (F8). The creation charge reads the Q132 new-account observer. §7 gives the successful `Id` baseline bound. |
 | Authorization branch of `forks/amsterdam/vm/interpreter.py` and commit in `forks/amsterdam/vm/gas.py` | — | Private `prepareAuthorizedOpening` in `STFSpec/Vm/Runner/CreateEvm.lean` | EELS `forks/amsterdam/vm/interpreter.py:160–163` and `forks/amsterdam/vm/gas.py:459–490`. Supplies the authorization commit certificate before dispatch. §7 gives complete action erasure and the nonempty `createEvm` continuation equation. |
-| `forks/amsterdam/vm/interpreter.py::process_top_level` | 235 | `processTopLevelChecked` | The internal `prepareTopLevel` in `STFSpec/Vm/Runner/TopPreparation.lean` supplies :261–288 and the Q137 halt pair. `Internal.projectTopLevelOutput` in `STFSpec/Vm/Runner/TopOutput.lean` supplies the projection of :295–321 with a returned baseline bound and the existing refund diagnostic. Private `prepareTopDispatch` supplies the reached preparation-to-dispatch handoff in `STFSpec/Vm/Runner/MessageDispatch.lean`. Private `processTopLevelThrough` binds the bounded preparation to the reached branches with a supplied frame executor and budget. The public checked entry selects the complete certified fetch and uses the caller’s budget. Configured Block integration and trace binding remain open (§7). |
+| `forks/amsterdam/vm/interpreter.py::process_top_level` | 235 | `processTopLevelChecked` | The internal `prepareTopLevel` in `STFSpec/Vm/Runner/TopPreparation.lean` supplies :261–288 and the Q137 halt pair. `Internal.projectTopLevelOutput` in `STFSpec/Vm/Runner/TopOutput.lean` supplies the projection of :295–321 with a returned baseline bound and the existing refund diagnostic. Private `prepareTopDispatch` supplies the reached preparation-to-dispatch handoff in `STFSpec/Vm/Runner/MessageDispatch.lean`. Private `processTopLevelThrough` binds the bounded preparation to the reached branches with a supplied frame executor and budget. The public checked entry selects the complete certified fetch and uses the caller's budget. Configured Block integration and trace binding remain open (§7). |
 | `forks/amsterdam/vm/interpreter.py::process_create` | 324 | `processCreate` | |
 | `forks/amsterdam/vm/interpreter.py::process_call` | 395 | `processCall`, `prepareMessageTransfer`, `runFrame`, `runPrecompile` | The supplied preparation covers :414–431, before dispatch. The ordinary segment below covers repeated fetches through the first frame exit or child suspension. |
 | `forks/amsterdam/vm/eoa_delegation.py::SET_CODE_TX_MAGIC` | 35 | `SET_CODE_TX_MAGIC : Bytes := 0x05` | |
@@ -2052,7 +2052,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
   exact reached outer fault at Id and the empty-list bypass. Prove the reached
-  correspondence through `processTopLevelChecked` and EthBlock’s decoded caller.
+  correspondence through `processTopLevelChecked` and EthBlock's decoded caller.
 
 - **Core settlement assertion boundary:** EthVmCore §3/§5/§7 supplies the raw
   ChildSettled predicate and constructive Decidable instance. EthVmInstructions §7
@@ -2109,9 +2109,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   Φ. G2–G7 remain open for the composed runner and guest.
 - **Configured frame progress.** For the B11 policy, the runner proof needs a
   strict Φ decrease on each reached continuing iteration and the grant, return
-  and resume bounds for CALL and CREATE, including the stipend returned through
-  `restore_child_gas` or granted inside `sub_call`. G6 tracks their installation in the
-  configured Amsterdam entry.
+  and resume bounds for CALL and CREATE, including the stipend returned
+  through `restore_child_gas` or granted inside `sub_call`. G6 tracks their
+  installation in the configured Amsterdam entry.
 - **Top-level refund range.** The R-TOP-3 helper supplies the local
   check and existing conversion fault. The private selected projection
   transports the opening baseline bound. The ordinary continuation carries

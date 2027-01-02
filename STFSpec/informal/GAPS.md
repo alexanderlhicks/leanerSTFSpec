@@ -1544,7 +1544,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
   exact reached outer fault at Id and the empty-list bypass. Prove the reached
-  correspondence through `processTopLevelChecked` and EthBlock’s decoded caller.
+  correspondence through `processTopLevelChecked` and EthBlock's decoded caller.
 
 - **Core settlement assertion boundary:** EthVmCore §3/§5/§7 supplies the raw
   ChildSettled predicate and constructive Decidable instance. EthVmInstructions §7
@@ -1601,9 +1601,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   Φ. G2–G7 remain open for the composed runner and guest.
 - **Configured frame progress.** For the B11 policy, the runner proof needs a
   strict Φ decrease on each reached continuing iteration and the grant, return
-  and resume bounds for CALL and CREATE, including the stipend returned through
-  `restore_child_gas` or granted inside `sub_call`. G6 tracks their installation in the
-  configured Amsterdam entry.
+  and resume bounds for CALL and CREATE, including the stipend returned
+  through `restore_child_gas` or granted inside `sub_call`. G6 tracks their
+  installation in the configured Amsterdam entry.
 - **Top-level refund range.** The R-TOP-3 helper supplies the local
   check and existing conversion fault. The private selected projection
   transports the opening baseline bound. The ordinary continuation carries

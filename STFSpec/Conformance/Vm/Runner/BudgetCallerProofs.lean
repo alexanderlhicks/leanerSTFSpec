@@ -48,16 +48,19 @@ private theorem reservoir_drain_independent (meter : GasMeter) :
     phiBudget (drainStateGasReservoir meter).2 = phiBudget meter :=
   potential_transport _ _ (drainStateGasReservoir_phi meter)
 
-private def checked_top_signature {m : Type → Type} [Monad m] [KeccakQuery m] :
+/-- Control helper: the checked entry with every argument supplied positionally. -/
+private def checkedTopSignature {m : Type → Type} [Monad m] [KeccakQuery m] :
     RunnerEnv m → BudgetPolicy → BlockEnvironment → TransactionEnvironment → AddrSet →
       VmM m (Except InternalError (TransactionOutput × AddrSet)) :=
   fun env budget block tx paid ↦ processTopLevelChecked env budget block tx paid
 
+/-- Control helper: the checked entry elaborates only with an explicit budget argument. -/
 private theorem checked_top_requires_budget {m : Type → Type} [Monad m] [KeccakQuery m]
     (env : RunnerEnv m) (budget : BudgetPolicy) (block : BlockEnvironment)
     (tx : TransactionEnvironment) (paid : AddrSet) :
-    checked_top_signature env budget block tx paid =
-      processTopLevelChecked env (budget := budget) (block := block) (tx := tx) (paid := paid) := by
+    checkedTopSignature env budget block tx paid =
+      processTopLevelChecked env (budget := budget) (block := block) (tx := tx)
+        (paid := paid) := by
   fail_if_success
     have _omitted : VmM m (Except InternalError (TransactionOutput × AddrSet)) :=
       processTopLevelChecked env (block := block) (tx := tx) (paid := paid)
