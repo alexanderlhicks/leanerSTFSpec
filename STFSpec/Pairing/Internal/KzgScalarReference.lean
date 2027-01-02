@@ -149,6 +149,27 @@ private theorem prepareKzgInputs_eq {Point : Type}
   cases decodeG1 commitment <;> cases bytesToBlsField z <;> cases bytesToBlsField y <;>
     cases decodeG1 proof <;> rfl
 
+/-- Check the admitted KZG inputs in the existing validation order. Retain the first
+input error, or apply the supplied check to the complete admitted tuple. -/
+private def verifyKzgInputsWith {Point : Type}
+    (decodeG1 : FixedBytes 48 → Except KzgError Point)
+    (check : Point × PrimeFieldRef Bls12381.r × PrimeFieldRef Bls12381.r × Point → Bool)
+    (commitment : FixedBytes 48) (z y : FixedBytes 32) (proof : FixedBytes 48) :
+    Except KzgError Bool :=
+  (prepareKzgInputs decodeG1 commitment z y proof).map check
+
+/-- The selected check consumes a successful tuple. The first preparation error is unchanged. -/
+private theorem verifyKzgInputsWith_eq {Point : Type}
+    (decodeG1 : FixedBytes 48 → Except KzgError Point)
+    (check : Point × PrimeFieldRef Bls12381.r × PrimeFieldRef Bls12381.r × Point → Bool)
+    (commitment : FixedBytes 48) (z y : FixedBytes 32) (proof : FixedBytes 48) :
+    verifyKzgInputsWith decodeG1 check commitment z y proof =
+      match prepareKzgInputs decodeG1 commitment z y proof with
+      | .error problem => .error problem
+      | .ok admitted => .ok (check admitted) := by
+  unfold verifyKzgInputsWith
+  cases prepareKzgInputs decodeG1 commitment z y proof <;> rfl
+
 /-- Control helper: reject 0 as outside the subgroup and 1 as noncanonical infinity, and decode
 every other word as its value. -/
 private def controlDecodeG1 (wire : FixedBytes 48) : Except KzgError Nat :=
@@ -226,6 +247,48 @@ private def controlInfinityWord : FixedBytes 48 := FixedBytes.ofNat (0xc0 * 256 
   match prepareKzgInputs controlValidateG1 (FixedBytes.ofNat 3) (FixedBytes.ofNat 7)
     (FixedBytes.ofNat 5) (FixedBytes.ofNat 2) with
   | .error .notInSubgroup => true
+  | _ => false
+
+/-- Control helper: distinguish each position of the admitted tuple. -/
+private def matchesKzgInputs
+    (admitted : Nat × PrimeFieldRef Bls12381.r × PrimeFieldRef Bls12381.r × Nat) : Bool :=
+  let (commitment, z, y, proof) := admitted
+  (commitment, z.toNat, y.toNat, proof) == (99, 3, 5, 17)
+
+#guard
+  match verifyKzgInputsWith controlValidateG1 matchesKzgInputs controlInfinityWord
+    (FixedBytes.ofNat 3) (FixedBytes.ofNat 5) (FixedBytes.ofNat 17) with
+  | .ok true => true
+  | _ => false
+
+#guard
+  match verifyKzgInputsWith controlValidateG1 matchesKzgInputs controlInfinityWord
+    (FixedBytes.ofNat 3) (FixedBytes.ofNat 6) (FixedBytes.ofNat 17) with
+  | .ok false => true
+  | _ => false
+
+#guard
+  match verifyKzgInputsWith controlValidateG1 matchesKzgInputs (FixedBytes.ofNat 0)
+    (FixedBytes.ofNat Bls12381.r) (FixedBytes.ofNat Bls12381.r) (FixedBytes.ofNat 1) with
+  | .error (.invalidG1 .noCFlag) => true
+  | _ => false
+
+#guard
+  match verifyKzgInputsWith controlValidateG1 matchesKzgInputs controlInfinityWord
+    (FixedBytes.ofNat Bls12381.r) (FixedBytes.ofNat 5) (FixedBytes.ofNat 1) with
+  | .error .fieldElementTooLarge => true
+  | _ => false
+
+#guard
+  match verifyKzgInputsWith controlValidateG1 matchesKzgInputs controlInfinityWord
+    (FixedBytes.ofNat 3) (FixedBytes.ofNat Bls12381.r) (FixedBytes.ofNat 1) with
+  | .error .fieldElementTooLarge => true
+  | _ => false
+
+#guard
+  match verifyKzgInputsWith controlValidateG1 matchesKzgInputs controlInfinityWord
+    (FixedBytes.ofNat 3) (FixedBytes.ofNat 5) (FixedBytes.ofNat 1) with
+  | .error .infinityNotCanonical => true
   | _ => false
 
 end STFSpec.Pairing.Kzg.Internal

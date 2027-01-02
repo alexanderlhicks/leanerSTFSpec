@@ -1,6 +1,6 @@
 # `EthPairing`: BN254 and BLS12-381 pairings, pairing checks and KZG verification
 
-*Status: informal specification, draft. The private BN254 reference predicate, KZG G1 wire constants, setup bytes and the private setup reference certificate are supplied. Date: 2026-12-30. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. The private BN254 reference predicate, KZG G1 wire constants, setup bytes and the private setup reference certificate are supplied, along with private fixed-width KZG input preparation and check composition. Date: 2027-01-01. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F16 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D6, D7, D12, D15, D18, D21 · questions: B13/Q40/Q42, Q39, Q44, Q45, Q147.*
 
 Tags: **[V]** verified against pinned source or by running the pinned dependency; **[I]**
@@ -166,8 +166,9 @@ and curve and subgroup admission belong to EthPrecompiles.
 
 `Pairing/Internal/KzgScalarReference.lean` implements the R5 scalar step on
 exact 32-byte words and the ordered preparation of the four KZG inputs with a
-supplied G1 decoder. All its declarations stay private, so the Pairing facade
-exposes no operation from it. `EthField` owns the untyped decode
+supplied G1 decoder. The fixed-width composition passes the admitted tuple to
+a supplied Boolean check. All its declarations stay private, so the Pairing
+facade exposes no operation from it. `EthField` owns the untyped decode
 `PrimeFieldRef.ofBytesBE?` on a `ByteArray` (`EthField` §3). This module
 supplies the typed 32-byte adapter. It applies the same admission,
 `PrimeFieldRef.ofNat?`, to the value of the word and maps `none` to
@@ -180,6 +181,7 @@ supplied Curve decoder once.
 | `crypto/kzg.py:96–104` | `bytesToBlsField` | Read the word as an unsigned big-endian value. Accept a value below r as the scalar with that value, and return `fieldElementTooLarge` otherwise. `bytesToBlsField_eq_ok_iff` states this condition. |
 | `crypto/kzg.py:77–85` | Private `validateKzgG1With` | Accept the exact canonical infinity. Otherwise retain a reached Curve decoding diagnostic, reject decoded infinity or a failed subgroup check, or return the exact decoded point. The success law distinguishes the two admitted cases. |
 | `crypto/kzg.py:139–149` | Private `prepareKzgInputs` | With the G1 decoder supplied and the four widths carried by their inputs, validate the commitment, z, y and the proof in that order. `prepareKzgInputs_eq` gives the first reached failure or the four decoded values. |
+| `crypto/kzg.py:139–149` | Private `verifyKzgInputsWith` | The widths are 48, 32, 32 and 48 bytes in input order. Return the first preparation error, or apply the supplied Boolean check to the complete admitted tuple. |
 
 ## 4. Tests
 
@@ -212,6 +214,9 @@ supplied Curve decoder once.
     check a commitment failure before the scalar and proof failures, a z
     failure and a y failure each before a proof failure, a proof failure
     after both scalars succeed, and all four decoded values on success.
+  - private fixed-width check composition (R5). Six owner guards check both
+    Boolean results with a callback that distinguishes all four tuple positions,
+    and check the first reached preparation error at each position.
   - G1 wire constants (R6): `KzgG1ConstantsControls` checks both prescribed widths and
     the complete 48-byte infinity encoding through the public facade;
   - private G1 admission (R6): the owner applies its supplied decoder to the ordered inputs.
@@ -321,6 +326,11 @@ final power to both accumulators. It compares all coefficients without division.
   result and the zero-numerator result at a nonzero denominator. The admitted-domain
   proof must establish nonzero reached denominators, the Miller correspondence
   and the final-power comparison with the source product.
+- [C] **Private fixed-width KZG check composition (R5).**
+  `verifyKzgInputsWith_eq` preserves every preparation error and returns the
+  supplied Boolean check on the exact decoded commitment, z, y and proof, in
+  that order, on successful preparation. The concrete decoder and Boolean
+  verifier retain their existing open obligations.
 - [C] **Fixed setup reference certificate (R7, Q42).** The private certificate checks both
   canonical x limbs, the nonzero second word, all three flags and exact recompression. It
   proves `z = (1, 0)`, the ordinate equation and the opposite ordinate's different sign.
