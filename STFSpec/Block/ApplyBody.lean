@@ -1779,6 +1779,22 @@ private def priceErrorAt (index : Nat) : EffectiveGasPriceError → BlockError
   | .insufficientMaxFeePerGas maximum base =>
     .invalidTransaction index (.insufficientMaxFeePerGas maximum base)
 
+/-- Cap the admission quote one unit above the maximum to retain the strict fee test. -/
+private def admissionBlobQuote (costs : GasCosts) (excess : U64) (blob : BlobTransaction)
+    (positive : 0 < costs.blobBaseFeeUpdateFraction) : Nat :=
+  taylorExponentialCapped costs.blobMinGasPrice excess.toNat costs.blobBaseFeeUpdateFraction
+    (blob.maxFeePerBlobGas.toNat + 1) positive
+
+/-- The capped admission quote exceeds the transaction maximum exactly when the exact price
+does. -/
+private theorem admissionBlobQuote_above (costs : GasCosts) (excess : U64)
+    (blob : BlobTransaction) (positive : 0 < costs.blobBaseFeeUpdateFraction) :
+    blob.maxFeePerBlobGas.toNat < admissionBlobQuote costs excess blob positive ↔
+      blob.maxFeePerBlobGas.toNat < taylorExponential costs.blobMinGasPrice excess.toNat
+        costs.blobBaseFeeUpdateFraction positive := by
+  simp only [admissionBlobQuote, taylorExponentialCapped_eq, Nat.lt_min]
+  omega
+
 /-- Check the blob fee cap on a reached nonempty list and add the priced blob request.
 The supplied blob gas comes from the earlier checked conversion and multiplication.
 EELS `src/ethereum/forks/amsterdam/fork.py:553–562`. -/
@@ -1787,12 +1803,32 @@ private def maximumFeeWithBlob (costs : GasCosts) (excess : U64) (index maximum 
   | .blob blob, ready =>
     if empty : blob.blobVersionedHashes.size = 0 then .ok maximum
     else
-      let price := taylorExponential costs.blobMinGasPrice excess.toNat
-        costs.blobBaseFeeUpdateFraction (ready empty)
+      let price := admissionBlobQuote costs excess blob (ready empty)
       if blob.maxFeePerBlobGas.toNat < price then
         .error (.invalidTransaction index .insufficientMaxFeePerBlobGas)
       else .ok (maximum + blobGas.toNat * blob.maxFeePerBlobGas.toNat)
   | _, _ => .ok maximum
+
+/-- Using the capped quote preserves the complete maximum-fee result for each transaction. -/
+private theorem maximumFeeWithBlob_eq_exact (costs : GasCosts) (excess : U64)
+    (index maximum : Nat) (blobGas : U64) (tx : Transaction) (ready : BlobFeeReady costs tx) :
+    maximumFeeWithBlob costs excess index maximum blobGas tx ready =
+      (match tx, ready with
+      | .blob blob, ready =>
+        if empty : blob.blobVersionedHashes.size = 0 then .ok maximum
+        else
+          let price := taylorExponential costs.blobMinGasPrice excess.toNat
+            costs.blobBaseFeeUpdateFraction (ready empty)
+          if blob.maxFeePerBlobGas.toNat < price then
+            .error (.invalidTransaction index .insufficientMaxFeePerBlobGas)
+          else .ok (maximum + blobGas.toNat * blob.maxFeePerBlobGas.toNat)
+      | _, _ => .ok maximum) := by
+  cases tx with
+  | blob blob =>
+    by_cases empty : blob.blobVersionedHashes.size = 0
+    · simp [maximumFeeWithBlob, empty]
+    · simp [maximumFeeWithBlob, empty, admissionBlobQuote_above]
+  | legacy tx | accessList tx | feeMarket tx | setCode tx => rfl
 
 /-- Run effective pricing, the maximum fee, nonce and balance checks on the reached
 payer account. The caller resumes with the same account and tracker.
@@ -1839,7 +1875,7 @@ private theorem maximumFeeWithBlob_rejected (costs : GasCosts) (excess : U64)
         (ready nonempty)) :
     maximumFeeWithBlob costs excess index maximum blobGas (.blob blob) ready =
       .error (.invalidTransaction index .insufficientMaxFeePerBlobGas) := by
-  simp [maximumFeeWithBlob, nonempty, insufficient]
+  simp [maximumFeeWithBlob, nonempty, admissionBlobQuote_above, insufficient]
 
 /-- Continue with pricing and payer checks only after the reached payer read returns.
 A successful result carries the admitted sender and intrinsic certificate, the checked
@@ -2315,8 +2351,7 @@ private theorem actualBlobFee_le_maximum (costs : GasCosts) (excess : U64)
     · simp [maximumFeeWithBlob, empty] at accepted
       simp [actualBlobFee, empty, accepted]
     · have nonempty : (blob.blobVersionedHashes.size = 0 → False) := empty
-      rw [maximumFeeWithBlob, dite_eq_right empty] at accepted
-      dsimp only at accepted
+      simp only [maximumFeeWithBlob_eq_exact, dite_eq_right empty] at accepted
       split at accepted
       · cases accepted
       · rename_i fits

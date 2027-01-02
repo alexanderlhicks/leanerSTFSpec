@@ -149,7 +149,7 @@ Section 7 specifies the complete result and the successful bounds.
    read (`fork.py:538–546`).
 5. `getAccount sender`. This is an observed read, and it can fail with `WitnessError` (O4).
 6. Call `calculateEffectiveGasPrice tx baseFee` (Q106, §7). The caller maps either local error at the current transaction index (§2.12). The source reaches this step after the sender read and before the maximum fee and nonce checks (`fork.py:546–567`).
-7. Compute `calculateMaxGasFee tx tx.gas` for the maximum execution gas fee (§7). For type 3, `check_max_fee_per_blob_gas` (`gas.py:1001`) raises `insufficientMaxFeePerBlobGas` if `maxFeePerBlobGas < blobGasPrice(header.excessBlobGas)`; then `maxGasFee += blobGas · maxFeePerBlobGas`.
+7. Compute `calculateMaxGasFee tx tx.gas` for the maximum execution gas fee (§7). For type 3, `check_max_fee_per_blob_gas` (`gas.py:1001`) raises `insufficientMaxFeePerBlobGas` if `maxFeePerBlobGas < blobGasPrice(header.excessBlobGas)`; then `maxGasFee += blobGas · maxFeePerBlobGas`. Lean caps the quote at `maxFeePerBlobGas + 1` for this strict comparison.
 8. `checkNonce tx account.nonce` (`transactions.py:850–857`) returns `.error (.nonceMismatch true)` when the account nonce exceeds the transaction nonce. It returns `.error (.nonceMismatch false)` when the account nonce is smaller and `.ok ()` when they are equal.
 9. `balance < maxGasFee + value` raises `insufficientBalance`.
 10. `getCode` of the sender (observed code read; may fail with O4). If `codeHash ≠ EMPTY_CODE_HASH` and the code is not a valid EIP-7702 delegation (`vm/eoa_delegation.py:42`), it raises `invalidSender` (EIP-3607).
@@ -163,7 +163,7 @@ at this boundary (Q121). EELS `transactions.py:448` and `fork.py:589–623`.
 ### 2.6 Header validation (R-VH, `validate_header`, `fork.py:424–478`), in order
 
 1. `number < 1` raises `header .numberZero`.
-2. `excessBlobGas ≠ calculate_excess_blob_gas parent` (`gas.py:886`) raises `header .excessBlobGas`. The helper reads `excessBlobGas`, `blobGasUsed` and `baseFeePerGas` from **either** parent variant. Its U64 arithmetic (`excess + used`, `used · (MAX − TARGET)`) can raise `OverflowError` on an adversarial parent, which is `BlockError.arith .excessBlobGasOverflow`. Its `calculate_blob_gas_price` is a Taylor series whose cost grows with `excess` (see Gaps).
+2. `excessBlobGas ≠ calculate_excess_blob_gas parent` (`gas.py:886`) raises `header .excessBlobGas`. The helper reads `excessBlobGas`, `blobGasUsed` and `baseFeePerGas` from **either** parent variant. Its U64 arithmetic (`excess + used`, `used · (MAX − TARGET)`) can raise `OverflowError` on an adversarial parent, which is `BlockError.arith .excessBlobGasOverflow`. Lean caps the Taylor quote at the selected base-price comparison bound and proves the same checked result (§7, DISC-002).
 3. `gasUsed > gasLimit` raises `header .gasUsedExceedsGasLimit`.
 4. Call `calculateBaseFeePerGas` with `cfg.gas`, `cfg.block`, the
    child gas limit, parent gas limit, parent gas usage and parent fee.
@@ -1436,8 +1436,11 @@ separate obligations.
 - **Payer pricing (R-CT).** Nine out-of-tree pricing controls compare the
   full selected fees and indexed failures in both pinned EELS modes.
   A further out-of-tree Lean control runs the admission action through
-  pricing and retains the reached account observation. The repository
-  does not commit these controls. EELS
+  pricing and retains the reached account observation. The out-of-tree
+  `TransactionBlobQuoteControls.lean` checks the maximum at fee-cap equality
+  and above the quote, the indexed failure below the quote, maximum-width
+  input and the empty-list skip at a zero divisor. Its rejection law uses
+  the exact quote. The repository does not commit these controls. EELS
   `src/ethereum/forks/amsterdam/fork.py:546–570` at `59c1473d`.
 
 - **Capacity and first sender read (R-CT, Q110).** Seven out-of-tree Lean
@@ -1514,6 +1517,12 @@ separate obligations.
   observations. Out-of-tree controls of the configured deposit parser test
   independent topic and address selection. The out-of-tree R-RQ controls
   below check sparse groups, complete returned bodies and reached failures.
+
+- **Header blob price comparison (R-VH).** The out-of-tree
+  `HeaderBlobQuoteControls.lean` checks `calculateExcessBlobGas` at equality
+  and below the scaled-price comparison bound. It also checks zero price,
+  zero bound, maximum-width excess and checked-sum overflow. Its complete
+  action law compares the result with the exact Taylor calculation.
 
 - **Header gas limit (Q103).** `GasLimitControls.lean` calls the Block facade and
   compares 19 whole Bool results. It uses the actual Amsterdam gas schedule for
@@ -2898,10 +2907,13 @@ and limit factors. After gas-limit admission, they require a positive
 parent target for above-target usage and a positive change denominator for
 unequal usage. Elasticity at most the adjustment factor suffices for the
 target proof. The blob price requires a positive Taylor denominator once
-the fitting total reaches the target. The weighted quotient requires a
-positive schedule maximum after the high-price branch and successful
-checked difference and product. The quotient law preserves the full
-numeric value. The two parent variants supply the same named fields to
+the fitting total reaches the target. `calculateExcessBlobGas` uses the
+capped Taylor helper to decide the strict scaled-price comparison. Its
+private action law equates the complete result with the exact Taylor
+calculation, including zero prices and zero comparison bounds. The weighted
+quotient requires a positive schedule maximum after the high-price branch
+and successful checked difference and product. The quotient law preserves
+the full numeric value. The two parent variants supply the same named fields to
 the checked U64 blob calculation and existing base-fee helper. The validator
 returns the first reached typed error. Its ordinary action laws return an
 earlier error without a query and run one Keccak on the complete untagged
@@ -3644,10 +3656,15 @@ interpretation of host limits. EELS
 - **Payer pricing after the reached read.** `priceAndCheckPayer` selects
   the effective execution price and derives the maximum fee. For a blob
   transaction with a nonempty hash list it checks the blob fee cap
-  against the blob gas price and adds the blob fee to the maximum. It
-  then checks the nonce and requires the balance to cover the maximum
-  and value. The positive blob divisor premise applies when a blob
-  transaction has a nonempty hash list. `beginAdmissionThroughPricing`
+  against the blob gas price and adds the capped fee request to the
+  maximum. The private `maximumFeeWithBlob` law equates the complete
+  result with the exact Taylor comparison. The out-of-tree controls cover
+  equality, admission above the quote, indexed rejection, a maximum-width
+  quote input, and the empty-list skip with a zero divisor. The debit
+  still uses the exact price. The payer check then checks the nonce and
+  requires the balance to cover the maximum and value. The positive
+  blob divisor premise applies when a blob transaction has a nonempty
+  hash list. `beginAdmissionThroughPricing`
   returns any earlier static admission, capacity or payer-read error
   unchanged, or runs those checks before handing back the reached
   account, tracker and fees. The reached payer-code check and debit
@@ -4155,7 +4172,12 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   remain in force.
 - **Fork activation is not checked** (CONTRACT §5). `executeBlock` never compares the timestamp with an activation time; blocks are executed as Amsterdam unconditionally. This is an explicit exclusion that follows the reference, and the L1 consumer supplies activation outside this guest.
 - **Slot number** (EIP-7843) is not validated against the parent or any rule in `validateHeader`. It is only passed to the environment. The same is true of `prevRandao`, `parentBeaconBlockRoot` and an upper bound on the timestamp. This follows the reference; whether it is intended is unconfirmed upstream.
-- **Adversarial `excessBlobGas`, feasibility.** For an unanchored parent header (CONTRACT §7: the parent is authenticated only by hash to the payload's `parent_hash`), `calculate_excess_blob_gas` calls `calculate_blob_gas_price(parent.excess)`, whose Taylor loop (`utils/numeric.py:199–207`) needs about `e·excess/11 684 671` iterations over numbers with about as many bits. At `excess ≈ 2⁶⁴` that is about 4×10¹² iterations (DISC-002), and EELS would hang or fail with `MemoryError` (O12). Ordinary totality of the Taylor helper for a positive denominator is supplied by [EthBase §3/§7](EthBase.md#implemented-taylor-exponential). The private Amsterdam header validator uses the ordinary Taylor exponential when the fitting blob total reaches the target, with a local proof that the denominator is positive. Practical feasibility and reached guest resource classification remain open. DISC-002 records measured smaller-input behaviour and large-input extrapolation; the maximum input was not executed.
+- **Adversarial `excessBlobGas`, feasibility.** DISC-002 records the
+  reference's growth for an unanchored parent. The private header validator
+  evaluates the bounded Taylor quote for its strict comparison (§7). The
+  complete-result law covers both below-cap and saturated quotes. A resource
+  bound for arbitrary supplied tariffs and the reached guest resource
+  classification remain open (O12).
 - **O13 overflow sites** (evidence from the pinned EELS; sites shared with `EthState` and `EthVmCore`). The legacy-`v` `U64` overflow in `chainId` (`transactions.py:873`) is witnessed by a probe input. Out-of-tree raw-header probes exercise the parent-header `U64` overflows in `calculate_excess_blob_gas` (`vm/gas.py:916, 930`) for both parent variants. The `U256` balance overflow in `createEther`/`moveEther` (`state_tracker.py:644, 668`: a balance near 2²⁵⁶ plus a fee refund, coinbase fee or withdrawal) is argued reachable. All map to `(root, false, …)` through named constructors (§2.12).
 - **Negative refund counter.** `U256(gas_meter.refund_counter)` (`vm/interpreter.py`, G4) raises if the counter is negative: the cast at `:279` is proved unreachable; the one at `:312` is unresolved. `negativeRefund` is reserved for it.
 - **EEST exception labels.** Mapping `blockchain_tests` `expectException` strings to constructors (for example the legacy `gasPrice < baseFee`, which EELS raises as `InvalidBlock`, and `txDecode`) is warning-only; validity is decisive (DECISIONS Q9).

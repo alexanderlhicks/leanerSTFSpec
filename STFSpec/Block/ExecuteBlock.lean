@@ -253,6 +253,32 @@ private def blobTargetPrice (costs : GasCosts) (excess : U64)
   costs.perBlob.toNat * taylorExponential costs.blobMinGasPrice excess.toNat
     costs.blobBaseFeeUpdateFraction positive
 
+/-- Saturating the quote at the comparison bound preserves the strict test after scaling. -/
+private theorem scaledCappedPrice_lt (scale bound quote : Nat) :
+    scale * min bound quote < bound ↔ scale * quote < bound := by
+  cases scale with
+  | zero => simp
+  | succ scale =>
+    by_cases small : quote ≤ bound
+    · rw [Nat.min_eq_right small]
+    · have large : bound ≤ quote := Nat.le_of_not_ge small
+      rw [Nat.min_eq_left large]
+      have atCap : bound ≤ (scale + 1) * bound := by
+        rw [Nat.add_mul, Nat.one_mul]
+        exact Nat.le_add_left _ _
+      have atQuote := Nat.le_trans atCap (Nat.mul_le_mul_left (scale + 1) large)
+      exact iff_of_false (Nat.not_lt.mpr atCap) (Nat.not_lt.mpr atQuote)
+
+/-- Compare the scaled price with `bound` by evaluating the Taylor quote up to that bound. -/
+private def decideBlobTargetPriceBelow (costs : GasCosts) (excess : U64) (bound : Nat)
+    (positive : 0 < costs.blobBaseFeeUpdateFraction) :
+    Decidable (blobTargetPrice costs excess positive < bound) :=
+  decidable_of_iff
+    (costs.perBlob.toNat * taylorExponentialCapped costs.blobMinGasPrice excess.toNat
+      costs.blobBaseFeeUpdateFraction bound positive < bound) (by
+    rw [taylorExponentialCapped_eq]
+    exact scaledCappedPrice_lt _ _ _)
+
 /-- The divisor premises of `calculateExcessBlobGas` for `parent`. Each field states
 that one divisor is positive on the branch of `calculateExcessBlobGas` that divides by
 it. -/
@@ -305,8 +331,11 @@ A `none` result of a checked operation rejects with `.arith .excessBlobGasOverfl
 source raises an overflow at the same operations. Examples are the sum at `vm/gas.py:916`
 and the product and the sum at `vm/gas.py:930`.
 EELS `src/ethereum/forks/amsterdam/vm/gas.py:886–933,957–976` at the pin. -/
-private def calculateExcessBlobGas (costs : GasCosts) (parent : ParentHeader)
-    (divisors : ExcessBlobGasDivisors costs parent) : Except BlockError U64 :=
+private def calculateExcessBlobGasWith (costs : GasCosts) (parent : ParentHeader)
+    (divisors : ExcessBlobGasDivisors costs parent)
+    (decidePrice : ∀ positive : 0 < costs.blobBaseFeeUpdateFraction,
+      Decidable (blobTargetPrice costs parent.excessBlobGas positive <
+        costs.blobBaseCost * parent.baseFeePerGas)) : Except BlockError U64 :=
   let excess := parent.excessBlobGas
   let used := parent.blobGasUsed
   match added : U64.checkedAdd excess used with
@@ -315,9 +344,10 @@ private def calculateExcessBlobGas (costs : GasCosts) (parent : ParentHeader)
     if below : total.toNat < costs.blobTargetGasPerBlock.toNat then .ok U64.zero
     else
       have atThreshold := Nat.le_of_not_gt below
-      let targetPrice := blobTargetPrice costs excess
-        (divisors.fractionPositive total added atThreshold)
+      let positive := divisors.fractionPositive total added atThreshold
+      let targetPrice := blobTargetPrice costs excess positive
       let basePrice := costs.blobBaseCost * parent.baseFeePerGas
+      letI : Decidable (targetPrice < basePrice) := decidePrice positive
       if high : targetPrice < basePrice then
         match difference : U64.checkedSub costs.blobScheduleMax costs.blobScheduleTarget with
         | none => .error (.arith .excessBlobGasOverflow)
@@ -332,6 +362,23 @@ private def calculateExcessBlobGas (costs : GasCosts) (parent : ParentHeader)
       else
         requireBlobGasWord (U64.checkedSub total costs.blobTargetGasPerBlock)
 
+/-- Compute the reached excess using the capped decision for the blob price comparison. -/
+private def calculateExcessBlobGas (costs : GasCosts) (parent : ParentHeader)
+    (divisors : ExcessBlobGasDivisors costs parent) : Except BlockError U64 :=
+  calculateExcessBlobGasWith costs parent divisors
+    (decideBlobTargetPriceBelow costs parent.excessBlobGas
+      (costs.blobBaseCost * parent.baseFeePerGas))
+
+/-- The capped decision preserves the complete result of the exact-price calculation. -/
+private theorem calculateExcessBlobGas_eq_exact (costs : GasCosts) (parent : ParentHeader)
+    (divisors : ExcessBlobGasDivisors costs parent) :
+    calculateExcessBlobGas costs parent divisors =
+      calculateExcessBlobGasWith costs parent divisors (fun _ ↦ inferInstance) := by
+  unfold calculateExcessBlobGas
+  congr 1
+  funext positive
+  exact Subsingleton.elim _ _
+
 /-- If `parent.excessBlobGas.toNat + parent.blobGasUsed.toNat` is at least `2 ^ 64`,
 then `calculateExcessBlobGas` rejects with `.arith .excessBlobGasOverflow`. The source raises
 an overflow at this sum. EELS `src/ethereum/forks/amsterdam/vm/gas.py:916` at the pin. -/
@@ -340,7 +387,7 @@ private theorem calculateExcessBlobGas_sum_overflow (costs : GasCosts) (parent :
     (over : 2 ^ 64 ≤ parent.excessBlobGas.toNat + parent.blobGasUsed.toNat) :
     calculateExcessBlobGas costs parent divisors = .error (.arith .excessBlobGasOverflow) := by
   have failed := (U64.checkedAdd_eq_none_iff _ _).mpr over
-  simp only [calculateExcessBlobGas]
+  simp only [calculateExcessBlobGas, calculateExcessBlobGasWith]
   split
   · rfl
   · rename_i total added
