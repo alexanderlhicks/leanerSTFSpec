@@ -50,6 +50,20 @@ private theorem sha256_denied {m : Type → Type} [Monad m] [KeccakQuery m]
     sha256 (m := m) cfg data meter = pure (.halt .outOfGas) := by
   rw [sha256, (chargeGas_eq_error_iff _ _ _).mpr ⟨short, rfl⟩]
 
+/-- The actual SHA256 action carries `MeterOk` under lawful erasure. -/
+private theorem sha256_satisfies_meter {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
+    (cfg : VmConfig) (data : Bytes) (meter : GasMeter) :
+    SatisfiesM (MeterOk meter) (sha256 (m := m) cfg data meter) := by
+  by_cases affordable : sha256GasCost cfg data.size ≤ meter.gasLeft
+  · rw [sha256_paid cfg data meter affordable]
+    let charged := { meter with gasLeft := meter.gasLeft - sha256GasCost cfg data.size }
+    let digest := (STFSpec.Hash.sha256 data.toByteArray).toBytes
+    have good : MeterOk meter (.ok charged digest) :=
+      ⟨Nat.sub_le _ _, by cases meter <;> rfl⟩
+    exact ⟨pure ⟨.ok charged digest, good⟩, map_pure _ _⟩
+  · rw [sha256_denied cfg data meter (Nat.lt_of_not_ge affordable)]
+    exact ⟨pure ⟨.halt .outOfGas, trivial⟩, map_pure _ _⟩
+
 private theorem sha256_success_at_id (cfg : VmConfig) (data output : Bytes)
     (meter charged : GasMeter) (result : sha256 (m := Id) cfg data meter = .ok charged output) :
     chargeGas meter (sha256GasCost cfg data.size) = .ok charged ∧

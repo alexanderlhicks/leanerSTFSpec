@@ -1450,7 +1450,7 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Generic construction (Q83):** Core supplies only the raw result/function/MeterOk/
   certified-table carriers (Core §3/§5) and the Q83 predicate and Id law (EthVmCore §7).
-  The private lawful IDENTITY certificate is supplied in §7.
+  The private lawful IDENTITY and SHA256 certificates are supplied in §7.
   `toPrecompile` equations, further per-entry source/normal-form proofs and the meaning of
   equality up to the halt constructor remain open. A map-shaped adapter needs actual
   local map-pure/composition laws (`LawfulApplicative` suffices, Monad alone does not);

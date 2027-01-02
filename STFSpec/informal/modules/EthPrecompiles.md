@@ -332,7 +332,7 @@ a shared lower owner for the tag remains open.
 | `forks/amsterdam/vm/precompiled_contracts/__init__.py::P256VERIFY_ADDRESS` | 55 | `p256verifyAddress` | `0x100`. Supplied. |
 | `forks/amsterdam/vm/precompiled_contracts/mapping.py::PRE_COMPILED_CONTRACTS` | 59 | `preCompiledContracts : List (Address × Precompile)`, `lookup`, `addresses` | installed by `EthFork` |
 | `forks/amsterdam/vm/precompiled_contracts/ecrecover.py::ecrecover` | 26–64 | `ecrecover (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/Ecrecover.lean` | Supplied. Charges before padded reads and recovery. Only a recovered key reaches the D5 query. |
-| `forks/amsterdam/vm/precompiled_contracts/sha256.py::sha256` | 25 | `sha256 (cfg : VmConfig) : PrecompileFn m` | Supplied. Charges through Core and returns the complete EthHash digest. Q46 supplies the source domain. |
+| `forks/amsterdam/vm/precompiled_contracts/sha256.py::sha256` | 25 | `sha256 (cfg : VmConfig) : PrecompileFn m` | Supplied. Charges through Core and returns the complete EthHash digest. Q46 supplies the source domain and §7 the private lawful Q83 certificate. |
 | `forks/amsterdam/vm/precompiled_contracts/ripemd160.py::ripemd160` | 26 | `ripemd160 (cfg : VmConfig) : PrecompileFn m` | Supplied. Charges through Core, then pads the complete EthHash digest with 12 leading zero bytes. Host correspondence uses Q19 and DISC-005. |
 | `forks/amsterdam/vm/precompiled_contracts/identity.py::identity` | 23 | `identity (cfg : VmConfig) : PrecompileFn m` | Supplied. Charges through Core and returns the original bytes. The private lawful Q83 certificate is in §7. |
 | `forks/amsterdam/vm/precompiled_contracts/modexp.py::modexp` | 24–73 | `modexp (cfg : VmConfig) : PrecompileFn m` in `STFSpec/Precompiles/Modexp.lean` | Supplied, standalone. Ordered descriptor checks precede the head read and private Q135 quote. Core charges before the full operand reads or empty result. The private arithmetic uses `PrimeFieldRef.pow` above modulus one (§7), without the separate public `powMod` of EthField R7. |
@@ -958,7 +958,14 @@ identifies the complete charge and digest exactly and the output size is 32.
 The input conversion retains the original size, so under Q46's
 `8 * data.size < 2^64` premise the successful output satisfies the provider's
 FIPS digest model. Every input uses the provider's total extension, including
-sizes outside that proof domain. Table and normal-form proofs remain open.
+sizes outside that proof domain.
+
+The private `sha256_satisfies_meter` theorem proves the Q83 factorization
+under `LawfulMonad` for every input. The paid witness carries the complete
+digest and paid meter. The denial witness carries the nominal out-of-gas
+halt. `map_pure` erases each witness to the existing action.
+
+Table and normal-form proofs remain open.
 
 **Supplied RIPEMD160 laws.** The private tariff equation uses
 `cfg.costs.precompileRipemd160Base + cfg.costs.precompileRipemd160PerWord * ((data.size + 31) / 32)`.
@@ -1366,7 +1373,7 @@ semantics nor the configured guest.
 
 - **Generic construction (Q83):** Core supplies only the raw result/function/MeterOk/
   certified-table carriers (Core §3/§5) and the Q83 predicate and Id law (EthVmCore §7).
-  The private lawful IDENTITY certificate is supplied in §7.
+  The private lawful IDENTITY and SHA256 certificates are supplied in §7.
   `toPrecompile` equations, further per-entry source/normal-form proofs and the meaning of
   equality up to the halt constructor remain open. A map-shaped adapter needs actual
   local map-pure/composition laws (`LawfulApplicative` suffices, Monad alone does not);
