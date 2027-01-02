@@ -298,11 +298,12 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
   13 complete witness node preimages and reached diff of Amsterdam
   `test_max_stack` for SSTORE at block index zero. The pinned blockchain and
   engine records supply identical input bytes. The ascending production
-  replay and two supplied orders for the seven implicit accounts each reach the archived post-state
-  root. Starting from an empty read memo, the control checks all seven
-  recorded address roots and the sole retained parent read trie. The diff
-  contains two explicit account writes and 21 ordered slots across seven
-  storage patches. The production provider binding remains open.
+  replay and two supplied orders for the seven implicit accounts each reach
+  the archived post-state root. Starting from an empty read memo, the
+  control checks all seven recorded address roots and the sole retained
+  parent read trie. The diff contains two explicit account writes and 21
+  ordered slots across seven storage patches. The production provider
+  binding remains open.
 
 - **Concrete replay finalization (W6 steps 4 and 5).**
   `StorageArchiveGuards.lean` uses the complete archived input above to

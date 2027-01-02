@@ -2047,7 +2047,7 @@ private theorem finalizeBlockDiff_preserves_cache (consts : HashConsts) (diff : 
 /-! W6 step 3 and composition on a supplied eligible address order. -/
 
 /-- W6 step 3 visits the addresses touched by storage patches or clears, excluding every
-explicit account change. EELS `src/ethereum/forks/amsterdam/witness_state.py:179–184`. -/
+explicit account change. EELS `src/ethereum/forks/amsterdam/witness_state.py:180–182`. -/
 private def implicitAccountAddresses (diff : BlockDiff) : Std.ExtTreeSet Address :=
   (diff.storageClears.insertMany diff.storageChanges.keys).filter fun address ↦
     diff.accountChanges[address]?.isNone
@@ -2060,7 +2060,8 @@ private theorem mem_implicitAccountAddresses (diff : BlockDiff) (address : Addre
         diff.accountChanges[address]? = none := by
   rw [implicitAccountAddresses, Std.ExtTreeSet.mem_filter]
   simp only [Std.ExtTreeSet.get_eq, exists_prop, Std.ExtTreeSet.mem_insertMany_list,
-    List.contains_iff_mem, Std.ExtTreeMap.mem_keys, Std.ExtTreeMap.mem_iff_isSome_getElem?, or_comm]
+    List.contains_iff_mem, Std.ExtTreeMap.mem_keys, Std.ExtTreeMap.mem_iff_isSome_getElem?,
+    or_comm]
   cases diff.accountChanges[address]? <;> simp
 
 /-- The production implicit schedule lists each eligible address in ascending order. -/
@@ -2079,6 +2080,9 @@ private theorem implicitAccountOrder_ascending (diff : BlockDiff) :
     (implicitAccountOrder diff).Pairwise (fun left right ↦ compare left right = .lt) :=
   (implicitAccountAddresses diff).ordered_toList
 
+/-- Control helper: the ascending order lists clear-only, clear-and-patch and empty-patch
+addresses once each, excludes a tombstone and an order-only address, and ignores the stored
+order. -/
 private def implicitAccountOrderControl : Bool :=
   let clearOnly := Address.ofNat 1
   let clearAndPatch := Address.ofNat 2
@@ -2086,12 +2090,14 @@ private def implicitAccountOrderControl : Bool :=
   let tombstone := Address.ofNat 4
   let orderOnly := Address.ofNat 5
   let patches : Std.ExtTreeMap Address (Std.ExtTreeMap Bytes32 U256) :=
-    (∅ : Std.ExtTreeMap Address (Std.ExtTreeMap Bytes32 U256)).insert emptyPatch ∅ |>.insert clearAndPatch ∅
+    (∅ : Std.ExtTreeMap Address (Std.ExtTreeMap Bytes32 U256)).insert emptyPatch ∅
+      |>.insert clearAndPatch ∅
   let diff : BlockDiff := ⟨(∅ : Std.ExtTreeMap Address (Option Account)).insert tombstone none,
     [tombstone], patches, [emptyPatch, emptyPatch, orderOnly, clearAndPatch, tombstone], ∅, ∅,
     (∅ : Std.ExtTreeSet Address).insert clearAndPatch |>.insert clearOnly |>.insert tombstone⟩
   implicitAccountOrder diff == [clearOnly, clearAndPatch, emptyPatch] &&
-    implicitAccountOrder { diff with storageAddressOrder := [] } == [clearOnly, clearAndPatch, emptyPatch]
+    implicitAccountOrder { diff with storageAddressOrder := [] } ==
+      [clearOnly, clearAndPatch, emptyPatch]
 
 #guard implicitAccountOrderControl
 
@@ -2500,7 +2506,8 @@ private def replayAscendingRoot (ctx : ReadContext) (parent : Hash32) (diff : Bl
 
 /-- The ascending replay returns the complete supplied-order result at the selected schedule. -/
 private theorem replayAscendingRoot_eq (ctx : ReadContext) (parent : Hash32) (diff : BlockDiff) :
-    replayAscendingRoot ctx parent diff = replaySuppliedRoot ctx parent diff (implicitAccountOrder diff) :=
+    replayAscendingRoot ctx parent diff =
+      replaySuppliedRoot ctx parent diff (implicitAccountOrder diff) :=
   rfl
 
 /-- Project the first reached replay failure. Setter diagnostics retain the root of their
