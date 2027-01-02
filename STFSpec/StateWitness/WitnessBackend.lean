@@ -1843,6 +1843,321 @@ private theorem replayBlockDiffPrefix_sound (ctx : ReadContext) (parent : Hash32
     (materializeStoragePatches diff diff.storageAddressOrder) ∅ cache = storage at kept ⊢
   obtain ⟨error | roots, reached⟩ := storage <;> exact kept
 
+/-- Changing the diagnostic address preserves success and its complete storage root. -/
+private theorem replayStorageEdits_toOption_address_irrel (empty requested : Hash32)
+    (left right : Address) (opened : IncrementalMPT) (slots : List (Bytes32 × U256)) :
+    (replayStorageEdits empty left requested opened slots).toOption =
+      (replayStorageEdits empty right requested opened slots).toOption := by
+  induction slots generalizing opened with
+  | nil => rfl
+  | cons first later ih =>
+    rw [replayStorageEdits.eq_def, replayStorageEdits.eq_def]
+    dsimp only
+    split
+    · rfl
+    · rename_i next seen
+      exact ih next
+
+/-- A successful fresh account read, mapped to the fresh storage root, observes exactly
+that root. -/
+private theorem freshAccountRead_root_toOption (ctx : ReadContext) (parent : Hash32)
+    (address : Address) :
+    ((freshAccountRead ctx parent address).1.map
+      (fun _ ↦ (freshStorageRoot ctx parent address).getD ctx.consts.emptyTrieRoot)).toOption =
+      freshStorageRoot ctx parent address := by
+  simp only [freshStorageRoot.eq_def, freshAccountRead.eq_def]
+  rcases path : freshTriePath ctx parent address.toBytes.toByteArray with
+    issue | (issue | (_ | leaf))
+  · simp [finishAccountRead.eq_def, finishAccountReadWithRoot.eq_def, Except.map,
+      Except.toOption]
+  · simp [finishAccountRead.eq_def, finishAccountReadWithRoot.eq_def, Except.map,
+      Except.toOption]
+  · simp [finishAccountRead.eq_def, finishAccountReadWithRoot.eq_def, Except.map,
+      Except.toOption]
+  · rcases decoded : decodeAccountLeaf ctx.consts leaf with error | ⟨account, storage⟩ <;>
+      simp [finishAccountRead.eq_def, finishAccountReadWithRoot.eq_def, decoded, Except.map,
+        Except.toOption]
+
+/-- Select the empty trie root after a clear. Otherwise use the original-account storage root. -/
+private def requestedStorageRootModel (ctx : ReadContext) (parent : Hash32)
+    (address : Address) (cleared : Bool) : Option Hash32 :=
+  if cleared then some ctx.consts.emptyTrieRoot else freshStorageRoot ctx parent address
+
+/-- At a sound memo, root selection agrees with the private input model after erasing
+its error detail. EELS `src/ethereum/forks/amsterdam/witness_state.py:152–161` at the pin. -/
+private theorem chooseStorageReplayRoot_toOption_eq_model (ctx : ReadContext) (parent : Hash32)
+    (address : Address) (cleared : Bool) (cache : ProviderReadCache)
+    (sound : ProviderReadCache.Sound ctx parent cache) :
+    ((chooseStorageReplayRoot ctx parent address cleared).run cache).1.toOption =
+      requestedStorageRootModel ctx parent address cleared := by
+  cases cleared
+  · rw [requestedStorageRootModel]
+    simp only [Bool.false_eq_true, ite_false]
+    cases recorded : recordedStorageRoot cache address with
+    | some root =>
+      rw [chooseStorageReplayRoot_hit ctx parent address cache root recorded]
+      exact (sound.1 address root recorded).symm
+    | none =>
+      rcases read : (readCachedAccount ctx parent address).run cache with ⟨observed, reached⟩
+      rw [chooseStorageReplayRoot_cold ctx parent address cache reached observed recorded read]
+      let codes : CodeDB := ⟨∅⟩
+      let noRoot : RootProvider := fun _ ↦ pure (.ok parent)
+      have reachedReply := providerAccount_result ctx parent codes noRoot address cache sound
+      change ((readCachedAccount ctx parent address).run cache).1 = _ at reachedReply
+      rw [read] at reachedReply
+      change observed = _ at reachedReply
+      have reachedRoot :=
+        accountReadRecordedRoots ctx parent codes noRoot address cache sound address
+      change recordedStorageRoot ((readCachedAccount ctx parent address).run cache).2 address =
+        (if address = address then (freshStorageRoot ctx parent address).or
+          (recordedStorageRoot cache address)
+        else recordedStorageRoot cache address) at reachedRoot
+      simp only [read, ite_true, recorded, Option.or_none] at reachedRoot
+      change (observed.map (fun _ ↦ (recordedStorageRoot reached address).getD
+        ctx.consts.emptyTrieRoot)).toOption = _
+      rw [reachedRoot, reachedReply]
+      exact freshAccountRead_root_toOption ctx parent address
+  · rfl
+
+/-- Compute the optional storage root from a selected starting root and the ordered slot
+edits. Only the diagnostic address is arbitrary. -/
+private def storageRootFromPatchInputs (ctx : ReadContext) (selection : Option Hash32)
+    (slots : List (Bytes32 × U256)) : Option Hash32 := do
+  let chosen ← selection
+  let trie ← (freshReadTrie ctx chosen).toOption
+  (replayStorageEdits ctx.consts.emptyTrieRoot (Address.ofNat 0) chosen trie slots).toOption
+
+/-- The optional storage root of one patch from its selected starting root and slots. -/
+private def storagePatchRootModel (ctx : ReadContext) (parent : Hash32)
+    (patch : OrderedStoragePatch) : Option Hash32 :=
+  storageRootFromPatchInputs ctx (requestedStorageRootModel ctx parent patch.address
+    patch.cleared) patch.slots
+
+/-- At a sound memo, one storage patch replay agrees with the patch model after erasing
+its error detail. -/
+private theorem replayStoragePatch_toOption_eq_model (ctx : ReadContext) (parent : Hash32)
+    (patch : OrderedStoragePatch) (cache : ProviderReadCache)
+    (sound : ProviderReadCache.Sound ctx parent cache) :
+    ((replayStoragePatch ctx parent patch).run cache).1.toOption =
+      storagePatchRootModel ctx parent patch := by
+  let address := patch.address
+  let cleared := patch.cleared
+  have observed :=
+    chooseStorageReplayRoot_toOption_eq_model ctx parent address cleared cache sound
+  unfold storagePatchRootModel
+  change _ =
+    storageRootFromPatchInputs ctx (requestedStorageRootModel ctx parent address cleared) _
+  rw [← observed]
+  rcases selection : (chooseStorageReplayRoot ctx parent address cleared).run cache with
+    ⟨problem | base, reached⟩
+  · simp only [StateT.run, replayStoragePatch.eq_def] at selection ⊢
+    rw [selection]
+    rfl
+  · rw [replayStoragePatch_after_selection ctx parent patch cache reached base selection]
+    let slots := patch.slots
+    change (match freshReadTrie ctx base with
+      | .error problem => Except.error
+        (PreparationFailure.storageAcquisition address base (trieReadError base problem))
+      | .ok trie =>
+        replayStorageEdits ctx.consts.emptyTrieRoot address base trie slots).toOption =
+      ((freshReadTrie ctx base).toOption.bind fun trie ↦
+        (replayStorageEdits ctx.consts.emptyTrieRoot (Address.ofNat 0) base trie
+          slots).toOption)
+    cases acquired : freshReadTrie ctx base with
+    | error problem => rfl
+    | ok opened =>
+      exact replayStorageEdits_toOption_address_irrel ctx.consts.emptyTrieRoot base address _
+        opened slots
+
+/-- Follow the materialized patch order, replacing any earlier root for the same address. -/
+private def storageRootsFromPatchInputs (ctx : ReadContext) (parent : Hash32)
+    (patches : List OrderedStoragePatch) (initial : ComputedStorageRoots) :
+    Option ComputedStorageRoots :=
+  patches.foldlM (fun roots patch ↦
+    (storagePatchRootModel ctx parent patch).map (fun root ↦ roots.insert patch.address root))
+    initial
+
+/-- The actual ordered storage replay has the model's complete table on success, and
+the model rejects when the reached storage fold fails. -/
+private theorem replayOrderedStorage_toOption_eq_model (ctx : ReadContext) (parent : Hash32)
+    (patches : List OrderedStoragePatch) (initial : ComputedStorageRoots)
+    (cache : ProviderReadCache) (sound : ProviderReadCache.Sound ctx parent cache) :
+    ((replayOrderedStorage ctx parent patches initial).run cache).1.toOption =
+      storageRootsFromPatchInputs ctx parent patches initial := by
+  induction patches generalizing initial cache with
+  | nil => rfl
+  | cons patch remaining ih =>
+    have root := replayStoragePatch_toOption_eq_model ctx parent patch cache sound
+    have kept := replayStoragePatch_sound ctx parent patch cache sound
+    rw [replayOrderedStorage.eq_def, storageRootsFromPatchInputs, List.foldlM_cons, ← root]
+    rcases step : (replayStoragePatch ctx parent patch).run cache with ⟨problem | root, reached⟩
+    · change (match replayStoragePatch ctx parent patch cache with
+        | (.error problem, reached) => (Except.error problem, reached)
+        | (.ok root, reached) => replayOrderedStorage ctx parent remaining
+            (initial.insert patch.address root) reached).1.toOption = none
+      simp only [StateT.run] at step
+      rw [step]
+      rfl
+    · rw [step] at kept
+      change (match replayStoragePatch ctx parent patch cache with
+        | (.error problem, reached) => (Except.error problem, reached)
+        | (.ok root, reached) => replayOrderedStorage ctx parent remaining
+            (initial.insert patch.address root) reached).1.toOption =
+        storageRootsFromPatchInputs ctx parent remaining (initial.insert patch.address root)
+      simp only [StateT.run] at step
+      rw [step]
+      exact ih _ reached kept
+
+/-- Select the last materialized patch for this address in the supplied order. -/
+private def lastMaterializedStoragePatch (key : Address) :
+    List OrderedStoragePatch → Option OrderedStoragePatch
+  | [] => none
+  | patch :: remaining =>
+    (lastMaterializedStoragePatch key remaining).or
+      (if patch.address = key then some patch else none)
+
+/-- A successful model fold has, at each address, the model root of its last materialized
+patch, or its initial entry when no patch names it. -/
+private theorem storageRootsFromPatchInputs_lookup (ctx : ReadContext) (parent : Hash32)
+    (key : Address)
+    (patches : List OrderedStoragePatch) (initial computed : ComputedStorageRoots)
+    (completed : storageRootsFromPatchInputs ctx parent patches initial = some computed) :
+    computed[key]? = match lastMaterializedStoragePatch key patches with
+      | none => initial[key]?
+      | some patch => storagePatchRootModel ctx parent patch := by
+  induction patches generalizing initial with
+  | nil =>
+    have equal : initial = computed := Option.some.inj completed
+    subst computed
+    rfl
+  | cons patch remaining ih =>
+    rw [storageRootsFromPatchInputs, List.foldlM_cons] at completed
+    cases checked : storagePatchRootModel ctx parent patch with
+    | none =>
+      rw [checked] at completed
+      cases completed
+    | some root =>
+      rw [checked] at completed
+      change storageRootsFromPatchInputs ctx parent remaining
+        (initial.insert patch.address root) = some computed at completed
+      rw [ih _ completed, lastMaterializedStoragePatch]
+      cases tail : lastMaterializedStoragePatch key remaining with
+      | some last => rfl
+      | none =>
+        by_cases present : patch.address = key
+        · simp [present, checked]
+        · simp [present, Std.ExtTreeMap.getElem?_insert]
+
+/-- The model root of the last materialized patch for an address, or the empty root. -/
+private def selectedStorageRootModel (ctx : ReadContext) (parent : Hash32)
+    (diff : BlockDiff) (key : Address) : Hash32 :=
+  let patches := materializeStoragePatches diff diff.storageAddressOrder
+  ((lastMaterializedStoragePatch key patches).bind (storagePatchRootModel ctx parent)).getD
+    ctx.consts.emptyTrieRoot
+
+/-- On successful preparation at a sound memo, select the last materialized patch's
+model root or the empty root for a missing patch. -/
+private theorem replayBlockDiffPrefix_root_eq_model (ctx : ReadContext) (parent : Hash32)
+    (diff : BlockDiff) (entry reached : ProviderReadCache) (computed : ComputedStorageRoots)
+    (opened : IncrementalMPT) (sound : ProviderReadCache.Sound ctx parent entry)
+    (completed :
+      (replayBlockDiffPrefix ctx parent diff).run entry = (.ok (computed, opened), reached))
+    (key : Address) : (computed[key]?).getD ctx.consts.emptyTrieRoot =
+      selectedStorageRootModel ctx parent diff key := by
+  let patches := materializeStoragePatches diff diff.storageAddressOrder
+  rcases storage : (replayOrderedStorage ctx parent patches ∅).run entry with
+    ⟨error | table, afterStorage⟩
+  · rw [replayBlockDiffPrefix_first_failure ctx parent diff entry afterStorage error
+      storage] at completed
+    cases congrArg Prod.fst completed
+  · rw [replayBlockDiffPrefix_parent_acquisition ctx parent diff entry afterStorage table
+      storage] at completed
+    split at completed
+    · cases congrArg Prod.fst completed
+    · have value := Except.ok.inj (congrArg Prod.fst completed)
+      have same : table = computed := congrArg Prod.fst value
+      have model := replayOrderedStorage_toOption_eq_model ctx parent patches ∅ entry sound
+      rw [storage] at model
+      change (computed[key]?).getD _ =
+        ((lastMaterializedStoragePatch key patches).bind
+          (storagePatchRootModel ctx parent)).getD _
+      rw [← same, storageRootsFromPatchInputs_lookup ctx parent key patches ∅ table model.symm]
+      cases lastMaterializedStoragePatch key patches <;> rfl
+
+/-- The selected starting-root observation and slot sequence of the last materialized patch. -/
+private def selectedStoragePatchInputs (ctx : ReadContext) (parent : Hash32)
+    (diff : BlockDiff) (key : Address) : Option (Option Hash32 × List (Bytes32 × U256)) :=
+  let patches := materializeStoragePatches diff diff.storageAddressOrder
+  (lastMaterializedStoragePatch key patches).map fun patch ↦
+    (requestedStorageRootModel ctx parent patch.address patch.cleared,
+      patch.slots)
+
+/-- The selected model root is the root computed from the selected patch inputs, or the
+empty root when no patch names the address. -/
+private theorem selectedStorageRootModel_eq_inputs (ctx : ReadContext) (parent : Hash32)
+    (diff : BlockDiff) (key : Address) : selectedStorageRootModel ctx parent diff key =
+      ((selectedStoragePatchInputs ctx parent diff key).bind fun chosen ↦
+        storageRootFromPatchInputs ctx chosen.1 chosen.2).getD ctx.consts.emptyTrieRoot := by
+  unfold selectedStorageRootModel selectedStoragePatchInputs
+  dsimp only
+  generalize lastMaterializedStoragePatch key
+    (materializeStoragePatches diff diff.storageAddressOrder) = seen
+  cases seen <;> rfl
+
+/-- Equal selected storage inputs give equal complete roots for the two addresses on
+the same successful preparation. -/
+private theorem replayBlockDiffPrefix_same_root_of_equal_patch_inputs (ctx : ReadContext)
+    (parent : Hash32) (diff : BlockDiff) (entry reached : ProviderReadCache)
+    (computed : ComputedStorageRoots) (opened : IncrementalMPT)
+    (sound : ProviderReadCache.Sound ctx parent entry)
+    (completed :
+      (replayBlockDiffPrefix ctx parent diff).run entry = (.ok (computed, opened), reached))
+    (left right : Address)
+    (same :
+      selectedStoragePatchInputs ctx parent diff left =
+        selectedStoragePatchInputs ctx parent diff right) :
+    (computed[left]?).getD ctx.consts.emptyTrieRoot =
+      (computed[right]?).getD ctx.consts.emptyTrieRoot := by
+  rw [replayBlockDiffPrefix_root_eq_model ctx parent diff entry reached computed opened sound
+      completed left,
+    replayBlockDiffPrefix_root_eq_model ctx parent diff entry reached computed opened sound
+      completed right,
+    selectedStorageRootModel_eq_inputs, selectedStorageRootModel_eq_inputs, same]
+
+/-- Compare the private model and actual preparation with the pinned W6 storage roots.
+Both patches write the same slot from an empty root. Only the uncleared patch reads
+the original account. The clear without a patch keeps the empty fallback. -/
+private def storagePatchInputModelControl : Bool :=
+  let consts := HashConsts.query (m := Id)
+  let ctx : ReadContext := ⟨consts, ⟨∅⟩⟩
+  let parent := consts.emptyTrieRoot
+  let cold := Address.ofNat 23
+  let cleared := Address.ofNat 41
+  let absent := Address.ofNat 42
+  let slot : Bytes32 := FixedBytes.ofNat 9
+  let patch := (∅ : Std.ExtTreeMap Bytes32 U256).insert slot (U256.ofNat 29)
+  let diff : BlockDiff :=
+    ⟨∅, [], ((∅ : Std.ExtTreeMap Address (Std.ExtTreeMap Bytes32 U256)).insert cold patch).insert
+      cleared patch, [cold, cleared],
+      ((∅ : Std.ExtTreeMap Address (List Bytes32)).insert cold [slot]).insert cleared [slot],
+      ∅, ((∅ : Std.ExtTreeSet Address).insert cleared).insert absent⟩
+  let expected := Hash32.ofBytes32 (FixedBytes.ofNat
+    0x89b575515eb98cfe301bf15530fcdd99684387e2250019aa7236afa6c9eb8c55)
+  let modeled := storageRootsFromPatchInputs ctx parent
+    (materializeStoragePatches diff diff.storageAddressOrder) ∅
+  match (replayBlockDiffPrefix ctx parent diff).run ProviderReadCache.empty, modeled with
+  | (.ok (roots, _), reached), some model =>
+    roots.toList == model.toList && roots[cold]? == some expected &&
+      roots[cleared]? == some expected && roots[absent]?.isNone &&
+      selectedStorageRootModel ctx parent diff cold == expected &&
+      selectedStorageRootModel ctx parent diff cleared == expected &&
+      selectedStorageRootModel ctx parent diff absent == parent &&
+      recordedStorageRoot reached cold == some parent &&
+      (recordedStorageRoot reached cleared).isNone && (recordedStorageRoot reached absent).isNone
+  | _, _ => false
+
+#guard storagePatchInputModelControl
+
 /-! W6 steps 4 and 5 use the trie and read tables reached after step 3. -/
 
 /-- The first failed account setter of W6 step 4. -/
