@@ -383,5 +383,15 @@ theorem canonicalRoot_observe_ext (a b : Option FullTree)
   have hh := he (Nibbles.ofList key)
   simpa only [observe_lookupRoot, Nibbles.toList_ofList] using hh
 
+/-- A finite map has at most one canonical root with the same optional bytes at each key. -/
+theorem canonicalRoot_of_map_unique (obj : Std.ExtTreeMap Nibbles ByteArray)
+    (left right : Option FullTree) (leftCanonical : CanonicalRoot left)
+    (rightCanonical : CanonicalRoot right)
+    (leftObserves : ∀ key : Nibbles, observe left key = obj[key]?)
+    (rightObserves : ∀ key : Nibbles, observe right key = obj[key]?) :
+    left = right := by
+  apply canonicalRoot_observe_ext left right leftCanonical rightCanonical
+  intro key
+  exact (leftObserves key).trans (rightObserves key).symm
 
 end ToVCVio.Trie
