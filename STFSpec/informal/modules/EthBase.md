@@ -93,7 +93,7 @@ with the same content have no additional runtime tag in this model.
 | `utils/numeric.py::le_bytes_to_uint32_sequence` | 96 | `STFSpec.Base.leBytesToU32s` (internal) | only `ethash.py` uses it: unreachable; exclusion candidate |
 | `utils/numeric.py::le_uint32_sequence_to_bytes` | 122 | `STFSpec.Base.leU32sToBytes` (internal) | as above |
 | `utils/numeric.py::le_uint32_sequence_to_uint` | 155 | `STFSpec.Base.leU32sToNat` (internal) | as above |
-| `utils/numeric.py::taylor_exponential` | 177 | `STFSpec.Base.taylorExponential : Nat → Nat → (d : Nat) → 0 < d → Nat` | local totality and two zero-value laws supplied below; `taylorExponentialCapped` gives the exact capped observation of this reference in §7 |
+| `utils/numeric.py::taylor_exponential` | 177 | `STFSpec.Base.taylorExponential : Nat → Nat → (d : Nat) → 0 < d → Nat` | local totality and two zero-value laws supplied below; `taylorExponentialCapped` gives the exact capped observation of this reference in §7; DISC-002 feasibility remains open |
 | `utils/byte.py::left_pad_zero_bytes` | 18 | `Bytes.leftPadZero` | no truncation |
 | `utils/byte.py::right_pad_zero_bytes` | 40 | `Bytes.rightPadZero` | memory reads |
 | `utils/hexadecimal.py::*` | 20–206 | `STFSpec.Base.Hex.*` (internal, test/constant only) | `has_hex_prefix`, `remove_hex_prefix`, `hex_to_bytes{,8,32,256}`, `hex_to_hash`, `hex_to_uint`, `hex_to_u8/u64/u256` |
@@ -355,13 +355,11 @@ denominator proof.
 
 | Source at the pin | Lean declaration and public type | Domain / observation / effects / failures | Ordinary public laws | Regression evidence |
 |---|---|---|---|---|
-| `utils/numeric.py:177–216` | `taylorExponential (factor numerator denominator : Nat) (h : 0 < denominator) : Nat` | Every natural factor/numerator and positive denominator; initial `(i,a,out)=(1,factor*denominator,0)`, add positive `a`, then `a := a*numerator/(denominator*i)`, increment `i`, stop at zero and return `out/denominator`. Retain every floor; pure immutable inputs, no failure in this typed domain. Source denominator-zero exceptions are outside it | `taylorExponential_zero_factor`, `taylorExponential_zero_numerator`; totality is discharged by the private lexicographic descent in §7 | `TaylorExponentialGuards.lean`: 28 complete literal results; `TaylorExponentialCallerProofs.lean`: 11 ordinary public-only clients; interpreted/native/source full-frame comparison below |
+| `utils/numeric.py:177–208` | `taylorExponential (factor numerator denominator : Nat) (h : 0 < denominator) : Nat` | Every natural factor/numerator and positive denominator; initial `(i,a,out)=(1,factor*denominator,0)`, add positive `a`, then `a := a*numerator/(denominator*i)`, increment `i`, stop at zero and return `out/denominator`. Retain every floor; pure immutable inputs, no failure in this typed domain. Source denominator-zero exceptions are outside it | `taylorExponential_zero_factor`, `taylorExponential_zero_numerator`; totality is discharged by the private lexicographic descent in §7 | `TaylorExponentialGuards.lean`: 28 complete literal results; `TaylorExponentialCallerProofs.lean`: 11 ordinary public-only clients; interpreted/native/source full-frame comparison below |
 
 `STFSpec.Base.taylorExponentialCapped` adds a caller-supplied natural cap with the
 same arithmetic input domain. `taylorExponentialCapped_eq` gives precisely the
-minimum of that cap and the exact reference result. Its focused facade client
-checks the general equation, threshold equality, zero cases and a large numerator
-that reaches the cap.
+minimum of that cap and the exact reference result.
 
 The zero-factor law returns 0 for arbitrary numerator and positive denominator.
 The zero-numerator law returns the complete arbitrary factor, independent of the
