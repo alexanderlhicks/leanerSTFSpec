@@ -40,6 +40,12 @@ theorem root_ext (a b : Option FullTree) (ha : CanonicalRoot a) (hb : CanonicalR
 theorem bytes_ext (a b : Option FullTree) (ha : CanonicalRoot a) (hb : CanonicalRoot b)
     (he : ∀ key : Nibbles, observe a key = observe b key) : a = b :=
   canonicalRoot_observe_ext a b ha hb he
+/-- Two canonical roots with a finite map's optional bytes at every packed key are equal. -/
+theorem map_unique (obj : Std.ExtTreeMap Nibbles ByteArray) (a b : Option FullTree)
+    (ha : CanonicalRoot a) (hb : CanonicalRoot b)
+    (hao : ∀ key : Nibbles, observe a key = obj[key]?)
+    (hbo : ∀ key : Nibbles, observe b key = obj[key]?) : a = b :=
+  canonicalRoot_of_map_unique obj a b ha hb hao hbo
 /-- Empty roots satisfy the optional theorem with its actual none premises. -/
 theorem none_roots : (none : Option FullTree) = none :=
   root_ext none none True.intro True.intro (fun _ ↦ rfl)
