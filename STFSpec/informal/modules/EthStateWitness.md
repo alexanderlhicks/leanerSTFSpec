@@ -155,6 +155,13 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
 
 **External semantics.** `ethereum_rlp.rlp` decodes leaves (`EthStateCommit`). Python dicts preserve insertion order in W6 steps 1 and 4. Step 3 follows the process's Python set order. W8 specifies how F7 compares that traversal with a candidate schedule.
 
+The storage-input model in `WitnessBackend.lean` describes the results of
+EELS `src/ethereum/forks/amsterdam/witness_state.py:151–169` at `59c1473d`.
+It selects the original or empty root, applies the ordered slot edits, and
+projects the optional storage-root table before the fresh parent
+acquisition. The reached-prefix law gives the root selected at
+`witness_state.py:189` (§7).
+
 ## 4. Tests
 
 - **EEST fixture area:** `amsterdam/eip8025_optional_proofs` (96 files): `test_witness_validation_state.py` (missing storage proof node, missing absent-slot proof leaf, missing delete auxiliary node, missing sender, absent-account and failed-call-target account nodes, extra unused node, unsorted but complete), `test_witness_validation_codes.py` (missing codes incl. 7702 markers and system contracts; extra and unsorted codes), `test_witness_state_{reads,writes,deletes,replay_order}.py`, `test_witness_headers.py`. Every other `blockchain_tests` area runs through this backend when executed as zkevm stateless fixtures.
@@ -290,6 +297,13 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
   and a cleared empty patch with cold or warm tables. A finite slot-order
   guard checks that the two groups retain their relative order. The
   private laws in §7 cover the first reached failure symbolically.
+
+- **Storage input model (W6).** `storagePatchInputModelControl` compares the
+  actual prefix table and model table with complete roots from pinned EELS.
+  With an empty parent witness, two addresses write the same nonzero slot.
+  Only the uncleared address records the original empty root. A clear
+  without a materialized patch selects the empty root. The guard checks
+  both computed roots, the missing entry and the reached account records.
 
 - **Concrete replay on a supplied order (W6 step 3 and composition).**
   `StorageArchiveGuards.lean` checks the complete final root and both read
@@ -570,6 +584,18 @@ The historical storage baseline repeats work that the source shares by root
   `replaySuppliedRoot` runs preparation, these implicit rewrites and
   finalization in that order. Each failed phase stops the composition
   with its reached tables. F7 governs selection of the production order.
+
+- [C] **Storage input model (W6 steps 1–3).**
+  `chooseStorageReplayRoot_toOption_eq_model` identifies the requested root
+  at a sound memo with the original-account root for an uncleared patch or
+  the empty root for a clear. `replayOrderedStorage_toOption_eq_model`
+  projects the complete optional storage-root table from those roots and
+  the materialized slot sequences. On a successful preparation,
+  `replayBlockDiffPrefix_root_eq_model` selects the computed root of the
+  last materialized patch for an address or the empty root if there is no
+  patch. Equal selected inputs give equal complete roots. This projection
+  drops error detail. The replay action returns the exact first
+  typed failure and the reached memo.
 
 - [C] **Private complete W6 observation (W8).** `tracedReplayPreparation`
   records each cold original-account key after its read trie is acquired.
