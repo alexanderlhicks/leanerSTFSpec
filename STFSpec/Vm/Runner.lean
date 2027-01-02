@@ -34,6 +34,7 @@ message-entry helpers, the top-level value-transfer charge, authorization
 recovery, validation, delegation and top-level frame preparation. It also
 exports the internal checked top-level preparation and post-dispatch output projection.
 The raw frame entry runs the complete recursive scheduler with supplied fuel.
-The checked top-level entry and fuel guarantees remain open.
+The checked top-level entry uses the complete scheduler with a supplied budget policy.
+The configured block caller and fuel guarantees remain open.
 Spec guidance: `STFSpec/informal/modules/EthVmRunner.md`.
 -/

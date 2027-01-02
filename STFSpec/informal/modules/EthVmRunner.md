@@ -1,6 +1,6 @@
 # `EthVmRunner`: message-call and create execution, child frames, precompile dispatch, termination
 
-*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, raw precompile adapter, local Q138 precompile adapter, private message selection and nested creation stages, top-level value-transfer charge, authorization fold, top-level frame preparation with the shared Q132 price, local checked preparation rollback (Q137), checked post-dispatch output projection (R-TOP-3), private top dispatch, private ordinary segment, private top message settlement, private ordinary top-message continuation, private authorization commit, reached checked opening baseline, private top-level creation stages, generic checked opening, private checked top routing, private supplied-fetch scheduling and private instruction producers supplied, with their opcodes listed in the §10 Q137 item. The raw frame entry is supplied. Date: 2026-12-29. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
+*Status: informal specification, draft. Selectable budget and entry-kind vocabulary, raw RunnerEnv carrier, output records, child outcome conversion, checked control carriers, F14 VM adapter, raw precompile adapter, local Q138 precompile adapter, private message selection and nested creation stages, top-level value-transfer charge, authorization fold, top-level frame preparation with the shared Q132 price, local checked preparation rollback (Q137), checked post-dispatch output projection (R-TOP-3), private top dispatch, private ordinary segment, private top message settlement, private ordinary top-message continuation, private authorization commit, reached checked opening baseline, private top-level creation stages, generic checked opening, private checked top routing, private supplied-fetch scheduling and private instruction producers supplied, with their opcodes listed in the §10 Q137 item. The raw frame and generic checked top-level entries are supplied. Date: 2026-12-31. Pin: `tests-zkevm@v21.0.6` @59c1473d. Architecture: `STFSpec/informal/ARCHITECTURE.md`.*
 *Navigation: interface findings F1, F3, F8, F10, F11, F12, F14, F20 (DECISIONS §3) · gate: [REVIEW §3](../REVIEW.md) · decisions: D5, D13, D14, D17, D22, D23, D24, D26 · questions: B11/Q28, B12/Q4, B14, F11, Q6/Q20, Q82, Q83, Q91, Q92, Q94, Q108, Q121, Q129, Q130, Q137, Q138.*
 
 Paths in `file:line` references are relative to `src/ethereum/forks/amsterdam/vm/` unless stated otherwise. "[V]" marks a claim checked by reading the pinned source; "[I]" an inference not yet checked by proof or execution. EELS `file:line` citations are at `59c1473d` except where marked and those listed in `STFSpec/informal/citation-remap-manual.txt`, which are still at `e1a316a0` (`tests-zkevm@v21.0.0`); verified observations are at `e1a316a0` unless marked as at `59c1473d` (GAPS-CROSSCUTTING X16).
@@ -217,7 +217,7 @@ Preserve it through execution and use the internal settled result at resume
 
 - **R-TERM-1** The runner is a mutual recursion `processCreate`/`processCall`/`runFrame` with the lexicographic measure `(STACK_DEPTH_LIMIT − depth, stage, frameFuel)`, stage ranks `processCreate = 2 > processCall = 1 > runFrame = 0`, via `termination_by`. Depth is in `FrameCtx`, which handlers cannot modify; only `childCtxOf*` builds a deeper context, from a proof `depth < 1024`, so the first component strictly decreases without saturating subtraction.
 - **R-TERM-2** Fuel exists only in `runFrame`. Each frame receives its own budget from a `BudgetPolicy : GasMeter → Nat` applied to the frame's **entry** meter; there is no global fuel argument. One fuel unit pays for one parent iteration, including a whole child execution and the resume. Running out yields `InternalError.fuelExhausted`, carried in a layer separate from `ExceptionalHalt` and `VmFault`.
-- **R-TERM-3** B11 selects `phiBudget m = m.phi + 1` at each reached configured Amsterdam frame entry. Φ = `gas_left + state_gas_spilled + state_gas_committed_spill`. Raw callers can supply a policy.
+- **R-TERM-3** The generic checked entry takes an explicit `BudgetPolicy`. Configured Amsterdam passes `phiBudget m = m.phi + 1` (B11). Φ = `gas_left + state_gas_spilled + state_gas_committed_spill`.
 - **R-TERM-4 Checked runner versus public function.** This library exposes `processTopLevelChecked : … → VmM m (Except InternalError (TransactionOutput × AddrSet))`, and owns `CheckedT ε m := ExceptT ε (ExceptT InternalError m)`, the checked monad the block and guest layers use (F14). There is no VM-level fallback value: `EthBlock` propagates `InternalError` to `EthStateless`, whose public `runStatelessGuest` projects it (O11). Conformance runs the checked path and reports any `InternalError` as a spec bug.
 
 ## 3. EELS source map
@@ -228,7 +228,7 @@ Preserve it through execution and use the internal settled result at resume
 | `forks/amsterdam/vm/interpreter.py::charge_value_transfer_to_non_alive_account` | 119 | `chargeValueTransferToNonAliveAccount` | Standalone charge using the Q132 new-account price, with complete private result checks (§§4–5 and 7). |
 | `forks/amsterdam/vm/interpreter.py::create_evm` | 133–232 | `createEvm` in `STFSpec/Vm/Runner/CreateEvm.lean` | Supplied preparation with typed halts inside `VmM`. Copies the supplied VM config and system address into immutable context (F8). The creation charge reads the Q132 new-account observer. §7 gives the successful `Id` baseline bound. |
 | Authorization branch of `forks/amsterdam/vm/interpreter.py` and commit in `forks/amsterdam/vm/gas.py` | — | Private `prepareAuthorizedOpening` in `STFSpec/Vm/Runner/CreateEvm.lean` | EELS `forks/amsterdam/vm/interpreter.py:160–163` and `forks/amsterdam/vm/gas.py:459–490`. Supplies the authorization commit certificate before dispatch. §7 gives complete action erasure and the nonempty `createEvm` continuation equation. |
-| `forks/amsterdam/vm/interpreter.py::process_top_level` | 235 | `processTopLevelChecked` | The internal `prepareTopLevel` in `STFSpec/Vm/Runner/TopPreparation.lean` supplies :261–288 and the Q137 halt pair. `Internal.projectTopLevelOutput` in `STFSpec/Vm/Runner/TopOutput.lean` supplies the projection of :295–321 with a returned baseline bound and the existing refund diagnostic. Private `prepareTopDispatch` supplies the reached preparation-to-dispatch handoff in `STFSpec/Vm/Runner/MessageDispatch.lean`. Private `processTopLevelThrough` binds the bounded preparation to the reached branches with a supplied frame executor and budget. The recursive executor binding, tracing and public checked entry remain open (§7). |
+| `forks/amsterdam/vm/interpreter.py::process_top_level` | 235 | `processTopLevelChecked` | The internal `prepareTopLevel` in `STFSpec/Vm/Runner/TopPreparation.lean` supplies :261–288 and the Q137 halt pair. `Internal.projectTopLevelOutput` in `STFSpec/Vm/Runner/TopOutput.lean` supplies the projection of :295–321 with a returned baseline bound and the existing refund diagnostic. Private `prepareTopDispatch` supplies the reached preparation-to-dispatch handoff in `STFSpec/Vm/Runner/MessageDispatch.lean`. Private `processTopLevelThrough` binds the bounded preparation to the reached branches with a supplied frame executor and budget. The public checked entry selects the complete certified fetch and uses the caller's budget. Configured Block integration and trace binding remain open (§7). |
 | `forks/amsterdam/vm/interpreter.py::process_create` | 324 | `processCreate` | |
 | `forks/amsterdam/vm/interpreter.py::process_call` | 395 | `processCall`, `prepareMessageTransfer`, `runFrame`, `runPrecompile` | The supplied preparation covers :414–431, before dispatch. The ordinary segment below covers repeated fetches through the first frame exit or child suspension. |
 | `forks/amsterdam/vm/eoa_delegation.py::SET_CODE_TX_MAGIC` | 35 | `SET_CODE_TX_MAGIC : Bytes := 0x05` | |
@@ -322,12 +322,13 @@ execution/fuel/resource/readiness obligations remain open.
 | Source/model | Lean declaration | Domain, effects and failures | Validation |
 |---|---|---|---|
 | Project mathematical policy (§5); no EELS budget function | `BudgetPolicy := GasMeter → Nat` | Every finite raw six-field Core meter; pure callback type with no class or proof premise | Private exact-signature and ordinary callback clients |
-| Project budget (B11), consuming Core `GasMeter.phi` | `phiBudget : BudgetPolicy` | Exactly `m.phi + 1`; no meter update, query, cast, cap or failure | Private defining/positive/transport clients; signed-refund and reservoir-drain independence through public Core laws; complete finite observations |
+| Configured Amsterdam policy (B11, §5), consuming Core `GasMeter.phi` | `phiBudget : BudgetPolicy` | Exactly `m.phi + 1`; no meter update, query, cast, cap or failure | Private defining/positive/transport clients; signed-refund and reservoir-drain independence through public Core laws; complete finite observations |
 | Project constant policy (§5); no EELS budget function | `constBudget (n : Nat) : BudgetPolicy` | Exactly `n` for every meter and every Nat, including zero; no update or failure | Private defining/callback/input-independence clients and complete finite observations |
 
 These are the only three authored public declarations in `STFSpec.Vm.Runner.Budget`,
 exported by `STFSpec.Vm.Runner`. No new public theorem is supplied. `runFrame`
-uses the caller's policy at ordinary child entries. B11 selects `phiBudget` for the
+uses the caller's policy at ordinary child entries. `processTopLevelChecked` also
+uses that policy at the top entry. B11 selects `phiBudget` for the
 configured Amsterdam caller. The configured stability target uses policies with
 `∀ meter, meter.phi < budget meter` and compares the complete checked result and
 reached memo. The returned world is included on success. The policy measures the
@@ -502,8 +503,13 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:339–392,414–469` and `src/ethereum/forks/amsterdam/vm/instructions/system.py:133–185,402–462` | Private `runExplicitBudgetFrame`, `runExplicitBudgetCall` and `runExplicitBudgetCreation` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Run a supplied certified fetch with an explicit budget. A continuing frame and a resumed parent use the remaining parent fuel. The reached ordinary child fetch starts with a fresh budget from its entry meter. CALL uses the selected precompile result or ordinary message settlement. CREATE uses the prepared init frame, inner settlement and outer deposit or rollback before parent resume. The fetch certifies preservation of baseline and committed spill and provides the reached CALL copied-window proof. |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:438–448` for the starting frame, with `src/ethereum/forks/amsterdam/vm/interpreter.py:339–392,414–469` and `src/ethereum/forks/amsterdam/vm/instructions/system.py:133–185,402–462` for reached children, at `59c1473d` | `runFrame` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Select the complete opcode fetch and run the recursive frame scheduler. The explicit `fuel` pays for the starting frame and the supplied `BudgetPolicy` is applied to reached ordinary children. Return the terminal frame, output and error through `RunM` (§§4 and 7). |
 | `src/ethereum/forks/amsterdam/vm/interpreter.py:261–321,339–392,414–469` | Private `explicitBudgetTopExecution` and `explicitBudgetTop` in the same module | Supply frame execution to the checked top router. Calculate its first budget from the reached opening meter and forward its terminal baseline equality to the projector. The checked router retains its existing preparation, settlement and failure routing. |
+| `src/ethereum/forks/amsterdam/vm/interpreter.py:261–321,339–392,414–469` at `59c1473d` | `processTopLevelChecked` in `STFSpec/Vm/Runner/MessageDispatch.lean` | Use the complete certified fetch with an explicit policy, through the existing checked top router. Keep the typed preparation halt, reached paid set, terminal baseline proof and the existing VM-fault and internal-error channels. |
 
 ## 4. Tests
+
+- **Checked top-level budget.** `BudgetCallerProofs.lean` checks the public Runner
+  signature with a supplied policy and rejects a call that omits it. The checked
+  router and certified fetch use the same local tests as the supplied scheduler.
 
 - **Raw frame entry.** Out-of-tree controls execute the public Runner facade. They
   check zero fuel, end of code, STOP, an invalid byte, paid and denied JUMPDEST,
@@ -1166,9 +1172,11 @@ def prepareTopLevel {m : Type → Type} [Monad m] [KeccakQuery m]
 def projectTopLevelOutput (result : FrameResult) (reservoir : Nat)
     (bounded : result.frame.gasMeter.stateGasBaseline ≤ reservoir) :
     Except VmFault TransactionOutput
-def processTopLevelChecked (env : RunnerEnv m) (b : BudgetPolicy := phiBudget)
-    (be : BlockEnvironment) (te : TransactionEnvironment) (paidWrites : AddrSet) :
-    VmM m (Except InternalError (TransactionOutput × AddrSet))   -- typed preparation halt: R-TOP-2 (F12, Q137)
+def processTopLevelChecked {m : Type → Type} [Monad m] [KeccakQuery m]
+    (env : RunnerEnv m) (budget : BudgetPolicy) (block : BlockEnvironment)
+    (tx : TransactionEnvironment) (paid : AddrSet) :
+    VmM m (Except InternalError (TransactionOutput × AddrSet))
+-- Supplied checked entry. A typed preparation halt follows R-TOP-2 (F12, Q137).
 
 -- EIP-7702, transaction side (public)
 def SET_CODE_TX_MAGIC : Bytes
@@ -1189,8 +1197,7 @@ inductive ExecKind | frameLoop | call | create   -- supplied nominal carrier onl
 inductive Exec (env : RunnerEnv Id) (kind : ExecKind) : FrameCtx → Frame → VmWorld Id → FrameResult → VmWorld Id → Prop   -- big-step, built from Step and the resume ops
 ```
 
-The generic `processTopLevelChecked` signature is planned. Its displayed default remains provisional.
-B11 selects `phiBudget` for the configured Amsterdam caller.
+`processTopLevelChecked` requires the caller to pass a policy. B11 selects `phiBudget` for the configured Amsterdam caller.
 
 `Exec` is parameterised by the runner environment and entry kind, so precompile dispatch and call/create settlement are fixed rather than hidden existential choices. The call laws below use `.call`; corresponding laws are required for `.create` and the raw `.frameLoop`. `Exec` is defined by the same `step` function (through `Step`, EthVmInstructions) and the same resume operations and settlement functions; it is not a second semantics ([REVIEW §7](../REVIEW.md#7-acceptance-criteria-proof-gates-composition-cases-replacement-and-cost-checks), "Scope and evidence").
 
@@ -1287,8 +1294,8 @@ the outer snapshot for deposit and rollback. Internal failures and VM faults
 end the action in their existing channels. The private supplied-fetch
 scheduler below can serve as the recursive provider. The private
 `completeCertifiedFetch` below supplies the concrete fetch. Its installation
-in the configured runner, the public checked entry and trace binding remain
-open.
+in the generic entry is supplied by `processTopLevelChecked`. The configured
+Block caller and trace binding remain open.
 
 **Private certified fetch adapter (supplied).** A supplied instruction action
 returns the existing `StepResult` and a proof that its reached meter retains
@@ -1942,12 +1949,14 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   directly; the public Runner facade exports the three policies and EthConformance
   imports their private clients and guards. Callbacks accept every raw meter.
   `runFrame` uses the caller's policy at reached ordinary CALL and CREATE entries.
-  B11 selects the configured Amsterdam caller's policy. Production wiring and the O11 guest guarantee remain open.
+  The checked top-level entry also uses the supplied policy at its reached opening meter.
+  The configured Block caller and O11 guest guarantee remain open.
 - **Supplied checked-carrier seam:** the Runner facade exports `InternalError`,
   `CheckedResult` and `CheckedT`; EthConformance imports their private clients. The
   F14 RunM/runVmChecked adapter and ordinary equation are supplied. The raw
   frame entry keeps the checked result channels and uses the F11 producer in
-  ordinary children. Checked top-level propagation and O11 projection remain open.
+  ordinary children. The checked top-level entry retains those channels.
+  Configured caller propagation and O11 projection remain open.
 - **Depends on:** `EthVmInstructions`, `EthCurve` (secp256k1 recovery for EIP-7702 authorities, D26; the runner calls `secp256k1Recover` directly, as EELS does).
 - **Used by:** `EthBlock` (`processTopLevelChecked` for user and system transactions; `TransactionOutput`), transitively `EthFork` (supplies `RunnerEnv`: the precompile table from `EthPrecompiles`, one `VmConfig` and `systemAddress` through BlockConfig.runnerEnv; recovery is a direct `EthCurve` call).
 - **Seams:** consumes `step`, the request/resume operations and delegation resolution (EthVmInstructions), the meter and settlement laws (EthVmCore), EthState snapshot/restore and account operations; provides the transaction-level execution function and the four fuel guarantees. Cross-module invariants relied on: `EthBlock` validates the transaction before calling (intrinsic gas affordable, sender balance and nonce, `is_create → authorizations = ()`); `EthFork`'s table satisfies `lookup_iff`/`meter_law`. Guaranteed: settlement post-conditions above; `InternalError` is the only non-`VmFault` failure.
@@ -1962,7 +1971,7 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 - **D22/D23**: snapshots are persistent `TxRevertible` values; `created_accounts` and read observations survive restore.
 - **D24**: child logs merge as a rope append.
 - NEW-VM-5: resolved by D26 (DECISIONS Q27).
-- **NEW-VM-6** (DECISIONS B11, Q28) records the configured Amsterdam policy and stability domain. Installation and the tracked G2–G7 proofs remain open.
+- **NEW-VM-6** (DECISIONS B11, Q28) records the configured Amsterdam policy and stability domain. The generic checked entry takes an explicit policy. Installation and the tracked G2–G7 proofs remain open.
 - **Q137** (accepted): R-TOP-2 fixes the checked result's entry set on a
   typed preparation halt. R-TOP-3 retains the successfully prepared set
   on the dispatched path. §7 owns the pinned caller-outcome projection.
@@ -1990,8 +1999,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Authorization fold in the runner:** `createEvm` composes `setDelegation`
   with frame preparation. `Internal.prepareTopLevel` restores the saved writes
-  on a typed halt. The checked caller and general reached State and authority-set
-  correspondence remain open.
+  on a typed halt. The checked top-level entry uses this preparation. General
+  reached State and authority-set correspondence remains open.
 
 - **Checked preparation-halt paid-write result (Q137):** the internal helper
   supplies the checked pair in R-TOP-2 and returns the successful preparation
@@ -2027,13 +2036,13 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   they restate `recordSweep`, `logKeepsMeterAndPc`, `recordSweepMeterAndPc`,
   `afterPaid`, `afterPaid_run`, `requiresCreation`, `payAndSweep`,
   `completeQuote` and `afterPop`. Exporting a shared owner for these helpers
-  remains open. Install `completeCertifiedFetch` in the configured runner and
-  prove the pinned ordinary and system caller projections with the reached reads and restored
-  State. Q137 specifies the returned set at the call boundary.
+  remains open. Install the checked top-level entry in the configured caller
+  and prove the pinned ordinary and system projections with the reached reads
+  and restored State. Q137 specifies the returned set at the call boundary.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
-  exact reached outer fault at Id and the empty-list bypass. Checked forwarding
-  through `processTopLevelChecked` and EthBlock's decoded caller remain open.
+  exact reached outer fault at Id and the empty-list bypass. Prove the reached
+  correspondence through `processTopLevelChecked` and EthBlock's decoded caller.
 
 - **Core settlement assertion boundary:** EthVmCore §3/§5/§7 supplies the raw
   ChildSettled predicate and constructive Decidable instance. EthVmInstructions §7
@@ -2042,8 +2051,8 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   snapshot and the two CREATE snapshots, transports the entry's zero committed
   spill, and passes the proof-carrying settled result to resume. The private
   `completeCertifiedFetch` carries the settlement-coordinate and F10
-  copied-window premises for every recognized opcode. Install it in the
-  configured runner. The opening bound of `returned_le_grant` and the general child-return
+  copied-window premises for every recognized opcode. The generic top-level entry
+  uses it. The configured caller, the opening bound of `returned_le_grant` and the general child-return
   Φ bound still require caller proofs (G2).
 
 - **Creation wiring (R-CRE-1/2).** The private stages in §7
@@ -2066,11 +2075,10 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
 
 - **Output records and child outcome conversion are supplied.** §3/§4/§5/§7 own
   the records, proof-taking adapter and private facade clients. The raw
-  frame entry supplies explicit-budget recursion. The checked
-  `processTopLevelChecked` entry, fuel, resource and readiness gates remain
-  open.
+  frame and checked top-level entries supply explicit-budget recursion.
+  Configured caller wiring, fuel, resource and readiness gates remain open.
 
-- **Raw RunnerEnv is supplied:** §3/§5/§7 own its exact three-field Monad-only storage and private complete facade clients. Top-frame copying is supplied. Checked top-level installation, composed F11 proofs, D5 coupling, fuel, resource and guest/readiness remain open.
+- **Raw RunnerEnv is supplied:** §3/§5/§7 own its exact three-field Monad-only storage and private complete facade clients. Top-frame copying is supplied. Configured top-level invocation, composed F11 proofs, D5 coupling, fuel, resource and guest/readiness remain open.
 
 - **F8 immutable address transport.** EthVmCore §3/§7 supplies the transfer-log
   helper. EthVmInstructions §7 supplies local CALL and CREATE inheritance. The
@@ -2091,8 +2099,9 @@ See [COMPOSITION](../COMPOSITION.md) for how these premises are supplied and [RE
   Φ. G2–G7 remain open for the composed runner and guest.
 - **Configured frame progress.** For the B11 policy, the runner proof needs a
   strict Φ decrease on each reached continuing iteration and the grant, return
-  and resume bounds for CALL and CREATE. G6 tracks their installation in the
-  configured Amsterdam entry.
+  and resume bounds for CALL and CREATE, including the stipend returned
+  through `restore_child_gas` or granted inside `sub_call`. G6 tracks their
+  installation in the configured Amsterdam entry.
 - **Top-level refund range.** The R-TOP-3 helper supplies the local
   check and existing conversion fault. The private selected projection
   transports the opening baseline bound. The ordinary continuation carries

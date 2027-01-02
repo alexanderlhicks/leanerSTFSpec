@@ -323,7 +323,7 @@ root and availability premises remain separate obligations.
 - **Shape, adopted from EVMLean (`step_semantics` @cdbd150).**
   - A lexicographic measure `(STACK_DEPTH_LIMIT − depth, stage rank, frame fuel)` via `termination_by` (EVMLean `Semantics.lean:228, 701, 795`).
   - Establish the depth bound and handle failed depth checks before recursive child descent. Saturating `Nat` subtraction would otherwise hide a failure of strict decrease at the limit. Preserve the reference's preflight/charging order while doing so.
-  - **Fuel only in each frame loop,** seeded from that frame's entry potential. B11 specifies Φ + 1 for configured Amsterdam. The runner has no global fuel parameter; each child receives its own derived frame budget. One fuel unit accounts for a completed parent opcode iteration, including executing a child request and resuming the parent. Codecs, trie traversal and other helpers have separate termination measures.
+  - **Fuel only in each frame loop,** seeded from that frame's entry meter by the supplied policy. B11 specifies Φ + 1 for configured Amsterdam. The runner has no global fuel parameter; each child receives its own derived frame budget. One fuel unit accounts for a completed parent opcode iteration, including executing a child request and resuming the parent. Codecs, trie traversal and other helpers have separate termination measures.
   - Fuel sufficiency follows EVMLean's lemmas: `X_no_OufOfFuel_of_gas_lt_fuel` (`NoOutOfFuel.lean:318`), resting on "a continuing step decreases gas" and "a child returns no more gas than it received" (`Theta_gas_le`, `GasLemmas.lean:1327`). Together that is about 2,150 lines for 1-D gas, so budget for more with 2-D gas.
   - The 1-D theorem is a proof pattern, not a theorem about Amsterdam. Bound returned child **potential**, rather than only `gas_left`, and include stipend accounting in the parent's whole-iteration progress law.
   - **Improvement over EVMLean:** pass depth in a context argument which `step` cannot return or mutate; only the runner constructs a child's context. This avoids EVMLean's depth reset after each step ("ugly", `Semantics.lean:774`).
@@ -1945,6 +1945,18 @@ Ascending eligible address order is the candidate under B. Review the
 concrete proof, reached setter error projection and implementation before
 selecting a production order. Q145 and Q146 govern their existing
 acquisition stages.
+
+**Generic checked top-level budget options (B11).** DECISIONS B11 owns
+the selection. EthVmRunner §5 owns the signature.
+
+| Option | Generic caller requirement |
+|---|---|
+| A. Explicit policy | Pass the existing `BudgetPolicy` for each checked top-level action. The scheduler evaluates it at each reached ordinary frame entry. |
+| B. Default policy | Let the checked entry default to `phiBudget`. A caller may still override it. |
+| C. Progress evidence | Supply evidence about the environment and the budget at each reached frame. |
+
+Configured Amsterdam passes `phiBudget` under A. The whole-guest fuel
+guarantee remains a separate proof obligation.
 
 **Flat BN254 reference multiplication options (Q147).** DECISIONS Q147
 owns the selection. EthField R4 and §7 own the reference operation and law.

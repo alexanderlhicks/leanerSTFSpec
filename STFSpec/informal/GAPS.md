@@ -1501,8 +1501,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Authorization fold in the runner:** `createEvm` composes `setDelegation`
   with frame preparation. `Internal.prepareTopLevel` restores the saved writes
-  on a typed halt. The checked caller and general reached State and authority-set
-  correspondence remain open.
+  on a typed halt. The checked top-level entry uses this preparation. General
+  reached State and authority-set correspondence remains open.
 
 - **Checked preparation-halt paid-write result (Q137):** the internal helper
   supplies the checked pair in R-TOP-2 and returns the successful preparation
@@ -1538,13 +1538,13 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   they restate `recordSweep`, `logKeepsMeterAndPc`, `recordSweepMeterAndPc`,
   `afterPaid`, `afterPaid_run`, `requiresCreation`, `payAndSweep`,
   `completeQuote` and `afterPop`. Exporting a shared owner for these helpers
-  remains open. Install `completeCertifiedFetch` in the configured runner and
-  prove the pinned ordinary and system caller projections with the reached reads and restored
-  State. Q137 specifies the returned set at the call boundary.
+  remains open. Install the checked top-level entry in the configured caller
+  and prove the pinned ordinary and system projections with the reached reads
+  and restored State. Q137 specifies the returned set at the call boundary.
 
 - **Authorization creation fault (Q121):** the standalone wrapper proves the
-  exact reached outer fault at Id and the empty-list bypass. Checked forwarding
-  through `processTopLevelChecked` and EthBlock's decoded caller remain open.
+  exact reached outer fault at Id and the empty-list bypass. Prove the reached
+  correspondence through `processTopLevelChecked` and EthBlock's decoded caller.
 
 - **Core settlement assertion boundary:** EthVmCore §3/§5/§7 supplies the raw
   ChildSettled predicate and constructive Decidable instance. EthVmInstructions §7
@@ -1553,8 +1553,8 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   snapshot and the two CREATE snapshots, transports the entry's zero committed
   spill, and passes the proof-carrying settled result to resume. The private
   `completeCertifiedFetch` carries the settlement-coordinate and F10
-  copied-window premises for every recognized opcode. Install it in the
-  configured runner. The opening bound of `returned_le_grant` and the general child-return
+  copied-window premises for every recognized opcode. The generic top-level entry
+  uses it. The configured caller, the opening bound of `returned_le_grant` and the general child-return
   Φ bound still require caller proofs (G2).
 
 - **Creation wiring (R-CRE-1/2).** The private stages in §7
@@ -1577,11 +1577,10 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
 
 - **Output records and child outcome conversion are supplied.** §3/§4/§5/§7 own
   the records, proof-taking adapter and private facade clients. The raw
-  frame entry supplies explicit-budget recursion. The checked
-  `processTopLevelChecked` entry, fuel, resource and readiness gates remain
-  open.
+  frame and checked top-level entries supply explicit-budget recursion.
+  Configured caller wiring, fuel, resource and readiness gates remain open.
 
-- **Raw RunnerEnv is supplied:** §3/§5/§7 own its exact three-field Monad-only storage and private complete facade clients. Top-frame copying is supplied. Checked top-level installation, composed F11 proofs, D5 coupling, fuel, resource and guest/readiness remain open.
+- **Raw RunnerEnv is supplied:** §3/§5/§7 own its exact three-field Monad-only storage and private complete facade clients. Top-frame copying is supplied. Configured top-level invocation, composed F11 proofs, D5 coupling, fuel, resource and guest/readiness remain open.
 
 - **F8 immutable address transport.** EthVmCore §3/§7 supplies the transfer-log
   helper. EthVmInstructions §7 supplies local CALL and CREATE inheritance. The
@@ -1602,8 +1601,9 @@ host dispatch with no corresponding Lean operation. A static call-graph pass ove
   Φ. G2–G7 remain open for the composed runner and guest.
 - **Configured frame progress.** For the B11 policy, the runner proof needs a
   strict Φ decrease on each reached continuing iteration and the grant, return
-  and resume bounds for CALL and CREATE. G6 tracks their installation in the
-  configured Amsterdam entry.
+  and resume bounds for CALL and CREATE, including the stipend returned
+  through `restore_child_gas` or granted inside `sub_call`. G6 tracks their
+  installation in the configured Amsterdam entry.
 - **Top-level refund range.** The R-TOP-3 helper supplies the local
   check and existing conversion fault. The private selected projection
   transports the opening baseline bound. The ordinary continuation carries
