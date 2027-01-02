@@ -691,16 +691,19 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   stack and memory effects, and the separate SELFDESTRUCT payment and
   observation failures. No same-file control runs these certified producers
   or their fetch. The same-file selector guards check that each stage adds
-  only its own opcode bytes.
+  only its own opcode bytes. The checked memory-word fetch item below runs
+  the memory-word fetch through the checked entry.
 
 - **Checked memory-word fetch.** `CheckedMemoryWordControls.lean` runs
-  `processTopLevelChecked` with Amsterdam's `phiBudget` and a supplied ordinary
-  contract. One program stores across a word boundary, overwrites the last
-  byte with MSTORE8 and loads the overlapping word. The seven cases compare
-  the settled transaction output with pinned EELS in both Python modes. They
-  cover the complete returned word and gas balance, shortage at the first
-  memory expansion charge, and underflow at each reached pop, including the
-  second pop of each store. EELS `vm/instructions/memory.py:26–116` and
+  `processTopLevelChecked` with `phiBudget`, the Amsterdam configuration and
+  a supplied ordinary contract. One program stores across a word boundary,
+  overwrites the last byte with MSTORE8 and loads the overlapping word. The
+  seven cases check the settled transaction output against fixed expected
+  values. The expected values match out-of-tree runs of pinned EELS in both
+  Python modes. The repository does not commit these runs. The cases cover
+  the complete returned word and gas balance, shortage at the first memory
+  expansion charge, and underflow at each reached pop, including the second
+  pop of each store. EELS `vm/instructions/memory.py:26–116` and
   `vm/interpreter.py:261–321,395–469` at `59c1473d`.
 
 - **Private scheduler.** Same-file controls supply terminal, next and CALL

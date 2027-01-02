@@ -12,7 +12,8 @@ import STFSpec.Vm.Runner
 # Checked memory-word fetch controls
 
 Library `EthConformance`. Exercise the certified memory-word fetch through
-`processTopLevelChecked` with Amsterdam's `phiBudget` and a supplied ordinary contract.
+`processTopLevelChecked` with `phiBudget`, the Amsterdam configuration and a supplied ordinary
+contract.
 Spec guidance: `STFSpec/informal/modules/EthVmRunner.md` §§4/7.
 -/
 
@@ -29,7 +30,8 @@ private def target : Address := Address.ofNat 71
 private def provider (code : Bytes) : PreState Id :=
   let codeHash := KeccakQuery.keccak (m := Id) code.toByteArray
   ⟨fun address ↦ .ok (if address = target then some ⟨0, U256.zero, codeHash⟩
-    else if address = caller then some ⟨0, U256.zero, HashConsts.literals.emptyCodeHash⟩ else none),
+    else if address = caller then some ⟨0, U256.zero, HashConsts.literals.emptyCodeHash⟩
+    else none),
     fun _ _ ↦ .ok U256.zero,
     fun hash ↦ .ok (if hash = codeHash then code.toByteArray else ByteArray.empty),
     fun _ ↦ .ok HashConsts.literals.emptyTrieRoot⟩
@@ -41,7 +43,8 @@ private def noPrecompiles : PrecompileTable Id where
   meter_law _ _ _ _ lookedUp := by cases lookedUp
 
 private def env : RunnerEnv Id :=
-  ⟨noPrecompiles, STFSpec.Fork.Amsterdam.vmConfig, STFSpec.Fork.Amsterdam.systemAddrs.systemAddress⟩
+  ⟨noPrecompiles, STFSpec.Fork.Amsterdam.vmConfig,
+    STFSpec.Fork.Amsterdam.systemAddrs.systemAddress⟩
 
 private def block : BlockEnvironment :=
   ⟨U64.ofNat 1, 1000000, #[], Address.ofNat 111, 1, 1, U256.zero, FixedBytes.ofNat 0,
