@@ -2500,7 +2500,8 @@ private abbrev DebitRead (m : Type → Type) (admittedBalance : U256) :=
 /-- Certify the balance of a successful payer observation and pass through a read error. -/
 private def certifyDebitObservation {m : Type → Type} (balance : U256)
     (read : Except StateError (Account × TxState m))
-    (agrees : ∀ observed reached, read = .ok (observed, reached) → observed.balance = balance) :
+    (agrees :
+      ∀ observed reached, read = .ok (observed, reached) → observed.balance = balance) :
     Except StateError (DebitRead m balance) :=
   match read with
   | .error problem => .error problem
@@ -2509,7 +2510,8 @@ private def certifyDebitObservation {m : Type → Type} (balance : U256)
 /-- Erasing the balance proof recovers the complete payer observation. -/
 private theorem certifyDebitObservation_project {m : Type → Type} (balance : U256)
     (read : Except StateError (Account × TxState m))
-    (agrees : ∀ observed reached, read = .ok (observed, reached) → observed.balance = balance) :
+    (agrees :
+      ∀ observed reached, read = .ok (observed, reached) → observed.balance = balance) :
     (certifyDebitObservation balance read agrees).map Subtype.val = read := by
   rcases read with problem | ⟨observed, reached⟩ <;> rfl
 
