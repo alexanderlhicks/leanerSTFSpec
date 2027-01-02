@@ -2895,12 +2895,13 @@ private theorem replaySuppliedRoot_sound (ctx : ReadContext) (parent : Hash32)
         accounts changed prefixRun implicit]
       simpa only [implicit] using implicitSound
 
-/-- The complete root selection result from a clear or a fresh original-account observation. -/
-private def requestedStorageRootResult (ctx : ReadContext) (parent : Hash32) (address : Address) (cleared : Bool) :
-    Except WitnessError Hash32 :=
+/-- The complete root selection result from a clear or a fresh original-account
+observation. -/
+private def requestedStorageRootResult (ctx : ReadContext) (parent : Hash32)
+    (address : Address) (cleared : Bool) : Except WitnessError Hash32 :=
   if cleared then .ok ctx.consts.emptyTrieRoot
   else (freshAccountRead ctx parent address).1.map
-    (fun _ => (freshStorageRoot ctx parent address).getD ctx.consts.emptyTrieRoot)
+    (fun _ ↦ (freshStorageRoot ctx parent address).getD ctx.consts.emptyTrieRoot)
 
 /-- Root selection at a sound memo returns the fresh typed result. A recorded root
 supplies a successful original-account observation. -/
@@ -2917,7 +2918,7 @@ private theorem chooseStorageReplayRoot_result_eq_fresh (ctx : ReadContext) (par
       rw [chooseStorageReplayRoot_hit ctx parent address cache root recorded]
       have fresh : freshStorageRoot ctx parent address = some root :=
         sound.1 address root recorded
-      have agrees := freshAccountResultRecordsRoot ctx parent address
+      have agrees := freshAccountRead_root_toOption ctx parent address
       rw [fresh] at agrees ⊢
       generalize (freshAccountRead ctx parent address).1 = observed at agrees ⊢
       cases observed <;> (first | rfl | cases agrees)
@@ -2925,21 +2926,24 @@ private theorem chooseStorageReplayRoot_result_eq_fresh (ctx : ReadContext) (par
       rcases read : (readCachedAccount ctx parent address).run cache with ⟨observed, reached⟩
       rw [chooseStorageReplayRoot_cold ctx parent address cache reached observed recorded read]
       let codes : CodeDB := ⟨∅⟩
-      let noRoot : RootProvider := fun _ => pure (.ok parent)
+      let noRoot : RootProvider := fun _ ↦ pure (.ok parent)
       have reachedReply := providerAccount_result ctx parent codes noRoot address cache sound
       change ((readCachedAccount ctx parent address).run cache).1 = _ at reachedReply
       rw [read] at reachedReply
       change observed = _ at reachedReply
-      have reachedRoot := accountReadRecordedRoots ctx parent codes noRoot address cache sound address
+      have reachedRoot :=
+        accountReadRecordedRoots ctx parent codes noRoot address cache sound address
       change recordedStorageRoot ((readCachedAccount ctx parent address).run cache).2 address =
         (if address = address then (freshStorageRoot ctx parent address).or
-          (recordedStorageRoot cache address) else recordedStorageRoot cache address) at reachedRoot
+          (recordedStorageRoot cache address)
+        else recordedStorageRoot cache address) at reachedRoot
       simp only [read, ite_true, recorded, Option.or_none] at reachedRoot
-      change observed.map (fun _ => (recordedStorageRoot reached address).getD
+      change observed.map (fun _ ↦ (recordedStorageRoot reached address).getD
         ctx.consts.emptyTrieRoot) = _
       rw [reachedRoot, reachedReply]
   · rfl
 
+/-- At two sound memos, one storage patch replay returns the same typed result. -/
 private theorem replayStoragePatch_result_eq (ctx : ReadContext) (parent : Hash32)
     (patch : OrderedStoragePatch)
     (left right : ProviderReadCache)
@@ -2949,8 +2953,9 @@ private theorem replayStoragePatch_result_eq (ctx : ReadContext) (parent : Hash3
       ((replayStoragePatch ctx parent patch).run right).1 := by
   let address := patch.address
   let cleared := patch.cleared
-  have same := (chooseStorageReplayRoot_result_eq_fresh ctx parent address cleared left leftSound).trans
-    (chooseStorageReplayRoot_result_eq_fresh ctx parent address cleared right rightSound).symm
+  have same :=
+    (chooseStorageReplayRoot_result_eq_fresh ctx parent address cleared left leftSound).trans
+      (chooseStorageReplayRoot_result_eq_fresh ctx parent address cleared right rightSound).symm
   rcases first : (chooseStorageReplayRoot ctx parent address cleared).run left with
     ⟨problem | base, reachedLeft⟩ <;>
     rcases second : (chooseStorageReplayRoot ctx parent address cleared).run right with
@@ -2974,6 +2979,7 @@ private theorem replayStoragePatch_result_eq (ctx : ReadContext) (parent : Hash3
     rw [replayStoragePatch_after_selection ctx parent patch left reachedLeft base first,
       replayStoragePatch_after_selection ctx parent patch right reachedRight base second]
 
+/-- At two sound memos, the ordered storage replay returns the same typed result. -/
 private theorem replayOrderedStorage_result_eq (ctx : ReadContext) (parent : Hash32)
     (rows : List OrderedStoragePatch)
     (initial : ComputedStorageRoots) (left right : ProviderReadCache)
@@ -3011,8 +3017,10 @@ private theorem replayBlockDiffPrefix_result_eq (ctx : ReadContext) (parent : Ha
       ((replayBlockDiffPrefix ctx parent diff).run right).1 := by
   let rows := materializeStoragePatches diff diff.storageAddressOrder
   have same := replayOrderedStorage_result_eq ctx parent rows ∅ left right leftSound rightSound
-  rcases first : (replayOrderedStorage ctx parent rows ∅).run left with ⟨error | table, reachedA⟩ <;>
-    rcases second : (replayOrderedStorage ctx parent rows ∅).run right with ⟨fault | roots, reachedB⟩
+  rcases first : (replayOrderedStorage ctx parent rows ∅).run left with
+    ⟨error | table, reachedA⟩ <;>
+    rcases second : (replayOrderedStorage ctx parent rows ∅).run right with
+      ⟨fault | roots, reachedB⟩
   all_goals rw [first, second] at same
   · obtain rfl := Except.error.inj same
     rw [replayBlockDiffPrefix_first_failure ctx parent diff left reachedA error first,
@@ -3023,6 +3031,7 @@ private theorem replayBlockDiffPrefix_result_eq (ctx : ReadContext) (parent : Ha
     rw [replayBlockDiffPrefix_parent_acquisition ctx parent diff left reachedA table first,
       replayBlockDiffPrefix_parent_acquisition ctx parent diff right reachedB table second]
 
+/-- At two sound memos, one implicit account rewrite returns the same typed result. -/
 private theorem rewriteImplicitAccount_result_eq (ctx : ReadContext) (parent : Hash32)
     (computed : ComputedStorageRoots)
     (address : Address) (opened : IncrementalMPT) (left right : ProviderReadCache)
@@ -3031,7 +3040,7 @@ private theorem rewriteImplicitAccount_result_eq (ctx : ReadContext) (parent : H
     ((rewriteImplicitAccount ctx parent computed address opened).run left).1 =
       ((rewriteImplicitAccount ctx parent computed address opened).run right).1 := by
   let codes : CodeDB := ⟨∅⟩
-  let unused : RootProvider := fun _ => pure (.ok parent)
+  let unused : RootProvider := fun _ ↦ pure (.ok parent)
   have readLeft := providerAccount_result ctx parent codes unused address left leftSound
   have readRight := providerAccount_result ctx parent codes unused address right rightSound
   have same := readLeft.trans readRight.symm
@@ -3048,6 +3057,7 @@ private theorem rewriteImplicitAccount_result_eq (ctx : ReadContext) (parent : H
   | error problem => rfl
   | ok account => cases account <;> rfl
 
+/-- At two sound memos, the supplied implicit rewrites return the same typed result. -/
 private theorem replaySuppliedImplicit_result_eq (ctx : ReadContext) (parent : Hash32)
     (computed : ComputedStorageRoots)
     (ordered : List Address) (opened : IncrementalMPT) (left right : ProviderReadCache)
@@ -3058,9 +3068,12 @@ private theorem replaySuppliedImplicit_result_eq (ctx : ReadContext) (parent : H
   induction ordered generalizing opened left right with
   | nil => rfl
   | cons address remaining ih =>
-    have same := rewriteImplicitAccount_result_eq ctx parent computed address opened left right leftSound rightSound
-    have leftKept := rewriteImplicitAccount_sound ctx parent computed address opened left leftSound
-    have rightKept := rewriteImplicitAccount_sound ctx parent computed address opened right rightSound
+    have same := rewriteImplicitAccount_result_eq ctx parent computed address opened left right
+      leftSound rightSound
+    have leftKept :=
+      rewriteImplicitAccount_sound ctx parent computed address opened left leftSound
+    have rightKept :=
+      rewriteImplicitAccount_sound ctx parent computed address opened right rightSound
     simp only [StateT.run] at same leftKept rightKept ⊢
     rw [replaySuppliedImplicit.eq_def]
     dsimp only
@@ -3074,18 +3087,20 @@ private theorem replaySuppliedImplicit_result_eq (ctx : ReadContext) (parent : H
         rw [actualB] at rightKept
         cases same <;> (first | rfl | exact ih _ _ _ leftKept rightKept)
 
-/-- The finalizer's memo premise compares recorded roots for reached present explicit writes
-that have neither a computed storage root nor a storage clear. -/
-private def ReachedExplicitRootBindingsAgree (diff : BlockDiff) (computed : ComputedStorageRoots)
-    (left right : ProviderReadCache) : Prop :=
+/-- The finalizer's memo premise compares recorded roots for reached present explicit
+writes that have neither a computed storage root nor a storage clear. -/
+private def ReachedExplicitRootBindingsAgree (diff : BlockDiff)
+    (computed : ComputedStorageRoots) (left right : ProviderReadCache) : Prop :=
   ∀ address account, (address, some account) ∈ orderedAccountWrites diff diff.accountOrder →
     computed[address]? = none → address ∉ diff.storageClears →
     recordedStorageRoot left address = recordedStorageRoot right address
 
-private theorem explicitAccountValue_eq_of_bindingsAgree (consts : HashConsts) (diff : BlockDiff)
-    (computed : ComputedStorageRoots)
-    (left right : ProviderReadCache) (bindings : ReachedExplicitRootBindingsAgree diff computed left right)
-    (entry : Address × Option Account) (selected : entry ∈ orderedAccountWrites diff diff.accountOrder) :
+/-- Under the binding premise, a selected explicit write has the same value at both memos. -/
+private theorem explicitAccountValue_eq_of_bindingsAgree (consts : HashConsts)
+    (diff : BlockDiff) (computed : ComputedStorageRoots) (left right : ProviderReadCache)
+    (bindings : ReachedExplicitRootBindingsAgree diff computed left right)
+    (entry : Address × Option Account)
+    (selected : entry ∈ orderedAccountWrites diff diff.accountOrder) :
     explicitAccountValue consts.emptyTrieRoot diff computed
       left.addresses entry =
     explicitAccountValue consts.emptyTrieRoot diff computed
@@ -3105,9 +3120,11 @@ private theorem explicitAccountValue_eq_of_bindingsAgree (consts : HashConsts) (
         simp only [recordedStorageRoot.eq_def] at same
         simp only [cleared, ite_false, same]
 
-private theorem foldExplicitAccounts_eq_of_bindingsAgree (consts : HashConsts) (diff : BlockDiff)
-    (computed : ComputedStorageRoots)
-    (left right : ProviderReadCache) (bindings : ReachedExplicitRootBindingsAgree diff computed left right)
+/-- Under the binding premise, folding selected explicit writes gives the same action at
+both memos. -/
+private theorem foldExplicitAccounts_eq_of_bindingsAgree (consts : HashConsts)
+    (diff : BlockDiff) (computed : ComputedStorageRoots) (left right : ProviderReadCache)
+    (bindings : ReachedExplicitRootBindingsAgree diff computed left right)
     (entries : List (Address × Option Account)) (opened : IncrementalMPT)
     (members : ∀ entry ∈ entries, entry ∈ orderedAccountWrites diff diff.accountOrder) :
     entries.foldlM (setExplicitAccount consts.emptyTrieRoot diff computed
@@ -3118,22 +3135,23 @@ private theorem foldExplicitAccounts_eq_of_bindingsAgree (consts : HashConsts) (
   | nil => simp only [List.foldlM_nil]
   | cons first later ih =>
     rw [List.foldlM_cons, List.foldlM_cons]
-    have same := explicitAccountValue_eq_of_bindingsAgree consts diff computed left right bindings first
-      (members first List.mem_cons_self)
+    have same := explicitAccountValue_eq_of_bindingsAgree consts diff computed left right
+      bindings first (members first List.mem_cons_self)
     have step : setExplicitAccount consts.emptyTrieRoot diff computed
         left.addresses opened first =
       setExplicitAccount consts.emptyTrieRoot diff computed
         right.addresses opened first := by
       simp only [setExplicitAccount.eq_def, same]
     rw [step]
-    apply congrArg (fun continuation =>
+    apply congrArg (fun continuation ↦
       setExplicitAccount consts.emptyTrieRoot diff computed
         right.addresses opened first >>= continuation)
     funext next
-    exact ih next (fun entry member => members entry (List.mem_cons_of_mem _ member))
+    exact ih next (fun entry member ↦ members entry (List.mem_cons_of_mem _ member))
 
-private theorem finalizeBlockDiff_result_eq_of_bindingsAgree (consts : HashConsts) (diff : BlockDiff)
-    (computed : ComputedStorageRoots)
+/-- Under the binding premise, finalization returns the same typed result at both memos. -/
+private theorem finalizeBlockDiff_result_eq_of_bindingsAgree (consts : HashConsts)
+    (diff : BlockDiff) (computed : ComputedStorageRoots)
     (opened : IncrementalMPT) (left right : ProviderReadCache)
     (bindings : ReachedExplicitRootBindingsAgree diff computed left right) :
     ((finalizeBlockDiff consts diff computed opened).run left).1 =
@@ -3141,7 +3159,8 @@ private theorem finalizeBlockDiff_result_eq_of_bindingsAgree (consts : HashConst
   rw [finalizeBlockDiff_run, finalizeBlockDiff_run]
   dsimp only
   simp only [replayExplicitAccounts.eq_def,
-    foldExplicitAccounts_eq_of_bindingsAgree consts diff computed left right bindings _ opened (fun _ member => member)]
+    foldExplicitAccounts_eq_of_bindingsAgree consts diff computed left right bindings _ opened
+      (fun _ member ↦ member)]
 
 /-- Compare the required fallback bindings at the two successful finalizer entries. -/
 private def ReachedReplayBindingsAgree (ctx : ReadContext) (parent : Hash32)
@@ -3150,15 +3169,17 @@ private def ReachedReplayBindingsAgree (ctx : ReadContext) (parent : Hash32)
   ∀ roots opened updated preparedA preparedB finishedA finishedB,
     (replayBlockDiffPrefix ctx parent diff).run left = (.ok (roots, opened), preparedA) →
     (replayBlockDiffPrefix ctx parent diff).run right = (.ok (roots, opened), preparedB) →
-    (replaySuppliedImplicit ctx parent roots ordered opened).run preparedA = (.ok updated, finishedA) →
-    (replaySuppliedImplicit ctx parent roots ordered opened).run preparedB = (.ok updated, finishedB) →
+    (replaySuppliedImplicit ctx parent roots ordered opened).run preparedA =
+      (.ok updated, finishedA) →
+    (replaySuppliedImplicit ctx parent roots ordered opened).run preparedB =
+      (.ok updated, finishedB) →
     ReachedExplicitRootBindingsAgree diff roots finishedA finishedB
 
 /-- At one fixed supplied schedule, sound memos and the reached fallback premise give
 the same complete replay result. Each phase propagates its first reached typed failure.
 EELS `src/ethereum/forks/amsterdam/witness_state.py:149–202` at the pin. -/
-private theorem replaySuppliedRoot_result_eq_of_bindingsAgree (ctx : ReadContext) (parent : Hash32)
-    (diff : BlockDiff)
+private theorem replaySuppliedRoot_result_eq_of_bindingsAgree (ctx : ReadContext)
+    (parent : Hash32) (diff : BlockDiff)
     (ordered : List Address) (left right : ProviderReadCache)
     (soundA : ProviderReadCache.Sound ctx parent left)
     (soundB : ProviderReadCache.Sound ctx parent right)
@@ -3174,19 +3195,23 @@ private theorem replaySuppliedRoot_result_eq_of_bindingsAgree (ctx : ReadContext
       ⟨fault | outB, preparedB⟩
   all_goals rw [prefixA, prefixB] at prefixSame
   · obtain rfl := Except.error.inj prefixSame
-    rw [replaySuppliedRoot_preparation_failure ctx parent diff ordered left preparedA error prefixA,
-      replaySuppliedRoot_preparation_failure ctx parent diff ordered right preparedB error prefixB]
+    rw [replaySuppliedRoot_preparation_failure ctx parent diff ordered left preparedA error
+        prefixA,
+      replaySuppliedRoot_preparation_failure ctx parent diff ordered right preparedB error
+        prefixB]
   · cases prefixSame
   · cases prefixSame
   · obtain rfl := Except.ok.inj prefixSame
     obtain ⟨roots, opened⟩ := outA
     rw [prefixA] at prefixSoundA
     rw [prefixB] at prefixSoundB
-    have implicitSame := replaySuppliedImplicit_result_eq ctx parent roots ordered opened preparedA preparedB
-      prefixSoundA prefixSoundB
-    rcases implicitA : (replaySuppliedImplicit ctx parent roots ordered opened).run preparedA with
+    have implicitSame := replaySuppliedImplicit_result_eq ctx parent roots ordered opened
+      preparedA preparedB prefixSoundA prefixSoundB
+    rcases implicitA :
+        (replaySuppliedImplicit ctx parent roots ordered opened).run preparedA with
       ⟨error | changedA, finishedA⟩ <;>
-      rcases implicitB : (replaySuppliedImplicit ctx parent roots ordered opened).run preparedB with
+      rcases implicitB :
+          (replaySuppliedImplicit ctx parent roots ordered opened).run preparedB with
         ⟨fault | changedB, finishedB⟩
     all_goals rw [implicitA, implicitB] at implicitSame
     · obtain rfl := Except.error.inj implicitSame
@@ -3202,12 +3227,14 @@ private theorem replaySuppliedRoot_result_eq_of_bindingsAgree (ctx : ReadContext
         replaySuppliedRoot_complete_suffix ctx parent diff ordered right preparedB finishedB
           roots opened changedA prefixB implicitB]
       exact congrArg (Except.mapError SuppliedRootReplayFailure.explicitAccount)
-        (finalizeBlockDiff_result_eq_of_bindingsAgree ctx.consts diff roots changedA finishedA finishedB
-          (bindings roots opened changedA preparedA preparedB finishedA finishedB prefixA prefixB implicitA implicitB))
+        (finalizeBlockDiff_result_eq_of_bindingsAgree ctx.consts diff roots changedA finishedA
+          finishedB (bindings roots opened changedA preparedA preparedB finishedA finishedB
+            prefixA prefixB implicitA implicitB))
 
-/-- The fixed-schedule result equality also holds after the maintained W9 error projection. -/
-private theorem replayRootWithError_result_eq_of_bindingsAgree (ctx : ReadContext) (parent : Hash32)
-    (diff : BlockDiff)
+/-- The fixed-schedule result equality also holds after the maintained W9 error
+projection. -/
+private theorem replayRootWithError_result_eq_of_bindingsAgree (ctx : ReadContext)
+    (parent : Hash32) (diff : BlockDiff)
     (ordered : List Address) (left right : ProviderReadCache)
     (soundA : ProviderReadCache.Sound ctx parent left)
     (soundB : ProviderReadCache.Sound ctx parent right)
@@ -3215,22 +3242,26 @@ private theorem replayRootWithError_result_eq_of_bindingsAgree (ctx : ReadContex
     ((replayRootWithError ctx parent diff ordered).run left).1 =
       ((replayRootWithError ctx parent diff ordered).run right).1 := by
   rw [replayRootWithError_run, replayRootWithError_run]
-  rcases first : (replaySuppliedRoot ctx parent diff ordered).run left with ⟨firstResult, firstMemo⟩
-  rcases second : (replaySuppliedRoot ctx parent diff ordered).run right with ⟨secondResult, secondMemo⟩
-  have same := replaySuppliedRoot_result_eq_of_bindingsAgree ctx parent diff ordered left right soundA soundB bindings
+  rcases first : (replaySuppliedRoot ctx parent diff ordered).run left with
+    ⟨firstResult, firstMemo⟩
+  rcases second : (replaySuppliedRoot ctx parent diff ordered).run right with
+    ⟨secondResult, secondMemo⟩
+  have same := replaySuppliedRoot_result_eq_of_bindingsAgree ctx parent diff ordered left right
+    soundA soundB bindings
   rw [first, second] at same
   exact congrArg (Except.mapError (projectWitnessReplayError parent)) same
 
 /-- Warm the same original account with the maintained read. The complete witness returns
-the pinned root. Omitting the original storage preimage makes both runs stop at its acquisition. -/
+the pinned root. Omitting the original storage preimage makes both runs stop at its
+acquisition. -/
 private def fixedScheduleTypedReplayControl : Bool :=
   let consts := HashConsts.query (m := Id)
-  let parent :=
-    Hash32.ofBytes32 (FixedBytes.ofNat 0xdf016a61d319feee31eaeed7a3d9fc6b28eebb94137fde0b988f5722c890ac3c)
-  let storage :=
-    Hash32.ofBytes32 (FixedBytes.ofNat 0x10bcc9c3948eb36093f069bb660c5c6268a506e0fa7fa40d812d3f43dc7e99cd)
-  let expected :=
-    Hash32.ofBytes32 (FixedBytes.ofNat 0x426109c00fabe7248a65398e86331ce708d5e8926e7bb4434f729c8f8b0dc188)
+  let parent := Hash32.ofBytes32 (FixedBytes.ofNat
+    0xdf016a61d319feee31eaeed7a3d9fc6b28eebb94137fde0b988f5722c890ac3c)
+  let storage := Hash32.ofBytes32 (FixedBytes.ofNat
+    0x10bcc9c3948eb36093f069bb660c5c6268a506e0fa7fa40d812d3f43dc7e99cd)
+  let expected := Hash32.ofBytes32 (FixedBytes.ofNat
+    0x426109c00fabe7248a65398e86331ce708d5e8926e7bb4434f729c8f8b0dc188)
   let parentBytes : ByteArray := ⟨#[
     0xf8, 0x6a, 0xa1, 0x20, 0x4e, 0x09, 0x55, 0x0d, 0xa9, 0xca, 0x55, 0xba, 0x37, 0x5e,
     0x56, 0xc5, 0x25, 0xb4, 0x9b, 0x27, 0x81, 0x4d, 0x20, 0x16, 0x55, 0x28, 0xe4, 0xe7,
@@ -3251,7 +3282,7 @@ private def fixedScheduleTypedReplayControl : Bool :=
     ⟨∅, [], (∅ : Std.ExtTreeMap Address (Std.ExtTreeMap Bytes32 U256)).insert address patch,
       [address], (∅ : Std.ExtTreeMap Address (List Bytes32)).insert address [slot], ∅, ∅⟩
   let compare := fun (preimages : Array ByteArray)
-      (check : Except SuppliedRootReplayFailure Hash32 → Bool) =>
+      (check : Except SuppliedRootReplayFailure Hash32 → Bool) ↦
     let ctx : ReadContext := ⟨consts, NodeDB.build (m := Id) preimages⟩
     let cold := ProviderReadCache.empty
     match (readCachedAccount ctx parent address).run cold with
