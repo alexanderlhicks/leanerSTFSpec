@@ -584,11 +584,11 @@ The historical storage baseline repeats work that the source shares by root
   listed address directly from its storage-change entry. Repeated address
   occurrences give the same patch. A successful storage pass establishes
   availability of every materialized patch. With the same block diff apart
-  from its storage-address order, a fixed read context and parent, and sound starting memos,
-  `replayBlockDiffPrefix_roots_parent_of_perm` takes one successful
-  preparation to success on a permutation of that order. Both runs return
-  the same complete computed root table and opened parent trie. The second
-  reached memo is sound.
+  from its storage-address order, a fixed read context and parent, and
+  sound starting memos, `replayBlockDiffPrefix_roots_parent_of_perm` takes
+  one successful preparation to success on a permutation of that order.
+  Both runs return the same complete computed root table and opened parent
+  trie. The second reached memo is sound.
 
 - [C] **Private complete W6 observation (W8).** `tracedReplayPreparation`
   records each cold original-account key after its read trie is acquired.
