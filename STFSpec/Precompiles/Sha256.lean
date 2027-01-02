@@ -51,8 +51,8 @@ private theorem sha256_denied {m : Type → Type} [Monad m] [KeccakQuery m]
   rw [sha256, (chargeGas_eq_error_iff _ _ _).mpr ⟨short, rfl⟩]
 
 /-- The actual SHA256 action carries `MeterOk` under lawful erasure. -/
-private theorem sha256_satisfies_meter {m : Type → Type} [Monad m] [LawfulMonad m] [KeccakQuery m]
-    (cfg : VmConfig) (data : Bytes) (meter : GasMeter) :
+private theorem sha256_satisfies_meter {m : Type → Type} [Monad m] [LawfulMonad m]
+    [KeccakQuery m] (cfg : VmConfig) (data : Bytes) (meter : GasMeter) :
     SatisfiesM (MeterOk meter) (sha256 (m := m) cfg data meter) := by
   by_cases affordable : sha256GasCost cfg data.size ≤ meter.gasLeft
   · rw [sha256_paid cfg data meter affordable]
