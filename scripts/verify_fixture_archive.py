@@ -21,6 +21,7 @@ import argparse
 from contextlib import contextmanager
 from collections import Counter
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -186,11 +187,22 @@ def verify_archive(path: pathlib.Path, fixtures: dict[str, Any]):
         return _verify_archive_source(source, sha256, fixtures)
 
 
-def _verify_archive_source(source: BinaryIO, sha256: str, fixtures: dict[str, Any]):
-    """Verify an authenticated snapshot from offset 0, whose pinned digest is `sha256`."""
-    files, records, inputs, links, meta, counts = set(), [], set(), {}, None, {}
+@dataclass(frozen=True)
+class ArchiveScan:
+    """One scan: `files` in archive order, direct `records`, distinct inputs, metadata links
+    and the direct record count of each fixture file in `counts_by_file`."""
+    files: list[str]
+    records: list[dict[str, Any]]
+    distinct_inputs: int
+    metadata_links: int
+    counts_by_file: dict[str, int]
+
+
+def scan_archive(source: BinaryIO, fixtures: Mapping[str, Any]) -> ArchiveScan:
+    """Scan direct guest records and their metadata links in an authenticated snapshot."""
+    files, records, inputs, links, meta, counts = [], [], set(), {}, None, {}
     for name, value in archive_json(source):
-        files.add(name)
+        files.append(name)
         if name == ".meta/index.json":
             meta = metadata(value)
         else:
@@ -210,16 +222,23 @@ def _verify_archive_source(source: BinaryIO, sha256: str, fixtures: dict[str, An
         if (fixture_hash != entry["fixture_hash"] or fixture_format != entry["format"] or
                 network != entry["fork"]):
             raise FixtureError(f"metadata hash/format/fork mismatch: {identity}")
-    actual = (len(files), len(records), len(inputs))
+    return ArchiveScan(files, records, len(inputs), len(links), counts)
+
+
+def _verify_archive_source(source: BinaryIO, sha256: str, fixtures: dict[str, Any]):
+    """Verify an authenticated snapshot from offset 0, whose pinned digest is `sha256`."""
+    scan = scan_archive(source, fixtures)
+    actual = (len(scan.files), len(scan.records), scan.distinct_inputs)
     expected = tuple(fixtures[field] for field in
                      ("json_files", "guest_records", "distinct_guest_inputs"))
     if actual != expected:
         raise FixtureError(f"archive JSON/guest/distinct counts {actual} != {expected}")
     report = {"authenticated": True, "archive_size_bytes": fixtures["size_bytes"],
-              "archive_sha256": sha256, "json_files": len(files),
-              "guest_records": len(records), "distinct_guest_input_fingerprints": len(inputs),
-              "metadata_links": len(links), "semantic_guest_executions": 0}
-    return report, sorted_index(records), counts
+              "archive_sha256": sha256, "json_files": len(scan.files),
+              "guest_records": len(scan.records),
+              "distinct_guest_input_fingerprints": scan.distinct_inputs,
+              "metadata_links": scan.metadata_links, "semantic_guest_executions": 0}
+    return report, sorted_index(scan.records), scan.counts_by_file
 
 
 def lean_selection(counts: dict[str, int], limit: int | None, requested_content_files):

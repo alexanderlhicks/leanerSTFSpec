@@ -2,21 +2,24 @@
 # Copyright (c) 2026 The STFspec Contributors. Licensed under Apache-2.0 OR MIT.
 """Validate the pin and toolchains; --fetch DIR also verifies the archive and guest pairs.
 
-Archive bytes are authenticated before parsing. Counts are over JSON objects containing
-both fields, never text occurrences. Downloads are installed atomically.
+Archive bytes are authenticated before parsing. Counts cover guest pairs in direct
+fixture entries. Metadata links are checked against the index. Downloads are
+installed atomically.
 """
 import argparse
 from collections import Counter
 import hashlib
 import pathlib
 import re
-from fixture_archive import ArchiveAuthenticationError, archive_json, authenticated_source, paired_bytes
+from fixture_archive import ArchiveAuthenticationError, authenticated_source
 import sys
 import tarfile
 import tempfile
 import tomllib
 import urllib.parse
 import urllib.request
+
+from verify_fixture_archive import scan_archive
 
 
 def digest(path):
@@ -25,25 +28,11 @@ def digest(path):
 
 
 def fixture_stats(path, fx):
-    """Return file/record/distinct counts and area index; reject malformed guest records."""
-    files = records = 0
-    inputs, areas = set(), Counter()
+    """Return file, record and distinct-input counts with the area index."""
     with authenticated_source(path, fx) as (source, _):
-        for name, value in archive_json(source):
-            files += 1
-            areas["/".join(name.split("/")[:4])] += 1
-            todo = [value]
-            while todo:
-                node = todo.pop()
-                if isinstance(node, list):
-                    todo.extend(node)
-                elif isinstance(node, dict):
-                    pair = paired_bytes(node, fx, name)
-                    if pair is not None:
-                        inputs.add(hashlib.sha256(pair[0]).digest())
-                        records += 1
-                    todo.extend(node.values())
-    return files, records, len(inputs), areas
+        scan = scan_archive(source, fx)
+    areas = Counter("/".join(name.split("/")[:4]) for name in scan.files)
+    return len(scan.files), len(scan.records), scan.distinct_inputs, areas
 
 
 def check_pin(root, m):
