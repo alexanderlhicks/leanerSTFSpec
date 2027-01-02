@@ -7510,7 +7510,8 @@ open STFSpec.Base STFSpec.Codec STFSpec.Stateless
 private theorem variableListWireSize (body : Bytes) (parts : List Bytes)
     (read : VariableList.readFrame body = .ok parts) :
     body.size = 4 * parts.length + (parts.map Bytes.size).sum := by
-  rcases (VariableList.readFrame_eq_ok_iff body parts).mp read with ⟨empty, rfl⟩ | ⟨_, aligned, upper, _⟩
+  rcases (VariableList.readFrame_eq_ok_iff body parts).mp read with
+    ⟨empty, rfl⟩ | ⟨_, aligned, upper, _⟩
   · simp [empty]
   · have widths := congrArg List.length (VariableList.readFrame_partition body parts read)
     rw [List.length_flatMap, List.length_drop, Bytes.length_toList] at widths
@@ -7519,6 +7520,8 @@ private theorem variableListWireSize (body : Bytes) (parts : List Bytes)
     have count := VariableList.readFrame_count body parts read
     omega
 
+/-- The member sizes of a list whose members are bounded sum to at most the bound times the
+count. -/
 private theorem sumMemberSizes (parts : List Bytes) (maximum : Nat)
     (bounded : ∀ part ∈ parts, part.size ≤ maximum) :
     (parts.map Bytes.size).sum ≤ maximum * parts.length := by
@@ -7531,7 +7534,8 @@ private theorem sumMemberSizes (parts : List Bytes) (maximum : Nat)
     omega
 
 /-- The three decoded witness list scopes fit the casts reached by the source reader.
-EELS `src/ethereum/forks/amsterdam/stateless.py:32–70` at the pin. -/
+EELS `src/ethereum/forks/amsterdam/stateless.py:32–70` at the pin gives the schema limits.
+Locked eth-remerkleable 0.1.31 `remerkleable/complex.py:186–210` gives the offset casts. -/
 private theorem witnessVariableListScopes (body : Bytes) (witness : ExecutionWitness)
     (read : VariableList.decodeWitnessBody body = .ok witness) :
     let first := VariableList.offsetAt body 0
@@ -7541,17 +7545,20 @@ private theorem witnessVariableListScopes (body : Bytes) (witness : ExecutionWit
       (body.extract second third).size < 2 ^ 32 ∧
       (body.extract third body.size).size ≤ 263168 ∧ body.size < 2 ^ 32 + 263168 := by
   obtain ⟨fields, decoded, valid, _⟩ := (VariableList.decodeWitness_exact body witness).mp read
-  obtain ⟨_, _, _, _, _, _, _, headersRead⟩ := (VariableList.readWitnessLists_layout body fields).mp decoded
+  obtain ⟨_, _, _, _, _, _, _, headersRead⟩ :=
+    (VariableList.readWitnessLists_layout body fields).mp decoded
   have headerSize := variableListWireSize _ _ headersRead
   have partsCount : (VariableList.WitnessLists.headers fields).length ≤ 256 := by
     have count := valid.2.2.1
-    change ((VariableList.WitnessLists.headers fields).map Bytes.toByteArray).toArray.size ≤ 256 at count
+    change ((VariableList.WitnessLists.headers fields).map Bytes.toByteArray).toArray.size ≤ 256
+      at count
     simpa only [List.size_toArray, List.length_map] using count
   have partSizes : ∀ part ∈ VariableList.WitnessLists.headers fields, part.size ≤ 1024 := by
     intro part present
     have allHeaders := valid.2.2.2
     have size := allHeaders part.toByteArray (by
-      change part.toByteArray ∈ ((VariableList.WitnessLists.headers fields).map Bytes.toByteArray).toArray.toList
+      change part.toByteArray ∈
+        ((VariableList.WitnessLists.headers fields).map Bytes.toByteArray).toArray.toList
       rw [List.toList_toArray]
       exact List.mem_map_of_mem present)
     change part.toByteArray.size ≤ 1024 at size
@@ -7562,11 +7569,12 @@ private theorem witnessVariableListScopes (body : Bytes) (witness : ExecutionWit
   dsimp only
   omega
 
-/-- The transaction scope ends at the encoded withdrawal start.
+/-- The decoded payload's transaction slice is shorter than `2 ^ 32` bytes.
 EELS `src/ethereum/forks/amsterdam/execution_engine/types.py:64–71` at the pin. -/
 private theorem payloadTransactionSliceScope (body : Bytes) (payload : ExecutionPayload)
     (read : VariableList.readPayload body = some payload) :
-    ∃ tails, VariableList.readTails body = some tails ∧ (VariableList.PayloadTails.transactions tails).size < 2 ^ 32 := by
+    ∃ tails, VariableList.readTails body = some tails ∧
+      (VariableList.PayloadTails.transactions tails).size < 2 ^ 32 := by
   have model := (VariableList.readPayload_valid body payload read).2
   obtain ⟨tails, framed, _⟩ := Option.bind_eq_some_iff.mp model
   have header := (VariableList.readTails_eq_some body tails).mp framed
@@ -7574,8 +7582,7 @@ private theorem payloadTransactionSliceScope (body : Bytes) (payload : Execution
   have upper := VariableList.uintAt_bound body 508 4 (by have := header.1.1; omega)
   exact ⟨tails, framed, by omega⟩
 
-/-- The two reached offset words, final witness header scope and schema tag bound
-the complete admitted wire. -/
+/-- An admitted wire is shorter than `2 ^ 33 + 263170` bytes. -/
 private theorem admitted_wire_size (wire : ByteArray) (input : StatelessInput)
     (accepted : deserializeStatelessInput wire = .ok input) :
     wire.size < 2 ^ 33 + 263170 := by
