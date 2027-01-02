@@ -156,6 +156,11 @@ projects the optional storage-root table before the fresh parent
 acquisition. The reached-prefix law gives the root selected at
 `witness_state.py:189` (§7).
 
+For a fixed supplied schedule, the private result equality follows the
+preparation, implicit rewrite and explicit finalization in EELS
+`src/ethereum/forks/amsterdam/witness_state.py:149–202` at `59c1473d`. The
+W9 projections of the two results are then equal too.
+
 ## 4. Tests
 
 - **EEST fixture area:** `amsterdam/eip8025_optional_proofs` (96 files): `test_witness_validation_state.py` (missing storage proof node, missing absent-slot proof leaf, missing delete auxiliary node, missing sender, absent-account and failed-call-target account nodes, extra unused node, unsorted but complete), `test_witness_validation_codes.py` (missing codes incl. 7702 markers and system contracts; extra and unsorted codes), `test_witness_state_{reads,writes,deletes,replay_order}.py`, `test_witness_headers.py`. Every other `blockchain_tests` area runs through this backend when executed as zkevm stateless fixtures.
@@ -322,6 +327,14 @@ acquisition. The reached-prefix law gives the root selected at
   trie can be supplied directly for these cases because each touched
   address has an explicit account change. The private laws in §7 cover
   the first reached setter failure and the final commitment.
+
+- **Fixed-schedule typed replay (W6, W9).**
+  `fixedScheduleTypedReplayControl` replays the same write from an empty
+  memo and from a memo warmed by the maintained account read. With the
+  complete two-node witness, both runs return the complete root given by
+  pinned EELS. Removing the original storage preimage makes both stop at
+  the storage acquisition with the same address, requested root and
+  missing node.
 
 ## 5. Interface
 
@@ -687,6 +700,15 @@ The historical storage baseline repeats work that the source shares by root
   table as a fallback during explicit replay
   (`src/ethereum/forks/amsterdam/witness_state.py:102–110,180–200` at `59c1473d`).
 - [C] **Order laws.** Prove the reached F7 comparison for step 3 under W8 and establish step-1 independence. Slot iteration uses the diff's stored order within the nonzero and zero groups.
+- [C] **Fixed-schedule typed replay (W6, W9).**
+  `replaySuppliedRoot_result_eq_of_bindingsAgree` compares the complete typed
+  result of two runs at the same read context, parent, diff and supplied
+  schedule from sound starting memos. Preparation and implicit replay give
+  the same complete result at each reached stage. At successful finalizer
+  entries, the premise compares recorded roots at present explicit writes
+  with neither a computed root nor a storage clear. The existing finalizer
+  and W9 projection then give equal final results. The law preserves the
+  first reached typed failure. Each run keeps its own reached memo.
 
 ### Informal correctness argument
 
