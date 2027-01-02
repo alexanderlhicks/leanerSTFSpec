@@ -42,7 +42,8 @@ private def provider : PreState Id :=
   let childHash := KeccakQuery.keccak (m := Id) childCode.toByteArray
   ⟨fun address ↦ .ok (if address = target then some ⟨0, U256.zero, parentHash⟩
     else if address = child then some ⟨0, U256.zero, childHash⟩
-    else if address = caller then some ⟨0, U256.zero, HashConsts.literals.emptyCodeHash⟩ else none),
+    else if address = caller then some ⟨0, U256.zero, HashConsts.literals.emptyCodeHash⟩
+    else none),
     fun _ _ ↦ .ok U256.zero,
     fun hash ↦ .ok (if hash = parentHash then parentCode.toByteArray
       else if hash = childHash then childCode.toByteArray else ByteArray.empty),
@@ -55,7 +56,8 @@ private def noPrecompiles : PrecompileTable Id where
   meter_law _ _ _ _ lookedUp := by cases lookedUp
 
 private def env : RunnerEnv Id :=
-  ⟨noPrecompiles, STFSpec.Fork.Amsterdam.vmConfig, STFSpec.Fork.Amsterdam.systemAddrs.systemAddress⟩
+  ⟨noPrecompiles, STFSpec.Fork.Amsterdam.vmConfig,
+    STFSpec.Fork.Amsterdam.systemAddrs.systemAddress⟩
 
 private def block : BlockEnvironment where
   chainId := U64.ofNat 1

@@ -515,13 +515,13 @@ supplies the internal `prepareMessageTransfer` for R-CALL-2.
   ordinary parent CALL and its child through `processTopLevelChecked` at
   Amsterdam prices. Both `phiBudget` and a sufficient constant budget
   return the child's copied word 42 with 26,957 gas left from 30,000. The
-  controls compare the settled result with both pinned EELS modes and
-  separately check that the paid-write set is empty. A policy that gives the
-  child zero scheduler budget yields the checked internal error
-  `fuelExhausted 1`.
-  An all-zero policy yields `fuelExhausted 0`. EELS
-  `vm/interpreter.py:235–321,414–469` and
-  `vm/instructions/system.py:307–334,369–462,465–589` at `59c1473d`.
+  controls check the settled result against fixed expected values and
+  separately check that the paid-write set is empty. The expected success
+  values match out-of-tree runs of both pinned EELS modes. The repository
+  does not commit these runs. A policy that gives the child zero scheduler
+  budget yields the checked internal error `fuelExhausted 1`. An all-zero
+  policy yields `fuelExhausted 0`. EELS `vm/interpreter.py:235–321,414–469`
+  and `vm/instructions/system.py:307–337,369–462,465–589` at `59c1473d`.
 
 - **Raw frame entry.** Out-of-tree controls execute the public Runner facade. They
   check zero fuel, end of code, STOP, an invalid byte, paid and denied JUMPDEST,
