@@ -1780,8 +1780,8 @@ private theorem replayBlockDiffPrefix_parent_acquisition (ctx : ReadContext) (pa
   simp only [replayBlockDiffPrefix, StateT.run, completed, acquireReplayTrie, freshReadTrie]
   cases decodeWitnessToMpt (m := Id) ctx.consts.emptyTrieRoot ctx.nodes parent true <;> rfl
 
-/-- A successful storage fold records a root for each address that was already in the root
-table or belongs to one of the replayed patches. -/
+/-- A successful storage fold has a root exactly for each address that was already in the
+table or belongs to a replayed patch. -/
 private theorem replayOrderedStorage_computedRootPresent (ctx : ReadContext) (parent : Hash32)
     (key : Address) (patches : List OrderedStoragePatch) (initial computed : ComputedStorageRoots)
     (cache reached : ProviderReadCache)
@@ -1810,7 +1810,7 @@ private theorem replayOrderedStorage_computedRootPresent (ctx : ReadContext) (pa
 
 /-- After successful W6 preparation, the computed root table has a key exactly when the
 stored address order materialized a storage patch for it, including a patch with no slots.
-EELS `src/ethereum/forks/amsterdam/witness_state.py:149–178`. -/
+EELS `src/ethereum/forks/amsterdam/witness_state.py:149–169` at the pin. -/
 private theorem replayBlockDiffPrefix_computedRootPresent (ctx : ReadContext) (parent : Hash32)
     (diff : BlockDiff) (cache reached : ProviderReadCache) (computed : ComputedStorageRoots)
     (accounts : IncrementalMPT) (key : Address)
@@ -1837,7 +1837,8 @@ private theorem replayBlockDiffPrefix_computedRootPresent (ctx : ReadContext) (p
         storage
 
 /-- W6 step 3 selects the supplied empty root at an address for which preparation
-materialized no patch. EELS `src/ethereum/forks/amsterdam/witness_state.py:184–190`. -/
+materialized no patch. EELS `src/ethereum/forks/amsterdam/witness_state.py:184–190` at the
+pin. -/
 private theorem replayBlockDiffPrefix_unmaterializedRoot (ctx : ReadContext) (parent : Hash32)
     (diff : BlockDiff) (cache reached : ProviderReadCache) (computed : ComputedStorageRoots)
     (accounts : IncrementalMPT) (key : Address)

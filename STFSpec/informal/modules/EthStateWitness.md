@@ -135,12 +135,6 @@
 
 ## 3. EELS source map
 
-In `WitnessState.compute_state_root`, `witness_state.py:149–178` builds
-`new_storage_roots` during preparation. The read at `witness_state.py:189`
-selects the computed root or the empty root for a step-3 account rewrite.
-The private computed-root and selection laws for `replayBlockDiffPrefix`
-are in §7.
-
 | EELS item | Line | Spec declaration | Notes |
 |---|---|---|---|
 | `forks/amsterdam/witness_state.py::build_code_db` | 33–35 at `59c1473d` | `STFSpec.StateWitness.CodeDB`, `CodeDB.map`, `CodeDB.Authentic`, `CodeDB.build` | Implemented. The array fold queries each complete byte string in input order and inserts it under the returned key. A later equal answer replaces the earlier value. Empty input produces an empty table. The private transport and authenticity laws are in §7. |
@@ -155,11 +149,14 @@ EthStateless owns the guest producer for W1. EthCommit owns `build_node_db` and 
 
 **External semantics.** `ethereum_rlp.rlp` decodes leaves (`EthStateCommit`). Python dicts preserve insertion order in W6 steps 1 and 4. Step 3 follows the process's Python set order. W8 specifies how F7 compares that traversal with a candidate schedule.
 
-The storage-input model in `WitnessBackend.lean` describes the results of
-EELS `src/ethereum/forks/amsterdam/witness_state.py:151–169` at `59c1473d`.
-It selects the original or empty root, applies the ordered slot edits, and
-projects the optional storage-root table before the fresh parent
-acquisition. The reached-prefix law gives the root selected at
+In `WitnessState.compute_state_root`, EELS
+`src/ethereum/forks/amsterdam/witness_state.py:149–169` at `59c1473d` builds
+`new_storage_roots` during preparation, and lines 171–178 acquire the parent
+state trie. The storage-input model in `WitnessBackend.lean` describes the
+results of lines 149–169, and the computed-root support law gives the keys
+of that table. The model selects the original or empty root, applies the
+ordered slot edits, and projects the optional storage-root table before the
+fresh parent acquisition. The reached-prefix law gives the root selected at
 `witness_state.py:189` (§7).
 
 ## 4. Tests
@@ -566,8 +563,9 @@ The historical storage baseline repeats work that the source shares by root
   stored address order determines materialization. A present empty patch
   can therefore have a computed root entry. The private
   `replayBlockDiffPrefix_unmaterializedRoot` and
-  `replayBlockDiffPrefix_absentRoot` laws give the caller's empty root when
-  there is no materialized patch or the address has no storage-change entry.
+  `replayBlockDiffPrefix_absentRoot` laws specialize the empty-root
+  fallback of the storage input model item below to an address with no
+  materialized patch or no storage-change entry.
   `replayBlockDiffPrefix_selectedRootsAgree` reduces equality of two selected
   roots to equality whenever at least one of the addresses has a materialized
   patch. Establishing that premise for reached writes to the same trie
