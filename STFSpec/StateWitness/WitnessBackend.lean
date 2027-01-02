@@ -2158,6 +2158,244 @@ private def storagePatchInputModelControl : Bool :=
 
 #guard storagePatchInputModelControl
 
+/-- The storage patch materialized from a singleton address order. -/
+private def materializedStoragePatch (diff : BlockDiff) (address : Address) :
+    Option OrderedStoragePatch :=
+  (materializeStoragePatches diff [address]).head?
+
+/-- A patch materialized for an address carries that address. -/
+private theorem materializedStoragePatch_address (diff : BlockDiff) (address : Address)
+    (patch : OrderedStoragePatch) (found : materializedStoragePatch diff address = some patch) :
+    patch.address = address := by
+  cases entry : diff.storageChanges[address]? <;>
+    simp [materializedStoragePatch, materializeStoragePatches, entry] at found
+  subst patch
+  rfl
+
+/-- Materializing a nonempty order materializes its head, if present, before the tail. -/
+private theorem materializeStoragePatches_cons (diff : BlockDiff) (head : Address)
+    (tail : List Address) :
+    materializeStoragePatches diff (head :: tail) =
+      match materializedStoragePatch diff head with
+      | none => materializeStoragePatches diff tail
+      | some found => found :: materializeStoragePatches diff tail := by
+  cases entry : diff.storageChanges[head]? <;>
+    simp [materializeStoragePatches, materializedStoragePatch, entry]
+
+/-- At each listed address, the last materialized patch is the patch from its single
+address lookup. Repeated addresses materialize the same patch. -/
+private theorem lastMaterializedStoragePatch_eq_lookup (diff : BlockDiff) (key : Address)
+    (order : List Address) :
+    lastMaterializedStoragePatch key (materializeStoragePatches diff order) =
+      if key ∈ order then materializedStoragePatch diff key else none := by
+  induction order with
+  | nil => rfl
+  | cons head tail ih =>
+    rw [materializeStoragePatches_cons]
+    by_cases same : head = key
+    · subst head
+      cases headPatch : materializedStoragePatch diff key with
+      | none => simp [headPatch, ih]
+      | some found =>
+        have address := materializedStoragePatch_address diff key found headPatch
+        by_cases listed : key ∈ tail <;>
+          simp [headPatch, lastMaterializedStoragePatch, address, ih, listed]
+    · have reversed : key ≠ head := fun equal ↦ same equal.symm
+      cases headPatch : materializedStoragePatch diff head with
+      | none => simpa [headPatch, reversed] using ih
+      | some found =>
+        have address := materializedStoragePatch_address diff head found headPatch
+        simpa [lastMaterializedStoragePatch, address, same, reversed] using ih
+
+/-- The modeled storage pass succeeds exactly when each materialized patch yields
+a root. The initial table can be arbitrary. -/
+private theorem storageRootsFromPatchInputs_available (ctx : ReadContext) (parent : Hash32)
+    (rows : List OrderedStoragePatch) (initial : ComputedStorageRoots) :
+    (∃ roots, storageRootsFromPatchInputs ctx parent rows initial = some roots) ↔
+      ∀ patch ∈ rows, ∃ root, storagePatchRootModel ctx parent patch = some root := by
+  induction rows generalizing initial with
+  | nil =>
+    simp [storageRootsFromPatchInputs]
+  | cons patch remaining ih =>
+    rw [storageRootsFromPatchInputs, List.foldlM_cons]
+    cases result : storagePatchRootModel ctx parent patch with
+    | none =>
+      constructor
+      · rintro ⟨roots, produced⟩
+        cases produced
+      · intro covered
+        obtain ⟨root, defined⟩ := covered patch List.mem_cons_self
+        rw [result] at defined
+        cases defined
+    | some root =>
+      change (∃ roots, storageRootsFromPatchInputs ctx parent remaining
+        (initial.insert patch.address root) = some roots) ↔ _
+      rw [ih]
+      constructor
+      · intro covered key member
+        rcases List.mem_cons.mp member with rfl | earlier
+        · exact ⟨root, result⟩
+        · exact covered key earlier
+      · intro covered key member
+        exact covered key (List.mem_cons_of_mem _ member)
+
+/-- A successful storage pass makes every patch available in any permutation of the
+address order, from another sound memo at the same original parent. -/
+private theorem replayOrderedStorage_success_of_perm (ctx : ReadContext) (parent : Hash32)
+    (diff : BlockDiff) (first second : List Address) (order : first.Perm second)
+    (initial : ComputedStorageRoots) (left right reached : ProviderReadCache)
+    (computed : ComputedStorageRoots)
+    (leftSound : ProviderReadCache.Sound ctx parent left)
+    (rightSound : ProviderReadCache.Sound ctx parent right)
+    (complete :
+      (replayOrderedStorage ctx parent (materializeStoragePatches diff first) initial).run left =
+        (.ok computed, reached)) :
+    ∃ roots finish,
+      (replayOrderedStorage ctx parent (materializeStoragePatches diff second) initial).run
+        right = (.ok roots, finish) := by
+  have leftModel := replayOrderedStorage_toOption_eq_model ctx parent
+    (materializeStoragePatches diff first) initial left leftSound
+  rw [complete] at leftModel
+  have covered := (storageRootsFromPatchInputs_available ctx parent
+    (materializeStoragePatches diff first) initial).mp ⟨computed, leftModel.symm⟩
+  have same :
+      (materializeStoragePatches diff first).Perm (materializeStoragePatches diff second) := by
+    simp only [materializeStoragePatches.eq_def]
+    exact order.filterMap _
+  obtain ⟨roots, rightModel⟩ := (storageRootsFromPatchInputs_available ctx parent
+    (materializeStoragePatches diff second) initial).mpr
+    (fun patch member ↦ covered patch (same.mem_iff.mpr member))
+  have matching := replayOrderedStorage_toOption_eq_model ctx parent
+    (materializeStoragePatches diff second) initial right rightSound
+  rw [rightModel] at matching
+  rcases actual :
+      (replayOrderedStorage ctx parent (materializeStoragePatches diff second) initial).run
+        right with
+    ⟨error | out, finish⟩
+  · rw [actual] at matching
+    cases matching
+  · rw [actual] at matching
+    exact ⟨out, finish, rfl⟩
+
+/-- Permuting a successful storage-address order preserves the complete computed
+root table from the same initial table. -/
+private theorem replayOrderedStorage_roots_of_perm (ctx : ReadContext) (parent : Hash32)
+    (diff : BlockDiff) (first second : List Address) (order : first.Perm second)
+    (initial : ComputedStorageRoots) (left right reached : ProviderReadCache)
+    (computed : ComputedStorageRoots)
+    (leftSound : ProviderReadCache.Sound ctx parent left)
+    (rightSound : ProviderReadCache.Sound ctx parent right)
+    (complete :
+      (replayOrderedStorage ctx parent (materializeStoragePatches diff first) initial).run left =
+        (.ok computed, reached)) :
+    ∃ finish,
+      (replayOrderedStorage ctx parent (materializeStoragePatches diff second) initial).run
+        right = (.ok computed, finish) := by
+  obtain ⟨other, finish, secondDone⟩ :=
+    replayOrderedStorage_success_of_perm ctx parent diff first second order initial left right
+      reached computed leftSound rightSound complete
+  have firstModel := replayOrderedStorage_toOption_eq_model ctx parent
+    (materializeStoragePatches diff first) initial left leftSound
+  have secondModel := replayOrderedStorage_toOption_eq_model ctx parent
+    (materializeStoragePatches diff second) initial right rightSound
+  rw [complete] at firstModel
+  rw [secondDone] at secondModel
+  have equal : computed = other := by
+    apply Std.ExtTreeMap.ext_getElem?
+    intro key
+    rw [storageRootsFromPatchInputs_lookup ctx parent key (materializeStoragePatches diff first)
+        initial computed firstModel.symm,
+      storageRootsFromPatchInputs_lookup ctx parent key (materializeStoragePatches diff second)
+        initial other secondModel.symm,
+      lastMaterializedStoragePatch_eq_lookup, lastMaterializedStoragePatch_eq_lookup]
+    by_cases listed : key ∈ first
+    · rw [ite_eq_left listed, ite_eq_left (order.mem_iff.mp listed)]
+    · rw [ite_eq_right listed, ite_eq_right (fun member ↦ listed (order.mem_iff.mpr member))]
+  exact ⟨finish, equal ▸ secondDone⟩
+
+/-- Permuting the storage addresses in a successful W6 prefix preserves its complete
+computed root table and freshly opened parent trie. The second run reaches a sound
+memo. EELS `src/ethereum/forks/amsterdam/witness_state.py:149–178` at the pin. -/
+private theorem replayBlockDiffPrefix_roots_parent_of_perm (ctx : ReadContext)
+    (parent : Hash32) (diff : BlockDiff) (first second : List Address)
+    (order : first.Perm second) (left right reached : ProviderReadCache)
+    (computed : ComputedStorageRoots) (opened : IncrementalMPT)
+    (leftSound : ProviderReadCache.Sound ctx parent left)
+    (rightSound : ProviderReadCache.Sound ctx parent right)
+    (complete :
+      (replayBlockDiffPrefix ctx parent { diff with storageAddressOrder := first }).run left =
+        (.ok (computed, opened), reached)) :
+    ∃ finish,
+      (replayBlockDiffPrefix ctx parent { diff with storageAddressOrder := second }).run
+        right = (.ok (computed, opened), finish) ∧
+      ProviderReadCache.Sound ctx parent finish := by
+  rcases stored :
+      (replayOrderedStorage ctx parent (materializeStoragePatches diff first) ∅).run left with
+    ⟨problem | firstRoots, afterStorage⟩
+  · rw [replayBlockDiffPrefix_first_failure ctx parent
+      { diff with storageAddressOrder := first } left afterStorage problem stored] at complete
+    cases congrArg Prod.fst complete
+  · rw [replayBlockDiffPrefix_parent_acquisition ctx parent
+      { diff with storageAddressOrder := first } left afterStorage firstRoots stored] at complete
+    rcases decoded : (decodeWitnessToMpt (m := Id) ctx.consts.emptyTrieRoot
+      ctx.nodes parent true) with problem | trie
+    · rw [decoded] at complete
+      cases congrArg Prod.fst complete
+    · rw [decoded] at complete
+      have values := Except.ok.inj (congrArg Prod.fst complete)
+      obtain ⟨finish, secondDone⟩ :=
+        replayOrderedStorage_roots_of_perm ctx parent diff first second order ∅ left right
+          afterStorage firstRoots leftSound rightSound stored
+      have success :
+          (replayBlockDiffPrefix ctx parent { diff with storageAddressOrder := second }).run
+            right = (.ok (computed, opened), finish) := by
+        rw [replayBlockDiffPrefix_parent_acquisition ctx parent
+          { diff with storageAddressOrder := second } right finish firstRoots secondDone, decoded]
+        exact congrArg (fun result ↦ (Except.ok result, finish)) values
+      have sound := replayBlockDiffPrefix_sound ctx parent
+        { diff with storageAddressOrder := second } right rightSound
+      rw [success] at sound
+      exact ⟨finish, success, sound⟩
+
+/-- Compare both successful storage-address orders with the pinned W6 roots. The second
+order starts with a warm record produced by the maintained account read. -/
+private def storageAddressPermutationControl : Bool :=
+  let consts := HashConsts.query (m := Id)
+  let ctx : ReadContext := ⟨consts, ⟨∅⟩⟩
+  let parent := consts.emptyTrieRoot
+  let first := Address.ofNat 23
+  let second := Address.ofNat 41
+  let slot : Bytes32 := FixedBytes.ofNat 9
+  let firstPatch := (∅ : Std.ExtTreeMap Bytes32 U256).insert slot (U256.ofNat 29)
+  let secondPatch := (∅ : Std.ExtTreeMap Bytes32 U256).insert slot (U256.ofNat 31)
+  let diff : BlockDiff :=
+    ⟨∅, [],
+      ((∅ : Std.ExtTreeMap Address (Std.ExtTreeMap Bytes32 U256)).insert first
+        firstPatch).insert second secondPatch, [first, second],
+      ((∅ : Std.ExtTreeMap Address (List Bytes32)).insert first [slot]).insert second [slot],
+      ∅, (∅ : Std.ExtTreeSet Address).insert second⟩
+  let expectedFirst := Hash32.ofBytes32 (FixedBytes.ofNat
+    0x89b575515eb98cfe301bf15530fcdd99684387e2250019aa7236afa6c9eb8c55)
+  let expectedSecond := Hash32.ofBytes32 (FixedBytes.ofNat
+    0xd9f6f97ccfee0e2216f7af52df7abe02fa5d44dfeb018a361c23ec172cc2ebdf)
+  let initial := ProviderReadCache.empty
+  match (readCachedAccount ctx parent first).run initial with
+  | (.ok none, warm) =>
+    let left := (replayBlockDiffPrefix ctx parent diff).run initial
+    let right :=
+      (replayBlockDiffPrefix ctx parent { diff with storageAddressOrder := [second, first] }).run
+        warm
+    match left, right with
+    | (.ok (roots, opened), _), (.ok (reversed, other), _) =>
+      roots.toList == reversed.toList && roots[first]? == some expectedFirst &&
+        roots[second]? == some expectedSecond &&
+        Id.run (mptRoot (m := Id) parent opened) == parent &&
+        Id.run (mptRoot (m := Id) parent other) == parent
+    | _, _ => false
+  | _ => false
+
+#guard storageAddressPermutationControl
+
 /-! W6 steps 4 and 5 use the trie and read tables reached after step 3. -/
 
 /-- The first failed account setter of W6 step 4. -/
