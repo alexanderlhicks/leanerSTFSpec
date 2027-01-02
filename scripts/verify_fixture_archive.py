@@ -189,6 +189,8 @@ def verify_archive(path: pathlib.Path, fixtures: dict[str, Any]):
 
 @dataclass(frozen=True)
 class ArchiveScan:
+    """One scan: `files` in archive order, direct `records`, distinct inputs, metadata links
+    and the direct record count of each fixture file in `counts_by_file`."""
     files: list[str]
     records: list[dict[str, Any]]
     distinct_inputs: int

@@ -59,8 +59,9 @@ class ReferenceChecks(unittest.TestCase):
         fixture_format = "blockchain_test_engine" if engine else "blockchain_test"
         container = "engineNewPayloads" if engine else "blocks"
         name = f"{area}/for_amsterdam/frontier/test/case.json"
+        members = [PAIR] if entries is None else entries
         fixture = {"case": {"_info": {"hash": INFO_HASH, "fixture-format": fixture_format},
-                            "network": "Amsterdam", container: [PAIR] if entries is None else entries}}
+                            "network": "Amsterdam", container: members}}
         index = {"test_count": 1, "test_cases": [
             {"id": "case", "json_path": name, "fixture_hash": index_hash,
              "format": fixture_format, "fork": "Amsterdam"}]}

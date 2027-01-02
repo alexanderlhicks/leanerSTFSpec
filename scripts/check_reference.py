@@ -3,7 +3,7 @@
 """Validate the pin and toolchains; --fetch DIR also verifies the archive and guest pairs.
 
 Archive bytes are authenticated before parsing. Counts cover guest pairs in direct
-fixture entries and metadata links are checked against the index. Downloads are
+fixture entries. Metadata links are checked against the index. Downloads are
 installed atomically.
 """
 import argparse
